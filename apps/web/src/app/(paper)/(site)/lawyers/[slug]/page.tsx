@@ -9,6 +9,7 @@ import { publicPhotoSrc, stateName, whoLine } from "@/components/directory/perso
 import { ProfileSkeleton, ProfileView } from "@/components/directory/profile-view";
 import { ConsultationForm } from "@/components/directory/request-forms";
 import { SitePage } from "@/components/directory/site-page";
+import { KeepsEarly } from "@/components/shell/keeps-early";
 import { siteButton } from "@/components/site/buttons";
 import { Shell } from "@/components/site/heading";
 import { SITE_LINKS } from "@/components/site/links";
@@ -60,7 +61,9 @@ export default function LawyerPage({ params }: Props) {
         </Link>
       </Shell>
       <Suspense fallback={<ProfileSkeleton />}>
-        <Lawyer params={params} />
+        <KeepsEarly>
+          <Lawyer params={params} />
+        </KeepsEarly>
       </Suspense>
     </SitePage>
   );

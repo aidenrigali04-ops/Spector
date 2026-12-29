@@ -4,8 +4,10 @@ import { randomUUID } from "node:crypto";
 import { CONTACT_ROLES } from "@spector/core";
 import type { Queryable } from "@spector/db";
 import { z } from "zod";
+import { checkExtras, Extras, saveExtras } from "@/server/crm/paste";
 import { personWithEmail } from "@/server/crm/people";
 import { Where } from "@/server/crm/query";
+import { viewOnlyWords } from "@/server/crm/view-only";
 import { asViewer, row, rows, tryAsViewer } from "@/server/sql";
 
 /*
@@ -34,6 +36,8 @@ export interface NewPerson {
   phone?: string;
   title?: string;
   roles: ContactRole[];
+  /** What was filled in from something pasted, and has no box in the form (Smart fill). */
+  extras?: Extras;
 }
 
 export type PersonField = "firstName" | "lastName" | "email" | "phone" | "title";
@@ -102,6 +106,7 @@ const Person = z.object({
   phone: z.string().trim().max(40, "Keep the phone number under 40 characters.").optional(),
   title: z.string().trim().max(120, "Keep the title under 120 characters.").optional(),
   roles: Roles,
+  extras: Extras.optional(),
 });
 
 const PERSON_FIELDS = new Set<string>(["firstName", "lastName", "email", "phone", "title"]);
@@ -115,6 +120,9 @@ export async function addPerson(input: NewPerson): Promise<PersonResult> {
     return PERSON_FIELDS.has(field) ? { ok: false, message: issue.message, field: field as PersonField } : { ok: false, message: CANT_SAVE };
   }
   const v = parsed.data;
+  // They're at this client: a company isn't theirs to have here.
+  const extras = await checkExtras("person", v.extras ?? [], ["first_name", "last_name", "email", "phone", "title", "company"]);
+  if (!extras.ok) return extras;
   const { data, error } = await tryAsViewer(async (q, viewer): Promise<PersonResult> => {
     const firm = viewer.firm.id;
     if (!(await liveClient(q, firm, v.clientId))) return { ok: false, message: CLIENT_GONE };
@@ -127,9 +135,12 @@ export async function addPerson(input: NewPerson): Promise<PersonResult> {
        values ($1, $2, $3, $4, $5, $6, $7, $8::text[]) returning id`,
       [firm, v.clientId, v.firstName, v.lastName || null, v.email || null, v.phone || null, v.title || null, ordered(v.roles)],
     );
+    await saveExtras(q, "person", r.rows[0]!.id, extras.values);
     return { ok: true, id: r.rows[0]!.id };
   });
   if (error) {
+    const words = viewOnlyWords(error);
+    if (words) return { ok: false, message: words };
     if (error.code === "23503") return { ok: false, message: CLIENT_GONE };
     console.error("[spector] Could not add a person", error);
     return { ok: false, message: "Couldn't add the person. Try again." };
@@ -188,6 +199,8 @@ export async function linkPerson(input: { clientId: string; personId: string; ro
     // Their client was deleted, or they were taken off one a moment ago: move them from where they were read.
     return (await moveFrom(q, firm, v, person.client_id)) ? { ok: true } : null;
   });
+  const words = viewOnlyWords(error);
+  if (words) return { ok: false, message: words };
   if (error) console.error("[spector] Could not add a person to a client", error);
   return data ?? { ok: false, message: "Couldn't add the person. Try again." };
 }
@@ -208,6 +221,8 @@ export async function setContactRoles(input: { clientId: string; personId: strin
     return r.affectedRows ?? 0;
   });
   if (error) {
+    const words = viewOnlyWords(error);
+    if (words) return { ok: false, message: words };
     console.error("[spector] Could not set a contact's roles", error);
     return { ok: false, message: "Couldn't change their roles. Try again." };
   }
@@ -230,6 +245,8 @@ export async function unlinkPerson(input: { clientId: string; personId: string }
     return r.affectedRows ?? 0;
   });
   if (error) {
+    const words = viewOnlyWords(error);
+    if (words) return { ok: false, message: words };
     console.error("[spector] Could not take a person off a client", error);
     return { ok: false, message: "Couldn't remove them. Try again." };
   }
@@ -285,6 +302,8 @@ export async function createMatter(input: NewMatter): Promise<MatterResult> {
       return { ok: false, field: "leadId", message: "That colleague is no longer at the firm. Choose another lead." };
     }
     if (error.code === "23503") return { ok: false, message: CLIENT_GONE };
+    const words = viewOnlyWords(error);
+    if (words) return { ok: false, message: words };
     if (error.code === "42501") return { ok: false, message: "Your role can't add matters. Ask an attorney, an admin or the owner." };
     console.error("[spector] Could not create a matter", error);
     return { ok: false, message: "Couldn't create the matter. Try again." };

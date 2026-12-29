@@ -68,10 +68,10 @@ const people = [
   { id: "lee", label: "Lee Park", hint: "Associate" },
   { id: "priya", label: "Priya Natarajan", hint: "Paralegal" },
 ];
-const listed = (id: string, name: string, more: Partial<ListedChannel> = {}): ListedChannel => ({ id, name, kind: "open", about: null, record: null, members: 2, joined: false, archived: false, ...more });
+const listed = (id: string, name: string, more: Partial<ListedChannel> = {}): ListedChannel => ({ id, name, kind: "open", about: null, record: null, members: 2, joined: false, archived: false, onlyView: false, ...more });
 const channel = (more: Partial<ChannelView> = {}): ChannelView => ({
   ...{ id: "c1", kind: "open", name: "vendor-ndas", title: "#vendor-ndas", topic: "Redlines due Friday", description: null, record: null },
-  ...{ createdAt: "2026-12-21T15:00:00Z", createdBy: "Dana Okafor", archivedAt: null, memberCount: 2, canPost: true, joined: true, manages: true, ready: true },
+  ...{ createdAt: "2026-12-21T15:00:00Z", createdBy: "Dana Okafor", archivedAt: null, memberCount: 2, canPost: true, onlyView: null, joined: true, manages: true },
   ...{ members: [{ id: "dana", name: "Dana Okafor" }, { id: "priya", name: "Priya Natarajan" }] as ChannelView["members"], mine: { notify: null, muted: false, sectionId: null } },
   ...{ lastReadMessageId: null, mergedLine: null, hold: null, limit: null, privateLimit: null },
   ...more,
@@ -163,6 +163,13 @@ describe("the list of channels", () => {
     expect(shell.notify).toHaveBeenCalledWith("You joined #random");
     // The page has read nothing itself: it came with the list.
     expect(server.listChannels).not.toHaveBeenCalled();
+  });
+
+  it("doesn't offer to join one whose matter is theirs to look at only, and still leads to it", async () => {
+    await show(<ChannelsScreen initial={{ channels: [listed("c1", "bell-dispute", { kind: "matter", record: "Bell dispute", members: null, onlyView: true }), listed("c2", "random")], more: false }} />);
+    expect(button("Join #bell-dispute")).toBeUndefined();
+    expect(button("Join #random")).toBeTruthy();
+    expect(all("ul[aria-label=Channels] a")[0]!.getAttribute("href")).toBe("/messages/c1");
   });
 
   it("goes on from the last one shown", async () => {
@@ -346,14 +353,24 @@ describe("a channel's details", () => {
     expect(await asks({})).not.toContain("deleted");
   });
 
-  it("offers to join what you aren't in, and has only what's there before the database is ready", async () => {
+  it("offers to join what you aren't in", async () => {
     await show(<Details of={channel({ joined: false, manages: false, mine: null })} at="settings" />);
     await click(button("Join channel"));
     expect(server.joinChannel).toHaveBeenCalledWith("c1");
     expect(shell.notify.mock.lastCall![0]).toBe("You joined #vendor-ndas");
-    await show(<Details of={channel({ ready: false, manages: false })} />);
-    expect(all('[role="tab"]').map(text)).toEqual(["About", expect.stringContaining("Members")]);
-    expect(button("Leave channel")).toBeUndefined();
+  });
+
+  it("of a matter you can only look at, there's nothing to change, and it says why you can't join", async () => {
+    const viewed = channel({ kind: "matter", record: { kind: "matter", id: "m1", label: "Bell dispute" }, canPost: false, onlyView: "matter", manages: false });
+    await show(<Details key="about" of={viewed} />);
+    expect(all("dl button").map((b) => b.textContent)).toEqual(["Bell dispute"]);
+    // In it from when they worked on it: leaving is theirs.
+    expect(button("Leave channel")).toBeTruthy();
+    await show(<Details key="members" of={viewed} at="members" />);
+    expect(button("Add people")).toBeUndefined();
+    await show(<Details key="settings" of={{ ...viewed, joined: false, mine: null }} at="settings" />);
+    expect(document.body.textContent).toContain("You can view this matter, so you can read its channel but not join it.");
+    expect(button("Join channel")).toBeUndefined();
   });
 
   it("closes with Esc, and gives a direct message its people and its settings", async () => {

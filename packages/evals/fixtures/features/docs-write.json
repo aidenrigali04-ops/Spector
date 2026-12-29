@@ -1,0 +1,32 @@
+[
+  {
+    "when": "late fee",
+    "blocks": [
+      { "kind": "numbered", "text": "Late charge. If Tenant does not pay Base Rent within [NEEDED: number of days] days after it is due, Tenant shall pay Landlord a late charge of [NEEDED: the late charge's rate] of the overdue amount." }
+    ]
+  },
+  {
+    "when": "late fee",
+    "change": "shorter",
+    "blocks": [
+      { "kind": "numbered", "text": "Late charge. Base Rent unpaid [NEEDED: number of days] days after it is due bears a late charge of [NEEDED: the late charge's rate]." }
+    ]
+  },
+  {
+    "when": "late fee",
+    "change": "5%",
+    "blocks": [
+      { "kind": "numbered", "text": "Late charge. If Tenant does not pay Base Rent within ten days after it is due, Tenant shall pay Landlord a late charge of 5% of the overdue amount." }
+    ]
+  },
+  {
+    "when": "how we bill",
+    "blocks": [
+      { "kind": "heading", "text": "Fees" },
+      { "kind": "paragraph", "text": "The firm bills for its time at its standard hourly rates, currently $450 per hour for Dana Okafor.", "from": ["currently $450 per hour"] },
+      { "kind": "bullet", "text": "The retainer is $5,000, held in the firm's trust account.", "from": ["currently $450 per hour"] },
+      { "kind": "bullet", "text": "Each invoice is due within 30 days.", "from": ["currently $450 per hour"] }
+    ]
+  },
+  { "when": "who pays for parking", "can": false, "why": "That's a question about the document, not text to write. Ask it beside the document instead." }
+]

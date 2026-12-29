@@ -214,13 +214,17 @@ export async function insertException(q: Queryable, firmId: string, t: Target, w
   return made!.id;
 }
 
-/** Copies a series' guests (those still in the firm) onto another event. */
+/**
+ * Copies a series' guests onto another event: those who can still open its matter or client. Some have left the firm, or
+ * covered for a colleague until last week, and the database refuses a list with any of them on it.
+ */
 async function copyGuests(q: Queryable, from: string, to: string): Promise<void> {
   await q.query(
     `insert into public.event_guests (event_id, workspace_id, user_id)
-     select $2, g.workspace_id, g.user_id from public.event_guests g
-     where g.event_id = $1
-       and exists (select 1 from public.workspace_members m where m.workspace_id = g.workspace_id and m.user_id = g.user_id)
+     select t.id, g.workspace_id, g.user_id
+     from public.event_guests g
+     join public.events t on t.id = $2 and t.workspace_id = g.workspace_id
+     where g.event_id = $1 and private.linked_visible_to(g.user_id, t.workspace_id, t.client_id, t.matter_id)
      on conflict (event_id, user_id) do nothing`,
     [from, to],
   );

@@ -160,7 +160,7 @@ export const CLIENT_PROPERTIES: readonly FilterProperty[] = [
   { key: "overdue_tasks", label: "Overdue tasks", type: "number" },
   { key: "unanswered_emails", label: "Unanswered emails", type: "number" },
   { key: "stalled_matters", label: "Stalled matters", type: "number" },
-  { key: "attention", label: "Needs attention", type: "boolean", anyOf: ["overdue_tasks", "unanswered_emails", "stalled_matters"] },
+  { key: "attention", label: "Needs attention", type: "boolean", anyOf: ["overdue_tasks", "unanswered_emails", "stalled_matters", "overdue_invoices"] },
 ];
 
 export const PERSON_PROPERTIES: readonly FilterProperty[] = [

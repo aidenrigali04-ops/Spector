@@ -471,7 +471,6 @@ The shell's screens (Clients, Matters, the pipeline board, settings, the record 
   - Dark mode went with the classic layout; the shell is light only.
 - Conflict search runs as the member, so matters walled off from that member don't show as conflicts. Whether a conflict check must see past a wall (and how to show it without leaking the matter) is a legal-practice decision.
 - A matter made from the shell gets the backend's default access, team only. The shell assumed open to the firm.
-- The shell's `lead_id` on a matter and the backend's `matter_team` lead are two records of the same thing. Pick one.
 - The command palette and several module screens still show sample data.
 - The local seed is back (`pnpm db:seed`, 2026-12-07): Hale & Ortiz LLP on the local stack through `SpectorDb`, with accounts made by Supabase Auth's admin API. Docs seed rows are not in it yet. The shell's development sign-in shortcut (`SPECTOR_DEV_SIGN_IN_AS`) did not come over: on the stack every sign-in is a password, then an emailed code.
 - The settings page's AI test call was removed (it called a provider from the page). The AI page now lists the work log only.
@@ -497,7 +496,6 @@ The shell's screens (Clients, Matters, the pipeline board, settings, the record 
 - A matter can be stranded by its evidence: when a hit is hidden from every current member (its record or matter is walled from everyone on this matter's side, or the only member who could see it has left), nobody can search again or clear, since both need someone who sees every hit. Anyone with the say can still mark it a conflict. Today the way out is to put a member of this matter's team on the team of the walled matter the hit is on. A better one (say, an audited search run by the server at an owner's request) is the owner's call.
 - Minor findings left:
   - A stage save moves matters into the stage picked without checking what that stage requires (`move_matter` checks). Matters missing a required property should go to the first stage kept, as matters that can't open do.
-  - Renaming a party's person or client doesn't mark the matter's last search stale. A trigger on their name changes could.
   - Constants live in two places: the party roles (`matters/actions.ts` and `record-parts.tsx`), the searched roles (`record-parts.tsx` and `private.searched_role`), the requirable properties (`stage-actions.ts` and core), and `party-sheet.tsx` has its own `fold`.
   - `matter-record.tsx` is reflowed, and the record pages moved to container queries in the same PR. The layout change belongs in its own PR.
 
@@ -534,11 +532,13 @@ The shell's screens (Clients, Matters, the pipeline board, settings, the record 
 - **The form opens whenever the brand is published.** There is no switch to keep it closed; a firm that doesn't want one simply doesn't share the link. A setting may be wanted before go-live.
 - **A lead from the form is created by the firm's owner** (`created_by`), because the inquirer has no account. Its source says "Intake form" and its trail says the form added it.
 - **A taken name gets a mark** ("Marla Quince (web inquiry)"), because a firm's client names are unique (`client_name_free`). The inquiry keeps the name as given. Staff merge or rename once they know who it is.
-- **Nobody is told about a new inquiry.** It lands as a lead with a "Conflict check to review" panel. A notification or a Leads filter for unreviewed inquiries is a later slice's call.
+- **Leads has no filter for inquiries whose conflict check waits.** The firm's owners and admins, and whoever takes its consultations, are told of each inquiry (2026-12-28).
 - **Spam guard is a hidden field and thirty inquiries an hour per firm.** Vercel BotID on the form waits for go-live.
 - **The form lives at `/intake/<portal address>`**, and the portal at `/portal/<portal address>` (Slice 3). Neither has a host of its own.
 
 ## Not started
+
+**What isn't built yet, who has it and what waits on the owner is in [phases/handoff.md](phases/handoff.md), under "Right now" and "Questions for the owner".** The lists below are from Dec 6 and most of them has been built since; they stay until someone has gone through them line by line.
 
 Left from the plans in progress:
 
@@ -558,7 +558,6 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 
 ## Owed by the owner
 
-- Apply the merge's new migrations to the hosted database (`supabase db push`): `20261209000000` through `20261209001800`, nineteen files.
 - Set the hosted Supabase Magic Link and Invite email templates to show the 8-digit code only, with no link.
 - Accept Docker's terms on first launch, when the groundwork phase installs Docker Desktop (chosen 2026-12-06).
 - A go-ahead right before each paid run starts (approved 2026-12-06 at a $35 total cap: live checks on real briefs and the accuracy sample, run after the Vercel deployment; chat stays on recorded samples).
@@ -601,17 +600,13 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 
 
 - **Approval before anything leaves (ops/o1-release-approval, O slice 1, 2026-12-20), follow-ups:**
-  - The approver isn't told in Spector when asked, and the requester isn't told the answer. Agreements' `approval` notification needs a release target first. Until then the matter's Outbox shows "asked you to approve it".
   - No firm-wide view of packages waiting for my approval: the outbox is per matter, linked from the matter record's header.
-  - No Playwright spec for the outbox flow. The DB test and the web server test cover it end to end below the page.
+  - The browser walk (`local-told.spec.ts`) makes a package, asks for approval and asks for changes. Approving, handing off and recording what came of it are tested below the page only.
   - A pending request can only be taken back by editing the package (which voids it). Agreements' withdraw (which restores the prior decision) wasn't carried over.
 
 ### From O Firm operations, slice 6 (conflicts when parties change; 2026-12-20)
 
 - The board's conflicts badge doesn't show a hold: a held matter is still Cleared, and the badge only shows before clearing. Showing it means recreating `matter_index` with `conflicts_on_hold`. The record's Conflicts card shows the hold, and moving a held matter to Open lists conflicts as its blocker.
-- Aliases feed the recheck's comparison only. `conflict_search` still matches names alone; aliases join it with the conflicts engine (Phase 3).
-- Adding an alias to a party already on a cleared matter doesn't ask the reviewer. Only a party joining the search does.
-- Aliases are edited from a party's menu on the matter. The person and client records don't have an alias editor yet.
 - The reviewer's notice goes out whatever the member's notification settings are. It has no switch of its own.
 
 ### From Docs footnotes, steps 4 to 7 (M4, 2026-12-21)
@@ -730,7 +725,7 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - Assigning: a deep link to a resolved thread opens the comment list on Open, where the thread isn't. Editing the first comment doesn't retitle its task. Reopening a thread reopens its task even when the assignee completed it in My tasks.
 - A substitute covering a matter without the tasks action can't resolve an assigned thread there (the task's cover check refuses it), and sees "Couldn't save".
 - Mention notices about a document in the trash stay readable until it's deleted for good.
-- Only someone who can open the document can be assigned it ("can't open this document" beside the box). Covers count, as they do for reading; a walled matter's never do.
+- Only someone who can open the document can be assigned it ("can't open this document" beside the box). Covers and shares count, as they do for reading; on a walled matter neither does.
 
 ### From Docs, the phone layout (M4 Slice 4d, 2026-12-22)
 
@@ -759,7 +754,6 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - Commenters can't suggest. Google Docs lets them: the save would have to take a change made only of suggestion marks from someone who isn't an editor.
 - Nobody is told when a document is shared with them (Google Docs sends a notification and an email, with a message), and a viewer has no Request edit access.
 - Sharing changes aren't in the audit log, and a document's owner can't be changed.
-- Share is only the title bar's button: File > Share and a shortcut aren't there yet.
 - Someone made a viewer while their editor is open finds out at their next save, not at once: the lease hook takes the lease route's 403 `read_only` as no answer (`use-doc-lock.ts`), so their editor looks editable until a save is refused, and what they typed in between isn't saved. It should hand `read_only` up to the editor's role.
 - File > Rename, Move, Move to trash and Page setup, and the Docs home's row actions, are still offered to viewers and commenters. The database refuses them, and the server actions report it as "failed" (`app/(paper)/(app)/docs/actions.ts`), so the person sees "Couldn't…".
 - A request to edit made at the moment its asker is made a viewer can outlive `document_drop_non_editors`; Hand over then fails with `read_only` instead of closing it. An editor who sets `general_role` straight through the API skips `document_drop_non_editors`, so a demoted holder's lease lingers until it lapses (60 seconds).
@@ -772,7 +766,6 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 
 ### From D, Slice 3 (doubtful scans; 2026-12-21)
 
-- A page that was never read (unreadable or blank) can't be typed in by hand yet: corrections are only for pages that have text.
 - A page a member marked "It differs" still shows its first badge in the page list, and doesn't count in the record's "pages to check".
 - An answer still on screen from its own stream doesn't notice a page corrected after it; it does after a reload, and the Defense Report always does.
 - A chat whose answers quote more than 200 different record pages looks up only the first 200; the rest keep what their spans say.
@@ -799,7 +792,6 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - The review panel lists every page in one table; a matter with thousands of pages has no paging there.
 - Chat's scope line counts readable pages on ready records; a record still being read is left out without saying so in the line (the review panel does say it).
 - When the count of a matter's readable pages fails, or the matter has none, an answer carries no scope, so nothing is held back on it. The failure is logged.
-- A page corrected after a review finished doesn't make that review read as stale; a refresh does read the page again.
 - The database refuses to finish a review with a page pending or failed, but doesn't itself stop pages being added to or removed from a running review; only the server writes them.
 - If the Records tab is switched to another matter while a review is running, the old run's last result can briefly show.
 
@@ -817,7 +809,7 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 ### From D, Slice 7 (portable citations; 2026-12-21)
 
 - No Docs citation mark: a citation pasted into a draft is plain text with its link. The mark needs a `DOC_SCHEMA` bump and waits for the Docs recovery fix.
-- A citation gives the file's page, not the number printed on the page, and no transcript line numbers: neither is captured when a record is read.
+- A citation gives the file's page, not the number printed on the page, and no transcript line numbers. The printed number is worked out when a page's image is shown (Case Review, slice 2) and isn't kept; line numbers aren't read at all.
 - Only the Defense Report offers the spreadsheet file. Chat copies one citation at a time.
 - Chat builds a citation's link from the address in the browser; the report builds it from `SPECTOR_SITE_URL`. On a preview address the two differ. Where the site address isn't set, the report's text has a relative link and the spreadsheet file isn't offered.
 - A quote that starts with `-`, `+`, `=` or `@` gets a leading apostrophe in the spreadsheet file, which some spreadsheets show. The quote in that cell is then not character for character the page's.
@@ -827,7 +819,6 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 
 ### From D, Slice 6 (the exact passage; 2026-12-21)
 
-- The page image shows no highlight: nothing records where on the image a passage is. The columns for it (`image_region`, `printed_page`, `line_from`, `line_to`) exist and nothing fills them.
 - A choice of place is shared by every answer that quotes the same words on that page. An answer that meant the other place can't say so for itself.
 - A quote is placed at the first place its words stand. The model isn't asked which place it read, so a repeated sentence always starts as Needs review.
 - Words that repeat with different wording around them still count as repeats when the quote is short ("Yes."). There is no minimum length before the page asks.
@@ -904,8 +895,8 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 
 ### From M5, Slice 1 (invoicing: list, editor, invoice page; 2026-12-22)
 
-- The firm's address, phone and logo are not on the invoice: the firm has no such settings yet. The PDF shows the firm's name only.
-- There is no screen for billing settings (prefix, starting number, default terms, memo, payment instructions, time increment, approval). They are database defaults until one is built.
+- ~~The firm's address, phone and logo are not on the invoice.~~ They are, from the brand the firm publishes (Slice 7a).
+- ~~There is no screen for billing settings.~~ Settings, Invoicing (Slice 5d).
 - The PDF uses the built-in Helvetica, so a name in a script outside Western European letters won't draw. A bundled font fixes it.
 - A void invoice's stored PDF doesn't say VOID.
 - The editor's preview can't be seen in the headless browser tests: they check the frame is there, and the stored PDF's bytes.
@@ -918,13 +909,14 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 
 ### From M5, Slice 2a (time, expenses and rates; 2026-12-22)
 
-- UTBMS task and activity codes have columns on `time_entries` and `invoice_lines` but no picker yet. Slice 2b did not add one.
+- ~~UTBMS task and activity codes have no picker.~~ They do since Slice 5d.
 - The seeded invoices' time lines aren't linked to entries: only unbilled work is seeded.
 - Time that was on an invoice since voided can't be deleted: it stays on the record. Mark it non-billable instead. The message says so.
 - The timer isn't shown in the tab title, and there's no reminder for a timer left running overnight.
 - Expenses list the last year only, with no paging or filters; Time has no list beyond a week.
 - Rates are set per timekeeper; there are no firm-wide rate tables or rate by role.
 - A paralegal opens Rates by its address and sees only their own rate; the tab is hidden from them.
+- A receipt is a PDF up to 4 MB, or a photo. A bigger photo is made smaller in the browser first; one the browser can't open (HEIC outside Safari) has to be saved as a JPEG. The host takes a request of 4.5 MB at most, so a longer PDF would need an upload straight to storage, as Messages' files have.
 - Receipts are stored but not attached to the invoice PDF (Slice 3 may send them with the invoice).
 - A timer left running on a matter its owner can no longer open (taken off the team, or the matter walled) can't be stopped into an entry, and starting another fails the same way: only Discard works. Refusing time on a matter they can't see is right, but the timer should say why and offer to keep the minutes as a note.
 
@@ -946,11 +938,172 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - Nothing calls `/api/cron/billing` on a schedule yet (the plan leaves the schedule to go-live). Until it runs, reminders are not queued, a failed send is not retried, and a bank transfer's receipt is not sent. A card payment's receipt and Send invoice go at once and don't need it.
 - With a real processor, a payment confirmed by webhook queues its receipt, and the schedule sends it. Send from the events route too once Stripe's keys arrive.
 - The editor's Email and Payment-page preview tabs from the blueprint were not built: the email is previewed in the Send dialog.
-- Changes to the firm's reminder schedule are not in the audit log. Pausing one invoice's reminders is.
+- ~~Changes to the firm's reminder schedule are not in the audit log.~~ They are since Slice 5d.
 - "Pause reminders" shows only to people who can read the firm's billing settings. A lead attorney who can't sees the paused notice but no button to pause.
 - Email wording is fixed: a firm can add a note to an invoice email, not change the template, and reminders carry no note.
 - A reminder goes to the invoice's recipients as they were when it was finalized. An address that bounces is not detected: failed means the mail server refused it.
 - Delivery sends up to twenty emails a run, one at a time. A firm turning reminders on with hundreds of open invoices drains over several runs.
+
+### From M5, Slice 4a (revising and credit notes; 2026-12-28)
+
+- ~~Credit notes only take money off what is still owed.~~ Slice 4b issues one on a paid invoice, with a refund. Slice 4c can keep it as the client's credit instead.
+- With approval on, someone who can't issue a credit note doesn't see the action, and there is no "ask for a credit note" request to the approver.
+- The client sees a credit note's number and amount on the payment page but can't download its PDF there. It is attached to the email.
+- A credit note is emailed to the invoice's recipients. Email is off on the hosted site until a mail provider is set (Slice 3b), so until then the firm downloads the PDF and sends it.
+- A credit note, a recorded payment or a void ends a card payment left at the bank's step. With a real processor, its intent must also be cancelled there.
+- "Send again" on an invoice with a bank transfer on its way still asks for the whole amount due in the email. A credit note's email takes the transfer off.
+- Revising an uncollectible invoice opens an ordinary draft: finalized, it is outstanding again.
+
+### From M5, Slice 5b (exports; 2026-12-29)
+
+- LEDES 1998B has no field for tax, so tax goes out as an expense line, code E124. A client who needs tax fields takes LEDES 1998BI, which Spector doesn't write.
+- A timekeeper's classification (partner, associate, paralegal) is left empty in a LEDES file: Spector doesn't record it. Some clients' systems ask for it.
+- ~~No screen shows or edits task and activity codes.~~ The time sheet and the invoice editor do since Slice 5d.
+- The LEDES file is the invoice as issued. Payments, credit notes and client credit aren't in it.
+
+### From M5, Slice 5b (the Overview; 2026-12-28)
+
+- Realization and collection are by the matter's lead, not by who did the work. By timekeeper needs the firm's rule for splitting one payment among the people on an invoice.
+- An invoice paid into trust (an advance) counts as invoiced and collected under Realization and collection, and not in Collected by month.
+- Collected in this month opens the Payments tab, which has no filter by month yet.
+- The Overview reads the firm's invoices when it is opened. A firm with tens of thousands of them may want its yearly figures kept instead of added up each time.
+- ~~An empty task or activity code on a draft's line is filled from its time entry when the draft is saved.~~ A line says its own codes, none included, since Slice 5d.
+
+### From M5, Slice 5d (billing settings; 2026-12-29)
+
+- **Changing the payment instructions tells nobody.** It is in the audit log with the old and new words. Someone in an admin's account could put their own bank details there, so a notice to the owner is worth adding with email.
+- Changing the prefix changes no invoice already issued, and the count goes on: ML-2026-0151 is followed by HO-2026-0152.
+- A change to the payment instructions shows on the payment pages of invoices already sent. Their stored PDFs keep the old words.
+- The page has no preview of an invoice. The editor's preview shows the memo, footer and instructions.
+- `billing_set_reminders` (Slice 3b) is no longer called by a page. It still works, and can be dropped in a later migration.
+
+### From M5, Slice 5d (the firm's lists; 2026-12-29)
+
+- An expense type has no price of its own, such as 25 cents a copy or a rate per mile. Each expense says what one cost.
+- A flat fee doesn't go onto a matter's invoices by itself. Somebody picks it.
+- An expense line typed into an invoice, not added from Expenses, has no type. In a LEDES file it goes out as E124, Other.
+- Two admins changing the same type or flat fee at once: the second save wins. The audit log has both.
+
+### From M5, Slice 5d (task and activity codes; 2026-12-29)
+
+- The timer and the quick entry line take no codes. Open the entry to add them.
+- The e-discovery codes and a client's own codes aren't offered.
+- An issued invoice's codes can't change. Revise it, or change them on the draft before it is finalized.
+- Splitting a time entry leaves its meeting on the first half.
+- Flat fees have no task code, so their lines go out in a LEDES file without one.
+
+### From M5, Slice 5d (sales tax; 2026-12-29)
+
+- A client has no tax setting of their own, such as exempt or out of state. Somebody chooses None on each of their invoices.
+- An invoice has one rate. A place that charges a state tax and a city tax apart needs one rate for both, by one name.
+- There is no tax report. The invoice export has the taxable amount, the tax, its name and the tax credited, by invoice.
+- A billing run's drafts are finalized with the rate they have. Only the editor says that a rate has changed since.
+- A firm that takes money in as it's paid (cash basis) has to work out the tax due from the payments export itself.
+
+### From M5, Slice 6a (the pre-bill check by code; 2026-12-29)
+
+- **A finding can't be set aside.** A rate somebody chose on purpose is listed at each review until the draft goes out.
+- Two entries for the same work in different words aren't matched. Only the same person, day, hours and words are.
+- A hearing that moved to another day is found only when its old event was deleted, not when the event itself was changed.
+- An agreement that isn't tied to the matter or its client in Spector isn't read, and neither is one uploaded as a file.
+- "Quantity" rows in a fee table count toward its total, and aren't matched to expenses.
+
+### From M5, Slice 6b (the agreement's written terms; 2026-12-29)
+
+- It hasn't been run on the real model. The cases are written (`invoices-prebill`).
+- The answer isn't kept: another person, or the same one tomorrow, asks again. Whoever approves the draft on its own page isn't offered it.
+- A term can be missed, and the panel says so. Nothing says a draft follows its agreement.
+- A role is matched only for attorneys and paralegals, which is what the firm has on file. A rate for partners or associates is one to compare yourself.
+- A cap, or a flat fee, in an agreement with the client alone is never held against one matter's fees.
+- The link opens the agreement, not the clause in it.
+
+### From M5, Slice 6c (time from your day; 2026-12-29)
+
+- **Something the person won't bill for stays in the list.** There's no way to say "not this one". It's left without hours each time, and it's gone from sight on another day.
+- An entry recorded here has no task or activity code, on a matter that asks for them too. They're added on the entry.
+- A document counts when the person saved it that day. Reading it, or commenting on it, leaves nothing to suggest. Messages and emails aren't read either.
+- A call or a meeting written up in Clients is suggested to whoever wrote it, not to a colleague who was there.
+- One day at a time, and what ran past midnight is on the day it began.
+
+### From M5, Slice 6d (narrative cleanup; 2026-12-29)
+
+- It hasn't been run on the real model. The cases are written (`invoices-narratives`, 19).
+- New words are kept only when every word that says something comes from the line, in its order, and none is lost. A good rewording in other words ("Conferred with" for "Call with") is refused, and the line says that Spector's words aren't shown.
+- An abbreviation is written out by its letters, so code can't tell two readings of one apart ("PSA"). A small slip can stay too: one exhibit or several, "prepared deposition" for "prep for deposition". The person sees both before using one.
+- Which lines are vague, or bill several things under one time, is the model's to say. Code only checks that a line said to have several has a place where one could end.
+- Whether a line says what the firm thinks is the model's to find. The review of a bill doesn't warn about it by itself.
+- A line used here isn't changed on its time entry, so billing that entry on another draft starts from its own words.
+- What was found goes when the sheet is closed. Pressing the button again asks again.
+
+### From M5, Slice 6c, second part (the words; 2026-12-29)
+
+- It hasn't been run on the real model. The cases are written (`invoices-time`, 20).
+- What a description leaves out (strategy, a view of the judge, a settlement position, a legal conclusion) is asked of the model and tested by the cases. Code can only check lengths of time, money, figures, days, quotations, names, a conclusion that says so ("found that"), and whether something was filed, served or signed.
+- Who did something is checked for what's filed, served, sent, signed, submitted, argued, settled or finished, and not for other work ("Coldwell drafted a stipulation"). What it was done to isn't compared either: a task "Send the lease" backs "Sent the answer", if the answer is in its details.
+- A name with no capital, or one that's also an ordinary word, can pass the check for other clients' names or fail it. The person reads every description before it's recorded.
+- What was written isn't kept until it's recorded: closing the page loses it.
+- Only what a person wrote in a document is read, by whole lines. A comment, or a line they deleted, says nothing.
+
+### From M5, Slice 7a (the firm's letterhead on its bills; 2026-12-29)
+
+- A PDF and an email show the firm's name when the logo is an SVG. Drawing one there needs a step that turns it into a picture.
+- PDFs keep the built-in Helvetica, whatever font the brand has: no font file ships with the app.
+- On a dark screen the payment page puts the logo on a white plate. The brand's logo for dark backgrounds is drawn for its color, not for a dark page.
+- Some mail programs list the logo in an email as an attachment too.
+
+### From M5, Slice 5c (retainer requests; 2026-12-29)
+
+- **A refund or a dispute on a retainer payment isn't handled.** The simulated processor never makes one. Before Stripe keys go in, both need a screen and their events.
+- **Closing a matter doesn't mention an open request.** The closing checklist (`private.closing_items`) doesn't list it.
+- **Nobody at the firm is told when a client pays,** a request or an invoice. It shows on the page and in its history.
+- ~~A client who pays a retainer by check or wire has to ask the firm how.~~ Settings, Invoicing has instructions for the trust account (Slice 5d). A firm that leaves them empty is asked by its client, as before.
+- No reminders for a request. Send again is on its page.
+- The Retainers tab shows the newest 500 requests, and its search looks through those.
+- Agreements don't ask for the retainer they set. That comes with fee tables and payments there.
+
+### From M5, Slice 5c (budgets; 2026-12-29)
+
+- **The matters list doesn't show budgets.** A column with how much is used, and a filter for matters near or over, would find them without opening each one.
+- **One amount for the whole matter.** Corporate clients often budget by phase or by year, and some cap expenses too.
+- **Bill clients doesn't mention a budget.** Each draft it makes does.
+- **Once told, a lead isn't told again** if an invoice is voided and the work later passes the same mark, until the budget changes.
+
+### From M5, Slice 5a (billing runs; 2026-12-28)
+
+- Each invoice in a run is finalized and emailed from the open page, one after another. Leaving the page stops after the one in hand; the rest stay as they were, to tick again.
+- A run bills one invoice per matter. A client who wants all their matters on one bill gets one each.
+- A run's invoices go out without a note. A note to one client is sent from that invoice's own page.
+- A matter's rates aren't checked before a run: time recorded with no rate goes on the draft at $0.00.
+
+### From M5, Slice 4d (disputes; 2026-12-28)
+
+- Disputes are simulated. With a real processor, `submitEvidence` and `closeDispute` call Stripe's dispute update and close, the files go to Stripe's file upload first, and the bank's decision comes by webhook weeks later.
+- A dispute on a payment into trust takes the money back from trust in Spector's records, and only its fee is from operating. With a real processor the firm has to cover it from operating, or other clients' money pays for it. Slice 5's exports should show such a payment.
+- Nobody is told a second time as the last day to answer comes near. The first notice, the Payments tab and the invoice say the day.
+- An invoice reads *Viewed* when anyone with the link opens its page, someone at the firm included. The drafted answer to a bank leaves it out for that reason.
+- Files can be up to 4 MB in all, because the host may refuse a bigger request. A longer record has to be cut down before it is sent.
+- With a real processor: `charge.dispute.created` on a payment already fully refunded is ignored and leaves no dispute, so its later updated and closed events are refused each time and the processor keeps retrying them. Record it, or accept and drop them. (Found by the merge review.)
+- The Payments tab lists the newest 500 payments, and its month figures are added up from those. An older one shows only while a bank is deciding on it.
+
+### From M5, Slice 4c (a client's credit; 2026-12-28)
+
+- Credit from a matter with limited access is used on that matter only, and new matters start that way. A firm that wants credit to move between a client's matters opens the first matter to the firm, or refunds it.
+- Credit is applied whenever there is some. There is no way to leave it unused on one invoice, or to use part of it.
+- Credit only comes from a credit note on a paid invoice. A firm can't record an overpayment, or give goodwill credit nobody paid for.
+- A credit kept while its matter was open to the firm stays usable on other matters only while it is. If the matter's access is limited later, so is the credit.
+- Some states' rules put unearned money in trust. The sheet reminds the person issuing the credit note; Spector doesn't decide it.
+- Nobody is told that a client has credit left. The Payments tab lists it, and closing its matter asks about it.
+- The Payments tab lists the first 200 pieces of credit, by client. Its total counts all of them.
+- The client's page and the invoice's PDF show the credit that was used, not where it came from.
+
+### From M5, Slice 4b (refunds; 2026-12-28)
+
+- Refunds are simulated, as payments are. With a real processor, `refund` calls `stripe.refunds.create` with Spector's refund id as the idempotency key, and the processor's own id has to be kept beside it.
+- A refund out of trust is recorded, not checked against what the client has in trust: Spector keeps no trust balance (the plan leaves that ledger out).
+- A refund can't be cancelled once made, even while a bank transfer is on its way.
+- A failed refund shows on the invoice and the Payments tab. Nobody gets a notification of it.
+- Nothing calls `/api/cron/billing` on a schedule yet (Slice 3b), so on the hosted site a bank refund wouldn't settle. The hosted site takes no online payments, so today it only records refunds the firm sends itself.
+- The credit note's PDF says what was credited, not what was refunded. The refund email names the credit note.
 
 ### From M5, Slice 3a (getting paid; 2026-12-23)
 
@@ -963,7 +1116,7 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - A card payment left unfinished is ended in Spector when the next one starts. With a real processor the intent must also be cancelled there.
 - The Payments tab sums its month figures from the newest 500 payments. Past that the figures are short; sum them in SQL.
 - **For the owner:** an attorney who can read a matter can record a payment on its invoices, into trust included. Say if that should be owners, admins and billing staff only.
-- Refunds and chargebacks are not modelled. A wrong payment is corrected by the firm outside Spector for now.
+- ~~Refunds are not modelled.~~ Added in Slice 4b. Chargebacks (disputes) are Slice 4d.
 
 ### From Docs templates (M4 Slice 6a, 2026-12-22)
 
@@ -974,6 +1127,75 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - A pending template's name blocks the same name for others, who can't see it ("The firm already has a template with that name").
 - Spector's starters use three Terms fields of their own (`Terms.Amount`, `Terms.Days`, `Terms.Term`), named from their keys ("Amount", "Days", "Term"), not from Agreements' list.
 - Remove's second click is a 4-second inline "Remove for good?". A dialog may suit it better once the gallery has more actions.
+
+### From the clause library in Docs (M4 Slice 6b, 2026-12-25)
+
+- Nobody approves a clause before others use it, in Docs or in Agreements. The blueprint calls them approved: that comes with Phase 4's versions and approval ([phase-4-templates.md](phases/phase-4-templates.md), Slice 2).
+- A clause saved from a document can't be changed as a document. Put it in one, change it, save it as a new clause and delete the old one. Editing its text on Agreements' Clauses page works, and takes away its numbering, tables and colors (the dialog says so).
+- Clauses go in the page's text only, not in a header, a footer or a footnote.
+- A clause holds no images, as templates don't.
+- A clause's own styles aren't kept: Heading 2 looks as the document it goes into draws Heading 2.
+- Chat's clause list (in an agreement) reads every clause as agreement text, those saved from a document too.
+- With the caret in a list, a clause that isn't a list of the same kind goes after the whole list, as the dialog says. In a contract that is one long numbered list, that's its end. Google Docs would put it after the item and carry the list on below it. That means splitting the list, its numbers kept, and while suggesting too.
+- A numbered clause put in between two parts of a list that goes on (Continue numbering) is counted by the second part, as any list put there is. The list below then starts later than it did.
+- A client's name is found as one run of text: with half of it bold, it stays as typed. What's saved is shown before it's kept.
+- The preview in Insert > Clause counts from 1, also where the clause will number on from a numbered heading (1.1).
+
+### From Docs acceptance: the side-by-side with Google Docs (M4 Slice 9, 2026-12-25)
+
+What Google Docs has and Docs leaves out, and why. None of it is on the blueprint's Small list.
+
+- Move a paragraph up or down (⌃⇧↑ and ⌃⇧↓): moving takes the text out and puts it back, which would drop the comments on it. Comments would have to follow a move first.
+- Headings 4 to 6, small caps, columns, borders and shading of a paragraph, space before and after a paragraph set apart, bookmarks, equations, drawings, charts, and voice typing.
+- Repeat the last action (⌘Y with nothing to redo), compact controls (⌃⇧F), and the zoom keys, which stay the browser's.
+- Keys to go to the next or previous misspelling, comment, suggestion, footnote, header or table; the letters that work on a comment that has the keyboard (R, J, K, E, U); and the keys that resize or turn an image.
+- Capitalization over several stretches makes a suggestion for each. The suggestions library can't share one between blocks safely: accepting it would join the paragraphs.
+- The message "Fill in …" after a document is made from a template can be gone before a slow page has loaded.
+- Loading blocks with an `aria-label` and no role, which axe reports, outside Docs: the client and matter pages' data quality, duplicates, discovery, negotiations and records.
+- Undo after Capitalization: a comment that ends in the middle of a word can lose that word's other letters. Comments on whole words keep them.
+- A comment on words whose capitals were changed in Suggesting loses its words when the suggestion is accepted, as with any suggested replacement: the comment is on the struck text. The comments panel still shows it.
+- Rejecting a change of capitals over text a colleague had suggested takes their suggestion out with it: the suggestions library really replaces suggested text, so there's nothing of theirs left to go back to. Undo brings it back.
+
+### From Docs, the small issues of Slice 3 (M4, 2026-12-25)
+
+- Justified text loses its justification on the line before a page's end, when the page ends inside a paragraph.
+- The space after a Title, a Subtitle, a rule or a heading can differ by a few pixels when a page ends there.
+- Zoom lays out the whole document again and can shift the view.
+- An edit's own pages can wait for the half-second pause when an older layout is still on its way, and typing in a block that a page starts inside measures once more a key.
+- Lists pasted from Word: "Article I", "1.01" and a list that starts at "(a)" stay as typed text, and "1)" becomes "1.". Nobody has pasted from a real Word yet.
+- A list dragged in from Word and dropped in the middle of a line can lose its first number: the caret is looked at, not the place it's dropped.
+- Two people's suggested deletions that meet over a paragraph's end: Accept all leaves the paragraphs apart. One person's join them.
+- A table column dragged very narrow, after the page was made wider, can jump wider when it's let go.
+
+### From Docs AI, handing work on (2026-12-29)
+
+- A card for an event has no guests, place, reminder or repeat, and one for time has no task code and is billable: they're set where it's made. A task can't be given to a client.
+- A message goes in the matter's channel, or the client's when the document is on no matter. It can't go to one colleague. A matter whose channel is archived has none.
+- What's brought in with @ isn't read for a card, which says so. The link and the document's name go in a task's or an event's notes, and the card doesn't show them before Confirm.
+- When the last card is dismissed, the keyboard is left on the page and not back in the question box. It's so in the live chat too.
+- A request that turns out to be a question is asked again as one, which uses two of the day's questions.
+- The next question in the panel isn't told what was put on cards, so "make it Tuesday" is read as being about the document. The card itself can be changed.
+- A day the document counts from something else ("within ten days after the payment") is left open, even where the document gives the day it counts from.
+- Home's chat doesn't offer these cards yet: it changes what's there, and drafts messages. The cards and what confirms them are shared, so it needs only its own prompt to.
+
+### From Docs AI, beside Gemini in Google Docs (2026-12-29)
+
+Gemini has these and Docs doesn't. Most useful to a lawyer first:
+
+- Write in the style of another document ("like our last demand letter"). Draft with AI takes the firm's template and clauses, and @ brings in a document's words, not its manner.
+- A selection made into a list or a table, two paragraphs made one, or a paragraph split, on request. A change keeps the paragraphs it was given.
+- Prompts a person or the firm saves and picks again.
+- A thumbs up or down on an answer. Without it nobody hears of a bad one.
+- Reading aloud, and dictation. The computer's own both work in the page.
+- Questions about Docs itself ("how do I add a header?"). Search the menus finds the command.
+- Pictures and diagrams.
+
+Comments:
+
+- Spector doesn't write comments of its own ("read this and comment on what's unusual"). What it finds is in the panel, with Proofread and the check against the records.
+- A reply rests on the thread's own document. Someone who wants the firm's records asks in the panel.
+- Make this change isn't on a phone, like every other change by Spector.
+- None of it has been run on the real model.
 
 ### From S, Slice 18 (legal templates; 2026-12-23)
 
@@ -1007,11 +1229,7 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 
 ### From S, Slice 20 (Meetings and Messages pages; 2026-12-23)
 
-**Check before M3 merges. The Messages page describes M3's plan ([m3-messages.md](phases/m3-messages.md)), and none of it is on `main` yet:**
-
-- **Who can read a matter's channel.** The page says only people who can open the matter, and that a colleague walled off from it can't tell there's a channel. M3's plan lets every member read those channels until the walls from Phase 1 are wired in. If they aren't by then, change the hero's lines (`wires.ts`), its subtitle and the second question.
-- **Slice 1 of M3:** a channel for every client and matter, renamed with it, read-only while it's closed; #firm-general with every member; earlier versions and deletions kept for good.
-- **Slices 3 and 5 of M3:** the questions also promise messages to one person or a group of up to nine, and search that leaves out what you can't open.
+**Messages:** what its page promises is on `main`, checked in M3's Slice 7. A change to who reads a channel, what a closed matter does to it, or how long messages are kept has to change the page too.
 
 **Meetings:** `main` has no recording, transcripts or AI notes. The first question and the line under the consent panel both say so. Change them when that ships.
 
@@ -1051,7 +1269,7 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 
 - Online payment (Stripe's keys): `law-firm-credit-card-processing`, `engagement-letter-automation`, and the first question on `/product/invoices`.
 - Email (`SPECTOR_SMTP_URL`): the same question on `/product/invoices`, the lines that say to send the PDF yourself (`law-firm-billing-guidelines`, `ledes-billing`, `retainer-invoice`), and the lines that say the firm sends the signing link itself (`docusign-for-lawyers`, `legal-client-onboarding`, `offer-letter`, `independent-contractor-agreement`).
-- Trust accounting or LEDES files: `best-legal-ai`, `law-firm-billing-software`, `ledes-billing`, `law-firm-billing-guidelines`, `iolta-accounting`, `trust-account-reconciliation`, `evergreen-retainer`, `attorney-retainer-fee`, `virtual-law-firm`, `retainer-invoice`.
+- Trust accounting: `best-legal-ai`, `law-firm-billing-software`, `law-practice-management-software`, `clio-alternatives`, `mycase-alternatives`, `iolta-accounting`, `trust-account-reconciliation`, `evergreen-retainer`, `attorney-retainer-fee`, `virtual-law-firm`, `retainer-invoice`.
 - Client sign-in: `client-portal-for-law-firms`. Live calendar sync: `google-workspace-for-lawyers`, `microsoft-365-vs-google-workspace-for-lawyers`.
 - AI drafting or AI edits in Docs: `/features/ai-contract-drafting`, `spellbook-ai-pricing`. Chat that reads the calendar or invoices: `/features/ai-legal-assistant`.
 - Single sign-on, SOC 2, retention rules: `/ai-for-law-firms`, and "Not yet" in `components/site/ai/shell.tsx`.
@@ -1106,7 +1324,8 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 
 - **Retake the pictures when the chat box, an answer or a sample document changes its look:** `node scripts/build-library-shots.mjs <site> [name…]` in `apps/web` takes the article library's five and Pricing's two (`try-ask`, `try-ask-m`). Their captions say what the screen shows, so read those too.
 - **Recorded answers go stale by themselves.** When the real chat learns to read something more (the calendar, invoices), or its writing changes, the sample's 51 answers don't. `data/answers.ts` and `data/texts.ts` are read again then.
-- **A button on the workspace's own pages, pressed before the page works, still does nothing.** Only Send in the chat box and the sample firm's first page keep it. `KeepsPress` (`components/try/early.tsx`) can go around another page the server draws whole.
+- **A button on the workspace's own pages, pressed before the page works, still does nothing.** Only Send in the chat box keeps it. The public pages, sign-in, onboarding, `/try` and a firm's intake, signing and payment pages have `KeepsEarly` (S28, `components/shell/keeps-early.tsx`), and it can go around a workspace page too, inside the `<Suspense>` that holds it.
+- **The client portal's pages don't have it.** Their forms are sent without the page's scripts, words and all, so nothing typed is lost. Only Show password and the switch between signing in and joining do nothing when pressed early.
 
 ### From S, Slice 7 (advertising rules; 2026-12-24)
 
@@ -1130,26 +1349,21 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 
 - **Files haven't been tried on hosted storage.** The migration makes the private `message-files` bucket, and the server uses the `SUPABASE_SECRET_KEY` it already has. The tests use Supabase's own client with made-up answers. Attach, open and delete a file on production once.
 - **A message with files can't be scheduled.** The composer says so.
-- **There is no record picker in the composer.** A record's card comes from pasting its link.
-- **There is no Link button or ⌘⇧U.** A pasted address is a link; words can't be linked.
-- **⌘Z doesn't undo a toolbar mark, a completion or a picked emoji.**
 - **PDFs open in a new tab**, not in the preview panel the plan asks for.
 - **A file's link works for 5 minutes after its message is deleted**, for someone who had just opened it.
-- **Editing a message that mentions two people by one name** points both mentions at the last of them.
 
 ### From M3, Slice 3 (Messages: threads, direct messages and Activity; 2026-12-25)
 
 - **A reminder, or a message, needs a page of Spector open to notify you.** Otherwise it waits in Activity, Later and the badges. The dialog says so. Email and phone notifications come with hosting (the plan's own call).
 - **Activity shows the latest 50 of each kind, and Later the latest 100 in each tab.** Neither has a "show more". Threads and conversations do.
 - **A task can't be unlinked from a message.** Deleting the task takes its card away.
-- **Shift+Tab from the composer goes through its eight formatting buttons** before it reaches the messages. Slice 7: make the toolbar one Tab stop, as the message list is.
 - **⌘N and ⌘⇧T are Chrome's in an ordinary tab.** They reach Spector only where the browser lets them (installed as an app, or in some other browsers).
 
 ### From M3, Slice 5 (Messages: search, history and holds; 2026-12-25)
 
-- **Closing a matter doesn't ask about a legal hold.** A matter on hold can be closed, and its messages stay: a hold blocks deleting, not closing. O5's closing review (W18) should show an active hold as something to settle first, and nothing that deletes a matter's papers later should pass over it.
+- **Whatever deletes a matter's papers later has to keep those of a matter on legal hold.** Closing a matter asks about its hold (O, Slice 5), and deletes nothing.
 - **A hold covers the matter's channel only.** Direct messages, documents and email aren't in it, and the dialog says so. A firm that has to keep those needs holds in Docs and in Email too.
-- **A limit covers messages only.** `/ai-for-law-firms` still says a firm can't write its own retention rules, twice (`components/site/ai/law-firms.tsx` and `components/site/ai/shell.tsx`). Once this is live, say that it can for messages, and not yet for anything else.
+- **A limit covers messages only.** A firm can't write rules for its documents, email, chats or checks, and the site says so (`components/site/ai/law-firms.tsx`, `components/site/ai/shell.tsx` and `components/site/product/security.tsx`).
 - **An export holds up to 4 GB of files and has five minutes to finish** (`export.ts`, and `maxDuration` on its route). A bigger channel is refused with the reason. If a firm reaches that, make the ZIP in the background and send a link to it.
 - **`from:` doesn't know people who have left the firm.** Their messages are found by their words, not by their name.
 - **Search's Channels and People show the first 50 that match,** without a "Show more". Messages and Files have one.
@@ -1157,7 +1371,6 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - **On a phone, one Back can do nothing.** That's after a reload with a thread open, or after following a link in a thread to the same conversation: the step the thread took is still in the browser's history.
 - **An open page shows messages that a limit has deleted since,** until it's reloaded. Nothing can be done with them, and they're gone from the database.
 - **After a reload, a message that wasn't sent can show beside its own draft.** The draft goes once the message is stored.
-- **Search asks which conversations are open to you up to three times** (`private.can_read_channel`, for each conversation in the firm): 0.4 seconds for a thousand of them on a laptop. Slice 7 looks at this together with `composerData`, which does the same each time a conversation opens.
 
 ### From M3, Slice 4 (Messages: channels and the sidebar; 2026-12-25)
 
@@ -1172,6 +1385,19 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - **Outside Messages, a connection that goes while a page is on its way still takes the page away.** Next then loads the address in the browser, which shows its own error page. Messages holds such a request until there's a connection (`holdPages` in `components/messages/connection.tsx`). It could move to the shell, for every page of Spector.
 - **In other modules' lists, a search typed before the page is ready is ignored.** The field shows it and the list doesn't answer until another key is pressed. Messages' lists read the field once they're ready (`useLeftWords` in `components/messages/left.ts`).
 
+### From M3, Slice 7 (Messages: acceptance; 2026-12-25)
+
+- **A search for "matter", "client", "document" or "event" also finds messages that name one with @,** whoever looks: a chip's kind is part of the message's stored words.
+- **In a firm with thousands of conversations, the names for search, # and @ take 0.7 seconds,** beside the page. Until they're there, `in:` and # offer nothing. Search in every conversation for a word that's in most messages takes 2 seconds.
+- **A record's name isn't in the search until its chip is.** Messages from before this slice have links, and a link is found by its address only.
+- **There's no Jump to date,** and nothing that says how far up you've scrolled but the date at the top. A message that comes while you're up there shows in the sidebar's Unreads, and not over the conversation itself.
+- **A channel's name, completed with #, is sent as plain words.** Everyone in the conversation reads it, also when it's a walled matter's channel, whose name is the matter's. It has been so since Slice 1. Recommended: a reference like the chips for records, which only names a channel to those who may open it.
+- **A mark you set on your own message is lost** when a message you scheduled goes out in that conversation, or when its client is merged into another. A mark on a colleague's message stays. `private.deliver_scheduled` and `private.merge_client_channels` would have to count `channel_prefs.unread_from`.
+- **There's no time entry from a message.** The blueprint has it "with billing", and time entries are here now. The Time page would take a new entry's matter, day and words from its address, as the calendar's page does for Create event (with M5).
+- **The help center has nothing on Messages.**
+- **The sample firm at `/try/messages` draws a Messages of its own** (`components/try/messages.tsx`), simpler than the app's, and the picture on Pricing is of that one.
+- **@Spector, Catch me up, summaries and search answers** wait for a live key (Slice 6).
+
 ### From the chat walkthrough as a lawyer (2026-12-24)
 
 Fixed in the same change: a "case: point" list is checked point by point; a Research answer that runs out of room is written again with less thinking, and a question with no reply after 270 seconds gets one saying so; the chat's first message stays in view past six turns; an answer no longer repeats its label; event titles drop "for 30 minutes".
@@ -1184,8 +1410,7 @@ Fixed in the same change: a "case: point" list is checked point by point; a Rese
 
 ### From M1, Slice 4 (shares and access requests; 2026-12-24)
 
-- **No view-only share.** The only level is member, which reads and works on a matter as its team does. A Viewer level needs write rules on every module's tables (Slice 4b).
-- **Nobody is told about a request.** It waits in Settings → Access for the matter's lead, and the person who asked sees the answer there. A notification comes with Slice 4b.
+- **A request can outlive its reason.** When whoever asked gets in another way (they're added to the team, or the matter opens to the firm), or the matter is deleted, the request stays waiting until somebody answers it.
 
 ### From M6, Slice 27 (after an engagement is signed; 2026-12-25)
 
@@ -1214,6 +1439,15 @@ Fixed in the same change: a "case: point" list is checked point by point; a Rese
 - **An update marked sent through Portal before this slice shows once a client has a sign-in.** It was marked as sent there, though nothing showed it then.
 - **A client's record names a client as the firm does,** marks and all ("Marla Quince (web inquiry)"), and the portal shows that name. Rename the client before giving them a sign-in.
 
+### From Meetings, R4 (the client portal; 2026-12-25)
+
+- **Sharing a meeting without a recap doesn't count as something to see** when a client's record warns that someone would find nothing in their portal. It counts updates and agreements.
+- **Times in the portal are on the firm's clock,** with the zone named. Nothing says where a client is.
+- **Nothing tells a client a meeting was shared, moved or called off** until they look. It waits for the email integration, as the rest of the portal does.
+- **A recap held for an attorney can't be thrown away,** only sent or left.
+- **At the firm, a meeting's own page keeps its old time when its event moves,** until the meeting is opened from Calendar. The panel says so when a client is shown another time.
+- **"Add to my calendar" is a copy.** If the meeting moves, the portal has the new time and their calendar doesn't, until they add it again.
+
 ### From Phase 3, Slice 4 (one missing item; 2026-12-25)
 
 - **A file put in and never sent stays in storage** when the request ends first. The firm can't see it and nothing lists it; nothing deletes it either.
@@ -1236,8 +1470,6 @@ Fixed in the same change: a "case: point" list is checked point by point; a Rese
 
 - **There's no undoing a merge.** Restoring the merged record brings it back with its own values and without what moved, as before.
 - **The sheet counts what the person merging can see.** Someone who can't see billing isn't told that invoices or rates move, though they do.
-- **The inquiries list says a consultation isn't booked** to everyone but the attorney who takes it, when that attorney can't open the client the inquiry was merged into: the event is private to them (`server/intake.ts` reads it as the person looking). It could say one is booked, without the time.
-- **The conflict search doesn't read other names.** Only a matter's conflicts recheck does. A merged client is found by its old name while it's in Recently deleted, and by a recheck after that. The search should read `name_aliases` too, and say which name matched.
 - **Something saved on a matter at the very moment its client is merged can land under the merged client.** The save waits for the merge, then keeps the client it read before it. A trigger that reads the matter's client again after the wait would close it (`portal_invite` does this).
 
 ### From chat reads the firm's records, slice 1 (2026-12-27)
@@ -1252,7 +1484,7 @@ Fixed in the same change: a "case: point" list is checked point by point; a Rese
 
 ### From chat changes with a confirm card, slice 2: moving an event (2026-12-28)
 
-- **Never tested live.** The call that picks the event and the new time (`propose_changes`) has no recorded reply and no eval cases, so local runs propose nothing. It needs cases (the right event, "Friday" from today, no guess when two events fit) and a live run.
+- **Never tested live.** The call that picks the event and the new time (`propose_changes`) has no recorded reply, so local runs propose nothing. Its eval cases and live run are below.
 - **The answer's own words don't know about the card.** A general answer may say Spector can't change the calendar while the card sits under it. Telling the answer is a prompt change, so it waits for that eval run.
 - **Only a timed, one-off event that isn't a deadline is proposed.** A repeating event, an all-day one and a deadline are left to the calendar.
 - **The card is gone after a reload**, as fact proposals are. A confirmed move stays; its Undo doesn't.
@@ -1260,7 +1492,13 @@ Fixed in the same change: a "case: point" list is checked point by point; a Rese
 - **The card's times are on the reader's own clock**, named with its zone; the calendar draws on the member's chosen zone.
 - **Document and agreement cards (2026-12-28)**: built on the same card. A document edit is saved as a tracked suggestion (one run of text, found exactly once; no Undo on the card, it is rejected in the document). An agreement change is a rename, a variable or an added passage on a draft; it has no Undo and can't replace or delete existing agreement text. Not yet done: an edit across two paragraphs or across formatting, more than three candidate texts per question, and any live-model test of either proposer (no eval cases, no recorded replies). The trigger words are broad ("set", "make", "add" with "draft" or "notice"), so some questions pay for a model call that proposes nothing.
 - **Slice 3, client and matter fields (2026-12-28)**: built on the same card, with Undo. Chat can change a client's email, phone, address, website, industry and status, and a matter's jurisdiction and fee terms; the record's own save runs on Confirm and refuses when the field changed since it was read. Not built: names, the responsible lawyer and other people fields (they need a member picked, not typed), a matter's stage or status (they go through `moveMatter`), people records, and the firm's custom properties. Never run against the live model.
-- **Slice 3, invoices and messages: not built, and the plan needs the owner's call (2026-12-28)**. Two things found while mapping them. (1) The composer already answers "Bill Bellhaven" by opening a new invoice with the matter filled in, before the question reaches chat, so an invoice card would rarely be seen; the same shortcut swallowed "Reschedule ..." until it was sent to chat. (2) Messages in Spector are internal only (firm channels, a channel per client and matter): nothing sends to a client, so "a message draft" can only be an unsent draft in a firm channel, and saving one replaces any draft already there.
+- **Slice 3, messages (2026-12-28; owner: build it, leave invoices to the composer)**: chat writes a message for the firm's own channel of a client or matter and offers it on the card. Confirm saves it as the member's unsent draft there (never posted; a draft they already have is never replaced); Undo removes it while it is unedited. Messages in Spector are internal only, so a request to message the client proposes nothing. Not built: a named channel, a direct message, a thread, mentions, and any message to someone outside the firm. Never run against the live model.
+- **Slice 3, invoices: left to the composer (owner, 2026-12-28)**. "Bill Bellhaven" already opens a new invoice with the matter filled in, before the question reaches chat.
+- **Live retests on production, done (2026-12-28, SpectorTest firm)**: all five cards worked end to end: a move (Confirm and Undo, on the member's own time zone), a document edit (tracked suggestion), an agreement variable, a client field (Confirm and Undo), and a message draft (saved, listed under Drafts, Undo removed it; refused where the member already had a draft). The test events were deleted and the test suggestion rejected. Left changed: the draft "Engagement letter · Aiden Rigali" now has its contact name filled in. The one "Spector hit a problem generating this answer" did not recur and left no error-level log.
+- **Fixed after those retests (2026-12-28)**: when a card offers the change, a question back from the router ("Which document?") is replaced by a line pointing to the card, and the answer is told nothing has been changed, saved or drafted yet. Both wait for a check on production.
+- **Eval cases for the five proposers (2026-12-28)**: 31 constructed cases in `packages/evals/datasets/changes.seed.jsonl` (the right proposal, or none), run live only, with `pnpm --filter @spector/evals evals:changes` (needs the owner's yes and a spend cap). They are built and confirmed by construction in `build-datasets.ts` (`-- --changes`, 2026-12-28); no gate is set on them, and there are no recorded replies, so `pnpm evals` does not replay them. Live run 2026-12-28: 31 of 31 pass ($0.0033; `packages/evals/reports/changes/latest.md`).
+- **A reopened chat says where a card was (2026-12-28)**: cards are never stored, so the reply a card was shown under is marked (`changeOffered`) and a reopened chat shows one line in the card's place: if it was not confirmed, ask again. The line can't tell a confirmed card from an unconfirmed one.
+- **The answer is told whether a card was found (2026-12-28)**: the answer waits up to 6 seconds for the card search, then is told a card is there, or that nothing was found, in place of "a card should appear if the record was found". Past 6 seconds it keeps the careful wording. A change request's answer therefore starts a little later. The wording goes in the `named` block and has no eval cases.
 - **Found by live testing on production (2026-12-28)**: the document-edit card works end to end. The composer opened a new event for "Reschedule my call ..." (now sent to chat); an empty agreement variable could not be filled (fixed); the answer said Spector can't edit above the card (the answer is now told a card offers the change). The move and agreement cards still need a retest on production after those fixes deploy.
 
 ### From the case index (CourtListener's bulk data in our database; 2026-12-27)
@@ -1294,3 +1532,247 @@ Built: `case_index_*` tables, the loader (`pnpm --filter @spector/db case-index`
 - **The quote check still reads opinion text from the live API** when the Caselaw Access Project does not hold the case. The store's text is converted from the same markup by our own code, so a quote could match one and not the other; switch it only with an eval run.
 - **Counts only grow on a reload of the citation map**: a case the new map no longer shows as cited keeps its old count. Reload the text first, as the runbook says, and the counts start from zero.
 
+### From O, Slice 5 (closing a matter; 2026-12-25)
+
+- **Money held for the client is a question, not a reading,** until Invoicing keeps trust balances. Then it belongs in `private.closing_items`, and the question goes.
+- **Suggested tasks nobody has accepted or skipped aren't on the list.** They're offers, not promises, so a matter closes with them (`workflow_proposals`).
+- **Nobody can open a walled matter once everyone on its team has left the firm,** or put someone on its team. A task or a promise about its client's contact, on another matter, can't be finished or deleted then either. It doesn't hold up that matter's closing: a lawyer can leave it open, under a label that says nobody can open it.
+
+### From Firm setup, Slice 5 (documents and search; 2026-12-25)
+
+- **Words that stand partly on a page and partly in what the file holds beside it aren't found together** ("rent deposit", when only a deleted clause says "deposit"). Each of them finds the page by itself.
+- **A word inside a Chinese or Japanese sentence isn't found,** since nothing stands between the words there. Every character could be kept as a word of its own.
+- **A quote with "the" or "of" in it reads the text of long pages,** those that say the word over 255 times (about 15,000 characters, the most a page of a Word file holds). A hundred of them take about a second, so a matter with some 500 reaches the five-second limit. Keeping such a page's words in parts would settle them by the index.
+- **A page of over about 100,000 characters can be too much for the index** when nearly every word on it is different and long, as in a page of Chinese or Japanese lines that each end in a number. Postgres refuses to keep it, and the record fails.
+- **An iPhone's HEIC photo is refused,** with how to save it as a JPEG. The file chooser asks for JPEGs, so an iPhone should make them by itself; nobody has tried it on one. `pi-heif` in `services/verify` would read HEIC.
+- **Several photos of one document are several records.** Nothing joins them into one.
+- **A very wide picture is shrunk to 2,576 dots across,** the most the page reader takes as it is, so the small print of a wide spreadsheet's picture may be lost. A long one is cut into pages instead; a wide one isn't.
+- **A scan that shows fewer than 20 letters counts as a page nobody could read** (`MIN_OCR_CHARS` in `packages/brain/src/evidence/ingest.ts`): a photo of an exhibit sticker, a sheet with only a stamped number. Its page is flagged, and a search counts it among the pages it couldn't look at, until somebody types in what it says.
+- **The Word reader was checked against the file format's rules, not against Word.** Numbers of lists, page breaks and which page has which header haven't been compared with Word's own printout. A number only Word can work out is marked "[Number]" and flags its page.
+- **A shape drawn over words doesn't take them out of a Word page's text.** Where a shape lies isn't worked out, so the words under a black box are read, with "[Drawing]" next to them. Words in the color of their highlight, their shading or the paper are told beside the page. White words stay in the text when something wide and colored is drawn behind their page, since they may stand on it.
+- **A Word page has no picture beside its text.** Whoever has to see the layout opens the original.
+- **Chat doesn't read a Word page's deletions and comments,** so it can't answer "what did they take out of the lease?". They're shown beside the page and found by the search.
+- **Words in a photo or a scan are found only when a model has transcribed them.** Until then its page says it couldn't be read, and every search counts it.
+- **Old Word files (.doc), .rtf, spreadsheets and emails can't be records.** They have to be saved as PDFs first.
+- **Search knows English endings only** ("sprained" finds "sprain"). In another language a word is found as it's written, or by its start.
+
+### From M1, other names in conflict searches (2026-12-25)
+
+- **A new name for someone on a cleared matter doesn't ask the conflicts reviewer.** The matter stays Cleared and says to search again. Only a new party puts it on hold.
+- **A matter's last search lists all of a hit's other names,** not only the one that matched. What's kept of a search is ids, so nothing leaks past a wall.
+- **A client who's a person has two records,** the client and the contact. A name added to the contact isn't asked about in that client's matters. One added to the client is.
+- **A record that was merged into another is still listed beside it** where a name is searched before there's a matter (a new client, an inquiry), marked as deleted. A matter's own search leaves it out when it went into the matter's client or a party.
+- **Each other name of a client or party is one more search** when a matter is searched.
+- **Two people who add a party to the same matter in the same instant can deadlock,** and one of them has to add it again. `private.reopen_conflicts` takes the matter `for update` when both hold it `for key share` already; `for no key update` wouldn't wait there.
+
+### From the Docs assistant (M4 Slice 8, 2026-12-28)
+
+- **On for the live site since 2026-12-29, without a live eval (owner).** `docs-read`, `docs-rewrite`, `docs-write` and `docs-draft` have only run on recorded replies. If an answer turns out poor there, `pnpm --filter @spector/evals evals:features <name>` measures that feature (44, 29, 18 and 22 cases), with the owner's yes. To turn one off, take its name out of `SPECTOR_AI_FEATURES` in Vercel and deploy again.
+- A client or matter is found by its name only when it's written with capitals ("What does Ridgeway owe?"). In small letters it isn't, and the answer is about the document's own client. Choosing one with @ settles it.
+- The records are up to 28,000 characters: the latest of each kind, and the parts of long texts that bear on the question. What was left out is said. A search over all of a matter's documents is the chat's.
+- What's read of the calendar runs to about two months ahead.
+- The chat has its own reader (`server/chat/firm-context.ts`): it gives a repeating event by its first date and says so, where `server/ai/records.ts` gives the next ones. Moving the chat onto the shared reader is a slice of its own.
+- Headers and footers aren't read, so "The document doesn't say" can miss a term that's only there. Read them, or say they weren't.
+- A small count in words ("three ways to end it") isn't checked against the text unless a unit follows it ("three days"): it's as often the answer's own count.
+- An answer arrives whole, not word by word: its points are checked against the text before any is shown.
+- A question counts toward the person's daily limit for the chat. There's one limit for both.
+- The panel's questions are gone once the document is closed.
+- Help me write puts in paragraphs, headings and list items. It doesn't write a table, and what it writes has no bold or italic of its own.
+- A blank Help me write leaves is plain text in the document. Nothing lists the ones still there before a document is shared or sent.
+- On a phone, Help me write and changes asked for in the panel aren't offered: editing there is text only.
+- What's asked for in the panel is read twice: once to see what it is and where it goes, once to write it. That's about a cent each time.
+- A change to more than 20 paragraphs ("give notice in writing, throughout") is refused with the most it takes. It could be made in parts.
+- A new list item that's still a suggestion (typed while suggesting, or from Help me write) stands in its list inside an `<ins>`, which axe's list rule reports: a screen reader may not count it as part of the list until it's accepted. It has been so since Slice 7. The mark would have to go inside the item.
+- The menus and the floating buttons can open Help me write over an open rewrite, or the other way round: the two cards then overlap. The panel puts one away for the other.
+- What's asked for in the panel takes the place of a Help me write request that was typed and closed.
+- Words selected and moved since are found again by the server at the nearest paragraph that has them (`selectedRuns`). A single common word can be found in the wrong one.
+- **Open it again** in the panel asks for the text again. It doesn't bring back the draft that was closed.
+- **Draft with AI** keeps what's on its way (the request, the outline, how far it got) in the tab. Closed before it's finished, the document stays with what was written, and the outline is gone.
+- Draft with AI doesn't write tables, bold or italic, as Help me write doesn't. A fee schedule comes as a list.
+- A section is written from the outline and the sections before it, so a later one that changes a defined term doesn't go back and change the earlier ones.
+- One whole paragraph Spector wrote, copied and pasted on an empty line, comes in without its mark, as a line's words do in any paste. Several paragraphs keep theirs.
+- That a draft isn't finished is known in the tab it was started in. Somebody else sees which paragraphs nobody has read, and not that more were to come.
+- Draft with AI chooses from up to 40 clauses and 30 templates, the firm's own first and then by name. A firm that keeps more than that has some it can't choose.
+- The outline shows a clause's title and not its words. They're read in the document, or in Insert > Clause.
+- Proofread doesn't read footnotes, headers and footers, or block quotations. It says so for footnotes and quotations when the document has them.
+- Proofread lists a misspelled word that starts with a capital under "Look at these first", even at the start of a sentence: it may be a name.
+- "too" typed for "two", and "to" for "two", aren't offered: code won't let a fix put a number in.
+- A document proofread again finds the slips that were left as they are. Nothing remembers them, as Ignore does for the spelling check.
+- Proofread's list is this visit's, as the panel's answers are.
+- Findings in a document read its text and footnotes, not headers and footers.
+- A date with no year ("March 3"), or one that has to be worked out ("thirty days after closing"), is listed with no Add to calendar.
+- What changed doesn't check which way a change went: "from $5,000 to $7,500" has both numbers whichever came first. The words before and after are a click away.
+- A defined term is found by the ways contracts usually define one. One defined another way is left out of the list, and counted as left out.
+- "Lease Year" counts as a use of "Lease" where the document defines neither it nor uses it as a term of its own.
+- Add to calendar doesn't know whether the date is on the calendar already. The checks against the records are to say so.
+- Check the records shows what differs and changes nothing. Smart fill puts a record's value in a blank only, not in place of words that are there.
+- Smart fill goes through a document's text. Blanks in footnotes are said to be left, and those in headers and footers aren't looked for.
+- Smart fill takes a value as a record states it. It doesn't work one out: a total of two invoices, or a date thirty days after another.
+- "[Date]" by itself goes to the records, not to today's date: only the text says which day it means. A date merge field is filled with today's date, as in a new document.
+- Smart fill's list is this visit's, as the panel's answers are.
+- Smart fill takes "[Contact name]" under two parties as one blank, since it nearly always means the client's contact. The list shows every place it goes.
+- A line to write on with no words beside it is left as a signer's. A person fills it by hand.
+- Translate document has no language that's read from right to left (Arabic, Hebrew, Persian, Urdu): the editor, the PDF and the Word file lay out from left to right only.
+- A PDF can't show Armenian, Chinese, Hindi, Japanese, Korean, Polish, Russian, Ukrainian or Vietnamese: its fonts don't have the letters. The dialog says to download those as Word. The PDF download itself doesn't say so.
+- In a translated document, what Docs writes itself stays in English: a merge field that isn't filled, a date it puts in, "Page 1 of 3".
+- Docs has no spell check in another language. In a translated document the browser's is off too, and Proofread has every respelled word looked at.
+- Each part of a translation counts as one of the person's questions for the day. A document of 120,000 characters is about 15.
+- A translation isn't kept up with its original: a change there isn't carried over.
+- A translation compares its dates by month and by figure. Two dates in one paragraph that swapped months aren't caught, nor is an amount that swapped places with another.
+- What's still to be checked in a draft isn't carried to its translation. The dialog says to check it first.
+- If the reply is lost as the new document is made, trying again can make a second one. The dialog says to look for it first.
+- The translation cases check terms, figures, tags and what was kept. How well one reads needs somebody who knows the language.
+- Check the records reads a long agreement where it talks of the document's figures, and names it as read in part. It goes by the first 200 different words around them, so a very long document's later figures count for less.
+- Check the records leaves a time with no time zone to the person when the other side names one. The calendar's own times are in the firm's zone, and it doesn't say so to Spector.
+- Check the records doesn't compare an amount with a sum of others, or a date with one that has to be worked out.
+- What changed compares with the last 15 versions and every named one. An older one without a name is in Version history.
+- The word before a document goes out can't hold the browser's own File > Print, and doesn't count a blank in a header or a footer.
+- Ask Spector (⌘J) is in Docs' own list of shortcuts (⌘/), not in the app's (?), which can't tell where a feature is off. Add it there once the switch is on everywhere.
+
+### From M1, whoever something waits on is told (2026-12-25)
+
+- **A task's reminder still tells no one.** It needs a scheduled job.
+
+### From M1, somebody else's access (2026-12-25)
+
+- **What someone was given stays in their name when their cover or share ends:** they're still a guest of the matter's events and meetings, and its discovery items are still theirs, though they can't open any of it. Only tasks go back to whoever had them. It's the same for somebody taken off a matter's team. A copy leaves them out: one date of a repeating event that's changed on its own, and a meeting's follow-up. Saving the event itself with them still on its guest list is refused, by name.
+
+### From M1, names and numbers (2026-12-25)
+
+- **Create matter can still offer a number that's taken by a matter the person can't open.** It goes by the matters they can see, so it hints at nothing behind a wall. The number is refused when they create the matter, as a typed one is.
+- **A number that ends in letters ("2026-0041-JD") is never offered,** and neither is one for a new client in a firm that numbers by client: only a person knows what comes next there. The field stays blank and says so.
+- **Nothing records who added an other name or took one off.** The page's other properties have a history; this needs a trigger on `public.name_aliases` that writes to the audit log.
+- **Removing a stage moves its matters even where the new stage requires something they don't have** (`public.save_pipeline`).
+
+### From M1, whoever leads a matter can open it (2026-12-25)
+
+- **Taking a matter's lead attorney off its team asks nothing.** They stay named as its lead, and the matter's page says they can't open it. The same when a matter is walled and its lead isn't on the team.
+- **A lead who opens the matter through a cover or a share can't once it ends.** The page says so then.
+- **Whoever led before stays on the team as a lead** until someone takes them off.
+- **A client's responsible attorney isn't given anything to open.** One who's on none of the client's matters can't open the client while all of them are kept to their teams.
+
+### From M1, whoever is given a share or a cover is told (2026-12-25)
+
+- **Moving a task to whoever covers waits until a supervisor looks in Settings → Cover.** Nobody is told that a move waits on them, or that a task was flagged when the cover ended.
+- **Nobody hears that a share or a cover has ended.** The notice said until when. One that's ended early says nothing either. A share that has run out keeps its notice, unread, for somebody who can open the matter or client some other way.
+- **After a merge, somebody who hadn't read of a client's share hears of each matter that moved and is kept to its team:** one notice a matter, however many there are.
+- **Shares and covers that stood before tell nobody.**
+
+### From M1, the Viewer level, first part (2026-12-28)
+
+- **A change to many that meets a share narrowed that same moment is refused whole,** with "Couldn't change them. Try again." The next try leaves that record out.
+- **An import that would change a client somebody only views refuses that row** and does the rest, as for any other refused row.
+- **On the matters board a viewer can still pick up a card.** It goes back, and says they can view the matter, not change it.
+
+### From M1, the Viewer level, documents and records (2026-12-28)
+
+- **Make a copy stays in a viewer's menus** (the Docs home's and the editor's File menu). A copy is filed where the document is, so on a matter they only view it's refused, and the notice says why. For a document shared with them as a viewer on a matter they work on, it makes the copy.
+- **Somebody can be offered in a comment's Assign list who can only view the matter.** Choosing them says so and saves nothing.
+
+### From M1, the Viewer level, dates and the case (2026-12-28)
+
+- **The calendar still offers a viewer an event's controls when it's theirs to run** (they organized it, or were made responsible, before their share was narrowed), and an attorney who views a matter is offered Confirm on its deadlines. Pressing one says they can view the matter, and changes nothing.
+- **An event with no meeting page yet has none for a viewer.** Opening it says to ask somebody who works on the matter to open it first.
+
+### From M1, the Viewer level, messages and chat (2026-12-29)
+
+- **Add to matter still lists matters they only view.** A chat nobody else reads goes on one. One they've shared is refused, and says why.
+- **In a chat started on Home, facts are still offered under the first answers** on a matter they only view. Add says they can view the matter, and changes nothing. Opened again, the chat doesn't offer them.
+
+### From M1, the Viewer level, turned on (2026-12-29)
+
+- **Deadlines somebody is responsible for are listed when their share is narrowed, not given on there.** Each opens in the calendar, where somebody else is made responsible for it. Tasks are given on from the list.
+- **All of somebody's open tasks on it go to one person.** To split them, change who has a task on the matter's Overview first.
+- **What's left with somebody is shown where the share is,** on the matter's file and in Settings → Access. Nobody is reminded of it.
+- **A share that runs out lists nothing.** Their open tasks stay theirs, as before there were levels, though they can't open the matter.
+
+### From M1, the Spector brief (2026-12-29)
+
+- An invoice doesn't say when it was paid, nor an agreement when it was opened or declined, so the brief can't tell whether that was before the last contact. It lets such a sentence through, and the record it links to shows the day.
+- A client update or a promise about the whole client, on no matter, has no place on the client's page (Slice 8 left that card for later). The brief links the promise to the waiting list, and the update to the client's page.
+- A brief on a client reads its three latest open matters, as every AI feature does, and says when there are more.
+
+### From M1, Log from notes (2026-12-29)
+
+- Notes are read as they're logged. A call that's on the record already can't be tidied, and neither can a plain note.
+- The notes that aren't showing when the call is logged aren't kept: the record has the tidied ones or the typed ones, not both.
+- A change to one of the firm's own properties whose old value is an archived option shows that option's key, not its name.
+
+### From M1, large imports (2026-12-29)
+
+- An import takes up to 10,000 rows, but about 5,000 new clients is what fits in the database's two minutes, and fewer in a firm with many more than 4,000 names. Past that nothing is saved and the import says to split the file. What's left is spread evenly over comparing the names, checking who may open what matches, reading it and saving the client. An index on parts of names (`pg_trgm`) would take the first of those away.
+- Importing into an empty firm is slower than into one with 4,000 names: 2,000 new clients took 36.5 s against 17.4 s, and 4,000 took 106.1 s against 39.6 s. Not looked into yet. It may be that Postgres keeps plans it chose for an empty table until the import ends.
+
+### From M1, Smart fill (2026-12-29)
+
+- Only text can be pasted. A letterhead that's a picture, a PDF or a Word file can't be read in the form.
+- Import from pasted text brings in 50 clients or people at once, and doesn't put a person at a client. A client's page does.
+- A client who declined AI use is found in a text by name, website or email. A name of one word without its ending ("Northwind" for Northwind LLC) counts only on a line of its own. One mentioned only by a nickname, or by a contact's name alone, isn't found.
+
+### From M1, a follow-up email and the next step (2026-12-29)
+
+- A follow-up is drafted from calls, meetings and notes on the record. Notes kept in Meetings aren't read for one: Meetings has its own recap.
+- There's no Email on a matter's page, so a follow-up starts from the client's or the person's.
+- A call saved on a contact with no client and no matter can be the latest one after they change clients: nothing on the call says which client it was about.
+- The draft goes to the person's own mail app, so the record doesn't show that it was sent. Sending from Spector waits for a mail provider.
+- A message longer than about 1,900 characters is copied, to be pasted, since some mail apps cut a longer link.
+- Whoever asks for a next step sees it, and nobody else does. A task that comes of it shows to whoever can open the matter.
+
+### From M1, Filters in words and Cleanup (2026-12-29)
+
+- Filters in words says what the list shows, not how it's sorted or grouped: "biggest first" is said to be left out.
+- It names up to five parts of a request that it didn't use. A sixth isn't mentioned; "and more" at the end would say so.
+- On a phone the filters it makes are in the row that scrolls sideways, past the first ones. The line under them says what they were made from, and not each filter.
+- Cleanup finds two records by how their names look. A client on file under two unlike names, with nothing else in common, isn't found.
+- Two people of one last name whose first names look nothing alike ("Bob" and "Robert") are read together only at the same client.
+- Cleanup reads the first 5,000 clients and the first 5,000 people by name.
+- What Cleanup found is kept while the page is open, and is gone on a reload. What was accepted or dismissed stays.
+
+### From Case Review, the passage on the page's image (2026-12-29)
+
+- A scan's passage is marked only in its text. Marking it on the image needs a reader that says where each word is, and a measured set of scans to trust it by.
+- Where a page's words stand is read from the original each time a page with its own text is opened, and isn't stored, so it works for records added before this too. The verify service downloads the whole original for it, so on a very large record the marks can come well after the page. It uses the same few places as reading records does; when they're taken, the caption says the passage couldn't be marked.
+- `evidence_spans` still has `image_region`, `printed_page`, `line_from` and `line_to`, and nothing fills them. They'd be needed only to keep a place without its original.
+- The number printed on a page is shown under its image. A copied citation and the Defense Report still give the page's place in the file only.
+- A printed number is given only when it's certain. Roman numerals, a number up the side of a page, and one in a line with other words ("Smith deposition 12") aren't recognized. A production number needs the page before or after to go on counting, so a one-page record's isn't given.
+- A page whose text was corrected has no marks on its image: the places are in the text it had.
+- A mark darkens what's under it, so on white letters in a black box, such as a table's heading, it can't be seen.
+- A word that a line breaks in two keeps a soft hyphen in the page's text, which a screen shows only at a line's end. So a claim number printed "CLM-" and "00123" on two lines reads "CLM00123" in the page's text, and in a quote or a citation taken from it. Beside a digit it was always a printed hyphen and could be shown as one; between two letters nothing says whether the word has a hyphen of its own.
+- A quote without the hyphen isn't found where a line breaks its word after one or two letters, or after a prefix such as "pre" or "under" ("de-" and "fendant" on two lines): the hyphen may be the word's own. Broken after "re", a word isn't found with the hyphen either, since "resigned" isn't "re-signed". The citation is dropped, as before. A list of English words would tell most of them apart.
+
+### From Case Review, what's kept and a second reading (2026-12-29)
+
+- The Records tab's notice says removing a record and closing the matter delete nothing, because that's what the code does. Its wording changes with the slice that deletes a closed matter's records for good (part 3 in cr-case-review.md §3), and has to change in the same PR.
+- Only pages left unread because the client declined AI use are offered a second reading. A page Spector tried and couldn't read can be typed in.
+- Whether a failed record offers "Try again" is decided by its stored reason (`apps/web/src/lib/record-reasons.ts`). A new reason that may pass has to be added to that list, or the button isn't there.
+- A second reading asks before it starts because scanned pages are a paid reading, but it can't say how many a failed record has left: that's only known once the file is opened.
+- While a ready record's unread pages are being read, its status is "processing", so search, chat and the reviews leave the whole record out until it's done. The dialog says so. Keeping its other pages in use meanwhile needs a state of its own.
+- The database tests for two second readings at once run on one connection, so they check the outcome and not the lock.
+
+### From Case Review, typing in a page (2026-12-29)
+
+- A page Spector took for blank can't be typed in, only one it couldn't read. A faint page may have been taken for blank.
+- A page can be typed in once its record is ready. While the record is being read again, the page doesn't offer it.
+- A typed page needs review wherever it's quoted, until somebody compares it with the page's image. The person who typed it can be the one who says it matches.
+- The model is told that a typed page needs review, and not that a person typed it. The mark beside the citation comes from code.
+- A review of the records that had begun before a page was typed in leaves that page out, and then says that the text of a page has changed. "Refresh" reads it.
+- The list of records counts a typed page among its flagged pages, as it did before the page was typed in.
+
+### From M6, Improve it and Fill in the blanks (2026-12-29)
+
+- Improve it takes away a change once what it was copied from has changed. A variable somebody else changes is known here only once the page has refreshed: until then the old value is still offered, for a person to press, and undo takes it back.
+- Fill in the blanks takes the lead lawyer's hourly rate, and leaves a partner's, an associate's and a paralegal's to the records: the firm's rates don't say who is which.
+- A blank typed in the text is undone with the editor's undo, and a variable from its own row.
+
+### From Case Review, record reading and the client's AI choice (2026-12-29)
+
+- The connector doesn't open a matter whose client declined, so its citations can't be checked together with that matter's facts. The citations alone can be, if the text doesn't name the client.
+
+### From Calendar's AI, Create in words (2026-12-29)
+
+- It hasn't been run on the real model. The cases are written (`calendar-create`, 25).
+- A seven without AM or PM is taken as the evening, as everywhere times are typed, and it says so. An eight is the morning, and that isn't said: the preview shows it.
+- "Next week" from a Sunday, and a Sunday "next week", take no day: people count them both ways.
+- "Tonight" and "the evening" begin at four. "Friday evening at 3" has no hour taken from it.
+- An hour the clocks skip in March (2:30 AM on the 14th) is saved as the one after it, without a word.
+- Tasks and time handed on from a document or the chat still read hours the older way (`packages/core/src/docs/hand-on.ts`): "tonight 8:30" is the morning there. They're shown on a card before anything is made. Recommended: move them to `hours-in-words.ts` too.

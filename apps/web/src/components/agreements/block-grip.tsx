@@ -11,10 +11,10 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObje
 import { scrollWithin } from "@/lib/scroll-within";
 import { useShell } from "../shell/shell-context";
 import { Kbd, Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrigger } from "../ui";
-import { SaveClauseDialog, withFreshFieldIds } from "./clause-tools";
+import { SaveClauseDialog } from "./clause-tools";
 import { dragGhost } from "./drag-ghost";
 import { FIELD_DRAG_TYPE } from "./parties";
-import { BLOCK_DRAG_TYPE, caretBlock, CLAUSE_DRAG_TYPE, docOf, moveTo, nameOf, nudge, PLACED, putIn, takeOut, undoTo, type Done, type Placed } from "./rearrange";
+import { BLOCK_DRAG_TYPE, caretBlock, checkText, CLAUSE_DRAG_TYPE, docOf, moveTo, nameOf, nudge, PLACED, putIn, takeOut, undoTo, withFreshFieldIds, type Done, type Placed } from "./rearrange";
 
 /*
  * Rearranging an agreement by hand, as PandaDoc's blocks and Google Docs' section handles: one grip beside the block
@@ -53,20 +53,6 @@ function spotY(blocks: HTMLElement[], spot: number): number {
   const below = blocks[spot]?.getBoundingClientRect();
   if (above && below) return (above.bottom + below.top) / 2;
   return above ? above.bottom + 6 : below ? below.top - 6 : 0;
-}
-
-/** What the text says of a number that changed, for the writer to check: up to three, then how many more. */
-function mentionsText(mentions: string[]): string {
-  const shown = mentions.slice(0, 3).map((m) => `“${m}”`);
-  const more = mentions.length - shown.length;
-  const all = more > 0 ? [...shown, `${more} more`] : shown;
-  return all.length < 2 ? all.join("") : `${all.slice(0, -1).join(", ")} and ${all.at(-1)}`;
-}
-
-/** What to check after a move or a deletion, or null: what points at a number that changed, and numbers left as they were. */
-function checkText({ mentions, uncounted }: Pick<Done, "mentions" | "uncounted">): string | null {
-  if (mentions.length === 0) return uncounted ? "Check the numbers: some couldn't be updated." : null;
-  return `Check ${mentionsText(mentions)} in the text${uncounted ? ", and the numbers: some couldn't be updated." : `: ${mentions.length === 1 ? "it" : "they"} may mean another section now.`}`;
 }
 
 export function BlockGrip({

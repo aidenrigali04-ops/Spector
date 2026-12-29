@@ -12,10 +12,17 @@ const actions = vi.hoisted(() => ({
   moveDocument: vi.fn(),
   removeDocument: vi.fn(),
   restoreDocument: vi.fn(),
+  starDocument: vi.fn(),
 }));
 vi.mock("@/app/(paper)/(app)/docs/actions", () => actions);
-const { copyWithNotice, createWithNotice, moveWithNotice, removeWithNotice, restoreUndo } =
-  await import("./file-calls");
+const {
+  copyWithNotice,
+  createWithNotice,
+  moveWithNotice,
+  removeWithNotice,
+  restoreUndo,
+  starWithNotice,
+} = await import("./file-calls");
 const { unsavedForCopy } = await import("./doc-file-actions");
 
 const ACME = { client: { id: "c1", name: "Acme Corp" }, matter: null };
@@ -28,6 +35,27 @@ let notify: ReturnType<typeof vi.fn<(text: string, options?: object) => void>>;
 beforeEach(() => {
   notify = vi.fn<(text: string, options?: object) => void>();
   for (const fn of Object.values(actions)) fn.mockReset();
+});
+
+describe("Star", () => {
+  it("says nothing when it worked, and what went wrong when it didn't", async () => {
+    actions.starDocument.mockResolvedValue({ ok: true });
+    expect(await starWithNotice("d1", true, notify)).toBe(true);
+    expect(actions.starDocument).toHaveBeenCalledWith("d1", true);
+    expect(notify).not.toHaveBeenCalled();
+    for (const [answer, on, words] of [
+      [{ error: "missing" }, true, "This document isn't there any more."],
+      [{ error: "failed" }, true, "Couldn't star the document. Try again."],
+      [{ error: "failed" }, false, "Couldn't take the star off. Try again."],
+    ] as const) {
+      actions.starDocument.mockResolvedValueOnce(answer);
+      expect(await starWithNotice("d1", on, notify)).toBe(false);
+      expect(notify).toHaveBeenLastCalledWith(words, { tone: "danger" });
+    }
+    actions.starDocument.mockRejectedValueOnce(new Error("offline"));
+    expect(await starWithNotice("d1", true, notify)).toBe(false);
+    expect(notify).toHaveBeenLastCalledWith("Couldn't star the document. Try again.", { tone: "danger" });
+  });
 });
 
 describe("New document", () => {

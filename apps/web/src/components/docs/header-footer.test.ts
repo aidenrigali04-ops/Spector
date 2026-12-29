@@ -23,6 +23,7 @@ import { DocumentAttributes, keepTextOnSettings, setDocAttribute } from "./exten
 import {
   changesOnlyHeaders,
   FROM_DOCUMENT,
+  headerFooterWords,
   headersOf,
   placePageNumbersIn,
   receiveHeaderFooter,
@@ -83,7 +84,7 @@ function openHeader(main: Editor, attr: HeaderFooterAttr = "header", itsUi?: Doc
     onUpdate: ({ editor, transaction }) => {
       if (transaction.getMeta(FROM_DOCUMENT)) return;
       sending = true;
-      sendHeaderFooter(main, editor, attr);
+      sendHeaderFooter(main, editor, attr, transaction.getMeta("composition"));
       sending = false;
     },
   });
@@ -112,6 +113,26 @@ function uiWith(header: () => Editor | null) {
   } as unknown as DocUi &
     Record<"openHeaderFooter" | "leaveNested" | "clipboardRefused", ReturnType<typeof vi.fn>>;
 }
+
+describe("a header's own link and formatting", () => {
+  it("opens the link at the header's caret, not the body's, and doesn't copy the body's formatting", () => {
+    const opened = vi.spyOn(window, "open").mockReturnValue(null);
+    const link = (value: string, href: string) => ({ type: "text", text: value, marks: [{ type: "link", attrs: { href } }] });
+    const main = open(doc(p(link("The rule", "https://court.example/rule"))));
+    main.commands.setTextSelection(3);
+    setDocAttribute(main, "header", doc(p(text("See "), link("the firm", "https://firm.example/"))));
+    const header = openHeader(main);
+    const ui = uiWith(() => header);
+    header.commands.setTextSelection(2);
+    expect(runFromHeaderKeys("open_link", main, ui)).toBe(false);
+    header.commands.setTextSelection(7);
+    expect(runFromHeaderKeys("open_link", main, ui)).toBe(true);
+    expect(opened).toHaveBeenCalledExactlyOnceWith("https://firm.example/", "_blank", "noopener,noreferrer");
+    expect(isEnabled("format.copy", main, ui)).toBe(false);
+    expect(runFromHeaderKeys("format.copy", main, ui)).toBe(false);
+    opened.mockRestore();
+  });
+});
 
 describe("the document's settings", () => {
   it("change without the text being drawn again, and the text still follows its own changes", () => {
@@ -168,6 +189,52 @@ describe("a header's editor", () => {
     expect(main.state.doc.textContent).toBe("Body");
     main.commands.redo();
     expect(header.state.doc.textContent).toBe("Draft");
+  });
+
+  it("undoes an input method's composition in one step, however long it took", () => {
+    vi.useFakeTimers({ now: 1_000_000 });
+    const main = open(doc(p(text("Body"))));
+    const header = openHeader(main);
+    const compose = (value: string, id: number) =>
+      header.view.dispatch(header.state.tr.insertText(value).setMeta("composition", id));
+    for (const value of ["に", "ほ", "ん"]) {
+      compose(value, 1);
+      vi.advanceTimersByTime(2000);
+    }
+    compose("語", 2);
+    main.commands.undo();
+    expect(header.state.doc.textContent).toBe("にほん");
+    main.commands.undo();
+    expect(header.state.doc.textContent).toBe("");
+  });
+
+  it("leaves an address that isn't a link in the document as it is", () => {
+    const main = open(doc(p(text("Body"))));
+    setDocAttribute(main, "header", doc(p(text("www.example.com and more"))));
+    const header = openHeader(main);
+    const linked = () => JSON.stringify(header.getJSON()).includes('"link"');
+    expect(linked()).toBe(false);
+    header.commands.clearContent(true);
+    type(header, "www.example.com ");
+    expect(linked()).toBe(true);
+    // As the bar's "Remove link" does.
+    header.chain().setTextSelection(3).extendMarkRange("link").unsetLink().run();
+    expect(linked()).toBe(false);
+    expect(textOf(headersOf(main.state.doc.attrs).header)).toEqual(["www.example.com "]);
+    expect(JSON.stringify(main.state.doc.attrs.header)).not.toContain('"link"');
+  });
+
+  it("is read aloud a line at a time, its page fields by name", () => {
+    const field = (name: string): JSONContent => ({ type: name });
+    const lines = doc(
+      p(text("Marrow & Lisle "), text("LLP", "bold")),
+      p(),
+      p(text("Page "), field("pageNumber"), text(" of "), field("pageCount")),
+    );
+    expect(headerFooterWords(lines as DocJSON)).toEqual([
+      "Marrow & Lisle LLP",
+      "Page [page number] of [page count]",
+    ]);
   });
 
   it("keeps the header's undo steps apart from the text's", () => {

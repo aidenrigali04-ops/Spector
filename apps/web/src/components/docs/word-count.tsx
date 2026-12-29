@@ -4,9 +4,10 @@ import { countWords, keysFor, type WordCount } from "@spector/core/docs";
 import type { Editor } from "@tiptap/core";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import type { Transaction } from "@tiptap/pm/state";
-import { useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Button, Checkbox, Dialog, Tip } from "../ui";
 import { textOf as textOutsideNotes } from "./extensions/footnote";
+import { pageLayoutOf } from "./extensions/page-layout";
 import { detectPlatform } from "./platform";
 
 /*
@@ -98,8 +99,8 @@ export interface WordCountDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   editor: Editor | null;
-  /** The page setup's pages; null in Pageless, which has none. */
-  pages: number | null;
+  /** Drawn on pages: Pageless has none to count. */
+  paged: boolean;
   showWhileTyping: boolean;
   onShowWhileTyping: (show: boolean) => void;
   /** Where the keyboard goes once it's closed: back to the text. */
@@ -110,7 +111,7 @@ export function WordCountDialog({
   open,
   onOpenChange,
   editor,
-  pages,
+  paged,
   showWhileTyping,
   onShowWhileTyping,
   onCloseAutoFocus,
@@ -133,7 +134,7 @@ export function WordCountDialog({
         </Button>
       }
     >
-      {open && editor ? <Counts editor={editor} pages={pages} /> : null}
+      {open && editor ? <Counts editor={editor} paged={paged} /> : null}
       <label className="mt-5 flex items-center gap-2.5 text-sm text-ink">
         <Checkbox
           checked={showWhileTyping}
@@ -145,11 +146,33 @@ export function WordCountDialog({
   );
 }
 
-/** The counts as they were when the dialog opened. */
-function Counts({ editor, pages }: { editor: Editor; pages: number | null }) {
+/** How many pages there are, once they're all laid out: a long document's last are done in idle time. */
+function usePageCount(editor: Editor): number | null {
+  const subscribe = useCallback(
+    (onChange: () => void) => {
+      editor.on("transaction", onChange);
+      editor.on("pagesDone", onChange);
+      return () => {
+        editor.off("transaction", onChange);
+        editor.off("pagesDone", onChange);
+      };
+    },
+    [editor],
+  );
+  const read = () => {
+    if (editor.isDestroyed) return null;
+    const { pages, done } = pageLayoutOf(editor.state);
+    return done ? pages : null;
+  };
+  return useSyncExternalStore(subscribe, read, read);
+}
+
+/** The counts as they were when the dialog opened, the pages once they're counted. */
+function Counts({ editor, paged }: { editor: Editor; paged: boolean }) {
   const [{ document, selection }] = useState(() => countsOf(editor));
+  const pages = usePageCount(editor);
   const rows: [string, string][] = [
-    ...(pages === null ? [] : [["Pages", number(pages)] as [string, string]]),
+    ...(paged ? [["Pages", pages ? number(pages) : "Counting…"] as [string, string]] : []),
     ["Words", ofDocument(selection?.words, document.words)],
     ["Characters", ofDocument(selection?.characters, document.characters)],
     [

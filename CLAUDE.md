@@ -25,4 +25,6 @@ Read [docs/PLAN.md](docs/PLAN.md) first. It is the source of truth for architect
 
 `pnpm lint && pnpm typecheck && pnpm test && pnpm evals && pnpm verify:test`
 
+On a pull request, a green CI run counts as this (owner, 2026-12-28): run lint, typecheck and the tests you touched, and leave the full suites to CI. CI doesn't run the browser tests, so run your module's own once per pull request.
+
 `pnpm evals` starts the verify service with uv (on PATH, or `UV_BIN`) unless `SPECTOR_VERIFY_URL` is set.

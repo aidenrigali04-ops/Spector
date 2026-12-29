@@ -1,14 +1,24 @@
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
+import { panelFor } from "@/lib/connector/panel";
 import { connection } from "next/server";
 import { schedulePurge } from "@/lib/check-retention";
 import { linkDepsFromEnv, peekLink, type LinkState } from "@/lib/connector/links";
+import { checkDocument, factModelFromEnv } from "@/lib/connector/document-check";
+import { draftDepsFromEnv, readDraft, startDraft } from "@/lib/connector/draft";
+import { checkedWordDepsFromEnv, exportWord } from "@/lib/connector/checked-word";
+import { matterContext } from "@/lib/connector/matter-context";
+import { matterContextDepsFromEnv } from "@/lib/connector/matter-sources";
 import { isFirmMember, withMembership } from "@/lib/connector/member-links";
 import { readConnectorCheck, runsDepsFromEnv, startConnectorCheck } from "@/lib/connector/runs";
 import { buildConnectorServer } from "@/lib/connector/server";
 import { connectorOn, requestOrigin } from "@/lib/connector/settings";
 
-/** `check_draft` waits up to SPECTOR_CONNECTOR_WAIT_SECONDS (45 at most) for a check. */
-export const maxDuration = 60;
+/**
+ * `check_draft` waits up to SPECTOR_CONNECTOR_WAIT_SECONDS (45 at most) for a check; `check_document` may also wait
+ * for the facts comparison, which is given up on after FACTS_TIMEOUT_MS.
+ */
+export const maxDuration = 120;
+const FACTS_TIMEOUT_MS = 75_000;
 
 const NOT_FOUND = () => Response.json({ error: "Not found." }, { status: 404 });
 
@@ -35,6 +45,8 @@ export async function POST(request: Request, ctx: RouteContext<"/mcp/[token]">) 
 
   const origin = requestOrigin(request, env);
   const runs = runsDepsFromEnv(env, origin);
+  const matters = matterContextDepsFromEnv(env);
+  const drafts = draftDepsFromEnv(env, runs, matters);
   const server = buildConnectorServer({
     // Asked once per tool call: that is a use of the link (the setup page's "first check came through"), where
     // an assistant merely connecting or listing the tools is not.
@@ -50,6 +62,12 @@ export async function POST(request: Request, ctx: RouteContext<"/mcp/[token]">) 
     },
     check: (link, text) => startConnectorCheck(runs, link, text),
     read: (link, runId) => readConnectorCheck(runs, link, runId),
+    matter: (link, matter, question) => matterContext(matters, link, matter, question),
+    document: (link, text, matter) => checkDocument({ runs, matters, factModel: factModelFromEnv(env), factsTimeoutMs: FACTS_TIMEOUT_MS }, link, text, matter),
+    draft: (link, asked) => startDraft(drafts, link, asked),
+    readDraft: (link, id) => readDraft(drafts, link, id),
+    word: (link, asked) => exportWord({ ...checkedWordDepsFromEnv(runs), drafts }, link, asked, origin),
+    panel: panelFor(env, new URL(request.url)),
     connectUrl: `${origin}/connect`,
     settingsUrl: `${origin}/settings/assistants`,
     log: (link, tool, ok) => links.links.logCall(link.id, tool, ok),

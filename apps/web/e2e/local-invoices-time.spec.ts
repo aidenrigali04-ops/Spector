@@ -8,13 +8,14 @@ import { AUTH_STATE, BELLHAVEN, CONTRACT, LEASE, expectAccessible, expectHydrate
  *                      runs the timer from the top bar, records an expense with its receipt, schedules a rate,
  *                      then bills the matter's unbilled work on a draft: the work shows as on the draft and is
  *                      locked, and deleting the draft frees it
- *   Priya (paralegal)  opens Invoices onto her Time, with Time and Expenses only
+ *   Priya (paralegal)  opens Invoices onto her Time, with Time and Expenses only; what she records shows there
  *
  * The spec leaves no invoice behind, so the invoices spec's counts hold whichever runs first.
  */
 
 const NARRATIVE = "Time spec: reviewed the expert report";
 const LEASE_NOTE = "Time spec: notes on the renewal option";
+const HER_NOTE = "Time spec: assembled the exhibits";
 const TIMER_NOTE = "Time spec: timer on the dispute";
 const EXPENSE = "Time spec: deposition transcript";
 const DISPUTE = `${BELLHAVEN} · ${CONTRACT.name}`;
@@ -104,7 +105,8 @@ test.describe("as Dana", () => {
     await sheet.getByRole("textbox", { name: "Quantity" }).fill("2");
     await sheet.getByRole("textbox", { name: "Cost each" }).fill("187.50");
     await expect(sheet).toContainText("$375.00");
-    await sheet.getByLabel("Receipt").setInputFiles({ name: "transcript.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4\n% Time spec receipt\n") });
+    // As big as a scan is: more than a server action takes.
+    await sheet.getByLabel("Receipt").setInputFiles({ name: "transcript.pdf", mimeType: "application/pdf", buffer: Buffer.concat([Buffer.from("%PDF-1.4\n% Time spec receipt\n"), Buffer.alloc(3_000_000, "% scan\n")]) });
     await sheet.getByRole("button", { name: "Record expense" }).click();
     await toast(page, "Recorded $375.00");
 
@@ -192,6 +194,15 @@ test.describe("as Dana", () => {
     await expect(locked.getByRole("button", { name: "Save" })).toHaveCount(0);
     await page.keyboard.press("Escape");
     await expect(locked).toHaveCount(0);
+    // The keyboard goes on from the entry, and from the button, though the new entry's first field had it as it opened.
+    await expect(entry(page, NARRATIVE)).toBeFocused();
+    const add = page.getByRole("button", { name: /^Add time on / }).first();
+    await add.click();
+    const fresh = page.getByRole("dialog", { name: "New time entry" });
+    await expect(fresh.getByRole("textbox", { name: "Time" })).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(fresh).toHaveCount(0);
+    await expect(add).toBeFocused();
 
     await page.goto(draftUrl);
     const del = page.getByRole("button", { name: "Delete draft" });
@@ -216,5 +227,15 @@ test.describe("as Priya", () => {
     await expect(page.getByRole("button", { name: "Timer", exact: true })).toBeVisible();
     await expect(page.getByRole("navigation", { name: "Whose time" })).toHaveCount(0);
     await expectAccessible(page);
+  });
+
+  test("what she records is on her sheet", async ({ page }) => {
+    await page.goto("/invoices/time");
+    await expectHydrated(quick(page));
+    await quick(page).fill(`0.4 lease ${HER_NOTE}`);
+    await quick(page).press("Enter");
+    await toast(page, `Recorded 0.4 h on ${LEASE.label}`);
+    await expect(entry(page, HER_NOTE)).toContainText(LEASE.label);
+    await expect(page.getByRole("table", { name: "Timesheet" })).toContainText(LEASE.label);
   });
 });

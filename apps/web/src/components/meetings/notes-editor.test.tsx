@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act } from "react";
+import { act, createRef } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
@@ -51,11 +51,11 @@ afterEach(() => {
 });
 
 type Note = Parameters<typeof NotesEditor>[0]["shared"];
-function render(shared: Note = null, members: { id: string; name: string }[] = [], personal: Note = null) {
+function render(shared: Note = null, members: { id: string; name: string }[] = [], personal: Note = null, readOnly = false) {
   const host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
-  act(() => root!.render(<NotesEditor meetingId={MEETING} shared={shared} personal={personal} members={members} viewerId="dana" timeZone="America/New_York" />));
+  act(() => root!.render(<NotesEditor meetingId={MEETING} shared={shared} personal={personal} members={members} viewerId="dana" timeZone="America/New_York" readOnly={readOnly} />));
   return host;
 }
 
@@ -114,6 +114,17 @@ describe("NotesEditor", () => {
     expect(saveNote).toHaveBeenCalledWith({ meetingId: MEETING, noteId: NOTE, body: "Floor is $240k, firm", visibility: "private", doc: docOf("Floor is $240k, firm") });
   });
 
+  it("somebody who can only look at the matter keeps their private notes, and has no notepad or task to make", async () => {
+    vi.useFakeTimers();
+    saveNote.mockResolvedValue({ ok: true, id: NOTE, revision: 1, updatedAt: "2026-12-10T15:00:00Z" });
+    const host = render(null, [{ id: "sam", name: "Sam Reyes" }], null, true);
+    expect(notepadOf(host)).toBeNull();
+    expect(host.textContent).not.toMatch(/marked privileged|Make a task|Select words/);
+    type(privateOf(host), "Ask about the dock");
+    await settle();
+    expect(saveNote.mock.calls.map(([a]) => [a.body, a.visibility])).toEqual([["Ask about the dock", "private"]]);
+  });
+
   it("an empty notepad writes nothing, and a failed save offers a retry", async () => {
     vi.useFakeTimers();
     const host = render();
@@ -150,5 +161,38 @@ describe("NotesEditor", () => {
   it("offers no task where there's no one to give it to", () => {
     const host = render(null);
     expect([...host.querySelectorAll("button")].some((b) => b.textContent === "Make a task")).toBe(false);
+  });
+});
+
+describe("saving before Spector reads", () => {
+  it("saves both notes at once, and says whether the shared one is saved: it's the only one Spector reads", async () => {
+    const onShared = vi.fn();
+    const saves = createRef<() => Promise<boolean>>();
+    const host = document.body.appendChild(document.createElement("div"));
+    root = createRoot(host);
+    act(() => root!.render(<NotesEditor meetingId={MEETING} shared={null} personal={null} saves={saves} onShared={onShared} />));
+    expect(await saves.current!()).toBe(true);
+    expect(saveNote).not.toHaveBeenCalled();
+    const type = (label: string, value: string) =>
+      act(() => {
+        const area = host.querySelector<HTMLTextAreaElement>(`textarea[aria-label="${label}"]`)!;
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(area, value);
+        area.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+    type("Notes", "Cutoff is March 12.");
+    type("Private notes", "Floor is low.");
+    const saving = (shared: boolean) =>
+      saveNote.mockImplementation(async ({ visibility }: { visibility: string }) => ((visibility === "matter") === shared ? { ok: true, id: visibility === "matter" ? NOTE : "p1" } : { ok: false, message: "Couldn't save your notes." }));
+    saving(false);
+    await act(async () => expect(await saves.current!()).toBe(false));
+    expect(saveNote).toHaveBeenCalledTimes(2);
+    expect(onShared).not.toHaveBeenCalled();
+    saving(true);
+    type("Private notes", "Floor is very low.");
+    await act(async () => expect(await saves.current!()).toBe(true));
+    // The page is told which note it is, once.
+    type("Notes", "Cutoff is March 15.");
+    await act(async () => expect(await saves.current!()).toBe(true));
+    expect(onShared.mock.calls).toEqual([[NOTE]]);
   });
 });

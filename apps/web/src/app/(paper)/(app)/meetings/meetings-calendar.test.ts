@@ -9,8 +9,8 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 /**
  * Meetings (M7), slice 3, against a local Postgres with the seeded firm: a calendar event's meeting is one record
  * whoever opens it, a repeating event's per time; only someone who can open the event gets it; a move to another
- * matter waits on a yes; and the matter's timeline lists it once it has started. Dana owns the firm; Sam is an
- * attorney; Priya, a paralegal, is walled off the Ridgeway acquisition.
+ * matter waits on a yes; its follow-up takes everyone who can open what it's for; and the matter's timeline lists it once
+ * it has started. Dana owns the firm; Sam is an attorney; Priya, a paralegal, is walled off the Ridgeway acquisition.
  */
 
 vi.setConfig({ testTimeout: 20_000 });
@@ -32,7 +32,8 @@ vi.mock("@/server/viewer", () => ({
   }),
 }));
 
-const { openMeetingForEvent, updateMeeting } = await import("./actions");
+const { addParticipant, openMeetingForEvent, scheduleFollowUp, updateMeeting } = await import("./actions");
+const { createEvent } = await import("../calendar/actions");
 const { getTimeline } = await import("@/server/crm/timeline");
 
 const MIGRATIONS = fileURLToPath(new URL("../../../../../../../supabase/migrations/", import.meta.url));
@@ -114,6 +115,45 @@ describe("moving a meeting to another matter", () => {
     expect((await q<{ matter_id: string }>("select matter_id from public.meeting_sessions where id = $1", [meeting]))[0]!.matter_id).toBe(SEED.matters.leaseRenewal);
     // A change that keeps it where it is asks nothing.
     expect(await as(priya, () => updateMeeting(meeting, { ...input, title: "Bellhaven document collection, part 1" }))).toEqual({ ok: true });
+  });
+});
+
+describe("scheduling the follow-up", () => {
+  it("takes everyone who can open what it's for, and names whoever it left out", async () => {
+    // Sam covers the lease renewal, which only its team can open, and is in its meeting.
+    const [cover] = await q<{ id: string }>(
+      `insert into public.covers (workspace_id, principal_id, substitute_id, granted_by, actions, starts_at, expires_at)
+       values ($1, $2, $3, $2, '{tasks}', now() - interval '1 day', now() + interval '3 days') returning id`,
+      [SEED.firmId, dana, sam],
+    );
+    await q("insert into public.cover_matters (cover_id, matter_id, workspace_id) values ($1, $2, $3)", [cover!.id, SEED.matters.leaseRenewal, SEED.firmId]);
+    const NY = "America/New_York";
+    const day = (n: number) => new Date(Date.now() + n * 86_400_000);
+    const event = await createEvent({
+      kind: "meeting", title: "Lease walkthrough", allDay: false, startsAt: day(1).toISOString(), endsAt: new Date(day(1).getTime() + 1_800_000).toISOString(),
+      timeZone: NY, matterId: SEED.matters.leaseRenewal, guestIds: [sam, priya],
+    });
+    if (!event.ok) throw new Error(event.message);
+    const meeting = await opened(event.id);
+    for (const person of [{ kind: "member", userId: sam }, { kind: "member", userId: priya }, { kind: "guest", name: "Noor Haddad", email: "noor@bellhaven.example" }])
+      expect(await addParticipant(meeting, person)).toEqual({ ok: true });
+    const input = { title: "Lease walkthrough, continued", date: day(8).toISOString().slice(0, 10), start: "10:00", end: "10:30", timeZone: NY, matterId: SEED.matters.leaseRenewal as string | null, clientId: null };
+    /** Who the new meeting has, and who its event invites. */
+    const taken = async (r: Awaited<ReturnType<typeof scheduleFollowUp>>) => {
+      if (!r.ok || !r.id) throw new Error("not scheduled");
+      const people = await q<{ who: string }>("select coalesce(user_id::text, guest_name) as who from public.meeting_participants where session_id = $1", [r.id]);
+      const guests = await q<{ user_id: string }>("select g.user_id from public.event_guests g join public.meeting_sessions s on s.event_id = g.event_id where s.id = $1", [r.id]);
+      return { people: people.map((p) => p.who).sort(), guests: guests.map((g) => g.user_id).sort(), left: r.left };
+    };
+    expect(await taken(await scheduleFollowUp(meeting, input))).toEqual({ people: [priya, sam, "Noor Haddad"].sort(), guests: [priya, sam].sort(), left: [] });
+
+    await q("update public.covers set starts_at = starts_at - interval '30 days', expires_at = now() - interval '1 second' where id = $1", [cover!.id]);
+    expect(await taken(await scheduleFollowUp(meeting, input))).toEqual({ people: [priya, "Noor Haddad"].sort(), guests: [priya], left: ["Sam Reyes"] });
+    // Put on a matter they can open, or on none, it takes them again.
+    expect(await taken(await scheduleFollowUp(meeting, { ...input, matterId: SEED.matters.contractDispute }))).toMatchObject({ guests: [priya, sam].sort(), left: [] });
+    expect(await taken(await scheduleFollowUp(meeting, { ...input, matterId: null }))).toMatchObject({ guests: [priya, sam].sort(), left: [] });
+    // Nobody is named when it can't be scheduled.
+    expect(await scheduleFollowUp(meeting, { ...input, end: "09:00" })).toEqual({ ok: false, field: "when", message: "Ends before it starts" });
   });
 });
 

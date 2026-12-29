@@ -52,6 +52,28 @@ describe("a document as a Word file", () => {
     expect(footers.map((f) => text(f)).join(" ")).toMatch(/NUMPAGES/);
   });
 
+  it("writes text marked as put in or taken out as Word's own tracked changes, numbered from one in each file", async () => {
+    const mark = (type: string) => [{ type, attrs: { author: "Spector", date: "2026-12-28T12:00:00.000Z" } }];
+    const content: DocJSON = { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "It was " }, { type: "text", text: "old", marks: mark("deletion") }, { type: "text", text: "new", marks: mark("insertion") }, { type: "text", text: "." }] }] };
+    const model = exportModel({ title: "T", content, pageSetup: DEFAULT_PAGE_SETUP });
+    for (let i = 0; i < 2; i++) {
+      const xml = strFromU8(unzipSync(await writeDocx(model, () => undefined))["word/document.xml"]!);
+      expect(xml).toMatch(/<w:del w:id="1" w:author="Spector" w:date="2026-12-28T12:00:00.000Z">[\s\S]*<w:delText[^>]*>old<\/w:delText>/);
+      expect(xml).toMatch(/<w:ins w:id="2" w:author="Spector" w:date="2026-12-28T12:00:00.000Z">[\s\S]*<w:t[^>]*>new<\/w:t>/);
+    }
+    // A download rejects suggestions first, so it never holds one.
+    const { text } = await parts(content);
+    expect(text("word/document.xml")).not.toMatch(/<w:(ins|del) /);
+    expect(words(text("word/document.xml"))).toContain("It was old.");
+  });
+
+  it("says which language a translated document is in, for Word's own spell check", async () => {
+    const styles = async (language: string | null) => (await parts({ type: "doc", attrs: { language }, content: [{ type: "paragraph", content: [{ type: "text", text: "Renta" }] }] })).text("word/styles.xml");
+    expect(await styles("es")).toContain('<w:lang w:val="es"/>');
+    expect(await styles("zh-Hans")).toContain('<w:lang w:val="zh-CN" w:eastAsia="zh-CN"/>');
+    for (const english of ["en", null]) expect(await styles(english)).not.toContain("<w:lang ");
+  });
+
   it("writes the page's paper and margins", async () => {
     const { text } = await parts(SAMPLE);
     const doc = text("word/document.xml");

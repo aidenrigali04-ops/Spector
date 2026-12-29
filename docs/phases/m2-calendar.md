@@ -17,7 +17,7 @@
 - Database changes are new files in `supabase/migrations/`, sorting after the newest on `origin/main` and after the open Clients PRs (#59's `002400`, #60's `002500`). Every new table gets RLS and a test in `packages/db/test/`.
 - Times are instants (`timestamptz`) plus the zone they were set in. All-day events are dates with an exclusive end, as in iCalendar. The grid draws in the firm's time zone until members set their own (Slice 5).
 - Synthetic data only: `.example` domains, phone numbers in 555-0100 to 555-0199.
-- Every AI feature runs through the gateway in `@spector/brain`, appears in the AI work log with its cost, and saves nothing until a person accepts it. Nothing leaves the firm without a lawyer's approval. Parts that need a live model call wait (see "Skipped for now").
+- Every AI feature runs through the gateway in `@spector/brain`, appears in the AI work log with its cost, and saves nothing until a person accepts it. Nothing leaves the firm without a lawyer's approval. Parts that need a live model call wait (see "Calendar's AI").
 - axe reports no violations, and every flow works by keyboard alone.
 - Copy: sentence case, plain verbs, the same name for an action from button to toast ("Delete event" → "Event deleted").
 - Read the relevant guide in `node_modules/next/dist/docs/` before writing Next code. The grid draws at once; events fill in without shifting it.
@@ -61,9 +61,17 @@
 - **Events have six of the blueprint's seven kinds.** The seventh, tasks, are Clients' tasks drawn on the grid, so a task is never kept twice. A consultation has no booking page until Phase 3.
 - **The grid shows all 24 hours** and opens scrolled to 8 AM. Working hours (Slice 4) shade the rest.
 
-### Skipped for now: needs a live AI model
+### Calendar's AI
 
-Create in words, Deadlines from documents, finding a deadline's trigger, Prep brief, Find a time in words, What's my week, and Meeting follow-up. Each is listed in its slice's report and built when the gateway has credits. The fields they fill (an event's matter, a deadline's rule and trigger, guests) are built by hand in the slices above, so the AI later fills a form that already works.
+The owner opened the AI slices on 2026-12-28. Each part is a pull request of its own, built the way [ai-slices.md](ai-slices.md) says, with its own switch. The fields they fill (an event's matter, a deadline's rule and trigger, guests) are built by hand in the slices above, so a form that already works is filled in, and a person saves it.
+
+- [x] **1. Create in words** (`calendar-create`, `calendar/ai-create`). A line typed as the title, in quick create or the full editor ("Prep Sam for the Bellhaven hearing Thu 10-11 in Room 2"), gets **Fill in with Spector**. It says how it reads the line; Apply fills the form in, Undo takes back what nobody has changed since, and nothing is saved before Save. Hours without AM or PM are settled by the part of the day the words name, then by office hours, and what can't be settled is said and left as it was.
+- [ ] **2. Deadlines from documents**: every date in a scheduling order or a letter with its sentence, in a table. Only the rows a person approves become deadlines.
+- [ ] **3. A deadline's trigger and rule**, with the counting shown. It waits for an attorney's confirmation, as Slice 7a's do.
+- [x] **4. Prep brief** (`calendar-prep`, `calendar/ai-week-and-brief`). A hearing, a deposition, a meeting or a consultation that isn't over, and is on a matter or a client, has **Prep brief** on its card. It opens a panel with what's at stake, what's still open and what to have with you, each point linked to the record it's from, and the last contact with the client, which code finds. Spector reads the event and its own matter's records as the person asking may, and nobody else's. It's written when it's asked for, only that person sees it, and it isn't saved. A point that names no record is left out, and a page that needs review says so beside its link.
+- [ ] **5. Find a time in words.**
+- [ ] **6. What's my week.**
+- [x] **7. Meeting follow-up.** Meetings has it (its recap and tasks). The card of an event that's over says so, beside **Meeting notes**, which opens it.
 
 ### Later phases, per the blueprint
 

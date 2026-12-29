@@ -2,6 +2,7 @@ import { REPLACE_ALL_BUDGET_MS, findPattern, lineAround, searchText } from "@spe
 import type { Editor } from "@tiptap/core";
 import { closeHistory } from "@tiptap/pm/history";
 import type { Transaction } from "@tiptap/pm/state";
+import { marksAsTheyAre } from "./extensions/drafted";
 import { currentMatch, findKey, findStateOf, type FindAction } from "./extensions/find-highlight";
 import { textIndex, toDocRange, toTextOffset } from "./text-index";
 
@@ -58,7 +59,7 @@ function regexReplacement(
 }
 
 /** Puts `text` in place of [from, to), in the formatting of the first character it replaces. */
-function replaceRange(tr: Transaction, from: number, to: number, text: string) {
+export function replaceRange(tr: Transaction, from: number, to: number, text: string) {
   if (!text) {
     tr.delete(from, to);
     return;
@@ -77,7 +78,7 @@ function patternFor(editor: Editor): RegExp | null | false {
 }
 
 /** Sends the replacing transaction as its own undo step, and ends that step after it. */
-function dispatchAlone(editor: Editor, tr: Transaction) {
+export function dispatchAlone(editor: Editor, tr: Transaction) {
   editor.view.dispatch(closeHistory(tr));
   editor.view.dispatch(closeHistory(editor.state.tr));
 }
@@ -129,6 +130,7 @@ export function replaceAll(editor: Editor, template: string): { replaced: number
     replaceRange(tr, range.from, range.to, text);
     replaced++;
   }
-  if (replaced) dispatchAlone(editor, tr);
+  // Nobody read each paragraph it went through: what Spector wrote there is still to be read.
+  if (replaced) dispatchAlone(editor, marksAsTheyAre(tr));
   return { replaced, more: found.cut };
 }

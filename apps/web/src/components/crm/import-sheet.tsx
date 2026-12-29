@@ -1,20 +1,25 @@
 "use client";
 
-import { guessMapping, importFields, mappingProblem, readImportFile, type CustomProperty, type ImportFile } from "@spector/core";
+import { guessMapping, importFields, mappingProblem, PASTED_FILE, readImportFile, type CustomProperty, type ImportFile } from "@spector/core";
 import { clsx } from "clsx";
-import { FileUp } from "lucide-react";
+import { ChevronRight, ClipboardPaste, FileUp } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useId, useRef, useState } from "react";
 import { loadImportSetup } from "@/app/(paper)/(app)/clients/import-actions";
+import { hubspotForImport } from "@/lib/integrations/hubspot-actions";
 import type { ImportResult } from "@/server/crm/imports";
 import { Button, buttonClass, Callout, Radios, Select, Sheet, Spinner, type ButtonVariant } from "../ui";
+import { INTEGRATIONS } from "../integrations/integrations";
+import { IntegrationLogo } from "../integrations/logos";
 import { counted, IMPORT_NOUN, reasonText } from "./import-parts";
+import { ImportPaste, type PastedFile } from "./import-paste";
 
 /*
  * Import, as HubSpot's: four steps in one sheet. Upload reads the file in the browser; Map columns pairs each column
  * with a property (the person's last import first, then the header); Review is the dry run, the import itself rolled
  * back, so what it says is what Import will do; Done counts what happened and opens the run in Import history.
+ * Instead of a file, it can start from something pasted (./import-paste.tsx), which goes straight to Review.
  * The sheet keeps its place if it's closed while the file is checked or imported, and starts over after Done.
  */
 
@@ -27,6 +32,7 @@ const STEPS: { key: Step; label: string }[] = [
   { key: "done", label: "Done" },
 ];
 const SKIP = "__skip";
+const HUBSPOT = INTEGRATIONS.find((t) => t.id === "hubspot")!;
 /** How many rows not imported Review lists; Import history has them all, to download. */
 const LISTED = 200;
 
@@ -87,6 +93,11 @@ export function ImportButton({ object, variant = "secondary", label = "Import" }
   const [error, setError] = useState<string | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
+  /** Whether it can start from something pasted, and whether it is. */
+  const [canPaste, setCanPaste] = useState(false);
+  const [pasting, setPasting] = useState(false);
+  // Offered only to someone who has connected it, so Import says nothing of HubSpot to anyone else.
+  const [hubspot, setHubspot] = useState<{ waiting: string | null } | null>(null);
   const inputId = useId();
 
   const fields = importFields(object, defs);
@@ -99,11 +110,21 @@ export function ImportButton({ object, variant = "secondary", label = "Import" }
     setDone(null);
     setError(null);
     setSetup(null);
+    setPasting(false);
   };
 
   const openSheet = (next: boolean) => {
     setOpen(next);
-    if (next && !setup) setSetup(loadImportSetup(object));
+    if (next && !setup) {
+      const asked = loadImportSetup(object);
+      setSetup(asked);
+      asked.then((ready) => {
+        if (!ready.ok) return;
+        setDefs(ready.defs);
+        setCanPaste(ready.paste);
+      }, () => {});
+    }
+    if (next) hubspotForImport().then(setHubspot, () => {});
     // After Done the sheet starts over; anything earlier keeps its place.
     if (!next && step === "done") startOver();
   };
@@ -123,7 +144,8 @@ export function ImportButton({ object, variant = "secondary", label = "Import" }
     setStep("map");
   };
 
-  const check = async (match: "skip" | "update") => {
+  const check = async (match: "skip" | "update", from: { loaded: Loaded | null; mapping: Record<string, string | null> } = { loaded, mapping }) => {
+    const { loaded, mapping } = from;
     if (!loaded || sending.current) return;
     sending.current = true;
     setBusy("checking");
@@ -134,6 +156,13 @@ export function ImportButton({ object, variant = "secondary", label = "Import" }
     if (!answer.ok) return setError(answer.message);
     setPreview(answer.result);
     setStep("review");
+  };
+
+  const readPasted = ({ file, mapping }: PastedFile) => {
+    const from = { loaded: { name: PASTED_FILE, file }, mapping };
+    setLoaded(from.loaded);
+    setMapping(mapping);
+    void check(onMatch, from);
   };
 
   const run = async () => {
@@ -164,7 +193,7 @@ export function ImportButton({ object, variant = "secondary", label = "Import" }
     step === "map" ? (
       <>
         <Button variant="ghost" className="mr-auto" onClick={startOver} disabled={busy !== null}>
-          Choose another file
+          {loaded?.name === PASTED_FILE ? "Start again" : "Choose another file"}
         </Button>
         <Button variant="primary" onClick={() => void check(onMatch)} disabled={problem !== null} loading={busy === "checking"}>
           Review
@@ -226,7 +255,9 @@ export function ImportButton({ object, variant = "secondary", label = "Import" }
           </div>
         ) : null}
 
-        {step === "upload" ? (
+        {step === "upload" && pasting ? <ImportPaste object={object} defs={defs} busy={busy === "checking"} onReady={readPasted} onCancel={() => setPasting(false)} /> : null}
+
+        {step === "upload" && !pasting ? (
           <label
             htmlFor={inputId}
             onDragOver={(e) => {
@@ -269,6 +300,36 @@ export function ImportButton({ object, variant = "secondary", label = "Import" }
               onChange={(e) => void read(e.currentTarget.files?.[0])}
             />
           </label>
+        ) : null}
+
+        {step === "upload" && !pasting && canPaste ? (
+          <button
+            type="button"
+            onClick={() => setPasting(true)}
+            className="flex items-center gap-3 rounded-lg border border-line-strong px-4 py-3 text-left text-sm transition-colors hover:bg-surface/60"
+          >
+            <ClipboardPaste aria-hidden className="size-6 shrink-0 text-icon" />
+            <span className="flex min-w-0 flex-1 flex-col">
+              <span className="font-medium text-ink">Paste text instead</span>
+              <span className="text-muted">Spector reads the {noun[1]} in an email signature, a letter or a list.</span>
+            </span>
+            <ChevronRight aria-hidden className="size-4 shrink-0 text-icon" />
+          </button>
+        ) : null}
+
+        {step === "upload" && !pasting && hubspot ? (
+          <Link
+            href="/clients/imports/hubspot"
+            onClick={() => openSheet(false)}
+            className="flex animate-fade items-center gap-3 rounded-lg border border-line-strong px-4 py-3 text-sm transition-colors hover:bg-surface/60"
+          >
+            <IntegrationLogo tool={HUBSPOT} className="size-7 shrink-0" />
+            <span className="flex min-w-0 flex-1 flex-col">
+              <span className="font-medium text-ink">Bring them in from HubSpot</span>
+              <span className="text-muted">{hubspot.waiting ? `New there since last time: ${hubspot.waiting}.` : "Your companies and contacts there, with the details you choose."}</span>
+            </span>
+            <ChevronRight aria-hidden className="size-4 shrink-0 text-icon" />
+          </Link>
         ) : null}
 
         {step === "map" && loaded ? (

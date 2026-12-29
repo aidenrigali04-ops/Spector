@@ -1,6 +1,6 @@
 "use client";
 
-import { compareMessages, firstUnreadReply, groupMessages, isAfter, repliesLabel, type MessageRow, type Typed } from "@spector/core/messages";
+import { compareMessages, firstUnreadReply, groupMessages, isAfter, isDirect, repliesLabel, type MessageRow, type Typed } from "@spector/core/messages";
 import { Bell, BellOff, ChevronLeft, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type Ref, type RefObject } from "react";
 import { Button, IconButton } from "@/components/ui";
@@ -10,11 +10,15 @@ import type { ChannelView } from "@/server/messages/channel";
 import type { ComposerData } from "@/server/messages/panels";
 import type { ThreadPage } from "@/server/messages/threads";
 import { earlierReplies, followThread, markUnread, openThread, readThread } from "@/server/messages/thread-actions";
+import { ActionItemsCard, useActionItems } from "./action-items";
 import { Composer, type ComposerHandle, type Outgoing } from "./composer";
 import { useLive } from "./live";
 import { Message, NewLine, useList } from "./message";
+import { NoComposer } from "./no-composer";
 import { BACK } from "./phone";
-import { offline, useMessages } from "./use-messages";
+import { SpectorCard, useSpector } from "./spector";
+import { SpectorMenu } from "./spector-menu";
+import { lookOnly, offline, useMessages } from "./use-messages";
 
 /** A thread as it was read. */
 interface Held {
@@ -29,10 +33,10 @@ interface Held {
 
 export type ThreadStart = Pick<ThreadPage, "hasOlder" | "following" | "readAt">;
 
-const heldFrom = (replies: readonly MessageRow[], { hasOlder, following, readAt }: ThreadStart, me: string): Held => ({
+const heldFrom = (replies: readonly MessageRow[], { hasOlder, following, readAt }: ThreadStart): Held => ({
   first: hasOlder ? (replies[0] ?? null) : null,
   following,
-  news: following ? firstUnreadReply(replies, readAt, me) : null,
+  news: following ? firstUnreadReply(replies, readAt) : null,
   left: false,
 });
 
@@ -41,9 +45,9 @@ const heldFrom = (replies: readonly MessageRow[], { hasOlder, following, readAt 
  * own; this knows how far back the thread is loaded, whether you follow it and how far you've read.
  */
 export function useThread(channelId: string, rootId: string, start: ThreadStart | null, box: RefObject<ComposerHandle | null>, toEnd: () => void) {
-  const { me, rows, learn, say } = useMessages();
+  const { rows, learn, say } = useMessages();
   const { reload } = useLive();
-  const [held, setHeld] = useState(() => start && heldFrom(rows.filter((r) => r.threadParentId === rootId), start, me.id));
+  const [held, setHeld] = useState(() => start && heldFrom(rows.filter((r) => r.threadParentId === rootId), start));
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const readTo = useRef(start?.readAt ?? null);
@@ -61,9 +65,9 @@ export function useThread(channelId: string, rootId: string, start: ThreadStart 
       learn(page.messages, page.authors);
       readTo.current = page.readAt;
       setProblem(null);
-      setHeld(heldFrom(page.messages.slice(1), page, me.id));
+      setHeld(heldFrom(page.messages.slice(1), page));
     },
-    [learn, me.id],
+    [learn],
   );
   const showEarlier = async () => {
     if (!first) return;
@@ -81,9 +85,9 @@ export function useThread(channelId: string, rootId: string, start: ThreadStart 
     const before = readTo.current;
     if (before && !isAfter(newest.createdAt, before)) return;
     readTo.current = newest.createdAt;
-    // Replying reads the thread. Offline, it isn't read yet: it is the next time it's looked at.
-    if (newest.authorId !== me.id) void readThread(newest.id).then(reload).catch(() => void (readTo.current = before));
-  }, [following, left, newest, me.id, reload]);
+    // Offline, it isn't read yet: it is the next time it's looked at.
+    void readThread(newest.id).then(reload).catch(() => void (readTo.current = before));
+  }, [following, left, newest, reload]);
   const follow = async () => {
     const to = !following;
     const set = (on: boolean) => setHeld((h) => h && { ...h, following: on });
@@ -114,7 +118,11 @@ export function useThread(channelId: string, rootId: string, start: ThreadStart 
   // Whoever replies follows the thread, and is reading it.
   const send = (m: Outgoing) => {
     setHeld((h) => h && { ...h, left: false });
-    void list.send(m).then((stored) => stored && setHeld((h) => h && { ...h, following: true }));
+    void list.send(m).then((stored) => {
+      if (!stored) return;
+      readTo.current = stored.createdAt;
+      setHeld((h) => h && { ...h, following: true });
+    });
   };
   return { root, replies, held, following, busy, problem, setProblem, begin, showEarlier, seen, follow, list, send };
 }
@@ -178,13 +186,15 @@ export function Thread({
   onFocus: () => void;
   onClose: () => void;
 }) {
-  const { timeZone } = useMessages();
+  const { timeZone, me, learn, rows } = useMessages();
+  const spector = useSpector(me.id, channel.id, rootId);
+  const todo = useActionItems(me.id, channel.id, rootId);
   const scroller = useRef<HTMLDivElement>(null);
   const spot = useRef<HTMLDivElement>(null);
   const [draft, setDraft] = useState<Typed | null | undefined>(page?.draft);
   const [tries, setTries] = useState(0);
   const thread = useThread(channel.id, rootId, page, box, () => scroller.current?.scrollTo({ top: 0 }));
-  const { root, held, following, problem, setProblem, begin, seen, follow, list, send } = thread;
+  const { root, replies, held, following, problem, setProblem, begin, seen, follow, list, send } = thread;
   const loaded = held !== null;
 
   useEffect(() => {
@@ -233,6 +243,14 @@ export function Thread({
         </button>
         <h2 className="shrink-0 text-[17px] font-semibold text-ink">Thread</h2>
         <p className="min-w-0 flex-1 truncate pl-1 text-sm text-muted">{channel.title}</p>
+        {replies.length ? (
+          <SpectorMenu
+            choices={[
+              ...(data.spector ? [{ name: "Summarize this thread", does: () => void spector.ask(null) }] : []),
+              ...(data.tasks && !isDirect(channel.kind) ? [{ name: "Find action items", does: () => void todo.ask() }] : []),
+            ]}
+          />
+        ) : null}
         {held ? (
           <IconButton label={following ? "Turn off notifications for replies" : "Get notified about new replies"} onClick={() => void follow()}>
             {following ? <Bell /> : <BellOff />}
@@ -266,12 +284,14 @@ export function Thread({
           ) : null}
         </div>
       </div>
+      <SpectorCard spector={spector} channelId={channel.id} thread={rootId} canPost={channel.canPost} rows={rows} onShared={(m) => learn([m], [])} onDone={() => box.current?.focus()} />
+      <ActionItemsCard todo={todo} thread={rootId} onDone={() => box.current?.focus()} />
       {channel.canPost ? (
-        <Composer ref={box} channel={channel} thread={rootId} data={{ ...data, draft }} timeZone={timeZone} autoFocus={autoFocus} onSend={send} onEditLast={list.editLast} onFocus={onFocus} />
+        <Composer ref={box} channel={channel} thread={rootId} data={{ ...data, draft }} timeZone={timeZone} autoFocus={autoFocus} onSend={send} onAsk={data.spector ? (question, namesRecord) => void spector.ask(question, namesRecord) : undefined} onEditLast={list.editLast} onFocus={onFocus} />
       ) : (
-        <p className="m-4 mt-0 rounded-md border border-line bg-surface px-4 py-3 text-sm text-muted" role="status">
-          {channel.archivedAt ? "This channel is archived, and no one can reply in it." : "You can't reply in this conversation."}
-        </p>
+        <NoComposer ref={box} onAsk={data.spector ? (question) => void spector.ask(question) : undefined}>
+          {channel.archivedAt ? "This channel is archived, and no one can reply in it." : channel.onlyView ? lookOnly(channel.onlyView, "reply in it") : "You can't reply in this conversation."}
+        </NoComposer>
       )}
     </aside>
   );

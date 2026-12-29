@@ -43,6 +43,11 @@ export async function asViewer<T>(fn: (q: Queryable, viewer: Viewer) => Promise<
   return db.asMember(viewer.id, (q) => fn(q, viewer));
 }
 
+/** Runs `fn` as the server, which reads every firm: only to find work to do, which then runs as the member it's for. */
+export async function asServer<T>(fn: (q: Queryable) => Promise<T>): Promise<T> {
+  return (await firmDb()).asServer(fn);
+}
+
 /** A database error's Postgres code (23505, 42501…), when it has one. */
 export function pgCode(err: unknown): string | undefined {
   const code = (err as { code?: unknown } | null)?.code;
@@ -55,6 +60,12 @@ export function pgDetail(err: unknown): string | undefined {
   return typeof detail === "string" ? detail : undefined;
 }
 
+/** A database error's hint, when Spector's own functions give one: which of their refusals it is. */
+export function pgHint(err: unknown): string | undefined {
+  const hint = (err as { hint?: unknown } | null)?.hint;
+  return typeof hint === "string" ? hint : undefined;
+}
+
 /** A database refusal, as the actions read it. */
 export interface DbError {
   code?: string;
@@ -62,6 +73,8 @@ export interface DbError {
   /** Postgres's detail line and the constraint it names, when it gives them. */
   detail?: string;
   constraint?: string;
+  /** Which of Spector's own refusals it is, when its functions say. */
+  hint?: string;
 }
 
 /** Runs `fn` as the signed-in member; a database error comes back as a value instead of throwing. */
@@ -98,6 +111,7 @@ async function attempt<T>(
         message: err instanceof Error ? err.message : String(err),
         detail: text(e.detail),
         constraint: text(e.constraint_name) ?? text(e.constraint),
+        hint: pgHint(err),
       },
     };
   }

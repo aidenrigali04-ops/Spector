@@ -10,6 +10,7 @@ import { ProductLogo } from "../brand/logos";
 import { useShell } from "../shell/shell-context";
 import { TopBarCrumbs } from "../shell/top-bar-crumbs";
 import { Button, EmptyState, Skeleton, TBody, TD, TH, THead, Table } from "../ui";
+import { VIEW_ONLY_DOC } from "./file-calls";
 import { filingLabel } from "./filing";
 
 /*
@@ -96,6 +97,8 @@ export function DocsTrash({
           ? "This document was removed more than 30 days ago, so it can't be restored."
           : result.error === "missing"
             ? "This document isn't there any more."
+            : result.error === "view_only"
+              ? VIEW_ONLY_DOC
             : "Couldn't restore the document. Try again.",
         { tone: "danger" },
       );

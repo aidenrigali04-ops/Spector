@@ -3,6 +3,8 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui";
+import type { CheckKind } from "@/lib/closing";
+import { onOpenHere, openHere } from "@/lib/integrations/return";
 import type { Notice } from "@/server/notifications";
 
 /*
@@ -49,6 +51,13 @@ const notice = ({ actor, ...n }: Partial<Omit<Notice, "key">> & Pick<Notice, "ki
     comment: null,
     reply: null,
     inquiry: null,
+    access: null,
+    release: null,
+    closing: null,
+    share: null,
+    cover: null,
+    dispute: null,
+    budget: null,
     at: "2026-12-08T14:55:00.123456+00:00",
     read: false,
     href: "/matters/m1",
@@ -237,6 +246,160 @@ describe("Notifications in the rail", () => {
     expect(first!.textContent).toContain("“March is still to come.”");
     expect(first!.textContent).not.toContain("Former member");
     expect(first!.getAttribute("href")).toBe("/matters/m1#waiting-w1");
+  });
+
+  it("a request for access says who asks, for which matter and why; the answer names the matter only when it's yes", async () => {
+    const at = (minute: number) => `2026-12-08T14:${minute}:00+00:00`;
+    reminders = [
+      notice({ actor: "u-sam", kind: "access_request", href: "/settings/access", at: at(59), access: { answer: null, why: "Covering the Pier 4 closing", until: null } }),
+      notice({ actor: "u-dana", kind: "access_answer", actorName: "Dana Okafor", href: "/matters/m1", at: at(58), access: { answer: "approved", why: "Covering the Pier 4 closing", until: "2027-06-30" } }),
+      notice({
+        actor: "", kind: "access_answer", actorName: "Former member", object: null, recordId: null, recordName: null, href: "/settings/access", at: at(57),
+        access: { answer: "declined", why: "Diligence binder index", until: null },
+      }),
+    ];
+    await render();
+    await click(row());
+    const [asked, approved, declined] = items();
+    expect(asked!.textContent).toContain("Sam Reyes asked for access to Bellhaven contract dispute");
+    expect(asked!.querySelector("[data-notice-note]")?.textContent).toBe("“Covering the Pier 4 closing”");
+    expect(asked!.getAttribute("href")).toBe("/settings/access");
+    expect(approved!.textContent).toContain("Dana Okafor gave you access to Bellhaven contract dispute until June 30, 2027");
+    expect(approved!.querySelector("[data-notice-note]")).toBeNull();
+    expect(approved!.getAttribute("href")).toBe("/matters/m1");
+    // Not who said no, nor what about; their own words tell them which it was, and aren't taken for the reason.
+    expect(declined!.textContent).toMatch(/^Your request for access was declined/);
+    expect(declined!.querySelector("[data-notice-note]")?.textContent).toBe("You wrote: “Diligence binder index”");
+    expect(declined!.textContent).not.toMatch(/Former member|Dana|Bellhaven/);
+  });
+
+  it("an answer that comes with no name, and a kind the page doesn't know, say so without one", async () => {
+    reminders = [
+      notice({ actor: "", kind: "access_answer", actorName: "Former member", href: "/matters/m1", at: "2026-12-08T14:59:00+00:00", access: { answer: "approved", why: "Covering the Pier 4 closing", until: null } }),
+      notice({ actor: "", kind: "from_a_newer_page" as Notice["kind"], actorName: "Former member", href: "/matters/m1", at: "2026-12-08T14:58:00+00:00" }),
+    ];
+    await render();
+    await click(row());
+    const [open, newer] = items();
+    expect(open!.textContent).toMatch(/^You can open the matter you asked for nowBellhaven contract dispute/);
+    expect(open!.getAttribute("href")).toBe("/matters/m1");
+    expect(newer!.textContent).toMatch(/^There's something new here\. Reload the page to see what it is\.Bellhaven contract dispute/);
+    for (const item of [open, newer]) expect(item!.textContent).not.toContain("Former member");
+  });
+
+  it("a share says what and until when", () => {
+    const share = (n: Partial<Notice>, until: string | null) => noticeText(notice({ actor: "u-dana", kind: "share", actorName: "Dana Okafor", share: { until }, ...n }));
+    expect(share({}, "2027-06-30")).toBe("shared Bellhaven contract dispute with you until June 30, 2027");
+    expect(share({ object: "client", recordId: "c1", recordName: "Ridgeway Holdings LLC" }, null)).toBe("shared the matters of Ridgeway Holdings LLC with you");
+  });
+
+  it("a share says when it's to view, and when what it lets them do has changed", () => {
+    const share = (of: Partial<NonNullable<Notice["share"]>>, n: Partial<Notice> = {}) =>
+      noticeText(notice({ actor: "u-dana", kind: "share", actorName: "Dana Okafor", share: { until: null, ...of }, ...n }));
+    expect(share({ toView: true, until: "2027-06-30" })).toBe("shared Bellhaven contract dispute with you to view until June 30, 2027");
+    expect(share({ toView: true, changed: true })).toBe("changed your share of Bellhaven contract dispute to view only");
+    expect(share({ toView: false, changed: true })).toBe("let you work on Bellhaven contract dispute");
+    expect(share({ toView: true }, { object: "client", recordId: "c1", recordName: "Ridgeway Holdings LLC" })).toBe("shared the matters of Ridgeway Holdings LLC with you to view");
+  });
+
+  it("asking to work on a matter reads as that, and so does the answer", () => {
+    const said = (kind: "access_request" | "access_answer", of: Partial<NonNullable<Notice["access"]>>, actor = "u-dana") =>
+      noticeText(notice({ actor, kind, access: { answer: null, why: null, until: null, ...of } }));
+    expect(said("access_request", { toWork: true })).toBe("asked to work on Bellhaven contract dispute");
+    expect(said("access_answer", { toWork: true, answer: "approved" })).toBe("let you work on Bellhaven contract dispute");
+    expect(said("access_answer", { toWork: true, answer: "declined" })).toBe("declined your request to work on Bellhaven contract dispute");
+    expect(said("access_answer", { toView: true, answer: "approved" })).toBe("gave you access to view Bellhaven contract dispute");
+    // Whoever answered can't be named: nor is the matter.
+    expect(said("access_answer", { toWork: true, answer: "approved" }, "")).toBe("You can work on the matter you asked about now");
+  });
+
+  it("a cover says who covers for whom and until when, with what came with it, and names no matter", async () => {
+    const cover = (of: Partial<NonNullable<Notice["cover"]>>) =>
+      notice({
+        actor: "u-dana", kind: "cover", object: null, recordId: null, recordName: null, actorName: "Dana Okafor", href: "/settings/cover",
+        cover: { covering: true, colleague: null, from: null, until: "2027-01-08", note: null, ...of },
+      });
+    expect(noticeText(cover({ colleague: "Priya Natarajan" }))).toBe("asked you to cover for Priya Natarajan until January 8, 2027");
+    expect(noticeText(cover({ covering: false, colleague: "Sam Reyes" }))).toBe("arranged for Sam Reyes to cover for you until January 8, 2027");
+    expect(noticeText(cover({ covering: false }))).toBe("arranged to cover for you until January 8, 2027");
+    expect(noticeText(cover({ covering: false, from: "2027-01-04" }))).toBe("arranged to cover for you from January 4, 2027 until January 8, 2027");
+    reminders = [cover({ from: "2027-01-04", note: "The landlord calls on Fridays." })];
+    await render();
+    await click(row());
+    const [item] = items();
+    expect(item!.textContent).toContain("Dana Okafor asked you to cover for them from January 4, 2027 until January 8, 2027");
+    expect(item!.querySelector("[data-notice-note]")?.textContent).toBe("“The landlord calls on Fridays.”");
+    expect(item!.getAttribute("href")).toBe("/settings/cover");
+  });
+
+  it("a package says what's asked or what was answered, on which matter, with their words", async () => {
+    const release = (outcome: "asked" | "approved" | "changes", note: string | null, minute: number) =>
+      notice({ actor: "u-sam", kind: "release", href: "/matters/m1/outbox#release-r1", at: `2026-12-08T14:${minute}:00+00:00`, release: { title: "Demand letter", outcome, note } });
+    reminders = [release("asked", "Ready for you", 59), release("changes", "Name the clause", 58), release("approved", null, 57)];
+    await render();
+    await click(row());
+    const [asked, changes, approved] = items();
+    expect(asked!.textContent).toContain("Sam Reyes asked you to approve Demand letter before it goes out");
+    expect(asked!.textContent).toContain("Bellhaven contract dispute");
+    expect(asked!.querySelector("[data-notice-note]")?.textContent).toBe("“Ready for you”");
+    expect(asked!.getAttribute("href")).toBe("/matters/m1/outbox#release-r1");
+    expect(changes!.textContent).toContain("Sam Reyes asked for changes to Demand letter");
+    expect(changes!.querySelector("[data-notice-note]")?.textContent).toBe("“Name the clause”");
+    expect(approved!.textContent).toContain("Sam Reyes approved Demand letter: it can go out");
+    expect(approved!.querySelector("[data-notice-note]")).toBeNull();
+  });
+
+  it("a check on a closing says which, and on what matter", () => {
+    const check = (kind: CheckKind) => noticeText(notice({ actor: "u-sam", kind: "closing_check", closing: { check: kind } }));
+    expect(check("closing_letter")).toBe("asked you to see to the closing letter so Bellhaven contract dispute can close");
+    expect(check("waiting")).toBe("asked you to see to what's still asked for or promised so Bellhaven contract dispute can close");
+    expect(check("from_a_newer_page" as CheckKind)).toBe("asked you to see to a check so Bellhaven contract dispute can close");
+  });
+
+  it("a dispute says which invoice, how much and by when, and what the bank decided", async () => {
+    const dispute = (state: "opened" | "won" | "lost", minute: number) => {
+      const n = notice({ actor: "u-sam", kind: "dispute", actorName: "Former member", href: "/invoices/i1", at: `2026-12-08T14:${minute}:00+00:00`, dispute: { state, invoice: "HO-2026-0412", cents: 100000, respondBy: "2026-12-22" } });
+      return { ...n, key: { ...n.key, actor: null } };
+    };
+    reminders = [dispute("opened", 59), dispute("won", 58), dispute("lost", 57)];
+    await render();
+    await click(row());
+    const [opened, won, lost] = items();
+    expect(opened!.textContent).toMatch(/^A client's bank disputes \$1,000\.00 on HO-2026-0412\. Answer by Tue, Dec 22Bellhaven contract dispute/);
+    expect(opened!.getAttribute("href")).toBe("/invoices/i1");
+    expect(won!.textContent).toMatch(/^You won the dispute on HO-2026-0412: the firm keeps \$1,000\.00/);
+    expect(lost!.textContent).toMatch(/^You lost the dispute on HO-2026-0412: the client's bank took back \$1,000\.00/);
+    for (const item of [opened, won, lost]) expect(item!.textContent).not.toContain("Former member");
+    // Somebody who doesn't see billing any more is told no amount.
+    expect(noticeText({ ...reminders[0]!, dispute: { state: "opened", invoice: null, cents: null, respondBy: null } })).toBe("A client's bank disputes a payment");
+  });
+
+  it("a fee budget's notice says the mark, names the matter and opens it", async () => {
+    const at = (mark: 80 | 100, more: object = {}) => notice({ actor: "", kind: "budget", actorName: "Former member", budget: { mark }, ...more });
+    expect(noticeText(at(80))).toBe("80% of the fee budget is used");
+    expect(noticeText(at(100))).toBe("The fee budget is all used");
+    expect(noticeText(at(100, { count: 2, recordName: null }))).toBe("2 matters have used all of their fee budgets");
+  });
+
+  it("a retainer that couldn't be asked for says why, from no one", () => {
+    const n = (more: object = {}) => notice({ actor: "", kind: "retainer_unasked", actorName: "Former member", unasked: "closed", ...more });
+    expect(noticeText(n())).toBe("The retainer in a signed agreement wasn't asked for: the matter was closed");
+    expect(noticeText(n({ count: 2 }))).toBe("2 signed agreements didn't ask for their retainers. Ask for them yourself");
+  });
+
+  it("a tool that stopped is from no one, and opens the tool's page over this one where there's a chat box", async () => {
+    reminders = [notice({ actor: "", kind: "tool_stopped", actorName: "Former member", object: null, recordId: null, recordName: null, tool: { id: "hubspot", name: "HubSpot" }, href: "/dashboard?integration=hubspot" })];
+    await render();
+    await click(row());
+    expect(items()[0]!.textContent).toContain("Changes from HubSpot have stopped coming in. Connect it again to carry on");
+    expect(items()[0]!.textContent).not.toContain("Former member");
+    expect(items()[0]!.getAttribute("href")).toBe("/dashboard?integration=hubspot");
+    const opened: string[] = [];
+    const stop = onOpenHere((tool) => opened.push(tool));
+    await click(items()[0]!);
+    stop();
+    expect(opened).toEqual(["hubspot"]);
+    expect(openHere("hubspot")).toBe(false);
   });
 
   it("a deadline's reminder says how far off it is and on which matter, and opens its week with its card", async () => {

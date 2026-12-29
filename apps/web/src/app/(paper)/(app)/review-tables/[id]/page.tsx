@@ -4,10 +4,12 @@ import { connection } from "next/server";
 import { Suspense } from "react";
 import { ReviewTableGrid } from "@/components/review-tables/review-table-grid";
 import { ReviewTablesError } from "@/components/review-tables/review-tables-home";
+import { ViewOnlyBanner } from "@/components/crm/view-only-banner";
 import { PageFrame } from "@/components/shell/page-frame";
 import { WithMember } from "@/components/shell/signed-in";
 import { navFeatures } from "@/lib/checks-server";
 import { foundationOn } from "@/lib/member";
+import { viewOnly } from "@/server/crm/view-only";
 import { getReviewTableOn, type ReviewTable } from "@/server/review-tables/queries";
 import { asViewer } from "@/server/sql";
 
@@ -47,10 +49,12 @@ async function Loader({ params }: Pick<PageProps<"/review-tables/[id]">, "params
   const { table, timeZone } = loaded;
   // A walled table reads exactly as a missing one.
   if (!table) notFound();
+  const viewed = await viewOnly("matter", table.matterId);
   return (
     <WithMember>
       <PageFrame title={table.name} nav={nav}>
-        <ReviewTableGrid key={table.id} table={table} timeZone={timeZone} />
+        {viewed ? <ViewOnlyBanner object="matter" {...viewed} /> : null}
+        <ReviewTableGrid key={table.id} table={table} timeZone={timeZone} viewOnly={viewed !== null} />
       </PageFrame>
     </WithMember>
   );

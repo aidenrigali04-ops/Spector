@@ -1,4 +1,5 @@
 import "server-only";
+import { CHANGE_OFFERED_COPY } from "@/lib/change-copy";
 import { createHash } from "node:crypto";
 import {
   chatFileStoreFromEnv,
@@ -23,6 +24,7 @@ import {
   addMessage,
   buildChatContext,
   chatDocument,
+  chatFileTakenOut,
   clearChatDocument,
   deleteConversationWithFiles,
   findRecall,
@@ -34,6 +36,8 @@ import {
   saveRecalledFrom,
   saveSummary,
   settleAnswer,
+  TAKEN_OUT,
+  markChangeOffered,
   saveSuggestions,
   summaryDue,
   type Actor,
@@ -51,6 +55,8 @@ import { localDbOn } from "./local-db";
 import { chatTurnCounter, liveChatRefusal } from "./shared-stores";
 import { errorSummary } from "./error-summary";
 import { flushWorkLog, workLogged } from "./work-log";
+import { anyoneDeclinedAi, chatFilesFromBeforeADecline, chatsOfClientsWhoDeclinedAi, textsNamingWhoDeclinedAi } from "@/server/ai/consent";
+import { recallByClientChoice } from "@/server/chat/client-choice";
 
 /**
  * The chat routes' request handling, kept apart from the route files so it can be tested without a server:
@@ -394,6 +400,35 @@ export async function removeChatDocument(db: SpectorDb, member: Actor, conversat
   if (store) await removeFiles(store, refs);
 }
 
+/** Takes a kept file out and then marks it so, or neither: the mark is all that's left to find the file by. */
+async function takeOut(db: SpectorDb, firmId: string, store: DocumentFileStore, ref: string): Promise<boolean> {
+  try {
+    await store.remove(ref);
+  } catch (err) {
+    // One that is already gone needs no removing.
+    if (await fileThere(store, ref)) {
+      console.error("Removing a stored chat document failed", errorSummary(err));
+      return false;
+    }
+  }
+  await chatFileTakenOut(db, firmId, ref);
+  return true;
+}
+
+/**
+ * Takes out the files kept with the firm's chats from before a client said no to AI use, whoever's chats they are
+ * (`chatFilesFromBeforeADecline`). Each chat still names its document, and asks for it again when it's next read. A file
+ * is marked as taken out only once it is, so one that can't be removed now is tried again the next time this runs.
+ */
+export async function removeFilesFromBeforeADecline(db: SpectorDb, firmId: string, store: DocumentFileStore | null): Promise<void> {
+  if (!store) return;
+  try {
+    for (const ref of await chatFilesFromBeforeADecline(db, firmId)) await takeOut(db, firmId, store, ref);
+  } catch (err) {
+    console.error("Taking out the files kept from before a client's choice failed", errorSummary(err));
+  }
+}
+
 /**
  * The turn's documents (brain phase 2, Files API; the text itself is still never stored here, Choice 5). A chat
  * holds one stored document, attached only when the turn carries it or keeps it:
@@ -427,7 +462,21 @@ export async function turnDocuments(
       return none;
     }
     const stored = await chatDocument(db, member, conversationId);
-    if (stored && (await fileThere(store, stored.fileRef, signal))) {
+    // Its text isn't kept, so it can't be read again for the name of a client who declined AI use after it was sent: it's
+    // asked for again, and read then. Not knowing is the same.
+    const declinedSince = stored && !stored.gone && (await anyoneDeclinedAi(db, member.firmId, stored.savedAt).catch(() => null));
+    if (stored && declinedSince !== false) {
+      // One that can't be taken out now keeps its row, to be tried again.
+      if (declinedSince) {
+        try {
+          if (await takeOut(db, member.firmId, store, stored.fileRef)) await clearChatDocument(db, member, conversationId, TAKEN_OUT);
+        } catch (err) {
+          console.error("Clearing a chat's document failed", errorSummary(err));
+        }
+      }
+      return { documents: [], documentGone: true };
+    }
+    if (stored && !stored.gone && (await fileThere(store, stored.fileRef, signal))) {
       return { documents: [{ name: stored.name, text: null, fileRef: stored.fileRef, chars: stored.chars }], documentGone: false };
     }
     if (stored) await clearChatDocument(db, member, conversationId, stored.fileRef);
@@ -441,9 +490,14 @@ export async function turnDocuments(
   try {
     const stored = await chatDocument(db, member, conversationId);
     if (stored?.sha256 === hash) {
-      if (await fileThere(store, stored.fileRef, signal)) return { documents: [{ name, text, fileRef: stored.fileRef }], documentGone: false };
-      // Gone: its row is dropped and the text stored again below.
-      await clearChatDocument(db, member, conversationId, stored.fileRef);
+      // Kept from before a client declined, it's on its way out. This turn's text was read for their name, so it's stored anew.
+      const declinedSince = !stored.gone && (await anyoneDeclinedAi(db, member.firmId, stored.savedAt));
+      if (declinedSince) await takeOut(db, member.firmId, store, stored.fileRef);
+      else {
+        if (!stored.gone && (await fileThere(store, stored.fileRef, signal))) return { documents: [{ name, text, fileRef: stored.fileRef }], documentGone: false };
+        // Gone: its row is dropped and the text stored again below.
+        await clearChatDocument(db, member, conversationId, stored.fileRef);
+      }
     }
     const ref = await storeChatDocument(store, text, signal);
     let saved: Awaited<ReturnType<typeof saveChatDocument>>;
@@ -530,6 +584,9 @@ export async function summarizeIfDue(db: SpectorDb, member: Actor, conversationI
   try {
     const due = await summaryDue(db, member, conversationId);
     if (!due) return;
+    // It runs after the answer, on older messages: the client's choice on AI use is read again for them.
+    if ((await chatsOfClientsWhoDeclinedAi(db, member.firmId, [conversationId])).size) return;
+    if ((await textsNamingWhoDeclinedAi(db, member.firmId, due.turns.flatMap((t) => (t.role === "user" ? [t.text] : [])), "asClient")).size) return;
     const logged = workLogged(model, db, { firmId: member.firmId, memberId: member.userId, conversationId });
     let summary: Awaited<ReturnType<typeof summarizeTurns>>;
     try {
@@ -605,6 +662,20 @@ export const ANSWER_WITHIN_MS = 270_000;
 export const TOOK_TOO_LONG_COPY = "This took longer than Spector can spend on one answer, so it stopped. Ask a narrower question, or ask it again as a quick answer.";
 const LATE = Symbol("late");
 
+/** How long an answer waits for the card search before it is told nothing either way about a card. */
+export const CHANGE_NOTE_WAIT_MS = 6_000;
+
+/** The promise's value, or `null` once `ms` have passed. */
+function settledWithin<T>(p: Promise<T>, ms: number): Promise<T | null> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(null), ms);
+    void p.then(
+      (v) => (clearTimeout(timer), resolve(v)),
+      () => (clearTimeout(timer), resolve(null)),
+    );
+  });
+}
+
 /**
  * One turn, as the events the browser receives. Stores the question, then runs `converse` on `ctx`
  * (built before the question was stored, so it isn't in its own history). The answer is stored when it
@@ -629,6 +700,11 @@ export async function* runTurn(opts: {
    * model. It runs alongside the answer, changes nothing, and never fails the turn.
    */
   changes?: (model: ConversationModel) => Promise<ChangeProposal[]>;
+  /**
+   * What the answer is told about those changes (`changeNote`), given whether a card was found, or `null` when
+   * the search took too long to wait for. Null when the question asks for no change.
+   */
+  changeNote?: (offered: boolean | null) => { name: string; is: string } | null;
   check: CiteCheckDeps;
   signal?: AbortSignal;
   /** Called once when the turn ends, with whether it finished (`scheduleSummary`'s callback). */
@@ -694,7 +770,12 @@ export async function* runTurn(opts: {
     yield { type: "final", messageId: id };
   }
   try {
-    const withScope = await withRecords(db, member, ctx, turn.text);
+    const scoped = await withRecords(db, member, ctx, turn.text);
+    // A change asked for: the answer waits a short while for the card search, so it can say a card is there, or
+    // that nothing was found, in place of hedging. Past the wait it is told neither, and the card still comes.
+    const hedged = opts.changeNote?.(null) ?? null;
+    const note = hedged && changing ? (opts.changeNote?.(await settledWithin(changing.then((p) => p.length > 0), CHANGE_NOTE_WAIT_MS)) ?? hedged) : hedged;
+    const withScope = note ? { ...scoped, ctx: { ...scoped.ctx, named: [...(scoped.ctx.named ?? []), note] } } : scoped;
     const recordScope = withScope.scope;
     const events = converse(
       {
@@ -711,7 +792,8 @@ export async function* runTurn(opts: {
         model,
         check,
         // Earlier work is found as the member, so their walls and shares decide (`findRecall`).
-        recall: (req) => findRecall(db, member, conversationId, req, turn.text),
+        // One about a client who declined AI use is passed over.
+        recall: (req) => recallByClientChoice(db, member, (without) => findRecall(db, member, conversationId, req, turn.text, without)),
         signal: turnSignal,
       },
     );
@@ -772,10 +854,15 @@ export async function* runTurn(opts: {
           checked.push(publicChatEvent(e) as CheckResult);
           yield e;
           break;
-        case "clarify":
-          ({ id: replyId } = await addMessage(db, member, conversationId, "assistant", { kind: "clarify", question: e.question }));
-          yield e;
+        case "clarify": {
+          // A question back ("Which document?") over a card that already offers the change asked for reads as if
+          // nothing was found (seen live, 2026-12-28): when there is a card, the reply points to it instead.
+          const offered = changing ? (await changing).length > 0 : false;
+          const question = offered ? CHANGE_OFFERED_COPY : e.question;
+          ({ id: replyId } = await addMessage(db, member, conversationId, "assistant", { kind: "clarify", question, ...(offered ? { changeOffered: true as const } : {}) }));
+          yield offered ? { ...e, question } : e;
           break;
+        }
         case "error":
           if (answerId && !finished) {
             // Something after the answer failed (its checks): the answer stays, as below.
@@ -795,7 +882,11 @@ export async function* runTurn(opts: {
           if (changing) {
             // What the member asked to change, as cards to confirm: shown, never stored, and nothing is changed here.
             const proposals = await changing;
-            if (proposals.length > 0 && !opts.signal?.aborted) yield publicChatEvent({ type: "changes", proposals });
+            if (proposals.length > 0 && !opts.signal?.aborted) {
+              // The reply is marked, so a reopened chat says a card was here in place of pointing at nothing.
+              if (replyId) await markChangeOffered(db, member, replyId).catch((err: unknown) => console.error("Marking a reply's change card failed", err));
+              yield publicChatEvent({ type: "changes", proposals });
+            }
           }
           break;
         case "suggestions": {

@@ -59,6 +59,9 @@ function testUi(): DocUi {
     newDocument: vi.fn(),
     openDocument: vi.fn(),
     makeCopy: vi.fn(),
+    print: vi.fn(),
+    saveNow: vi.fn(),
+    share: vi.fn(),
     rename: vi.fn(),
     move: vi.fn(),
     trash: vi.fn(),
@@ -85,6 +88,8 @@ function testUi(): DocUi {
     openImageAlt: vi.fn(),
     openImageSize: vi.fn(),
     openMergeField: vi.fn(),
+    openClauses: vi.fn(),
+    saveAsClause: vi.fn(),
     saveAsTemplate: vi.fn(),
     images: { upload: vi.fn(), resolve: vi.fn(async () => ({})), notify: vi.fn() },
     addComment: vi.fn(),
@@ -97,6 +102,14 @@ function testUi(): DocUi {
     author: () => null,
     openVersions: vi.fn(),
     nameVersion: vi.fn(),
+    toggleAssistant: vi.fn(),
+    rewriteSelection: null,
+    askSelection: null,
+    helpMeWrite: null,
+    draftWithAi: null,
+    proofread: null,
+    fillBlanks: null,
+    translate: null,
   };
 }
 
@@ -434,6 +447,16 @@ describe("a table's columns as drawn", () => {
     expect(e.commands.deleteColumn()).toBe(true);
     expect(drawnColumns(e)).toEqual(["", ""]);
     expect(e.view.dom.querySelectorAll("tr:first-child > td")).toHaveLength(2);
+    e.commands.undo();
+    expect(drawnColumns(e)).toEqual(["", "", ""]);
+  });
+
+  it("has each column at its share of the text once all are set, so new margins need no change", () => {
+    const e = open(THREE);
+    for (const [column, width] of [300, 150, 150].entries()) setColumnWidth(e, column, width);
+    expect(drawnColumns(e)).toEqual(["50%", "25%", "25%"]);
+    e.commands.undo();
+    e.commands.undo();
     e.commands.undo();
     expect(drawnColumns(e)).toEqual(["", "", ""]);
   });

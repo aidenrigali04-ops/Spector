@@ -1,6 +1,7 @@
 import { clsx } from "clsx";
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { KeepsEarly } from "@/components/shell/keeps-early";
 import { siteButton } from "../buttons";
 import { H2, SECTION_Y, Shell, Soft } from "../heading";
 import { SiteFooter } from "../site-footer";
@@ -15,7 +16,7 @@ import { SITE_LINKS, START_TRIAL } from "../links";
 /** What every product page shares: the bar, the footer and what search engines read. The rest is each page's own. */
 export function ProductPage({ slug, questions, hero, children }: { slug: ProductSlug; questions: PageQuestion[]; hero: ReactNode; children: ReactNode }) {
   return (
-    <>
+    <KeepsEarly page>
       <SiteTheme />
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: productJsonLd(slug, questions) }} />
       <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[var(--z-overlay)] focus:rounded-md focus:bg-paper focus:px-3 focus:py-2 focus:shadow-raise">
@@ -27,7 +28,7 @@ export function ProductPage({ slug, questions, hero, children }: { slug: Product
         <div className="site-body">{children}</div>
       </main>
       <SiteFooter />
-    </>
+    </KeepsEarly>
   );
 }
 
@@ -52,12 +53,15 @@ export function HeroActions({ sample, sampleHref, center = false, className }: {
 }
 
 /** Where to read next, each page by its own place. */
-export function MoreOfSpector({ current }: { current: ProductSlug }) {
+/** `pages` and `title` are for a page that is not itself one of the product pages. */
+export function MoreOfSpector({ current, pages = PRODUCT_PAGES[current].next, title }: { current: ProductSlug; pages?: readonly ProductSlug[]; title?: ReactNode }) {
   return (
     <section aria-labelledby="more-title" className={SECTION_Y}>
       <Shell>
         <h2 id="more-title" className={H2}>
-          {PRODUCT_PAGES[current].path.startsWith("/for/") ? (
+          {title ? (
+            title
+          ) : PRODUCT_PAGES[current].path.startsWith("/for/") ? (
             <>
               A closer look <Soft>at the parts you&rsquo;d use.</Soft>
             </>
@@ -68,7 +72,7 @@ export function MoreOfSpector({ current }: { current: ProductSlug }) {
           )}
         </h2>
         <ul className="mt-9 grid gap-4 md:grid-cols-3">
-          {PRODUCT_PAGES[current].next.map((s) => (
+          {pages.map((s) => (
             <li key={s}>
               <Link href={PRODUCT_PAGES[s].path} className="group block rounded-lg focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-cta">
                 <span className="block aspect-[16/10] overflow-hidden rounded-lg bg-[#0a4fdc]">

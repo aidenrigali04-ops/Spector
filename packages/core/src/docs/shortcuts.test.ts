@@ -58,8 +58,10 @@ describe("the shortcut table", () => {
     for (const s of SHORTCUTS) {
       expect(s.label.trim()).toBe(s.label);
       expect(s.label.length).toBeGreaterThan(0);
+      // A capitalization is called as it leaves the text.
+      if (s.id.startsWith("case.")) continue;
       // Sentence case: only the first letter is a capital (numbers, "&", a quoted style's name and a product's name aside).
-      expect(s.label.replace(/"[^"]*"/g, '""').replace("Microsoft Word", "Microsoft").slice(1)).not.toMatch(/\b[A-Z][a-z]/);
+      expect(s.label.replace(/"[^"]*"/g, '""').replace("Microsoft Word", "Microsoft").replace("Ask Spector", "Ask").slice(1)).not.toMatch(/\b[A-Z][a-z]/);
       expect(s.group.length).toBeGreaterThan(0);
     }
   });
@@ -69,14 +71,13 @@ describe("the shortcut table", () => {
       const seen = new Map<string, string>();
       for (const s of SHORTCUTS) {
         if (!s.keys) continue;
-        const combo = parseKeys(s.keys[platform], platform);
-        expect(combo, `${s.id} on ${platform}: "${s.keys[platform]}"`).not.toBeNull();
-        const canonical = JSON.stringify(combo);
-        expect(
-          seen.get(canonical),
-          `${s.id} and ${seen.get(canonical)} share ${s.keys[platform]}`,
-        ).toBeUndefined();
-        seen.set(canonical, s.id);
+        for (const keys of [s.keys[platform], ...(s.also?.[platform] ? [s.also[platform]] : [])]) {
+          const combo = parseKeys(keys, platform);
+          expect(combo, `${s.id} on ${platform}: "${keys}"`).not.toBeNull();
+          const canonical = JSON.stringify(combo);
+          expect(seen.get(canonical), `${s.id} and ${seen.get(canonical)} share ${keys}`).toBeUndefined();
+          seen.set(canonical, s.id);
+        }
       }
     }
   });
@@ -126,6 +127,11 @@ describe("the shortcut table", () => {
     expect(mac("paste_plain")).toBe("⌘⇧V");
     expect(mac("shortcuts")).toBe("⌘/");
     expect(mac("print")).toBe("⌘P");
+    expect(mac("save")).toBe("⌘S");
+    expect(mac("open_link")).toBe("⌥Enter");
+    expect([mac("find_next"), mac("find_previous")]).toEqual(["⌘G", "⌘⇧G"]);
+    expect([mac("format.copy"), mac("format.paste")]).toEqual(["⌘⌥C", "⌘⌥V"]);
+    expect(mac("list.check")).toBe("⌘⌥Enter");
     expect([mac("undo"), mac("redo")]).toEqual(["⌘Z", "⌘⇧Z"]);
   });
 
@@ -295,6 +301,14 @@ describe("matchShortcut", () => {
     }
   });
 
+  it("redoes with Ctrl+Shift+Z too, off a Mac, and names Ctrl+Y", () => {
+    expect(matchShortcut(press("Ctrl+Shift+Z", "other"), "other")).toBe("redo");
+    expect(matchShortcut(press("Ctrl+Y", "other"), "other")).toBe("redo");
+    expect(matchShortcut(press("Ctrl+Z", "other"), "other")).toBe("undo");
+    expect(keysFor("redo", "other")).toBe("Ctrl+Y");
+    expect(matchShortcut(press("Ctrl+Shift+Z", "other"), "mac")).toBeNull();
+  });
+
   it("wants ⌘ on a Mac and Ctrl elsewhere, and every modifier exactly", () => {
     const b = { key: "b", code: "KeyB", altKey: false, shiftKey: false };
     expect(matchShortcut({ ...b, metaKey: true, ctrlKey: false }, "mac")).toBe("bold");
@@ -442,7 +456,7 @@ describe("shortcutList", () => {
     expect(ids("indent")).toEqual(["indent.decrease", "indent.increase"]);
     expect(ids("  INDENT ")).toEqual(["indent.decrease", "indent.increase"]);
     expect(ids("héading 1")).toEqual(["style.heading1"]);
-    expect(ids("paste")).toEqual(["paste", "paste_plain"]);
+    expect(ids("paste")).toEqual(["paste", "paste_plain", "format.paste"]);
     expect(ids("no such command")).toEqual([]);
     // Rows without keys aren't in the list, whatever is typed.
     expect(ids("zoom")).toEqual([]);

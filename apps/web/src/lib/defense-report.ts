@@ -262,14 +262,15 @@ function citationStatus(c: CitationView | null, final = true): { status: Defense
 }
 
 const RECORD_PLACED = "The quote is on this page word for word, found in code.";
-const COMPARED = "A member compared the passage with the page image.";
+const COMPARED = "A member compared the passage with the original page.";
 
 /** What a page's reading says of a quote on it, in words, the same on the chat card and in the report. */
 export const READING_WORDS: Partial<Record<SupportReason, string>> = {
-  source_doubtful: "This page was hard to read, so its text may not match the page. Compare the passage with the page image before relying on it.",
-  reading_unknown: "Nothing shows how well this page was read when the quote was taken. Compare the passage with the page image before relying on it.",
+  source_doubtful: "This page was hard to read, so its text may not match the page. Compare the passage with the original page before relying on it.",
+  source_typed: "Spector couldn't read this page, so a person typed in its text. Compare the passage with the original page before relying on it.",
+  reading_unknown: "Nothing shows how well this page was read when the quote was taken. Compare the passage with the original page before relying on it.",
   passage_ambiguous: "These words appear more than once on this page, and nobody has said which place the quote means. Open the page and choose the place.",
-  reading_disputed: "A member compared this passage with the page image and found the text differs.",
+  reading_disputed: "A member compared this passage with the original page and found the text differs.",
   source_changed: "This page's text was corrected after this answer, so the quote and its review are for the earlier text. Ask again to check it against the corrected page.",
   source_missing: "The record is no longer on the matter.",
   source_unread: "Spector couldn't read the record's page to check this quote. Open it again to retry.",

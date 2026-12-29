@@ -85,6 +85,8 @@ test("a template downloads for Word and as a PDF, with no sign-up", async ({ pag
 test("tables fit the page, even a form with eight columns", async ({ page }) => {
   for (const path of ["/templates/closing-statement", "/compare/clio-alternatives"]) {
     await page.goto(path);
+    // Playwright hides scrollbars. On Windows the one beside a form's paper takes 17 pixels from it.
+    await page.addStyleTag({ content: ".lib-paper { border-right: 17px solid transparent; }" });
     expect(await page.locator(".lib-table").evaluateAll((all) => all.filter((t) => t.scrollWidth > t.clientWidth + 1).length)).toBe(0);
   }
 });

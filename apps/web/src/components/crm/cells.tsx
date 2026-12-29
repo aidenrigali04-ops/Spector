@@ -1,6 +1,6 @@
 "use client";
 
-import { calendarDate, exactTime, relativeTime, type ClientStatus } from "@spector/core";
+import { calendarDate, exactTime, formatMoney, relativeTime, type ClientStatus } from "@spector/core";
 import { clsx } from "clsx";
 import { Check, Copy } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -144,10 +144,36 @@ export function MattersCell({ open, intake }: { open: number; intake: number }) 
   );
 }
 
-/** Why a client needs attention: overdue tasks, an email waiting on the firm. */
-export function AttentionCell({ overdueTasks, unansweredEmails, stalledMatters }: { overdueTasks: number; unansweredEmails: number; stalledMatters: number }) {
+/** What a client owes the firm, and how many of their invoices are overdue. */
+export function DueCell({ cents, overdue }: { cents: number; overdue: number }) {
+  if (!cents) return <EmptyCell />;
+  return (
+    <span className="inline-flex items-center justify-end gap-1.5">
+      {overdue ? <Badge tone="danger">{overdue} overdue</Badge> : null}
+      <span>{formatMoney(cents)}</span>
+    </span>
+  );
+}
+
+/** Why a client needs attention: an overdue invoice, overdue tasks, an email waiting on the firm. */
+export function AttentionCell({
+  overdueInvoices,
+  overdueTasks,
+  unansweredEmails,
+  stalledMatters,
+}: {
+  overdueInvoices: number;
+  overdueTasks: number;
+  unansweredEmails: number;
+  stalledMatters: number;
+}) {
   return (
     <span className="flex flex-wrap items-center gap-1.5">
+      {overdueInvoices ? (
+        <Badge tone="danger">
+          {overdueInvoices} overdue {overdueInvoices === 1 ? "invoice" : "invoices"}
+        </Badge>
+      ) : null}
       {overdueTasks ? (
         <Badge tone="warn">
           {overdueTasks} overdue {overdueTasks === 1 ? "task" : "tasks"}

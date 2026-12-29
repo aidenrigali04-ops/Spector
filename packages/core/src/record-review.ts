@@ -63,6 +63,8 @@ export function reviewCovers(r: {
   counts: { pending: number; failed: number };
   newRecords: number;
   removedRecords: number;
+  /** Pages corrected, read or typed in since: the review read, or left out, the page as it was. */
+  changedPages: number;
   /** Records that weren't ready when the review started, so their pages were never in it. */
   recordsNotReady: number;
 }): boolean {
@@ -72,6 +74,7 @@ export function reviewCovers(r: {
     r.counts.failed === 0 &&
     r.newRecords === 0 &&
     r.removedRecords === 0 &&
+    r.changedPages === 0 &&
     r.recordsNotReady === 0
   );
 }

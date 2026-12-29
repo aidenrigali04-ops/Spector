@@ -2,6 +2,9 @@
 
 import { findTime } from "@/app/(paper)/(app)/calendar/actions";
 import { useMember } from "@/components/shell/member";
+import { connectTool, disconnectTool, toolStatuses } from "@/lib/integrations/actions";
+import type { ToolConnections } from "@/lib/integrations/tools";
+import { keepHubspotUpdated, lookAtHubspot, readHubspotUpdates } from "@/lib/integrations/updates-actions";
 import type { PersonDay } from "@/lib/smart/day";
 import { loadDocument, loadNames, searchNames, type ComposerDocument, type ComposerNames } from "@/lib/smart/load";
 import type { NameEntry } from "@/lib/smart/names";
@@ -26,6 +29,8 @@ export interface SmartServices {
   day: (date: string, members: readonly string[]) => Promise<readonly PersonDay[] | null>;
   /** Every client, former client and party that shares a word with the name; null when the search failed. */
   conflicts: (name: string) => Promise<ConflictHit[] | null>;
+  /** The member's own connections to their tools. Left out: every tool is still to come. */
+  tools?: ToolConnections;
   /** Opens a page of the app. */
   open: (href: string) => void;
 }
@@ -72,6 +77,13 @@ async function readDay(date: string, members: readonly string[]): Promise<readon
   return read?.ok ? read.people : null;
 }
 
+const TOOLS: ToolConnections = {
+  statuses: toolStatuses,
+  connect: connectTool,
+  disconnect: disconnectTool,
+  updates: { hubspot: { read: readHubspotUpdates, keep: keepHubspotUpdated, look: lookAtHubspot } },
+};
+
 /** `on` false (a visitor, or chat off): nothing is asked, and the box has none of it. */
 export function useSmartServices(on: boolean): SmartServices | undefined {
   const router = useRouter();
@@ -105,6 +117,7 @@ export function useSmartServices(on: boolean): SmartServices | undefined {
             document: (id) => loadDocument(id),
             day: readDay,
             conflicts: searchConflicts,
+            tools: TOOLS,
             open: (href) => router.push(href),
           }
         : undefined,

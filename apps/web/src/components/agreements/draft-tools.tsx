@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  FEE_TABLE,
   FIELD_INFO,
   FIELD_KINDS,
   RECIPIENT_COLORS,
@@ -14,6 +15,7 @@ import {
   type PMDoc,
   type VariableValues,
 } from "@spector/core/agreements";
+import { REWRITE_STYLES, shortcut, type RewriteStyle } from "@spector/core/docs";
 import type { Editor } from "@tiptap/core";
 import { closeHistory } from "@tiptap/pm/history";
 import { NodeSelection } from "@tiptap/pm/state";
@@ -30,23 +32,27 @@ import {
   ListOrdered,
   Redo2,
   Signature,
+  Sparkles,
   SquareCheck,
   SquareChevronDown,
   TextCursorInput,
   Trash2,
   Type,
   Underline,
+  ReceiptText,
   Undo2,
   User,
 } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { scrollWithin } from "@/lib/scroll-within";
-import { Button, Callout, Field, IconButton, Input, Menu, MenuContent, MenuItem, MenuLabel, MenuTrigger, Select, Switch, Tip } from "../ui";
+import { Button, Callout, Field, IconButton, Input, Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrigger, Select, Switch, Tip } from "../ui";
+import { FILL_IT_IN, IMPROVE_IT, PROOFREAD_IT } from "./card-words";
 import { SaveAsClause } from "./clause-tools";
 import { dragGhost } from "./drag-ghost";
 import { DropdownChoices } from "./dropdown-choices";
 import { FIELD_DRAG_TYPE, roleName, type Party } from "./parties";
-import { docOf, newSpot, posOf, untouched } from "./rearrange";
+import { FeeTableDialog } from "./fee-table-dialog";
+import { docOf, newSpot, posOf, putIn, untouched } from "./rearrange";
 
 /*
  * The tools around a draft's text: the toolbar over the page (styles, lists, undo, variables) and the Fields panel
@@ -90,6 +96,7 @@ export function insertFieldAt(editor: Editor, kind: FieldKind, role: string, nam
   }
   // The one just placed is still selected: the next goes under it, never in its place.
   if (selection instanceof NodeSelection && selection.node.isInline && selection.$from.parent.childCount === 1) return onItsLine(selection.$from.after());
+  if (selection instanceof NodeSelection && selection.node.type.name === FEE_TABLE) return onItsLine(selection.to);
   insertAtCaret(editor, field);
 }
 
@@ -103,10 +110,14 @@ const chainApart = (editor: Editor) =>
     return true;
   });
 
-/** Puts a field or a variable at the caret; after a field or variable that's selected, not in its place. */
+/** Puts a field or a variable at the caret; after a field, a variable or a fee table that's selected, not in its place. */
 function insertAtCaret(editor: Editor, node: { type: string; attrs: Record<string, unknown> }) {
   const { selection } = editor.state;
   const chain = chainApart(editor).focus();
+  if (selection instanceof NodeSelection && selection.node.type.name === FEE_TABLE) {
+    chain.insertContentAt(selection.to, { type: "paragraph", content: [node] }).run();
+    return;
+  }
   if (selection instanceof NodeSelection && selection.node.isInline) chain.setTextSelection(selection.to);
   chain.insertContent(node).run();
 }
@@ -163,7 +174,7 @@ export function FieldsPanel({
   const [own, setOwn] = useState(parties[0]?.role ?? "client");
   const role = picked ?? own;
   const party = parties.find((p) => p.role === role) ?? parties[0]!;
-  const selected = useEditorState({ editor, selector: ({ editor: e }) => selectedField(e) });
+  const selected = useEditorState({ editor, selector: () => selectedField(editor) });
   const fields = fieldsIn(doc);
   const places = fieldPlaces(doc, variables);
 
@@ -361,10 +372,34 @@ type Style = (typeof STYLES)[number]["value"];
  * sideways. `onClauses` opens the clause library beside the page (and lets a selection be saved to it); a clause's
  * own editor has neither.
  */
-export function DraftToolbar({ editor, onClauses }: { editor: Editor | null; onClauses?: () => void }) {
+export function DraftToolbar({
+  editor,
+  onClauses,
+  onReword,
+  onWrite,
+  onProofread,
+  onImprove,
+  onFill,
+}: {
+  editor: Editor | null;
+  onClauses?: () => void;
+  /** Has Spector reword what's selected, in one of the menu's ways or, with null, in their own words. */
+  onReword?: (style: RewriteStyle | null) => void;
+  /** Has Spector find or write a clause where the caret is. */
+  onWrite?: () => void;
+  /** Has Spector proofread the draft, in its panel. */
+  onProofread?: () => void;
+  /** Has it find the draft's loose ends, there too. */
+  onImprove?: () => void;
+  /** And has it look up what goes in its blanks. */
+  onFill?: () => void;
+}) {
+  // The editor given here, not the one the hook hands over: that's still none when the editor came after the toolbar,
+  // until something is typed or selected.
+  const e = editor;
   const state = useEditorState({
     editor,
-    selector: ({ editor: e }) =>
+    selector: () =>
       e
         ? {
             style: (e.isActive("heading", { level: 1 }) ? "h1" : e.isActive("heading", { level: 2 }) ? "h2" : e.isActive("heading", { level: 3 }) ? "h3" : "p") as Style,
@@ -380,6 +415,9 @@ export function DraftToolbar({ editor, onClauses }: { editor: Editor | null; onC
         : null,
   });
   const off = !editor || !state;
+  // Spector's button takes the room of the words, which are then each button's name and what it says when pointed at.
+  const spector = Boolean(onReword || onWrite || onProofread || onImprove || onFill);
+  const named = clsx("hidden", !spector && "@min-[700px]/tools:inline");
   const setStyle = (s: Style) => {
     if (!editor) return;
     const c = editor.chain().focus();
@@ -387,8 +425,10 @@ export function DraftToolbar({ editor, onClauses }: { editor: Editor | null; onC
     else c.setHeading({ level: Number(s.slice(1)) as 1 | 2 | 3 }).run();
   };
   const groups = [...new Set(VARIABLES.map((v) => v.group))];
+  const [feesOpen, setFeesOpen] = useState(false);
   return (
-    <div role="toolbar" aria-label="Formatting" className="scroll-quiet flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto @max-[560px]/tools:pr-5 @max-[560px]/tools:[mask-image:linear-gradient(to_right,black_calc(100%-20px),transparent)]">
+    // While its buttons are all off, before the editor has loaded, there's nothing in it to scroll to, with the keyboard or without.
+    <div role="toolbar" aria-label="Formatting" className={clsx("scroll-quiet flex min-w-0 flex-1 items-center gap-0.5 @max-[560px]/tools:pr-5 @max-[560px]/tools:[mask-image:linear-gradient(to_right,black_calc(100%-20px),transparent)]", off ? "overflow-x-hidden" : "overflow-x-auto")}>
       {/* First, as in Google Docs: still there when the row is too narrow for the rest. */}
       <Toggle label="Undo" keys="⌘Z" disabled={off || !state?.undo} onClick={() => editor?.chain().focus().undo().run()}>
         <Undo2 aria-hidden />
@@ -397,7 +437,7 @@ export function DraftToolbar({ editor, onClauses }: { editor: Editor | null; onC
         <Redo2 aria-hidden />
       </Toggle>
       <Sep />
-      <div className="w-[104px] shrink-0 max-md:w-[118px] @min-[760px]/tools:w-32">
+      <div className={clsx("w-[104px] shrink-0 max-md:w-[118px]", !spector && "@min-[760px]/tools:w-32")}>
         <Select
           aria-label="Text style"
           value={state?.style ?? "p"}
@@ -428,7 +468,7 @@ export function DraftToolbar({ editor, onClauses }: { editor: Editor | null; onC
         <MenuTrigger asChild>
           <Button variant="ghost" size="sm" disabled={off} aria-label="Variable" title="Put in a variable: a name, a fee, a date" className="shrink-0">
             <Braces aria-hidden />
-            <span className="hidden @min-[700px]/tools:inline">Variable</span>
+            <span className={named}>Variable</span>
           </Button>
         </MenuTrigger>
         <MenuContent align="start" className="max-h-[60vh] w-64 overflow-y-auto">
@@ -448,17 +488,108 @@ export function DraftToolbar({ editor, onClauses }: { editor: Editor | null; onC
           ))}
         </MenuContent>
       </Menu>
+      <Button variant="ghost" size="sm" disabled={off} aria-label="Fee table" title="Add a table of fees, with a total" className="shrink-0" onClick={() => setFeesOpen(true)}>
+        <ReceiptText aria-hidden />
+        <span className={named}>Fee table</span>
+      </Button>
+      {feesOpen ? (
+        <FeeTableDialog
+          rows={[]}
+          onClose={() => setFeesOpen(false)}
+          onSave={(rows) => {
+            setFeesOpen(false);
+            if (!editor) return;
+            const table = [{ type: FEE_TABLE, attrs: { rows } }];
+            putIn(editor, table, newSpot(editor, table), "Fee table");
+          }}
+        />
+      ) : null}
       {onClauses ? (
         <>
           <Button variant="ghost" size="sm" disabled={off} aria-label="Clause" title="Add a clause from the library" className="shrink-0" onClick={onClauses}>
             <Library aria-hidden />
-            <span className="hidden @min-[700px]/tools:inline">Clause</span>
+            <span className={named}>Clause</span>
           </Button>
           {/* Kept mounted with no selection: its dialog lives here, and focus moving into it mustn't close it. */}
           <SaveAsClause editor={editor} disabled={off || !state?.selection} />
         </>
       ) : null}
+      {spector ? <SpectorMenu off={off} selection={Boolean(state?.selection)} onReword={onReword} onWrite={onWrite} onProofread={onProofread} onImprove={onImprove} onFill={onFill} /> : null}
     </div>
+  );
+}
+
+export const SPECTOR_MENU = "Spector on this draft";
+const WAYS = new Intl.ListFormat("en-US", { type: "disjunction" });
+
+/** What Spector does to a draft, for the keyboard and a small screen too: a clause where the caret is, what's selected in one of the menu's ways, and the whole text proofread. */
+function SpectorMenu({
+  off,
+  selection,
+  onReword,
+  onWrite,
+  onProofread,
+  onImprove,
+  onFill,
+}: {
+  off: boolean;
+  selection: boolean;
+  onReword?: (style: RewriteStyle | null) => void;
+  onWrite?: () => void;
+  onProofread?: () => void;
+  onImprove?: () => void;
+  onFill?: () => void;
+}) {
+  const picked = useRef(false);
+  const item = (label: string, run: () => void, disabled = false) => (
+    <MenuItem
+      key={label}
+      disabled={disabled}
+      onSelect={() => {
+        picked.current = true;
+        run();
+      }}
+    >
+      {label}
+    </MenuItem>
+  );
+  const way = (style: RewriteStyle | null) => item(shortcut(`rewrite.${style ?? "words"}`).label, () => onReword?.(style), !selection);
+  return (
+    <Menu onOpenChange={(open) => open && (picked.current = false)}>
+      <MenuTrigger asChild>
+        <Button
+          variant="ghost"
+          size="sm"
+          disabled={off}
+          aria-label={SPECTOR_MENU}
+          title={`Have Spector ${WAYS.format([onWrite && "write a clause", onReword && "reword what's selected", onProofread && "proofread it", onImprove && "find its loose ends", onFill && "fill in its blanks"].filter((way) => typeof way === "string"))}`}
+          className="shrink-0"
+        >
+          <Sparkles aria-hidden />
+          <span className="hidden @min-[700px]/tools:inline">Spector</span>
+        </Button>
+      </MenuTrigger>
+      {/* The card it opens has the keyboard. */}
+      <MenuContent align="end" onCloseAutoFocus={(e) => picked.current && e.preventDefault()}>
+        {onWrite ? item("Write a clause…", onWrite) : null}
+        {onReword ? (
+          <>
+            {onWrite ? <MenuSeparator /> : null}
+            <MenuLabel>{selection ? "Reword what's selected" : "Select words to reword them"}</MenuLabel>
+            {way(null)}
+            {REWRITE_STYLES.map(way)}
+          </>
+        ) : null}
+        {onProofread || onImprove || onFill ? (
+          <>
+            {onWrite || onReword ? <MenuSeparator /> : null}
+            {onFill ? item(FILL_IT_IN, onFill) : null}
+            {onProofread ? item(PROOFREAD_IT, onProofread) : null}
+            {onImprove ? item(IMPROVE_IT, onImprove) : null}
+          </>
+        ) : null}
+      </MenuContent>
+    </Menu>
   );
 }
 

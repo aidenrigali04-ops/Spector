@@ -225,3 +225,32 @@ describe("a quote whose words are on its page more than once (D, Slice 6)", () =
     expect(decide(readingNow({ ...span, start: 0, end: 10 }, page(null))).status).toBe("verified");
   });
 });
+
+describe("a quote on a page that a person typed in", () => {
+  const pass: CheckResult = { kind: "proposition_support", outcome: "pass", performedBy: "auditor_model", reason: "The passage says this." };
+  const decide = (reading: RecordReading) => decideEvidence({ kind: "record", placed: true, support: pass, reading });
+  // As a citation stores it (`citedReading`): a quality every version of the app knows, and the mark beside it.
+  const span = { start: 10, end: 40, quality: "low_confidence" as const, typed: true, revision: 2 };
+  const page = (over: Partial<Parameters<typeof readingNow>[1] & object> = {}) => ({ quality: "typed", revision: 2, comparisons: [], ...over });
+
+  it("needs review because a person typed it, and that is the reason given, not that the page was hard to read", () => {
+    for (const now of [undefined, page()]) expect(decide(readingNow(span, now))).toEqual({ status: "needs_review", reasons: ["source_typed"], reviewNeeded: true });
+    expect(SUPPORT_REASONS.source_typed).toBe("needs_review");
+  });
+
+  it("stands once somebody has compared it with the page image, and is disputed when it differs", () => {
+    expect(decide(readingNow(span, page({ comparisons: [{ start: 0, end: 90, outcome: "matches" }] }))).status).toBe("verified");
+    expect(decide(readingNow(span, page({ comparisons: [{ start: 12, end: 20, outcome: "differs" }] }))).reasons).toEqual(["reading_disputed"]);
+  });
+
+  it("says the page changed when what was typed is corrected after the quote was taken", () => {
+    expect(readingNow(span, page({ revision: 3 }))).toMatchObject({ typed: true, changed: true });
+    expect(decide(readingNow(span, page({ revision: 3, comparisons: [{ start: 0, end: 90, outcome: "matches" }] }))).reasons).toEqual(["source_changed"]);
+  });
+
+  it("is said to be typed by the page itself when the quote was stored without a reading", () => {
+    expect(readingNow({ start: 10, end: 40, revision: 2 }, page())).toEqual({ quality: "low_confidence", typed: true, compared: null });
+    // Before it was typed in there was nothing to quote, so an older quote with no revision isn't from this text.
+    expect(readingNow({ start: 10, end: 40 }, page())).toEqual({ quality: null, changed: true });
+  });
+});

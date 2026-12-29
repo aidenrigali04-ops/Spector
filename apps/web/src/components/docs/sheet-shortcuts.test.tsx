@@ -18,7 +18,8 @@ const { keyName, shortcutGroupsFor } = await import("../shell/shortcuts");
 const { ShortcutsDialog } = await import("../shell/shortcuts-dialog");
 
 const DOC = "/docs/0b3d4c4e-5a6f-4b7c-8d9e-0f1a2b3c4d5e";
-const KEYED = SHORTCUTS.filter((s) => s.keys);
+// Ask Spector is off in places, so it's only on Docs' own list.
+const KEYED = SHORTCUTS.filter((s) => s.keys && s.id !== "ask_spector");
 const item = (label: string) => DOCUMENT_SHORTCUTS.items.find((i) => i.does === label);
 
 let root: Root | null = null;

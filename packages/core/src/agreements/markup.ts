@@ -13,11 +13,14 @@
  *                                   required but a checkbox
  *   [[dropdown:client:Billing=Monthly|Quarterly]]
  *                                   a dropdown's choices after `=`, split by `|` (none: the signer types an answer)
+ *   [[fees]]                        a fee table, its rows on the lines under it: service | flat, hourly or how many |
+ *   Lease review | flat | 1,500     price | what's included. An empty price is still to be filled in
  *
  * Blank lines separate paragraphs; a single line break inside a paragraph is a hard break. Field ids are
  * stable for a given body (the kind, role and how many came before), so the same template always places the
  * same fields. Markup has no empty paragraph: blank lines only separate.
  */
+import { FEE_TABLE, FEES_MARKUP, feeRowsInMarkup, feeRowsOf, feeTableMarkup, feeTablesApart } from "./fee-table";
 import { cleanChoices, FIELD_KINDS, type FieldKind } from "./fields";
 
 export type PMMark = { type: string; attrs?: Record<string, unknown> };
@@ -92,13 +95,20 @@ export function markupToDoc(markup: string): PMDoc {
   };
 
   const content: PMNode[] = [];
-  const blocks = markup.replace(/\r\n/g, "\n").trim().split(/\n\s*\n/);
+  const blocks = feeTablesApart(markup.replace(/\r\n/g, "\n")).trim().split(/\n\s*\n/);
   for (const raw of blocks) {
     const block = raw.trim();
     if (!block) continue;
     const heading = /^(#{1,3}) ([\s\S]*)$/.exec(block);
     if (heading) {
       content.push({ type: "heading", attrs: { level: heading[1]!.length }, content: inline(heading[2]!.trim()) });
+      continue;
+    }
+    // With no rows under it, it says nothing.
+    if (block === FEES_MARKUP) continue;
+    const fees = feeRowsInMarkup(block);
+    if (fees) {
+      content.push({ type: FEE_TABLE, attrs: { rows: fees } });
       continue;
     }
     const lists = listsIn(raw.replace(/^\n+|\n+$/g, "").split("\n"), inline);
@@ -207,6 +217,9 @@ export function docToMarkup(doc: PMDoc): string {
     } else if (isList(b)) {
       const items = listLines(b, 0);
       if (items.length > 0) blocks.push(items.join("\n"));
+    } else if (b.type === FEE_TABLE) {
+      const rows = feeRowsOf(b);
+      if (rows.length > 0) blocks.push(feeTableMarkup(rows));
     } else {
       const text = inline(b.content).trim();
       if (text) blocks.push(text);

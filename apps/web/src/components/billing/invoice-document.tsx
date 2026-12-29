@@ -1,53 +1,15 @@
-import { billableMinutes, formatHours, formatMoney, parseTerms, termsLabel, type LineKind } from "@spector/core";
-import { Document, Page, StyleSheet, Text, View } from "@react-pdf/renderer";
-import { adjustmentText, writtenOffCents, formatDay, type InvoiceDocData, type InvoiceLine } from "@/lib/billing";
+import { billableMinutes, formatHours, parseTerms, taxLabel, termsLabel, type LineKind } from "@spector/core";
+import { Document, Page, Text, View } from "@react-pdf/renderer";
+import { lineNote, writtenOffCents, formatDay, type InvoiceDocData, type InvoiceLine } from "@/lib/billing";
+import { PdfLetterhead, ruleColor } from "./pdf-letterhead";
+import { MUTED, pdfMoney as money, pdfStyles as s } from "./pdf-styles";
 
 /*
  * The invoice as a PDF (M5, slice 1): one component, drawn in the browser for the editor's preview and on the
  * server for the stored file, so the two can't differ. Letter paper, the built-in Helvetica (no font is fetched),
- * amounts right-aligned in a column. A draft says DRAFT across each page.
- *
- * Helvetica's built-in set has no "−" (U+2212), so a negative amount is written with a hyphen here.
+ * amounts right-aligned in a column. The firm's logo, color and contact lines are its published brand's. A draft says
+ * DRAFT across each page.
  */
-
-const INK = "#1a1a1a";
-const MUTED = "#666666";
-const LINE = "#d9d9d9";
-
-const s = StyleSheet.create({
-  page: { paddingTop: 54, paddingBottom: 64, paddingHorizontal: 54, fontFamily: "Helvetica", fontSize: 9.5, color: INK, lineHeight: 1.35 },
-  head: { flexDirection: "row", justifyContent: "space-between", marginBottom: 28 },
-  firm: { fontFamily: "Helvetica-Bold", fontSize: 13 },
-  title: { fontFamily: "Helvetica-Bold", fontSize: 18, textAlign: "right", letterSpacing: 1 },
-  meta: { marginTop: 6, alignItems: "flex-end" },
-  metaRow: { flexDirection: "row" },
-  metaLabel: { color: MUTED, width: 70, textAlign: "right", marginRight: 8 },
-  metaValue: { width: 90, textAlign: "right" },
-  parties: { flexDirection: "row", marginBottom: 22 },
-  party: { flex: 1, paddingRight: 16 },
-  label: { color: MUTED, fontSize: 8, marginBottom: 3, textTransform: "uppercase", letterSpacing: 0.6 },
-  strong: { fontFamily: "Helvetica-Bold" },
-  section: { marginTop: 14 },
-  sectionTitle: { fontFamily: "Helvetica-Bold", fontSize: 10, marginBottom: 4 },
-  row: { flexDirection: "row", paddingVertical: 4, borderBottomWidth: 0.5, borderBottomColor: LINE },
-  headRow: { flexDirection: "row", paddingBottom: 3, borderBottomWidth: 0.75, borderBottomColor: INK },
-  th: { color: MUTED, fontSize: 8 },
-  cDate: { width: 62 },
-  cWho: { width: 84, paddingRight: 6 },
-  cDesc: { flex: 1, paddingRight: 8 },
-  cNum: { width: 44, textAlign: "right" },
-  cRate: { width: 62, textAlign: "right" },
-  cAmount: { width: 74, textAlign: "right" },
-  totals: { marginTop: 14, alignSelf: "flex-end", width: 230 },
-  totalRow: { flexDirection: "row", justifyContent: "space-between", paddingVertical: 2.5 },
-  due: { flexDirection: "row", justifyContent: "space-between", paddingTop: 6, marginTop: 4, borderTopWidth: 0.75, borderTopColor: INK },
-  dueText: { fontFamily: "Helvetica-Bold", fontSize: 11.5 },
-  note: { marginTop: 20 },
-  footer: { position: "absolute", left: 54, right: 54, bottom: 30, flexDirection: "row", justifyContent: "space-between", color: MUTED, fontSize: 8 },
-  watermark: { position: "absolute", top: 330, left: 0, right: 0, textAlign: "center", fontFamily: "Helvetica-Bold", fontSize: 110, color: "#ededed", transform: "rotate(-30deg)" },
-});
-
-const money = (cents: number) => formatMoney(cents).replace("−", "-");
 
 const SECTIONS: { kind: LineKind; title: string }[] = [
   { kind: "time", title: "Professional services" },
@@ -56,11 +18,13 @@ const SECTIONS: { kind: LineKind; title: string }[] = [
   { kind: "adjustment", title: "Adjustments" },
 ];
 
-function TimeLines({ lines, increment }: { lines: InvoiceLine[]; increment: number }) {
+type Rule = ReturnType<typeof ruleColor>;
+
+function TimeLines({ lines, increment, hasTax, rule }: { lines: InvoiceLine[]; increment: number; hasTax: boolean; rule: Rule }) {
   const minutes = lines.reduce((sum, l) => sum + billableMinutes(l.minutes ?? 0, increment), 0);
   return (
     <View>
-      <View style={s.headRow} fixed>
+      <View style={[s.headRow, rule]} fixed>
         <Text style={[s.cDate, s.th]}>Date</Text>
         <Text style={[s.cWho, s.th]}>Timekeeper</Text>
         <Text style={[s.cDesc, s.th]}>Description</Text>
@@ -72,7 +36,7 @@ function TimeLines({ lines, increment }: { lines: InvoiceLine[]; increment: numb
         <View key={i} style={s.row} wrap={false}>
           <Text style={s.cDate}>{l.entryDate ? formatDay(l.entryDate) : ""}</Text>
           <Text style={s.cWho}>{l.timekeeperName ?? ""}</Text>
-          <Description line={l} />
+          <Description line={l} hasTax={hasTax} />
           <Text style={s.cNum}>{formatHours(billableMinutes(l.minutes ?? 0, increment))}</Text>
           <Text style={s.cRate}>{money(l.rateCents)}</Text>
           <Text style={s.cAmount}>{l.noCharge ? "No charge" : money(l.amountCents)}</Text>
@@ -88,21 +52,21 @@ function TimeLines({ lines, increment }: { lines: InvoiceLine[]; increment: numb
   );
 }
 
-/** A line's words and, when it was written down or not charged, what was taken off. The firm's reason is never printed. */
-function Description({ line }: { line: InvoiceLine }) {
-  const adjusted = adjustmentText(line, money);
+/** A line's words, what was taken off when it was written down or not charged, and whether it's left out of the tax. The firm's reason is never printed. */
+function Description({ line, hasTax }: { line: InvoiceLine; hasTax: boolean }) {
+  const note = lineNote(line, hasTax, money);
   return (
     <View style={s.cDesc}>
       <Text>{line.description}</Text>
-      {adjusted ? <Text style={{ color: MUTED, fontSize: 8, marginTop: 1.5 }}>{adjusted}</Text> : null}
+      {note ? <Text style={{ color: MUTED, fontSize: 8, marginTop: 1.5 }}>{note}</Text> : null}
     </View>
   );
 }
 
-function OtherLines({ lines }: { lines: InvoiceLine[] }) {
+function OtherLines({ lines, hasTax, rule }: { lines: InvoiceLine[]; hasTax: boolean; rule: Rule }) {
   return (
     <View>
-      <View style={s.headRow} fixed>
+      <View style={[s.headRow, rule]} fixed>
         <Text style={[s.cDesc, s.th]}>Description</Text>
         <Text style={[s.cNum, s.th]}>Qty</Text>
         <Text style={[s.cRate, s.th]}>Each</Text>
@@ -110,7 +74,7 @@ function OtherLines({ lines }: { lines: InvoiceLine[] }) {
       </View>
       {lines.map((l, i) => (
         <View key={i} style={s.row} wrap={false}>
-          <Description line={l} />
+          <Description line={l} hasTax={hasTax} />
           <Text style={s.cNum}>{l.quantity ?? 1}</Text>
           <Text style={s.cRate}>{money(l.rateCents)}</Text>
           <Text style={s.cAmount}>{l.noCharge ? "No charge" : money(l.amountCents)}</Text>
@@ -124,6 +88,7 @@ export function InvoiceDocument({ data }: { data: InvoiceDocData }) {
   const terms = parseTerms(data.terms);
   const to = data.recipients.filter((r) => r.kind === "to");
   const writtenOff = writtenOffCents(data.lines);
+  const rule = ruleColor(data.firm.letterhead);
   const discountLabel = data.discount?.kind === "percent" ? `Discount (${(data.discount.basisPoints / 100).toString()}%)` : "Discount";
   return (
     <Document title={data.number ? `Invoice ${data.number}` : "Draft invoice"} author={data.firm.name}>
@@ -134,7 +99,7 @@ export function InvoiceDocument({ data }: { data: InvoiceDocData }) {
           </Text>
         ) : null}
         <View style={s.head}>
-          <Text style={s.firm}>{data.firm.name}</Text>
+          <PdfLetterhead name={data.firm.name} letterhead={data.firm.letterhead} logoSrc={data.logoSrc} />
           <View>
             <Text style={s.title}>INVOICE</Text>
             <View style={s.meta}>
@@ -142,6 +107,12 @@ export function InvoiceDocument({ data }: { data: InvoiceDocData }) {
                 <Text style={s.metaLabel}>Invoice</Text>
                 <Text style={s.metaValue}>{data.number ?? "Draft"}</Text>
               </View>
+              {data.replacesNumber ? (
+                <View style={s.metaRow}>
+                  <Text style={s.metaLabel}>Replaces</Text>
+                  <Text style={s.metaValue}>{data.replacesNumber}</Text>
+                </View>
+              ) : null}
               <View style={s.metaRow}>
                 <Text style={s.metaLabel}>Issued</Text>
                 <Text style={s.metaValue}>{data.issuedOn ? formatDay(data.issuedOn) : "On finalizing"}</Text>
@@ -182,7 +153,7 @@ export function InvoiceDocument({ data }: { data: InvoiceDocData }) {
           return (
             <View key={kind} style={s.section}>
               <Text style={s.sectionTitle}>{title}</Text>
-              {kind === "time" ? <TimeLines lines={lines} increment={data.firm.timeIncrementMinutes} /> : <OtherLines lines={lines} />}
+              {kind === "time" ? <TimeLines lines={lines} increment={data.firm.timeIncrementMinutes} hasTax={data.tax !== null} rule={rule} /> : <OtherLines lines={lines} hasTax={data.tax !== null} rule={rule} />}
             </View>
           );
         })}
@@ -210,15 +181,27 @@ export function InvoiceDocument({ data }: { data: InvoiceDocData }) {
               <Text>{money(-data.discountCents)}</Text>
             </View>
           ) : null}
-          {data.taxCents > 0 ? (
+          {data.tax || data.taxCents > 0 ? (
             <View style={s.totalRow}>
-              <Text>Tax</Text>
+              <Text>{taxLabel(data.tax?.name ?? null, data.tax?.ppm ?? null)}</Text>
               <Text>{money(data.taxCents)}</Text>
             </View>
           ) : null}
-          <View style={s.due}>
+          {data.clientCreditCents ? (
+            <>
+              <View style={s.totalRow}>
+                <Text>Total</Text>
+                <Text>{money(data.totalCents)}</Text>
+              </View>
+              <View style={s.totalRow}>
+                <Text>Paid by your credit</Text>
+                <Text>{money(-data.clientCreditCents)}</Text>
+              </View>
+            </>
+          ) : null}
+          <View style={[s.due, rule]}>
             <Text style={s.dueText}>Total due</Text>
-            <Text style={s.dueText}>{money(data.totalCents)}</Text>
+            <Text style={s.dueText}>{money(data.totalCents - (data.clientCreditCents ?? 0))}</Text>
           </View>
         </View>
 

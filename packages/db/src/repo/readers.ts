@@ -211,9 +211,10 @@ interface ActivityRow extends Key {
   occurred_at: string;
   matter_id: string | null;
   marked: string | null;
+  outcome: string | null;
   rev: string;
 }
-const ACTIVITY_SELECT = `a.kind::text as kind, a.title, a.body, ${stamp("a.occurred_at")} as occurred_at, a.matter_id::text as matter_id,
+const ACTIVITY_SELECT = `a.kind::text as kind, a.outcome, a.title, a.body, ${stamp("a.occurred_at")} as occurred_at, a.matter_id::text as matter_id,
   a.marked, ${stamp("a.updated_at")} as rev`;
 
 function activityRow(r: ActivityRow, s: ResolvedScope, preference: boolean): ReadRow {
@@ -227,6 +228,8 @@ function activityRow(r: ActivityRow, s: ResolvedScope, preference: boolean): Rea
       body: body.text,
       truncated: body.truncated,
       occurredAt: r.occurred_at,
+      /** What came of a call: "connected", "no_answer". */
+      outcome: r.outcome,
       matterId: r.matter_id,
       marked: r.marked,
       /** The note pinned to the client: how they like to be reached. The one thing a matter read takes from the client. */
@@ -584,7 +587,8 @@ export type PageSpanRead =
 
 /**
  * A short run of one record's pages (at most `READ_PAGE_SPAN_MAX`, each cut at `READ_PAGE_TEXT_MAX` characters).
- * The record must be on the matter named: one on another matter reads as `not_found`.
+ * The record must be on the matter named: one on another matter reads as `not_found`. `quality` and `textSource` are the
+ * page's own (`PageQuality`); both are "typed" where nobody could read the page and a person typed its text in.
  */
 export async function readRecordPageSpan(
   db: SpectorDb,

@@ -11,6 +11,8 @@ export interface MatterRow {
   clientId: string;
   clientName: string;
   access: MatterAccess;
+  /** The lead attorney by name, who may not be on the team. */
+  leadId: string | null;
   teamSize: number;
 }
 
@@ -30,7 +32,7 @@ export interface MatterDetail extends MatterRow {
 export type TeamChange = "ok" | "not_allowed" | "last_lead";
 
 const MATTER_SELECT = `
-  select x.id::text as id, x.name, x.client_id::text as "clientId", c.name as "clientName", x.access::text as access,
+  select x.id::text as id, x.name, x.client_id::text as "clientId", c.name as "clientName", x.access::text as access, x.lead_id::text as "leadId",
          (select count(*) from public.matter_team t where t.matter_id = x.id)::int as "teamSize"
   from public.matters x
   join public.clients c on c.id = x.client_id`;
@@ -42,6 +44,36 @@ export async function listMatters(db: SpectorDb, m: Actor, opts: { clientId?: st
     q.query<MatterRow>(
       `${MATTER_SELECT} where x.workspace_id = $1 and ($2::uuid is null or x.client_id = $2::uuid) order by lower(x.name), x.id`,
       [m.firmId, opts.clientId ?? null],
+    ),
+  );
+  return r.rows;
+}
+
+/** A matter as it is picked by name or number: enough to tell two apart. */
+export interface MatterName {
+  id: string;
+  name: string;
+  number: string | null;
+  clientName: string;
+  status: string;
+  practiceArea: string | null;
+  jurisdiction: string | null;
+}
+
+/**
+ * The matters the person can read, most recently opened first, for picking one by name or number. Read through
+ * the matter index as the member, so a walled or deleted matter is not there, the same as on the Matters page.
+ */
+export async function listMatterNames(db: SpectorDb, m: Actor, limit = 200): Promise<MatterName[]> {
+  const r = await db.asMember(m.userId, (q) =>
+    q.query<MatterName>(
+      `select x.id::text as id, x.name, x.number, x.client_name as "clientName", x.status::text as status,
+              x.practice_area as "practiceArea", x.jurisdiction
+       from public.matter_index x
+       where x.workspace_id = $1
+       order by x.opened_on desc nulls last, x.sort_name, x.id
+       limit $2`,
+      [m.firmId, Math.max(1, Math.min(limit, 500))],
     ),
   );
   return r.rows;

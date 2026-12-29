@@ -4,6 +4,7 @@ import { unstable_rethrow } from "next/navigation";
 import { Suspense } from "react";
 import { AgreementsHome, AgreementsHomeError, AgreementsHomeSkeleton } from "@/components/agreements/agreements-home";
 import { toSearchParams } from "@/lib/search-params";
+import { aiFeatureOn } from "@/lib/ai-features";
 import { firmHasAgreementsOn, previewsOn, templatesToStartOn, waitingOnYouOn } from "@/server/agreements/desk";
 import { intakeQueue } from "@/server/agreements/onboarding";
 import { listAgreementsOn, waitingInOutboxOn } from "@/server/agreements/queries";
@@ -82,5 +83,5 @@ async function Loader({ searchParams }: Pick<PageProps<"/agreements">, "searchPa
   }
   const queued = await queue;
   const intake = queued.length ? { items: queued, options: await createMatterOptions() } : null;
-  return <AgreementsHome query={query} {...loaded} intake={intake} />;
+  return <AgreementsHome query={query} {...loaded} intake={intake} describes={aiFeatureOn(process.env, "agreements-draft")} />;
 }

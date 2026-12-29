@@ -11,7 +11,7 @@ import { contextLineText } from "./context-line";
 const push = vi.fn();
 vi.mock("@/app/(paper)/(app)/matters/[id]/actions", () => ({ approveFactAction: vi.fn() }));
 vi.mock("next/navigation", () => ({ usePathname: () => "/chats/c1", useRouter: () => ({ push }) }));
-const agreementTemplates = vi.hoisted(() => vi.fn(async () => []));
+const agreementTemplates = vi.hoisted(() => vi.fn(async () => ({ templates: [], describes: false })));
 const agreementDialog = vi.hoisted(() => vi.fn());
 vi.mock("@/app/(paper)/(app)/agreements/actions", () => ({ templatesForNewAgreement: agreementTemplates }));
 vi.mock("@/components/agreements/new-agreement-dialog", () => ({
@@ -102,6 +102,20 @@ function mount(
 const flush = () => act(async () => await new Promise((r) => setTimeout(r, 0)));
 
 describe("ChatThread", () => {
+  it("says under the box that the client declined AI use, and asks nothing for a chat that is only read", async () => {
+    const fetched = vi.fn<(url: string) => Promise<Response>>(async (url) => Response.json(url.includes("/choice") ? { notice: "This client declined AI use." } : { chats: [] }));
+    vi.stubGlobal("fetch", fetched);
+    mount([]);
+    await flush();
+    expect(fetched.mock.calls.map(([url]) => url)).toContain("/api/chats/choice?chat=c1");
+    expect([...document.querySelectorAll('[aria-live="polite"]')].map((e) => e.textContent)).toContain("This client declined AI use.");
+    act(() => root?.unmount());
+    fetched.mockClear();
+    mount([], { menu: { owned: false, sharedBy: "Sam Reyes", pinned: false, archived: false } });
+    await flush();
+    expect(fetched.mock.calls.some(([url]) => url.includes("/choice"))).toBe(false);
+  });
+
   it("/send-for-signature opens a new agreement for the chat's client, on its matter, and asks nothing", async () => {
     const fetched = vi.fn<(url: string) => Promise<Response>>(async () => Response.json({ chats: [] }));
     vi.stubGlobal("fetch", fetched);

@@ -1,5 +1,7 @@
 import {
   cleanChoices,
+  FEE_TABLE,
+  feeRowsOf,
   FIELD_INFO,
   RECIPIENT_COLORS,
   type FieldKind,
@@ -10,8 +12,9 @@ import {
   type VariableValues,
 } from "@spector/core/agreements";
 import { clsx } from "clsx";
-import { ChevronDown } from "lucide-react";
+import { Check, ChevronDown } from "lucide-react";
 import { Fragment } from "react";
+import { FeeTable } from "./fee-table";
 import { signatureFont } from "./signing/signature-style";
 
 /*
@@ -169,6 +172,8 @@ export function AgreementBody({
             ))}
           </ol>
         );
+      case FEE_TABLE:
+        return <FeeTable key={key} rows={feeRowsOf(n)} variables={variables} className="mb-4" />;
       case "paragraph":
         return (
           <p key={key} className="mb-3 min-h-[1.6em]">
@@ -307,7 +312,7 @@ export function FilledValue({
     return (
       <span role="img" aria-label={`${label}: ${on ? "ticked" : "not ticked"} by ${who}`} className="my-1 inline-flex items-center gap-1.5 align-middle text-ink">
         <span aria-hidden className="inline-flex size-4 items-center justify-center rounded-[3px] border text-[11px] leading-none" style={{ borderColor: edge }}>
-          {on ? "✓" : ""}
+          {on ? <Check className="size-3" strokeWidth={3} /> : null}
         </span>
       </span>
     );

@@ -76,7 +76,7 @@ test.describe.serial("track D, walked as Dana, Sam and Priya", () => {
     matterId = await matterIdByNumber(ACQUISITION.number);
     const page = await as(browser, "dana");
     await openRecords(page, matterId);
-    await page.getByLabel("Choose PDF records to add").setInputFiles({ name: NAME, mimeType: "application/pdf", buffer: pdf(PAGES) });
+    await page.getByLabel("Choose records to add").setInputFiles({ name: NAME, mimeType: "application/pdf", buffer: pdf(PAGES) });
     const row = page.getByRole("row").filter({ has: page.getByRole("link", { name: NAME }) });
     await expect(row).toBeVisible();
     record = (await row.getByRole("link", { name: NAME }).getAttribute("href")) ?? "";

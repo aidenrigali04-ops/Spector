@@ -132,7 +132,7 @@ describe("the brand kit", () => {
       ok: false,
       reason: "invalid",
       message: "Check the fields marked below.",
-      errors: { color: "This colour is too light to read on white" },
+      errors: { color: "This color is too light to read on white" },
     });
     expect(await saveBrandDraft({ kit: { ...DEFAULTS, portalAddress: "brandt" }, seen: DEFAULTS })).toEqual({
       ok: false,

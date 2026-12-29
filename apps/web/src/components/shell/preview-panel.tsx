@@ -1,7 +1,9 @@
 "use client";
 
 import { clsx } from "clsx";
-import { Briefcase, Building2, FileText, User, X, type LucideIcon } from "lucide-react";
+import { X, type LucideIcon } from "lucide-react";
+import type { ComponentType } from "react";
+import { RecordIcon } from "../brand/record-icon";
 import { useEffect, useRef } from "react";
 import { usePersistentState } from "@/lib/use-persistent-state";
 import { IconButton } from "../ui";
@@ -10,12 +12,13 @@ import { preloadRecordViews, RecordView } from "./preview-views";
 import { useShell, type PreviewTab, type RefKind } from "./shell-context";
 
 /** A record's tab says what kind of record it is. */
-const RECORD_ICON: Record<RefKind, LucideIcon> = {
-  client: Building2,
-  person: User,
-  matter: Briefcase,
-  document: FileText,
-  member: User,
+const RECORD_ICON: Record<RefKind, ComponentType> = {
+  client: () => <RecordIcon kind="client" size={14} />,
+  person: () => <RecordIcon kind="person" size={14} />,
+  matter: () => <RecordIcon kind="matter" size={14} />,
+  document: () => <RecordIcon kind="document" size={14} />,
+  member: () => <RecordIcon kind="member" size={14} />,
+  meeting: () => <RecordIcon kind="meeting" size={14} />,
 };
 
 const MIN = 380;
@@ -25,7 +28,7 @@ const MAX_SHARE = 0.6;
 interface TabDef {
   id: PreviewTab;
   label: string;
-  Icon: LucideIcon;
+  Icon: LucideIcon | ComponentType;
   closable?: boolean;
 }
 

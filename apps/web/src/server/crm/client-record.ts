@@ -1,10 +1,13 @@
 import "server-only";
 import { cache } from "react";
 import type { Queryable } from "@spector/db";
+import { canTidyNotes } from "@/server/ai/consent";
 import { asViewer, row, rows } from "@/server/sql";
 import { getViewer } from "@/server/viewer";
 import { CLIENT_COLUMNS, toClientRow, type ClientRow, type IndexRow } from "./clients";
 import { firmMembers, type Member } from "./members";
+import { otherNames, type OtherName } from "./other-names";
+import { outsideRecords, type OutsideRecord } from "./outside-records";
 import { getPinned, getTimeline, UUID, type TimelineItem } from "./timeline";
 
 export type { TimelineItem, TimelineKind } from "./timeline";
@@ -89,9 +92,9 @@ export interface TaskItem {
 
 export interface ClientRecord {
   client: ClientDetail;
+  otherNames: OtherName[];
+  outside: OutsideRecord[];
   matters: MatterSummary[];
-  /** Every matter number the client has had, deleted matters' too, oldest first: a new one follows them. */
-  matterNumbers: string[];
   people: PersonSummary[];
   /** Open tasks, soonest due first; those with no due date last. */
   upcoming: TaskItem[];
@@ -135,17 +138,16 @@ export const getClientRecord = cache(async (id: string): Promise<ClientRecord | 
         opened_on: string | null;
         closed_on: string | null;
         created_at: string;
-        deleted_at: string | null;
         intake_stage: string | null;
         work_stage: string | null;
       }>(
         q,
-        `select m.id, m.number, m.name, m.status, m.practice_area, m.lead_id, m.opened_on, m.closed_on, m.created_at, m.deleted_at,
+        `select m.id, m.number, m.name, m.status, m.practice_area, m.lead_id, m.opened_on, m.closed_on, m.created_at,
                 i.name as intake_stage, w.name as work_stage
          from public.matters m
          left join public.pipeline_stages i on i.id = m.intake_stage_id
          left join public.pipeline_stages w on w.id = m.work_stage_id
-         where m.workspace_id = $1 and m.client_id = $2`,
+         where m.workspace_id = $1 and m.client_id = $2 and m.deleted_at is null`,
         [firm, id],
       );
       const people = await rows<{ id: string; first_name: string; last_name: string | null; title: string | null; email: string | null; phone: string | null; client_roles: string[] }>(
@@ -163,8 +165,10 @@ export const getClientRecord = cache(async (id: string): Promise<ClientRecord | 
         [firm, id],
       );
       const follow = await row(q, "select record_id from public.follows where user_id = $1 and object = 'client' and record_id = $2", [viewer.id, id]);
+      const names = await otherNames(q, "client", id);
+      const outside = await outsideRecords(q, "client", id);
       // Names for the matters' leads and the tasks' assignees.
-      const userIds = [...new Set([...matters.flatMap((m) => (m.lead_id && m.deleted_at === null ? [m.lead_id] : [])), ...tasks.map((t) => t.assignee_id)])];
+      const userIds = [...new Set([...matters.flatMap((m) => (m.lead_id ? [m.lead_id] : [])), ...tasks.map((t) => t.assignee_id)])];
       const profiles = userIds.length
         ? await rows<{ id: string; name: string | null }>(
             q,
@@ -173,19 +177,17 @@ export const getClientRecord = cache(async (id: string): Promise<ClientRecord | 
           )
         : [];
       const into = (client as { deleted_at?: string | null }).deleted_at ? await mergedInto(q, "client", id) : null;
-      return { client, matters, people, tasks, following: follow !== null, profiles, into };
+      return { client, names, outside, matters, people, tasks, following: follow !== null, profiles, into };
     }),
     getTimeline(target),
     getPinned(target),
   ]);
   if (!read) return null;
   const { matters, people, tasks } = read;
-  // The record lists the live matters; a deleted one keeps its number until it's removed for good.
-  const live = matters.filter((m) => m.deleted_at === null);
   const names = new Map(read.profiles.map((p) => [p.id, p.name || "Former member"]));
   const nameOf = (userId: string | null) => (userId ? (names.get(userId) ?? "Former member") : null);
 
-  const numberOf = new Map(live.map((m) => [m.id, m.number]));
+  const numberOf = new Map(matters.map((m) => [m.id, m.number]));
   const matterNumber = (matterId: string | null) => (matterId ? (numberOf.get(matterId) ?? null) : null);
 
   const client = read.client as IndexRow & {
@@ -205,8 +207,9 @@ export const getClientRecord = cache(async (id: string): Promise<ClientRecord | 
           }
         : null,
     },
-    matterNumbers: [...matters].sort((a, b) => a.created_at.localeCompare(b.created_at) || a.number.localeCompare(b.number)).map((m) => m.number),
-    matters: live
+    otherNames: read.names,
+    outside: read.outside,
+    matters: matters
       .map((m) => ({
         id: m.id,
         number: m.number,
@@ -263,14 +266,17 @@ export interface LogChoices {
   members: { id: string; name: string }[];
   /** The person logging: mentions list everyone else. */
   viewerId: string;
+  /** Spector can read a call's or a meeting's notes: the client hasn't said no to AI use. */
+  tidy?: boolean;
 }
 
-export function toLogChoices(record: Pick<ClientRecord, "matters" | "people">, members: Member[], viewerId: string): LogChoices {
+export function toLogChoices(record: Pick<ClientRecord, "client" | "matters" | "people">, members: Member[], viewerId: string): LogChoices {
   return {
     matters: record.matters.map((m) => ({ id: m.id, number: m.number, name: m.name })),
     people: record.people.map((p) => ({ id: p.id, name: p.name, phone: p.phone })),
     members: members.map((m) => ({ id: m.id, name: m.name })),
     viewerId,
+    tidy: canTidyNotes(record.client.aiConsent),
   };
 }
 

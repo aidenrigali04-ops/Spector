@@ -21,6 +21,7 @@ import {
   RIDGEWAY,
   SEEDED,
   setDocumentOpened,
+  shot,
   templateUsesAt,
   type TestDocContent,
 } from "./docs-support";
@@ -497,6 +498,7 @@ test.describe("the Docs home, as Dana Okafor", () => {
     await expect(menu.getByRole("menuitem")).toHaveText([
       "Rename",
       "Move",
+      "Star",
       "Open in new tab",
       "Make a copy",
       "Remove",
@@ -525,7 +527,7 @@ test.describe("the Docs home, as Dana Okafor", () => {
     // The context-menu key opens it too: Make a copy.
     await page.keyboard.press("ContextMenu");
     await expect(menu.getByRole("menuitem", { name: "Rename" })).toBeFocused();
-    await menuDown(page, ["Move", "Open in new tab", "Make a copy"]);
+    await menuDown(page, ["Move", "Star", "Open in new tab", "Make a copy"]);
     await page.keyboard.press("Enter");
     await expect(toast(page)).toContainText("Copy made");
     await expect(
@@ -583,6 +585,83 @@ test.describe("the Docs home, as Dana Okafor", () => {
     expect(await documentFiling(id)).toEqual({ client: RIDGEWAY, matter: ACQUISITION.number });
   });
 
+  test("Starred lists the documents Dana starred, and a star goes on and off from the row's menu", async ({
+    page,
+  }) => {
+    const first = await make({ title: `${PREFIX} starred one`, matterNumber: CONTRACT.number });
+    await make({ title: `${PREFIX} starred two`, clientName: BELLHAVEN });
+    await make({ title: `${PREFIX} not starred`, matterNumber: CONTRACT.number });
+    await openHome(page);
+    const list = recents(page);
+    const starred = page.getByRole("region", { name: "Starred documents" });
+    const only = page.getByRole("button", { name: "Starred", exact: true });
+    const mark = (scope: Locator, title: string) =>
+      row(scope, `${PREFIX} ${title}`).getByText("Starred", { exact: true });
+
+    // Nothing starred yet: it says how a document gets there.
+    await expect(only).toHaveAttribute("aria-pressed", "false");
+    await only.click();
+    await expect.poll(() => param(page, "starred")).toBe("1");
+    await expect(starred.getByRole("heading", { name: "No starred documents" })).toBeVisible();
+    await expectAccessible(page);
+    await starred.getByRole("button", { name: "Show all documents" }).click();
+    await expect.poll(() => param(page, "starred")).toBeNull();
+
+    // By keyboard, then by pointer; the row says so at once and keeps the keyboard.
+    const link = list.getByRole("link", { name: `${PREFIX} starred one`, exact: true });
+    await link.focus();
+    await page.keyboard.press("Shift+F10");
+    await expect(page.getByRole("menuitem", { name: "Rename" })).toBeFocused();
+    await menuDown(page, ["Move", "Star"]);
+    await page.keyboard.press("Enter");
+    await expect(mark(list, "starred one")).toHaveCount(1);
+    await expect(link).toBeFocused();
+    await list.getByRole("button", { name: `Actions for ${PREFIX} starred two` }).click();
+    await page.getByRole("menuitem", { name: "Star", exact: true }).click();
+    await expect(mark(list, "starred two")).toHaveCount(1);
+    await expect(mark(list, "not starred")).toHaveCount(0);
+
+    // Starred: those two and nothing else, also after a reload and in the grid.
+    await only.click();
+    await expect(starred).toBeVisible();
+    await expect.poll(() => titles(starred)).toHaveLength(2);
+    expect((await titles(starred)).sort()).toEqual([
+      `${PREFIX} starred one`,
+      `${PREFIX} starred two`,
+    ]);
+    await page.reload();
+    await expectHydrated(only);
+    await expect(only).toHaveAttribute("aria-pressed", "true");
+    expect(await titles(starred)).toHaveLength(2);
+    await expectAccessible(page);
+    await shot(page, "acceptance-1-starred");
+    await starred.getByRole("radio", { name: "Grid" }).click();
+    await expect(starred.getByRole("table")).toHaveCount(0);
+    await expect(mark(starred, "starred one")).toHaveCount(1);
+    // The list is drawn faintly until it's the one asked for.
+    await expect(starred.locator("[aria-busy]")).toHaveCount(0);
+    await expect(starred.getByText(BELLHAVEN).first().locator("xpath=ancestor::*[contains(@class, 'transition-opacity')]").first()).toHaveCSS("opacity", "1");
+    await expectAccessible(page);
+    await starred.getByRole("radio", { name: "List" }).click();
+    await expect(starred.getByRole("table")).toBeVisible();
+
+    // Taking a star off takes the document out of the list; Undo puts it back.
+    await starred.getByRole("button", { name: `Actions for ${PREFIX} starred one` }).click();
+    await page.getByRole("menuitem", { name: "Unstar", exact: true }).click();
+    await expect(row(starred, `${PREFIX} starred one`)).toHaveCount(0);
+    await expect(toast(page)).toContainText("Star removed");
+    await toast(page).getByRole("button", { name: "Undo" }).click();
+    await expect(toast(page)).toContainText("Star put back");
+    await expect(row(starred, `${PREFIX} starred one`)).toHaveCount(1);
+
+    // The star beside an open document's title is the same one.
+    await starred.getByRole("link", { name: `${PREFIX} starred one`, exact: true }).click();
+    await expect(page).toHaveURL(new RegExp(`/docs/${first}`));
+    const star = page.getByRole("button", { name: "Star", exact: true });
+    await expectHydrated(star);
+    await expect(star).toHaveAttribute("aria-pressed", "true");
+  });
+
   test("remove with Undo, then remove and restore from the trash", async ({ page }) => {
     const id = await make({ title: `${PREFIX} remove`, matterNumber: CONTRACT.number });
     // A colleague's document in the trash, to read who removed it.
@@ -615,7 +694,7 @@ test.describe("the Docs home, as Dana Okafor", () => {
     await link.focus();
     await page.keyboard.press("Shift+F10");
     await expect(page.getByRole("menuitem", { name: "Rename" })).toBeFocused();
-    await menuDown(page, ["Move", "Open in new tab", "Make a copy", "Remove"]);
+    await menuDown(page, ["Move", "Star", "Open in new tab", "Make a copy", "Remove"]);
     await page.keyboard.press("Enter");
     await expect(link).toHaveCount(0);
     await expect(list.locator("[data-doc] [data-col='title'] a:focus")).toHaveCount(1);
@@ -651,20 +730,6 @@ test.describe("the Docs home, as Dana Okafor", () => {
     await expect(
       recents(page).getByRole("link", { name: `${PREFIX} remove`, exact: true }),
     ).toBeVisible();
-  });
-
-  test("Draft with AI says it's coming and offers Blank", async ({ page }) => {
-    await openHome(page);
-    await strip(page).getByRole("button", { name: "Draft with AI" }).click();
-    const dialog = page.getByRole("dialog", { name: "Draft with AI" });
-    await expect(dialog).toContainText("arrives soon");
-    await expectAccessible(page);
-    await dialog.getByRole("button", { name: "Blank document" }).click();
-    await expect(dialog).toHaveCount(0);
-    const next = page.getByRole("dialog", { name: "New document" });
-    await expect(next.getByRole("combobox", { name: "Client" })).toBeFocused();
-    await page.keyboard.press("Escape");
-    await expect(next).toHaveCount(0);
   });
 
   test("axe finds no violations on the home, the gallery and the trash", async ({ page }) => {

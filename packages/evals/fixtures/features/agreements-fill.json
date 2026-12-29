@@ -1,0 +1,6 @@
+[
+  { "asks": "Scope of work", "says": [{ "words": "the breach-of-contract claim against Northwind Freight, through trial if needed", "kind": "text" }] },
+  { "asks": "Retainer", "says": [{ "words": "$5,000", "kind": "amount" }, { "words": "$2,500", "kind": "amount" }] },
+  { "asks": "Client address", "says": [{ "words": "410 Harbor Road, Portland, ME 04101", "kind": "text" }] },
+  { "beside": "invoice is paid within", "says": [{ "words": "30 days", "kind": "amount" }] }
+]

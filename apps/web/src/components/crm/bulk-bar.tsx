@@ -12,6 +12,7 @@ import { useShell } from "../shell/shell-context";
 import { Button, Checkbox, Dialog, DialogClose, Field, floating, Input, menuItem, menuLabel, menuSeparator, Select, Spinner } from "../ui";
 import { ExportDialog } from "./export-dialog";
 import { useBulkProperties } from "./custom-index";
+import { leadText, noneLedText } from "./lead-words";
 import { NO_VALUE, propertyDef, valueText, type PropertyChoices, type PropertyDef } from "./properties";
 import { PersonValue } from "./record-parts";
 import { IndexToolbar, useIndexSelection } from "./record-index";
@@ -100,17 +101,24 @@ export function BulkBar({ object, noun, params, choices, assign, segments, inSeg
 
   const target = (): BulkTarget => (all ? { params, expected: total } : { ids: [...selection.ids] });
 
-  /** Sets one property on every selected record; false, with why, if nothing changed. */
-  const update = async (property: string, value: PropertyValue, said: (n: number, skipped: number) => string, done: string): Promise<string | null> => {
+  /**
+   * Sets one property on every selected record; `words` is how its value reads. Returns why nothing changed, or null
+   * once done.
+   */
+  const update = async (property: string, value: PropertyValue, words: string, said: (n: number, skipped: number) => string, done: string): Promise<string | null> => {
     setBusy(true);
     try {
       const result = await bulkUpdate({ object, target: target(), property, value });
       if (!result.ok) return result.message;
-      clear();
+      // None of the matters can be led by them as it is: the selection stays, for someone else.
+      if (result.refused.ids.length && !result.changed && !result.unchanged) return noneLedText(words, result.refused);
+      if (result.viewed && !result.changed && !result.unchanged) return `You can view ${result.viewed === 1 ? `this ${noun[0]}` : `these ${noun[1]}`}, not change ${result.viewed === 1 ? "it" : "them"}.`;
+      // The ones left out stay selected, the way to find them again; with none left out this lets go of them all.
+      selection.select(new Set(result.refused.ids));
       router.refresh();
       const undo = result.undo;
       notify(
-        said(result.changed + result.unchanged, result.skipped),
+        leadText(said(result.changed + result.unchanged, result.skipped), words, result) + viewedText(result.viewed),
         result.changed
           ? {
               undo: {
@@ -133,7 +141,7 @@ export function BulkBar({ object, noun, params, choices, assign, segments, inSeg
 
   const assignTo = async (member: { value: string; label: string }) => {
     if (!assign) return;
-    const failed = await update(assign.property, member.value, (n) => `Assigned ${number(n)} ${word(n)} to ${member.label}`, "Assignment undone");
+    const failed = await update(assign.property, member.value, member.label, (n) => `Assigned ${number(n)} ${word(n)} to ${member.label}`, "Assignment undone");
     if (failed) notify(failed, { tone: "danger" });
   };
 
@@ -341,11 +349,13 @@ export function BulkBar({ object, noun, params, choices, assign, segments, inSeg
           busy={busy}
           onClose={() => setEditing(false)}
           onApply={async (def, value) => {
+            const words = valueText(def, value, firmOwn.choicesFor(def, choices));
             const failed = await update(
               def.key,
               value,
+              words,
               (n, skipped) => {
-                const set = value === null ? `Cleared ${def.label} on` : `Set ${def.label} to ${valueText(def, value, firmOwn.choicesFor(def, choices))} on`;
+                const set = value === null ? `Cleared ${def.label} on` : `Set ${def.label} to ${words} on`;
                 const kept = skipped ? `. ${number(skipped)} ${skipped === 1 ? "is a client: edit it" : "are clients: edit them"} in Clients` : "";
                 return `${set} ${number(n)} ${word(n)}${kept}`;
               },
@@ -448,10 +458,20 @@ function NewSegmentDialog({
   );
 }
 
+/** After what a change to many did: the ones it left alone, because they were shared to view. */
+const viewedText = (n = 0) => (n ? `. ${n.toLocaleString("en-US")} ${n === 1 ? "is" : "are"} yours to view, not change` : "");
+
 /** "Deleted 23 clients. 2 weren't: they have matters". */
 function deletedText(object: EditableObject, noun: [string, string], deleted: number, refused: KeptFor[]): string {
   const word = (n: number) => (n === 1 ? noun[0] : noun[1]);
   const done = `Deleted ${deleted.toLocaleString("en-US")} ${word(deleted)}`;
+  const looks = refused.filter((r) => r === "view_only").length;
+  if (looks) {
+    // The rest says its own reason; these come after it.
+    const rest = refused.filter((r) => r !== "view_only");
+    if (!deleted && !rest.length) return `You can view ${looks === 1 ? `this ${noun[0]}` : `these ${noun[1]}`}, not delete ${looks === 1 ? "it" : "them"}`;
+    return deletedText(object, noun, deleted, rest) + viewedText(looks);
+  }
   const kept = refused.length;
   if (!kept) return done;
   const one = kept === 1;

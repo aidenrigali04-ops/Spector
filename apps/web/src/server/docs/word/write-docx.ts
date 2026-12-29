@@ -17,6 +17,8 @@ import {
   PageNumber,
   PageOrientation,
   Paragraph as WordParagraph,
+  DeletedTextRun,
+  InsertedTextRun,
   ShadingType,
   Tab,
   Table as WordTable,
@@ -33,7 +35,7 @@ import {
   type ParagraphChild,
 } from "docx";
 import { estimatePageNumbersWith } from "docx/layout";
-import { MAX_LEVEL, numberingLevel, type NumberFormat, type NumberingScheme } from "@spector/core/docs";
+import { MAX_LEVEL, numberingLevel, type LanguageId, type NumberFormat, type NumberingScheme } from "@spector/core/docs";
 import {
   bulletLabel,
   CELL_PADDING_X,
@@ -172,6 +174,9 @@ function runOptions(look: Look) {
 /** How the writer reaches a picture's bytes. */
 export type ImageSource = (id: string) => WordImage | undefined;
 
+/** The tracked changes written so far, for their numbers; a file's start from one. */
+let revisions = 0;
+
 function runsOf(
   pieces: readonly Piece[],
   images: ImageSource,
@@ -189,7 +194,11 @@ function runsOf(
     const o = runOptions(piece.look);
     switch (piece.kind) {
       case "text":
-        run = new TextRun({ ...o, text: piece.text });
+        // A tracked change is Word's own revision, to accept or reject there. Its number is its place in the file.
+        if (piece.look.revision) {
+          const change = { ...o, text: piece.text, id: ++revisions, author: piece.look.revision.author, date: piece.look.revision.date };
+          run = piece.look.revision.kind === "insert" ? new InsertedTextRun(change) : new DeletedTextRun(change);
+        } else run = new TextRun({ ...o, text: piece.text });
         break;
       case "break":
         run = new TextRun({ ...o, break: 1 });
@@ -451,6 +460,12 @@ function styleRun(look: Look) {
   return { font: o.font, size: o.size, bold: look.bold, italics: look.italic, color: o.color };
 }
 
+/** A language as Word names it. Chinese, Japanese and Korean letters go by a setting of their own. */
+function wordLanguage(id: LanguageId): { value: string; eastAsia?: string } {
+  const value = { "zh-Hans": "zh-CN", "zh-Hant": "zh-TW" }[id as string] ?? id;
+  return /^(?:zh|ja|ko)\b/.test(value) ? { value, eastAsia: value } : { value };
+}
+
 /** The docx Document for a model. `pageNumbers` writes a table of contents' page numbers as the layout counts them. */
 export function wordDocument(
   model: ExportModel,
@@ -463,6 +478,7 @@ export function wordDocument(
   } = {},
 ): Document {
   const mode = options.mode ?? "word";
+  if (!options.body) revisions = 0;
   const styled = (id: keyof ExportModel["styleLooks"]) => styleRun(model.styleLooks[id]);
   const { header, footer, firstHeader, firstFooter, differentFirstPage } = model.headers;
   const portrait = {
@@ -482,7 +498,7 @@ export function wordDocument(
     styles: {
       default: {
         document: {
-          run: styleRun(model.normal),
+          run: { ...styleRun(model.normal), ...(model.language ? { language: wordLanguage(model.language) } : {}) },
           paragraph: { spacing: { after: 180, line: 360, lineRule: LineRuleType.AUTO } },
         },
         title: { run: styled("title"), paragraph: { spacing: { after: 120 } } },

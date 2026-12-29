@@ -1,7 +1,7 @@
 import type { RecallSource, RecordScope } from "@spector/core";
 import type { SpectorDb } from "../types";
 import { isUuid } from "./clients";
-import { isRlsRefusal, pgCode, type Actor } from "./errors";
+import { isRlsRefusal, isViewOnly, pgCode, type Actor } from "./errors";
 
 /**
  * Conversations per member and, optionally, per matter. Every read and write runs as the member, so
@@ -57,9 +57,11 @@ export type AssistantMessageContent =
       recalled?: RecallSource;
       /** Which of the matter's record pages it could quote (phase D, slice 5); absent outside a matter with records. */
       recordScope?: RecordScope;
+      /** A card under it offered a change to confirm (`markChangeOffered`). The card itself is never stored. */
+      changeOffered?: true;
     }
   /** A question asked back; `slash: "remember"` marks the reply to a `/remember`, which is not a turn. */
-  | { kind: "clarify"; question: string; slash?: "remember" }
+  | { kind: "clarify"; question: string; slash?: "remember"; changeOffered?: true }
   | { kind: "error"; message: string };
 
 export type MessageContent = UserMessageContent | AssistantMessageContent;
@@ -366,6 +368,22 @@ export async function saveSuggestions(db: SpectorDb, m: Actor, messageId: string
   );
 }
 
+/**
+ * Marks the member's own reply as one a change card was shown under. The card is never stored, so a reopened chat
+ * can only say one was there.
+ */
+export async function markChangeOffered(db: SpectorDb, m: Actor, messageId: string): Promise<void> {
+  if (!isUuid(messageId)) return;
+  await db.asMember(m.userId, (q) =>
+    q.query(
+      `update public.messages
+       set content = content || '{"changeOffered": true}'::jsonb
+       where id = $1 and role = 'assistant' and content->>'kind' in ('answer', 'clarify')`,
+      [messageId],
+    ),
+  );
+}
+
 /** Deletes one of the member's conversations and its messages. Nothing is deleted automatically. */
 export async function deleteConversation(db: SpectorDb, m: Actor, id: string): Promise<"ok" | "not_found"> {
   if (!isUuid(id)) return "not_found";
@@ -440,7 +458,7 @@ export async function fileConversation(
   m: Actor,
   id: string,
   matterId: string,
-): Promise<"ok" | "not_found" | "not_allowed" | "filed" | "client_chat"> {
+): Promise<"ok" | "not_found" | "not_allowed" | "view_only" | "filed" | "client_chat"> {
   if (!isUuid(id)) return "not_found";
   if (!isUuid(matterId)) return "not_allowed";
   try {
@@ -465,6 +483,8 @@ export async function fileConversation(
       return r.rows.length > 0 ? ("ok" as const) : ("not_found" as const);
     });
   } catch (err) {
+    // One they've shared, onto a matter they can only look at.
+    if (isViewOnly(err)) return "view_only";
     // A matter the member can't read, or one that doesn't exist or is in another firm.
     if (isRlsRefusal(err) || pgCode(err) === "23503" || pgCode(err) === "23514") return "not_allowed";
     throw err;
@@ -510,13 +530,15 @@ export interface ChatShares {
   members: string[];
 }
 
-export async function conversationShares(db: SpectorDb, m: Actor, id: string): Promise<ChatShares | null> {
+/** `viewOnly`: it's about a matter they can only look at, so nobody else can be given it. */
+export async function conversationShares(db: SpectorDb, m: Actor, id: string): Promise<(ChatShares & { viewOnly?: true }) | null> {
   if (!isUuid(id)) return null;
   return db.asMember(m.userId, async (q) => {
-    const own = await q.query("select 1 from public.conversations where id = $1 and workspace_id = $2 and private.can_read_conversation(id)", [
-      id,
-      m.firmId,
-    ]);
+    const own = await q.query<{ looks: boolean | null }>(
+      `select private.views_matter_only(matter_id) as looks from public.conversations
+       where id = $1 and workspace_id = $2 and private.can_read_conversation(id)`,
+      [id, m.firmId],
+    );
     if (own.rows.length === 0) return null;
     // Someone since removed from the firm is no longer shared with: their row is left for the next save to clear.
     const r = await q.query<{ memberId: string | null }>(
@@ -528,6 +550,7 @@ export async function conversationShares(db: SpectorDb, m: Actor, id: string): P
     return {
       firm: r.rows.some((s) => s.memberId === null),
       members: r.rows.flatMap((s) => (s.memberId === null ? [] : [s.memberId])),
+      ...(own.rows[0]!.looks ? { viewOnly: true as const } : {}),
     };
   });
 }
@@ -535,14 +558,15 @@ export async function conversationShares(db: SpectorDb, m: Actor, id: string): P
 /**
  * Shares one of the member's own chats with exactly `next`: the whole firm and/or named members of it (never the
  * member themselves, never anyone outside the firm). One transaction; "not_allowed" leaves the shares as they were.
- * A client chat isn't shared yet: "client_chat".
+ * A client chat isn't shared yet: "client_chat". Nor is one about a matter they can only look at: "view_only"; ending
+ * its shares is theirs still.
  */
 export async function setConversationShares(
   db: SpectorDb,
   m: Actor,
   id: string,
   next: ChatShares,
-): Promise<"ok" | "not_found" | "not_allowed" | "client_chat"> {
+): Promise<"ok" | "not_found" | "not_allowed" | "view_only" | "client_chat"> {
   if (!isUuid(id)) return "not_found";
   const members = [...new Set(next.members)];
   if (members.some((u) => !isUuid(u) || u === m.userId)) return "not_allowed";
@@ -574,6 +598,7 @@ export async function setConversationShares(
       return "ok" as const;
     });
   } catch (err) {
+    if (isViewOnly(err)) return "view_only";
     if (isRlsRefusal(err) || pgCode(err) === "23503") return "not_allowed";
     throw err;
   }

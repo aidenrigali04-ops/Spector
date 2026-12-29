@@ -1,14 +1,17 @@
 import {
   MERGE_FIELD,
+  PAGE_FONT_FAMILY,
   SPECIAL_CHARACTERS,
   parseStyles,
   stepFontSize,
   type ContentsStyle,
   type DocStyles,
   type HeaderFooterKind,
+  type LetterCase,
   type NamedStyle,
   type NumberingScheme,
   type PageNumberPlacement,
+  type RewriteStyle,
   type ShortcutId,
   type SpecialCharacterId,
 } from "@spector/core/docs";
@@ -16,6 +19,7 @@ import { getMarkAttributes, getMarkRange, type Editor } from "@tiptap/core";
 import { redoNoScroll, undoNoScroll } from "@tiptap/pm/history";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { TextSelection, type Transaction } from "@tiptap/pm/state";
+import { canInsertClause } from "./clauses";
 import { chipAttrs, dayIn, ownTimeZone, type ChipAttrs } from "./chips";
 import { copySelection, pasteClipboard, pastePlainClipboard } from "./clipboard";
 import { canInsertContents } from "./extensions/contents";
@@ -30,6 +34,7 @@ import {
   outsideNotes,
   textOf,
 } from "./extensions/footnote";
+import { findStateOf, revealCurrentMatch, stepFind } from "./extensions/find-highlight";
 import { insertPageField, placePageNumbersIn } from "./extensions/header-footer";
 import { DEFAULT_LINE_SPACING, lineSpacingOf, type LineSpacing } from "./extensions/line-spacing";
 import { insertChip } from "./extensions/mention";
@@ -59,6 +64,9 @@ import {
   tableCommand,
   toggleHeaderRow,
 } from "./extensions/table";
+
+import { setLetterCase } from "./letter-case";
+import { holdWords, spotsOf } from "./rewrite-selection";
 
 export { pointsOf };
 
@@ -96,6 +104,12 @@ export interface DocUi {
   openWordCount: () => void;
   /** Opens what a person, client, matter or document chip names in the preview (a date chip has its picker). */
   openChip: (chip: ChipAttrs) => void;
+  /** Saves at once (⌘S), though every change is saved as it's typed. */
+  saveNow: () => void;
+  /** Print (⌘P): the pages as they're drawn. */
+  print: () => void;
+  /** File > Share: opens the Share dialog. */
+  share: () => void;
   /** File > New document: asks where to file it, then opens it here. */
   newDocument: () => void;
   /** File > Open (⌘O): finds another document to open. */
@@ -161,6 +175,10 @@ export interface DocUi {
   openImageSize: () => void;
   /** Insert > Merge field: the field picker. */
   openMergeField: () => void;
+  /** Insert > Clause: the firm's clause library, searched. */
+  openClauses: () => void;
+  /** Insert > Save as clause: names what's selected and puts it in the library. */
+  saveAsClause: () => void;
   /** File > Save as template: names it and files it in the gallery. */
   saveAsTemplate: () => void;
   /** Where the text's images go up, and how another document's are made this one's. Read once. */
@@ -178,6 +196,22 @@ export interface DocUi {
   /** View > Mode: Editing, Suggesting or Viewing, this person's, as Google Docs has it. */
   mode: () => DocMode;
   setMode: (mode: DocMode) => void;
+  /** Tools > Ask Spector (⌘J): opens the assistant beside the page, or puts it away. Null where it's off. */
+  toggleAssistant: (() => void) | null;
+  /** Insert > Help me write: a card at the caret that takes a request; null where that's off. */
+  helpMeWrite: (() => void) | null;
+  /** Insert > Draft with AI: a whole document from a request, beside the page; null where that's off. */
+  draftWithAi: (() => void) | null;
+  /** Tools > Spelling and grammar > Proofread with AI: what it finds is listed beside the page; null where that's off. */
+  proofread: (() => void) | null;
+  /** Tools > Fill in the blanks with AI: what the records have for each is listed beside the page; null where that's off. */
+  fillBlanks: (() => void) | null;
+  /** Tools > Translate document; null where it's off. */
+  translate: (() => void) | null;
+  /** Rewrites what's selected, as a suggestion to look at first: one of the menu's ways, or with null in their own words. Null where that's off. */
+  rewriteSelection: ((style: RewriteStyle | null) => void) | null;
+  /** Explains what's selected, or takes a question about it, beside the page; null where Ask Spector is off. */
+  askSelection: ((how: "explain" | "ask") => void) | null;
   /** Tools > Review suggested edits: the count, Accept all, Reject all, and each in turn. */
   reviewSuggestions: () => void;
   /** Who's editing, as a suggestion they make is signed. Read once. */
@@ -231,10 +265,12 @@ export interface DocCommand {
   /**
    * While a header or footer is being edited: what it does there, on that editor, whether it's on
    * there and whether it can run; "document" when it runs as ever (its change is the document's: undo,
-   * page numbers). Unset, a command that changes text is off there.
+   * page numbers); "off" when it's about the text, which isn't what's being worked on. Unset, a command that
+   * changes text is off there.
    */
   inHeader?:
     | "document"
+    | "off"
     | {
         run: (header: Editor, ui: DocUi) => boolean;
         isActive?: (header: Editor) => boolean;
@@ -263,7 +299,7 @@ export function currentFontSize(editor: Editor): number {
 /** The font where the selection starts: what's set on the text, or its paragraph style's; null is the page's own. */
 export function currentFontFamily(editor: Editor): string | null {
   const family = editor.getAttributes("textStyle").fontFamily;
-  if (typeof family === "string" && family) return family;
+  if (typeof family === "string" && family) return family === PAGE_FONT_FAMILY ? null : family;
   return stylesOf(editor.state.doc)[currentStyle(editor)].font;
 }
 
@@ -324,11 +360,26 @@ export function setStyle(editor: Editor, style: NamedStyle): boolean {
     .run();
 }
 
-/** A font from the list; null takes any font off, back to the page's own. */
+/**
+ * A font from the list; null is the page's own, which takes any other off. In a style that has a font, that would
+ * bring the style's back, so there the text says the page's.
+ */
 export function setFontFamily(editor: Editor, family: string | null): boolean {
-  return family
-    ? editor.chain().setFontFamily(family).run()
-    : editor.chain().unsetFontFamily().run();
+  const own = family ?? (stylesHaveFont(editor) ? PAGE_FONT_FAMILY : null);
+  return own ? editor.chain().setFontFamily(own).run() : editor.chain().unsetFontFamily().run();
+}
+
+/** Whether a style of the paragraphs in the selection has a font of its own. */
+function stylesHaveFont(editor: Editor): boolean {
+  const { doc, selection } = editor.state;
+  const styles = stylesOf(doc);
+  let has = false;
+  for (const { $from, $to } of selection.ranges)
+    doc.nodesBetween($from.pos, $to.pos, (node) => {
+      if (node.isTextblock) has ||= styles[styleOfBlock(node) ?? "normal"].font !== null;
+      return !has && !node.isTextblock;
+    });
+  return has;
 }
 
 export function setFontSize(editor: Editor, pt: number): boolean {
@@ -443,10 +494,13 @@ const updateStyle = (name: NamedStyle): DocCommand => ({
   run: (editor) => updateStyleToMatch(editor, name),
 });
 /** Paragraph styles > Options > Use the firm's default styles, or Reset styles: Spector's. */
-const replaceStyles = (from: (ui: DocUi) => DocStyles | null, said: string): DocCommand => ({
+const replaceStyles = (
+  from: (ui: DocUi) => DocStyles | null,
+  said: string,
+  already: string,
+): DocCommand => ({
   run: (editor, ui) => {
-    setStyles(editor, parseStyles(from(ui)));
-    ui.notify(said);
+    ui.notify(setStyles(editor, parseStyles(from(ui))) ? said : already);
     return true;
   },
 });
@@ -572,6 +626,33 @@ const fileAction = (ask: (ui: DocUi) => void, inTrashToo = false): DocCommand =>
   isEnabled: (_editor, ui) => inTrashToo || !ui?.inTrash(),
 });
 
+/** Tools > Rewrite what's selected: it comes back to look at first, and goes in as a suggestion. */
+const rewrite = (style: RewriteStyle | null): DocCommand => ({
+  run: (editor, ui) => {
+    if (!ui.rewriteSelection || !holdWords(editor.state.doc, spotsOf(editor.state))) return false;
+    ui.rewriteSelection(style);
+    return true;
+  },
+  isEnabled: (editor) => holdWords(editor.state.doc, spotsOf(editor.state)),
+  whyDisabled: () => SELECT_FIRST,
+  isShown: (ui) => ui.rewriteSelection !== null,
+});
+
+/** Explain and Ask about what's selected, answered beside the page. */
+const aboutSelection = (how: "explain" | "ask"): DocCommand => ({
+  edits: false,
+  run: (editor, ui) => {
+    if (!ui.askSelection || !holdWords(editor.state.doc, spotsOf(editor.state))) return false;
+    ui.askSelection(how);
+    return true;
+  },
+  isEnabled: (editor, ui) => !ui?.inTrash() && holdWords(editor.state.doc, spotsOf(editor.state)),
+  whyDisabled: () => SELECT_FIRST,
+  isShown: (ui) => ui.askSelection !== null,
+  inHeader: "off",
+});
+const SELECT_FIRST = "Select some text first";
+
 /** View > Mode's items: a check on the one this person is in. They work while the document can't be edited. */
 const mode = (to: DocMode): DocCommand => ({
   edits: false,
@@ -592,6 +673,46 @@ const view = (part: DocView): DocCommand => ({
   isActive: (_editor, ui) => ui?.isShown(part) ?? false,
 });
 
+/** Find again and Find previous: from match to match while find is open; else find opens, on the last words it had. */
+const findAgain = (by: 1 | -1): DocCommand => ({
+  edits: false,
+  run: (editor, ui) => {
+    if (!findStateOf(editor.state).active) {
+      ui.openFind();
+      return true;
+    }
+    stepFind(editor, by);
+    revealCurrentMatch(editor);
+    return true;
+  },
+});
+
+/** The checklist items the selection's text is in: each item whose own first paragraph it touches. */
+function checkItemsAt(editor: Editor): { pos: number; checked: boolean }[] {
+  const { doc, selection } = editor.state;
+  const items: { pos: number; checked: boolean }[] = [];
+  doc.nodesBetween(selection.from, selection.to, (node, pos) => {
+    if (node.type.name === "taskItem" && selection.from <= pos + 1 + (node.firstChild?.nodeSize ?? 0))
+      items.push({ pos, checked: Boolean(node.attrs.checked) });
+    return !node.isTextblock;
+  });
+  return items;
+}
+
+/** Ticks the checklist items the selection is in, or unticks them when every one is ticked. */
+function toggleChecked(editor: Editor): boolean {
+  const items = checkItemsAt(editor);
+  if (!items.length) return false;
+  const checked = !items.every((item) => item.checked);
+  return editor
+    .chain()
+    .command(({ tr }) => {
+      for (const item of items) tr.setNodeAttribute(item.pos, "checked", checked);
+      return true;
+    })
+    .run();
+}
+
 const hasSelection = (editor: Editor) => !editor.state.selection.empty;
 
 /** One of Edit's items that does the same to the text or to a header being edited, whichever has the keyboard. */
@@ -603,6 +724,12 @@ const onEither = (
 ): DocCommand => ({
   ...command,
   inHeader: { run: command.run, isEnabled: command.isEnabled },
+});
+
+/** Format > Text > Capitalization > one of its three, on what's selected. */
+const letterCase = (to: LetterCase): DocCommand => ({
+  ...onEither({ run: (editor) => setLetterCase(editor, to), isEnabled: hasSelection }),
+  whyDisabled: () => "Select some text first",
 });
 
 /** Edit's clipboard items, from the menu (their keys are the browser's). */
@@ -687,19 +814,25 @@ function typeAt(editor: Editor): boolean {
 export const COMMANDS: Partial<Record<ShortcutId, DocCommand>> = {
   undo: history("undo"),
   redo: history("redo"),
-  print: {
-    edits: false,
-    run: () => {
-      window.print();
-      return true;
-    },
-  },
+  print: fileAction((ui) => ui.print(), true),
   paint_format: {
     run: (editor) =>
       isPainting(editor.state)
         ? editor.commands.stopPaintFormat()
         : editor.commands.startPaintFormat(false),
     isActive: (editor) => isPainting(editor.state),
+  },
+  "format.copy": {
+    edits: false,
+    run: (editor) => editor.commands.copyFormat(),
+    // Formatting is copied and pasted in the body's text only, so it doesn't copy the body's from here.
+    inHeader: { run: () => false, isEnabled: () => false },
+  },
+  "format.paste": {
+    run: (editor, ui) => {
+      if (!editor.chain().pasteFormat().run()) ui.notify("Copy some formatting first");
+      return true;
+    },
   },
   link: {
     run: (_editor, ui) => {
@@ -708,6 +841,22 @@ export const COMMANDS: Partial<Record<ShortcutId, DocCommand>> = {
     },
     isActive: (editor) => isMarkOn(editor.state, "link"),
     menuCheck: false,
+  },
+  open_link: onEither({
+    edits: false,
+    run: (editor) => {
+      const href = normalizeHref(currentLink(editor)?.href ?? "");
+      if (!href) return false;
+      window.open(href, "_blank", "noopener,noreferrer");
+      return true;
+    },
+  }),
+  save: {
+    edits: false,
+    run: (_editor, ui) => {
+      ui.saveNow();
+      return true;
+    },
   },
   page_setup: {
     run: (_editor, ui) => {
@@ -731,6 +880,8 @@ export const COMMANDS: Partial<Record<ShortcutId, DocCommand>> = {
       return true;
     },
   },
+  find_next: findAgain(1),
+  find_previous: findAgain(-1),
   word_count: {
     edits: false,
     run: (_editor, ui) => {
@@ -762,6 +913,9 @@ export const COMMANDS: Partial<Record<ShortcutId, DocCommand>> = {
   strikethrough: toggle("strike", (e) => e.chain().toggleStrike().run()),
   superscript: toggle("superscript", (e) => e.chain().toggleSuperscript().run()),
   subscript: toggle("subscript", (e) => e.chain().toggleSubscript().run()),
+  "case.lower": letterCase("lower"),
+  "case.upper": letterCase("upper"),
+  "case.title": letterCase("title"),
   "font_size.decrease": fontStep(-1),
   "font_size.increase": fontStep(1),
   clear_formatting: { run: clearFormatting },
@@ -797,8 +951,13 @@ export const COMMANDS: Partial<Record<ShortcutId, DocCommand>> = {
   "styles.use_firm_defaults": replaceStyles(
     (ui) => ui.firmStyles(),
     "Firm's default styles applied",
+    "This document already has the firm's default styles",
   ),
-  "styles.reset": replaceStyles(() => null, "Styles reset"),
+  "styles.reset": replaceStyles(
+    () => null,
+    "Styles reset",
+    "This document already has Spector's own styles",
+  ),
   "align.left": align("left"),
   "align.center": align("center"),
   "align.right": align("right"),
@@ -810,6 +969,7 @@ export const COMMANDS: Partial<Record<ShortcutId, DocCommand>> = {
   "list.checklist": toggle("taskList", (e) => e.chain().toggleTaskList().run()),
   "list.bulleted": toggle("bulletList", (e) => e.chain().toggleBulletList().run()),
   "list.numbered": toggle("orderedList", (e) => e.chain().toggleOrderedList().run()),
+  "list.check": { run: toggleChecked },
   "numbering.decimal": listScheme("decimal"),
   "numbering.legal": listScheme("legal"),
   "numbering.multilevel": listScheme("multilevel"),
@@ -866,6 +1026,7 @@ export const COMMANDS: Partial<Record<ShortcutId, DocCommand>> = {
   open: fileAction((ui) => ui.openDocument(), true),
   make_copy: fileAction((ui) => ui.makeCopy()),
   save_as_template: fileAction((ui) => ui.saveAsTemplate()),
+  share: fileAction((ui) => ui.share()),
   // Download reads a document in the trash too: it can be read there.
   "download.docx": fileAction((ui) => ui.download("docx"), true),
   "download.pdf": fileAction((ui) => ui.download("pdf"), true),
@@ -959,6 +1120,24 @@ export const COMMANDS: Partial<Record<ShortcutId, DocCommand>> = {
       return true;
     },
   },
+  ask_spector: {
+    edits: false,
+    run: (_, ui) => {
+      ui.toggleAssistant?.();
+      return ui.toggleAssistant !== null;
+    },
+    isEnabled: (_, ui) => !ui?.inTrash(),
+    isShown: (ui) => ui.toggleAssistant !== null,
+  },
+  "rewrite.words": rewrite(null),
+  "rewrite.protective": rewrite("protective"),
+  "rewrite.plainer": rewrite("plainer"),
+  "rewrite.shorter": rewrite("shorter"),
+  "rewrite.formal": rewrite("formal"),
+  "rewrite.tighten": rewrite("tighten"),
+  "rewrite.expand": rewrite("expand"),
+  explain_selection: aboutSelection("explain"),
+  ask_selection: aboutSelection("ask"),
   // After the caret or what's selected, never over it, the caret into the new note to type it.
   footnote: {
     run: (editor, ui) => {
@@ -992,6 +1171,63 @@ export const COMMANDS: Partial<Record<ShortcutId, DocCommand>> = {
     // Where text goes: not in code.
     isEnabled: (editor) => editor.can().insertContent({ type: MERGE_FIELD, attrs: { key: "Client.Name" } }),
     whyDisabled: () => "Not in code",
+  },
+  help_me_write: {
+    run: (_editor, ui) => {
+      ui.helpMeWrite?.();
+      return ui.helpMeWrite !== null;
+    },
+    isEnabled: (editor) => canInsertClause(editor.state),
+    isShown: (ui) => ui.helpMeWrite !== null,
+    inHeader: "off",
+  },
+  draft_with_ai: {
+    run: (_editor, ui) => {
+      ui.draftWithAi?.();
+      return ui.draftWithAi !== null;
+    },
+    isShown: (ui) => ui.draftWithAi !== null,
+    inHeader: "off",
+  },
+  fill_blanks: {
+    run: (_editor, ui) => {
+      ui.fillBlanks?.();
+      return ui.fillBlanks !== null;
+    },
+    isShown: (ui) => ui.fillBlanks !== null,
+    inHeader: "off",
+  },
+  // It makes another document, so one that can't be edited has it too, as Make a copy.
+  translate_document: {
+    ...fileAction((ui) => ui.translate?.()),
+    isShown: (ui) => ui.translate !== null,
+    inHeader: "off",
+  },
+  proofread: {
+    run: (_editor, ui) => {
+      ui.proofread?.();
+      return ui.proofread !== null;
+    },
+    isShown: (ui) => ui.proofread !== null,
+    inHeader: "off",
+  },
+  clause: {
+    run: (_editor, ui) => {
+      ui.openClauses();
+      return true;
+    },
+    isEnabled: (editor) => canInsertClause(editor.state),
+  },
+  save_clause: {
+    // The text stays as it is: someone who can only read it can still keep a passage for the firm.
+    edits: false,
+    run: (_editor, ui) => {
+      ui.saveAsClause();
+      return true;
+    },
+    // The document's selection, so not while a header is being edited.
+    isEnabled: (editor, ui) => !editor.state.selection.empty && !ui?.nestedEditor(),
+    whyDisabled: () => "Select some text first",
   },
   smart_chips: { run: typeAt },
   "special_characters.section": character("special_characters.section"),
@@ -1041,13 +1277,14 @@ function headerMode(
 ): { kind: "document" } | { kind: "off" } | { kind: "header"; header: Editor } {
   const header = ui?.nestedEditor() ?? null;
   if (!header || header.isDestroyed || command.inHeader === "document") return { kind: "document" };
-  if (command.inHeader) return { kind: "header", header };
-  return { kind: command.edits === false ? "document" : "off" };
+  if (command.inHeader && command.inHeader !== "off") return { kind: "header", header };
+  return { kind: command.edits === false && !command.inHeader ? "document" : "off" };
 }
 
 /** Whether a command works in a header or footer too, or the same from one: the toolbar's controls that stay on. */
 export function worksInHeader(id: string): boolean {
-  return Boolean(COMMANDS[id as ShortcutId]?.inHeader);
+  const { inHeader } = COMMANDS[id as ShortcutId] ?? {};
+  return Boolean(inHeader) && inHeader !== "off";
 }
 
 /**

@@ -8,11 +8,14 @@ import { TimeClosed, TimeSheet } from "@/components/billing/time-sheet";
 import { BillingScroll } from "@/components/billing/billing-scroll";
 import { PageFrame } from "@/components/shell/page-frame";
 import { WithMember } from "@/components/shell/signed-in";
+import { aiFeatureOn } from "@/lib/ai-features";
 import { navFeatures } from "@/lib/checks-server";
 import { foundationOn } from "@/lib/member";
 import { timekeepersOn } from "@/server/billing/invoice";
 import { seesBillingOn } from "@/server/billing/invoices";
-import { billingTodayOn, recordsTimeOn, setsRatesOn, timeMattersOn, workItemsOn } from "@/server/billing/time";
+import { hasDayTimeOn } from "@/server/billing/day";
+import { hasBillingExports } from "@/server/billing/exports";
+import { billingTodayOn, recordsTimeOn, setsRatesOn, takesCodesOn, timeMattersOn, workItemsOn } from "@/server/billing/time";
 import { asViewer } from "@/server/sql";
 
 export const metadata: Metadata = { title: "Time" };
@@ -48,9 +51,11 @@ async function Loader({ searchParams }: Pick<PageProps<"/invoices/time">, "searc
       ]);
       if (!records) return null;
       const days = weekDays(asked ?? today, 1);
-      const [items, matters, timekeepers] = await Promise.all([
+      const [items, matters, exportsOn, dayOn, timekeepers] = await Promise.all([
         workItemsOn(q, v.firm.id, { from: days[0]!, to: days[6]!, person: everyone && sees ? null : v.id, kind: "time" }),
         timeMattersOn(q, v.firm.id),
+        hasBillingExports(q),
+        hasDayTimeOn(q),
         administers ? timekeepersOn(q, v.firm.id) : Promise.resolve([]),
       ]);
       return {
@@ -60,7 +65,12 @@ async function Loader({ searchParams }: Pick<PageProps<"/invoices/time">, "searc
         nextWeek: addDays(days[0]!, 7),
         items: items.map((i) => ({ ...i, rateCents: Number(i.rateCents), amountCents: Number(i.amountCents) })),
         matters,
+        codeMatters: await takesCodesOn(q, [...new Set([...matters.map((m) => m.id), ...items.map((i) => i.matterId)])]),
         timekeepers,
+        exportsOn,
+        dayOn,
+        writesDay: aiFeatureOn(process.env, "invoices-time"),
+        checksWords: aiFeatureOn(process.env, "invoices-narratives"),
         viewer: { id: v.id, name: v.name },
         seesBilling: sees,
         administers,

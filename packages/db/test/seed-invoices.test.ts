@@ -1,6 +1,6 @@
 import { invoiceTotals, lineAmountCents, type Discount, type LineKind } from "@spector/core";
 import { beforeAll, describe, expect, it } from "vitest";
-import { SEED, SEED_INVOICES, seedLocalInvoices, type SpectorDb } from "../src";
+import { SEED, SEED_INVOICES, seedLocalInvoices, seedLocalRetainers, type SpectorDb } from "../src";
 import { createTestDb, seedTestFirm, testSpectorDb, type TestPg } from "./harness";
 
 /*
@@ -133,6 +133,26 @@ describe("the local firm's invoices", () => {
       ["card", "failed", "0002"],
     ]);
     expect(of("disputePastDue")).toMatchObject({ display_status: "past_due", amount_due_cents: of("disputePastDue").total_cents - 500000 });
+  });
+
+  it("there is a retainer request paid by check into trust, and one still waiting, added once", async () => {
+    const requests = async () =>
+      (
+        await db.asMember(dana, (q) =>
+          q.query("select r.matter_id::text as matter, r.status, r.amount_cents::int as asked, r.received_cents::int as received, (select string_agg(p.method::text || ' ' || p.destination::text, ',') from public.payments p where p.retainer_id = r.id) as paid from public.retainer_requests r order by r.created_at"),
+        )
+      ).rows;
+    const two = [
+      { matter: SEED.matters.leaseRenewal, status: "paid", asked: 500000, received: 500000, paid: "check trust" },
+      { matter: SEED.matters.contractDispute, status: "open", asked: 750000, received: 0, paid: null },
+    ];
+    expect(await requests()).toEqual(two);
+    // A computer whose billing clock was moved keeps its day.
+    await pg.query("update public.billing_settings set clock_offset_seconds = 86400 where workspace_id = $1", [firmId]);
+    await seedLocalRetainers(db);
+    expect(await requests()).toEqual(two);
+    expect((await pg.query("select clock_offset_seconds::int as s from public.billing_settings where workspace_id = $1", [firmId])).rows).toEqual([{ s: 86400 }]);
+    await pg.query("update public.billing_settings set clock_offset_seconds = 0 where workspace_id = $1", [firmId]);
   });
 
   it("the paralegal reads none, and the attorney reads those on his matters", async () => {

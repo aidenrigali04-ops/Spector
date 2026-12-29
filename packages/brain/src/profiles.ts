@@ -119,7 +119,12 @@ export const FIXED_ROLES = {
    * Sonnet at low effort. Priced and ledgered as Sonnet ("mid").
    */
   auditor: { provider: "anthropic", model: PROVIDER_MODELS.sonnet, effort: "high" },
-  tiebreaker: { provider: "anthropic", model: PROVIDER_MODELS.opus, effort: "max" },
+  /**
+   * The tie-breaker: the top model at high effort. It ran at "max" until 2026-12-27, when production's work log
+   * showed it firing on 55 of 58 audits and taking 10 to 118 seconds each; "max" is for measuring a ceiling, and
+   * the live unsupported-proposition eval was rerun at "high" (see packages/evals/runs).
+   */
+  tiebreaker: { provider: "anthropic", model: PROVIDER_MODELS.opus, effort: "high" },
   /**
    * Reads one passage code flagged in a later opinion and labels it negative, caution or neutral for the cited
    * case, quoting the words it relied on (PLAN.md §3.3, treatment classification on Sonnet). Sonnet takes

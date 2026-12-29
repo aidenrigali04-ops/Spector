@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 import { SearchScreen } from "@/components/messages/search-screen";
 import { ViewFrame } from "@/components/messages/view-frame";
+import { aiFeatureOn } from "@/lib/ai-features";
 import { search, SEARCH_TABS } from "@/server/messages/search";
 import { getViewer } from "@/server/viewer";
 
@@ -22,5 +23,6 @@ async function Searched({ searchParams }: Pick<PageProps<"/messages/search">, "s
   const tab = SEARCH_TABS.find((t) => t === askedTab) ?? "messages";
   const sort = askedSort === "newest" ? "newest" : "relevant";
   const [viewer, result] = await Promise.all([getViewer(), search(text, tab, sort)]);
-  return <SearchScreen text={text} tab={tab} sort={sort} result={result} timeZone={viewer.firm.timezone} now={new Date().toISOString()} />;
+  const asker = aiFeatureOn(process.env, "messages-search") ? viewer.id : null;
+  return <SearchScreen text={text} tab={tab} sort={sort} result={result} timeZone={viewer.firm.timezone} now={new Date().toISOString()} asker={asker} />;
 }

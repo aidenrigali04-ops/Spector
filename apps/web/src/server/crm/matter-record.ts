@@ -1,9 +1,11 @@
 import "server-only";
 import type { ClientStatus, ConflictsStatus, EngagementStatus, FeeTerms, RequirableProperty } from "@spector/core";
+import type { MatterAccess } from "@spector/db";
 import { cache } from "react";
 import { asViewer, row as oneRow, rows } from "@/server/sql";
 import { RESTORE_DAYS, type DeletedState, type MatterStatus, type TaskItem } from "./client-record";
 import { toConflictHit, type ConflictHit, type ConflictRow, type PartyRole } from "./conflicts";
+import type { OtherName } from "./other-names";
 import { getPinned, getTimeline, lastActivityAt, UUID, type TimelineItem } from "./timeline";
 
 /*
@@ -68,6 +70,8 @@ export interface MatterDetail {
   number: string;
   name: string;
   status: MatterStatus;
+  /** Who at the firm can open it. */
+  access: MatterAccess;
   practiceArea: string | null;
   jurisdiction: string | null;
   feeTerms: FeeTerms | null;
@@ -118,12 +122,12 @@ export interface MatterParty {
   /** What they are beyond the role: a person's job and where, or a client's status. */
   detail: string | null;
   /** Other names they're known by, the conflict recheck compares too. */
-  aliases: { id: string; alias: string }[];
+  aliases: OtherName[];
 }
 
 export interface MatterRecord {
   matter: MatterDetail;
-  client: { id: string; name: string; status: ClientStatus; phone: string | null };
+  client: { id: string; name: string; status: ClientStatus; phone: string | null; aiConsent: boolean | null };
   intake: Pipeline;
   /** The practice area's pipeline the matter is in while open; null in intake, once closed, or for an area with none. */
   work: Pipeline | null;
@@ -210,7 +214,7 @@ export const getMatterRecord = cache(async (id: string): Promise<MatterRecord | 
     person_id: string | null;
     clients: { name: string; status: ClientStatus } | null;
     people: { first_name: string; last_name: string | null; title: string | null; company: string | null } | null;
-    aliases: { id: string; alias: string }[];
+    aliases: OtherName[];
   };
   const [read, firstPage, pinned, lastActivity] = await Promise.all([
     asViewer(async (q, viewer) => {
@@ -221,6 +225,7 @@ export const getMatterRecord = cache(async (id: string): Promise<MatterRecord | 
         number: string;
         name: string;
         status: MatterStatus;
+        access: MatterAccess;
         practice_area: string | null;
         jurisdiction: string | null;
         fee_terms: FeeTerms | null;
@@ -245,7 +250,7 @@ export const getMatterRecord = cache(async (id: string): Promise<MatterRecord | 
         deleted_by: string | null;
       }>(
         q,
-        `select id, client_id, number, name, status, practice_area, jurisdiction, fee_terms, lead_id, originating_id, engagement_status,
+        `select id, client_id, number, name, status, access::text as access, practice_area, jurisdiction, fee_terms, lead_id, originating_id, engagement_status,
                 conflicts_status, conflicts_checked_at, public.matter_conflict_review(id) as conflicts_review, conflicts_stale,
                 conflicts_on_hold, public.matter_conflicts_reviewers(id) as conflicts_reviewers, public.matter_conflict_rechecks(id) as conflict_rechecks, intake_stage_id, intake_entered_at, work_stage_id, work_entered_at,
                 opened_on, closed_on, created_at, deleted_at, deleted_by
@@ -270,7 +275,10 @@ export const getMatterRecord = cache(async (id: string): Promise<MatterRecord | 
                      else json_build_object('first_name', pe.first_name, 'last_name', pe.last_name, 'title', pe.title, 'company', pe.company) end as people,
                 coalesce((select json_agg(json_build_object('id', a.id, 'alias', a.alias) order by a.created_at, a.id)
                           from public.name_aliases a
-                          where a.person_id = mp.person_id or a.client_id = mp.client_id or a.party_id = mp.id), '[]'::json) as aliases
+                          where a.person_id = mp.person_id or a.client_id = mp.client_id
+                             -- An organization's names are the same in each role it's had on the matter (private.same_party).
+                             or a.party_id = any (array(select o.id from public.matter_parties o
+                                                        where o.matter_id = mp.matter_id and o.organization_folded = mp.organization_folded))), '[]'::json) as aliases
          from public.matter_parties mp
          left join public.clients c on c.id = mp.client_id
          left join public.people pe on pe.id = mp.person_id
@@ -286,9 +294,9 @@ export const getMatterRecord = cache(async (id: string): Promise<MatterRecord | 
       );
       const follow = await oneRow(q, "select record_id from public.follows where user_id = $1 and object = 'matter' and record_id = $2", [viewer.id, id]);
       // Its client, who's at the client (for a call's With), and the names of the matter's people.
-      const client = await oneRow<{ id: string; name: string; status: ClientStatus; phone: string | null }>(
+      const client = await oneRow<{ id: string; name: string; status: ClientStatus; phone: string | null; ai_consent: boolean | null }>(
         q,
-        "select id, name, status, phone from public.clients where workspace_id = $1 and id = $2",
+        "select id, name, status, phone, ai_consent from public.clients where workspace_id = $1 and id = $2",
         [firm, row.client_id],
       );
       const contacts = await rows<{ id: string; first_name: string; last_name: string | null; phone: string | null }>(
@@ -344,6 +352,7 @@ export const getMatterRecord = cache(async (id: string): Promise<MatterRecord | 
       number: row.number,
       name: row.name,
       status: row.status,
+      access: row.access,
       practiceArea: row.practice_area,
       jurisdiction: row.jurisdiction,
       feeTerms: row.fee_terms,
@@ -375,7 +384,7 @@ export const getMatterRecord = cache(async (id: string): Promise<MatterRecord | 
           ? { at: row.deleted_at, byName: (row.deleted_by && names.get(row.deleted_by)) || null, restoreBy: new Date(restoreBy).toISOString() }
           : null,
     },
-    client: { id: client.id, name: client.name, status: client.status, phone: client.phone },
+    client: { id: client.id, name: client.name, status: client.status, phone: client.phone, aiConsent: client.ai_consent },
     intake,
     work,
     parties: partyList,

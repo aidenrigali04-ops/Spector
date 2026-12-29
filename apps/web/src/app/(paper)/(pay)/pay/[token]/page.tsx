@@ -1,17 +1,22 @@
 import type { Metadata } from "next";
 import { headers } from "next/headers";
 import { connection } from "next/server";
-import { Suspense } from "react";
-import { PayPage, PayPageNotice, PayPageSkeleton } from "@/components/billing/pay/pay-page";
+import { Suspense, type ReactNode } from "react";
+import { PayPage, PayPageFooter, PayPageNotice, PayPageSkeleton } from "@/components/billing/pay/pay-page";
+import { RetainerPayPage } from "@/components/billing/pay/retainer-pay-page";
+import { KeepsEarly } from "@/components/shell/keeps-early";
 import { clientIp } from "@/lib/auth-limits";
-import { countPayView, onlinePaymentsOn, readPayPage } from "@/server/billing/payments";
+import { letterheadTheme, type Letterhead } from "@/lib/billing-letterhead";
+import { BRAND_FONT_VARIABLES } from "@/lib/brand-fonts";
+import { countPayView, onlinePaymentsOn, readPayPage, readPayPageLetterhead } from "@/server/billing/payments";
+import { readRetainerPage } from "@/server/billing/retainers";
 
 /*
- * Where a client pays an invoice, from the link the firm sent: no account, the link is the invoice. Test mode
+ * Where a client pays an invoice or a retainer request, from the link the firm sent: no account, the link is the page. Test mode
  * until a real processor is connected. Kept out of search engines; the link never leaves in a Referer header.
  */
 export const metadata: Metadata = {
-  title: "Pay invoice",
+  title: "Payment",
   robots: { index: false, follow: false },
   referrer: "no-referrer",
 };
@@ -19,7 +24,9 @@ export const metadata: Metadata = {
 export default function PayRoute({ params }: PageProps<"/pay/[token]">) {
   return (
     <Suspense fallback={<PayPageSkeleton />}>
-      <Loader params={params} />
+      <KeepsEarly>
+        <Loader params={params} />
+      </KeepsEarly>
     </Suspense>
   );
 }
@@ -38,6 +45,22 @@ async function Loader({ params }: Pick<PageProps<"/pay/[token]">, "params">) {
   }
   const view = await readPayPage(token, false);
   if (!view) {
+    const request = await readRetainerPage(token, false);
+    if (request?.status === "canceled") {
+      return (
+        <PayPageNotice title="This request was canceled">
+          There is nothing to pay from this link. If you have a question, contact {request.firmName}.
+        </PayPageNotice>
+      );
+    }
+    if (request) {
+      const letterhead = await readPayPageLetterhead(token);
+      return (
+        <PayPageTheme letterhead={letterhead}>
+          <RetainerPayPage token={token} view={request} letterhead={letterhead} online={onlinePaymentsOn(process.env)} />
+        </PayPageTheme>
+      );
+    }
     return (
       <PayPageNotice title="This payment link isn't valid">
         Check you opened the whole link from the message you were sent. If it still doesn&apos;t open, ask whoever sent it for a new one.
@@ -47,9 +70,26 @@ async function Loader({ params }: Pick<PageProps<"/pay/[token]">, "params">) {
   if (view.status === "void") {
     return (
       <PayPageNotice title={`Invoice ${view.number} was voided`}>
-        Nothing is owed on it. If you have a question, contact {view.firmName}.
+        Nothing is owed on it.{view.replaced ? ` ${view.firmName} has issued a corrected invoice in its place.` : ""} If you have a question, contact {view.firmName}.
       </PayPageNotice>
     );
   }
-  return <PayPage token={token} view={view} online={onlinePaymentsOn(process.env)} />;
+  const letterhead = await readPayPageLetterhead(token);
+  return (
+    <PayPageTheme letterhead={letterhead}>
+      <PayPage token={token} view={view} letterhead={letterhead} online={onlinePaymentsOn(process.env)} />
+    </PayPageTheme>
+  );
+}
+
+/** The page in the firm's font, its buttons and links in the firm's color, over Spector's line. */
+function PayPageTheme({ letterhead, children }: { letterhead: Letterhead | null; children: ReactNode }) {
+  return (
+    <>
+      <div className={`contents ${letterhead ? BRAND_FONT_VARIABLES : ""}`} style={letterheadTheme(letterhead)}>
+        {children}
+      </div>
+      <PayPageFooter />
+    </>
+  );
 }

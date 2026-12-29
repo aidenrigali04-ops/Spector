@@ -1,7 +1,6 @@
 "use client";
 
 import {
-  DISPLAY_STATUS_LABELS,
   INVOICE_PAGE_SIZE,
   INVOICE_TABS,
   INVOICE_TAB_LABELS,
@@ -9,7 +8,6 @@ import {
   invoiceFilterCount,
   invoiceQueryToParams,
   parseMoney,
-  type DisplayStatus,
   type InvoiceQuery,
   type InvoiceSort,
 } from "@spector/core";
@@ -19,12 +17,15 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, useTransition } from "react";
 import { createInvoiceDraft } from "@/app/(paper)/(app)/invoices/actions";
-import { STATUS_TONES, formatDay, formatInstantDay } from "@/lib/billing";
+import { formatDay, formatInstantDay } from "@/lib/billing";
 import type { AwaitingApproval, Choice, InvoiceList, InvoiceRow } from "@/server/billing/invoices";
 import { Pagination } from "../crm/pagination";
 import { BillingNav } from "./billing-nav";
+import { ExportButton } from "./export-dialog";
+import { InvoiceStatusBadge } from "./invoice-status-badge";
 import { MoneyBar } from "./money-bar";
-import { Badge, Button, Callout, Chip, Dialog, EmptyState, Field, FOCUS_RING, Input, Popover, Select, Table, TBody, TD, TH, THead } from "../ui";
+import { Button, Callout, Chip, Dialog, EmptyState, Field, FOCUS_RING, Input, Popover, Select, Table, TBody, TD, TH, THead } from "../ui";
+import { PHONE_CUT, PHONE_LINK, PHONE_LIST, PHONE_NAME, PHONE_ROW, RowFacts, WIDE } from "./phone-row";
 
 const FRAME = "mx-auto flex w-full max-w-[1100px] flex-col gap-4 px-4 py-6 md:px-6";
 const LINK = `rounded-sm hover:underline ${FOCUS_RING}`;
@@ -36,16 +37,6 @@ function addressOf(query: InvoiceQuery): string {
   return "/invoices" + (params ? "?" + params : "");
 }
 
-/** The status as a pill: always the word, the colour only with it. A past-due one says by how many days. */
-export function InvoiceStatusBadge({ status, daysPastDue }: { status: DisplayStatus; daysPastDue: number }) {
-  const title = status === "past_due" && daysPastDue > 0 ? `${daysPastDue} ${daysPastDue === 1 ? "day" : "days"} past due` : undefined;
-  return (
-    <Badge tone={STATUS_TONES[status]} title={title}>
-      {DISPLAY_STATUS_LABELS[status]}
-    </Badge>
-  );
-}
-
 /** The firm's invoices the reader can see: by status, searched, filtered, sorted and paged. The address is the state. */
 export function InvoicesIndex({
   query,
@@ -53,6 +44,8 @@ export function InvoicesIndex({
   choices,
   matters,
   awaiting = [],
+  runsOn = false,
+  exportsOn = false,
   timeZone,
 }: {
   query: InvoiceQuery;
@@ -61,6 +54,10 @@ export function InvoicesIndex({
   matters: Choice[];
   /** Drafts whose approval was asked of the reader. */
   awaiting?: AwaitingApproval[];
+  /** Whether the database has billing runs yet. */
+  runsOn?: boolean;
+  /** Whether the database can record an export yet. */
+  exportsOn?: boolean;
   timeZone: string;
 }) {
   const router = useRouter();
@@ -105,7 +102,12 @@ export function InvoicesIndex({
       <div className={FRAME}>
         <BillingNav current="invoices" seesBilling />
         <p className="text-sm text-muted">{DESCRIPTION}</p>
-        <EmptyState art={<FileText aria-hidden className="size-8 text-icon" />} title="No invoices yet" action={<CreateInvoice matters={matters} />}>
+        <EmptyState art={<FileText aria-hidden className="size-8 text-icon" />} title="No invoices yet" action={
+            <span className="flex flex-wrap justify-center gap-2">
+              {runsOn ? <BillClientsLink /> : null}
+              <CreateInvoice matters={matters} />
+            </span>
+          }>
           Start one from a matter. It stays a draft until it is finalized.
         </EmptyState>
       </div>
@@ -120,6 +122,8 @@ export function InvoicesIndex({
       <BillingNav current="invoices" seesBilling />
       <div className="flex flex-wrap items-center gap-3">
         <p className="mr-auto text-sm text-muted">{DESCRIPTION}</p>
+        {exportsOn ? <ExportButton of={{ list: "invoices", params: invoiceQueryToParams(query).toString(), count: list.total }} /> : null}
+        {runsOn ? <BillClientsLink /> : null}
         <CreateInvoice matters={matters} />
       </div>
 
@@ -153,7 +157,7 @@ export function InvoicesIndex({
               href={addressOf({ ...query, tab, page: 1 })}
               aria-current={current ? "page" : undefined}
               className={clsx(
-                "flex min-w-36 flex-1 flex-col gap-0.5 rounded-lg border px-3 py-2 transition-colors duration-[var(--dur-fast)]",
+                "flex min-w-32 flex-1 flex-col gap-0.5 rounded-lg border px-3 py-2 transition-colors duration-[var(--dur-fast)]",
                 current ? "border-cta bg-cta-soft" : "border-line bg-card hover:bg-surface",
                 FOCUS_RING,
               )}
@@ -230,16 +234,16 @@ export function InvoicesIndex({
         )
       ) : (
         <>
-          <Table label="Invoices">
+          <Table label="Invoices" className={PHONE_LIST}>
             <THead>
               <tr>
                 <SortTH label="Amount" align="right" first="amount_desc" second="amount_asc" sort={query.sort} onSort={(sort) => change({ sort })} />
                 <TH>Status</TH>
                 <SortTH label="Invoice" first="number_desc" second="number_asc" sort={query.sort} onSort={(sort) => change({ sort })} />
-                <TH>Client</TH>
-                <TH>Matter</TH>
-                <SortTH label="Due" first="due_asc" second="due_desc" sort={query.sort} onSort={(sort) => change({ sort })} />
-                <SortTH label="Created" first="created_desc" second="created_asc" sort={query.sort} onSort={(sort) => change({ sort })} />
+                <TH className={WIDE}>Client</TH>
+                <TH className={WIDE}>Matter</TH>
+                <SortTH className={WIDE} label="Due" first="due_asc" second="due_desc" sort={query.sort} onSort={(sort) => change({ sort })} />
+                <SortTH className={WIDE} label="Created" first="created_desc" second="created_asc" sort={query.sort} onSort={(sort) => change({ sort })} />
               </tr>
             </THead>
             <TBody>
@@ -281,7 +285,7 @@ const NO_FILTERS = {
 function Row({ row, timeZone }: { row: InvoiceRow; timeZone: string }) {
   const owed = row.status === "open" || row.status === "past_due" || row.status === "partially_paid";
   return (
-    <tr>
+    <tr className={PHONE_ROW}>
       <TD numeric className="font-medium">
         {formatMoney(row.totalCents)}
         {owed && row.amountDueCents !== row.totalCents ? <span className="block text-xs font-normal text-muted">{formatMoney(row.amountDueCents)} due</span> : null}
@@ -289,23 +293,24 @@ function Row({ row, timeZone }: { row: InvoiceRow; timeZone: string }) {
       <TD>
         <InvoiceStatusBadge status={row.status} daysPastDue={row.daysPastDue} />
       </TD>
-      <TD className="font-medium whitespace-nowrap">
-        <Link href={`/invoices/${row.id}`} className={LINK}>
+      <TD className={clsx("font-medium whitespace-nowrap", PHONE_NAME)}>
+        <Link href={`/invoices/${row.id}`} className={clsx(LINK, PHONE_LINK, PHONE_CUT)}>
           {row.status === "draft" || !row.number ? "Draft" : row.number}
         </Link>
+        <RowFacts of={[row.clientName, row.dueOn && `due ${formatDay(row.dueOn)}`]} />
       </TD>
-      <TD className="text-ink-2">
+      <TD className={clsx("text-ink-2", WIDE)}>
         <Link href={`/clients/${row.clientId}`} className={LINK}>
           {row.clientName}
         </Link>
       </TD>
-      <TD className="text-ink-2">
+      <TD className={clsx("text-ink-2", WIDE)}>
         <Link href={`/matters/${row.matterId}`} className={LINK}>
           {row.matterLabel}
         </Link>
       </TD>
-      <TD className="whitespace-nowrap text-ink-2">{row.dueOn ? formatDay(row.dueOn) : "—"}</TD>
-      <TD className="whitespace-nowrap text-ink-2">{formatInstantDay(row.createdAt, timeZone)}</TD>
+      <TD className={clsx("whitespace-nowrap text-ink-2", WIDE)}>{row.dueOn ? formatDay(row.dueOn) : "—"}</TD>
+      <TD className={clsx("whitespace-nowrap text-ink-2", WIDE)}>{formatInstantDay(row.createdAt, timeZone)}</TD>
     </tr>
   );
 }
@@ -318,8 +323,10 @@ function SortTH({
   second,
   sort,
   onSort,
+  className,
 }: {
   label: string;
+  className?: string;
   align?: "right";
   first: InvoiceSort;
   second: InvoiceSort;
@@ -329,7 +336,7 @@ function SortTH({
   const on = sort === first || sort === second;
   const ascending = sort.endsWith("_asc");
   return (
-    <TH align={align} aria-sort={on ? (ascending ? "ascending" : "descending") : "none"}>
+    <TH align={align} className={className} aria-sort={on ? (ascending ? "ascending" : "descending") : "none"}>
       <button
         type="button"
         onClick={() => onSort(sort === first ? second : first)}
@@ -461,6 +468,15 @@ function MoreFilters({ query, onApply }: { query: InvoiceQuery; onApply: (patch:
         </div>
       </form>
     </Popover>
+  );
+}
+
+/** To billing many matters at once. */
+function BillClientsLink() {
+  return (
+    <Button asChild>
+      <Link href="/invoices/runs">Bill clients</Link>
+    </Button>
   );
 }
 

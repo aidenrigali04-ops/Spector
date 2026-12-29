@@ -1,6 +1,6 @@
 # CR. Case Review: a verified, source-linked case file
 
-Status: **proposal, awaiting the owner's approval** · Written 2026-12-13 · Sources: *Understanding Lawyers: Master Research and Build Blueprint* (Parts 1 + 2, 2026-12-10) and its fact check, [research/lawyer-blueprint-fact-check.md](../research/lawyer-blueprint-fact-check.md)
+Status: **Slices 1 and 2 approved 2026-12-20 and being finished (what's left is listed under §3); Slices 3 to 5 wait for the owner** · Written 2026-12-13 · Sources: *Understanding Lawyers: Master Research and Build Blueprint* (Parts 1 + 2, 2026-12-10) and its fact check, [research/lawyer-blueprint-fact-check.md](../research/lawyer-blueprint-fact-check.md)
 
 **Where this sits.** Slices 1 and 2 are **track D, the defensible core** (PLAN.md §0). Every module uses them, Verify and chat first. Slices 3 to 5 are Case Review itself, starting with personal injury.
 
@@ -66,6 +66,16 @@ This phase turns the blueprint's Stage 1 ("sourced case review") into Spector wo
 ## 3. Slices
 
 Each slice ends with working software, its own tests, and one review (as in `m3-m5-start-here.md`). Slice 1 is written task by task. Later slices are outlines, expanded into tasks before each one starts.
+
+**Where Slices 1 and 2 stand (2026-12-29).** Most of both shipped as track D's slices (D4 to D6 in [handoff.md](handoff.md)). What was left, in three parts:
+
+1. **What's kept, and a second reading.** The Records tab says what Spector keeps, who can open it and what removing does. A record that couldn't be read, or pages left unread while the client declined AI use, can be read again. Built.
+2. **The passage on the page's image, and the page number printed on it**, for PDFs with a text layer. A scan says why its passage is marked only in the text. Built: both are read from the original when the page is opened (`services/verify/src/spector_verify/places.py`), so nothing new is stored.
+3. **Deleting a closed matter's records for good** (§5, "Matter closure"). Waits for the owner to say how it starts. Nothing does it today, so the notice on the Records tab doesn't promise it.
+
+Beside them, and built: **typing in a page nobody could read.** Somebody who works on the matter types what the page says; its history keeps who and when, and wherever the text is quoted it says that a person typed it.
+
+The Defense Report for a draft and the citation mark in Docs are on the AI owner's list.
 
 ### Slice 1. Evidence store, ingestion and the quality report (R33, base of R20)
 

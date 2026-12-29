@@ -6,7 +6,7 @@ keyword: best legal ai
 pillar: Legal AI
 standfirst: We make one of these, so we’ve listed where the others beat us. Choose by the work you do most.
 date: 2026-12-23
-updated: 2026-12-23
+updated: 2026-12-29
 verified: 2026-12-23
 legal: no
 ---
@@ -44,7 +44,7 @@ Prices were checked in December 2026.
 | [Legora](https://legora.com/) | Collaborative review for large teams | By quote | Reported 10-seat minimum |
 | [Spellbook](https://www.spellbook.legal/pricing) | Contract drafting and redlines in Word | By quote | Contracts only |
 | [Paxton](https://www.paxton.ai/pricing) | Research and drafting for solos | $499 a month or $2,999 a year per user | Smaller library than the big two |
-| Spector | Checked citations with clients, documents and billing | $195 a month | No LEDES, trust accounting or court rules |
+| Spector | Checked citations with clients, documents and billing | $195 a month | No trust accounting or court rules |
 
 ## For legal research
 
@@ -68,7 +68,7 @@ That's what we built Spector for. It checks each citation in six ways, including
 
 ![A citation check in Spector: one case not found, one quotation that doesn’t match, and one verified](/site/shots/cites.webp#1656x1000 "A citation check in Spector. The firm and the brief are a sample.")
 
-It isn't the choice if you need trust accounting, LEDES files, online payments or automatic court-rule deadlines. Practice systems with those features have AI too: MyCase calls its version [8am IQ](https://www.mycase.com/pricing/), and Smokeball has [Archie](https://www.smokeball.com/pricing).
+It isn't the choice if you need trust accounting, online payments or automatic court-rule deadlines. Practice systems with those features have AI too: MyCase calls its version [8am IQ](https://www.mycase.com/pricing/), and Smokeball has [Archie](https://www.smokeball.com/pricing).
 
 ```next
 ```

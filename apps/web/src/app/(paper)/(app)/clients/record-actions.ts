@@ -4,6 +4,7 @@ import { yearDate } from "@spector/core";
 import { z } from "zod";
 import { RESTORE_DAYS } from "@/server/crm/client-record";
 import type { RecordRef } from "@/server/crm/timeline";
+import { viewOnlyWords } from "@/server/crm/view-only";
 import { rows, tryAsViewer } from "@/server/sql";
 
 /*
@@ -20,8 +21,8 @@ export type Done = { ok: true } | { ok: false; message: string };
  */
 export type DeleteResult =
   | { ok: true; name: string }
-  | { ok: false; reason: "has_matters" | "is_party" | "on_hold" | "failed"; count?: number; deleted?: boolean; deletedUntil?: string };
-export type RestoreResult = { ok: true } | { ok: false; reason: "restore_expired" | "failed" };
+  | { ok: false; reason: "has_matters" | "is_party" | "on_hold" | "view_only" | "failed"; count?: number; deleted?: boolean; deletedUntil?: string };
+export type RestoreResult = { ok: true } | { ok: false; reason: "restore_expired" | "name_taken" | "failed" };
 
 /** A record that can be followed: a client or person now; a matter once matters have records. */
 export interface FollowTarget {
@@ -86,6 +87,7 @@ export async function deleteRecord(target: RecordRef): Promise<DeleteResult> {
   });
 
   if (failure) {
+    if (viewOnlyWords(failure)) return { ok: false, reason: "view_only" };
     if (failure.code === "P0001" && failure.message === "on_hold") return { ok: false, reason: "on_hold" };
     if (failure.code === "P0001" && KEPT.has(failure.message) && object !== "matter") {
       const reason = failure.message as "has_matters" | "is_party";
@@ -150,7 +152,7 @@ export async function restoreRecord(target: RecordRef): Promise<RestoreResult> {
     return live.rows.length > 0;
   });
   if (error) {
-    if (error.code === "P0001" && error.message === "restore_expired") return { ok: false, reason: "restore_expired" };
+    if (error.code === "P0001" && (error.message === "restore_expired" || error.message === "name_taken")) return { ok: false, reason: error.message };
     console.error("[spector] Could not restore a record", error);
     return { ok: false, reason: "failed" };
   }

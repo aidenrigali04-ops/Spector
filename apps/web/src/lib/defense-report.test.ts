@@ -357,6 +357,20 @@ describe("a record quote on a doubtful scan (D, Slice 3)", () => {
     expect(r.text).not.toMatch(/The ER note records the visit\.[^\n]*\n[^\n]*Verified/);
   });
 
+  it("a page that a person typed in is Needs review for that reason, until somebody compares it", () => {
+    const span = { ...SPAN, quality: "low_confidence", typed: true };
+    const typed = (over: Record<string, unknown> = {}) => page({ quality: "typed", ...over });
+    for (const pages of [undefined, typed()]) {
+      const r = row(span, pages);
+      expect(r.row).toMatchObject({ status: "Needs review", reason: expect.stringContaining("a person typed in its text") });
+      expect(r.row.reason).not.toContain("hard to read");
+      expect(r.text).toContain("a person typed in its text");
+      expect(r.text).toContain("typed by a person");
+    }
+    expect(row(span, typed({ comparisons: [{ start: 0, end: 5000, outcome: "matches" }] })).row.status).toBe("Verified");
+    expect(row(span, typed({ revision: 2 })).row).toMatchObject({ status: "Needs review", reason: expect.not.stringContaining("typed in its text") });
+  });
+
   it("the clean control is Verified", () => {
     expect(row(SPAN).row.status).toBe("Verified");
     expect(row(SPAN, page({ quality: "ok" })).row.status).toBe("Verified");
@@ -377,7 +391,7 @@ describe("a record quote on a doubtful scan (D, Slice 3)", () => {
 
   it("a member's comparison with the image lifts the doubt, and the report says so", () => {
     const r = row({ ...SPAN, quality: "low_confidence" }, page({ comparisons: [{ start: 0, end: 60, outcome: "matches" }] })).row;
-    expect(r).toMatchObject({ status: "Verified", reason: expect.stringContaining("A member compared the passage with the page image.") });
+    expect(r).toMatchObject({ status: "Verified", reason: expect.stringContaining("A member compared the passage with the original page.") });
     expect(row(SPAN, page({ quality: "ok", comparisons: [{ start: 10, end: 52, outcome: "differs" }] })).row).toMatchObject({
       status: "Needs review",
       reason: expect.stringContaining("found the text differs"),

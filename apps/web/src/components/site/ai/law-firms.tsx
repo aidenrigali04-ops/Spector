@@ -147,7 +147,7 @@ const ASK: VendorQuestion[] = [
   { q: "What does it cost, and what’s extra?", short: `$${PRICE} a month,`, more: `after ${TRIAL_DAYS} days free. It’s one price for everything in the workspace. Larger firms can ask for their own.` },
   { q: "Can we use single sign-on?", short: "Not yet.", more: "People sign in with a password and a code sent to their email.", notYet: true },
   { q: "Do you have a SOC 2 report?", short: "Not yet.", more: <>If your risk team needs one, wait for us. <TextLink href="/product/security#not-yet">What we have, and don&rsquo;t</TextLink></>, notYet: true },
-  { q: "Can we set how long things are kept?", short: "Not yet.", more: "You can’t write your own retention rules today.", notYet: true },
+  { q: "Can we set how long things are kept?", short: "Only for messages.", more: "An owner or admin chooses how long, and a legal hold on a matter keeps its channel whole. You can’t write rules for anything else yet.", notYet: true },
 ];
 
 function AskEveryVendor() {

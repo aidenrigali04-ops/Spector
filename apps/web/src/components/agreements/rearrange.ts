@@ -1,13 +1,16 @@
 import {
+  FEE_TABLE,
   FIELD_INFO,
   grabAt,
   inStyle,
   nextSpot,
   planMove,
   planRemove,
+  sameButNumber,
   signingFrom,
   spotAfter,
   textEnd,
+  unnumbered,
   type FieldKind,
   type Grab,
   type PMDoc,
@@ -18,7 +21,7 @@ import {
 import type { Editor } from "@tiptap/core";
 import { closeHistory } from "@tiptap/pm/history";
 import { Fragment, type Node as PMModelNode } from "@tiptap/pm/model";
-import { NodeSelection, TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
+import { NodeSelection, Selection, TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
 
 /*
  * A draft's blocks moved, taken out and added in the editor: what may go where and what it does to the numbers is
@@ -50,6 +53,20 @@ export interface Done {
   /** What points at a number that changed, and whether some numbering was left reading wrong: for the writer to check. */
   mentions: string[];
   uncounted: boolean;
+}
+
+/** What the text says of a number that changed, for the writer to check: up to three, then how many more. */
+function mentionsText(mentions: string[]): string {
+  const shown = mentions.slice(0, 3).map((m) => `“${m}”`);
+  const more = mentions.length - shown.length;
+  const all = more > 0 ? [...shown, `${more} more`] : shown;
+  return all.length < 2 ? all.join("") : `${all.slice(0, -1).join(", ")} and ${all.at(-1)}`;
+}
+
+/** What to check after a move or a deletion, or null: what points at a number that changed, and numbers left as they were. */
+export function checkText({ mentions, uncounted }: Pick<Done, "mentions" | "uncounted">): string | null {
+  if (mentions.length === 0) return uncounted ? "Check the numbers: some couldn't be updated." : null;
+  return `Check ${mentionsText(mentions)} in the text${uncounted ? ", and the numbers: some couldn't be updated." : `: ${mentions.length === 1 ? "it" : "they"} may mean another section now.`}`;
 }
 
 function renumber(tr: Transaction, plan: Rearranged) {
@@ -99,10 +116,12 @@ export function nudge(editor: Editor, index: number, way: "up" | "down"): Done |
 
 /** Takes out what block `index` picks up. */
 export function takeOut(editor: Editor, index: number): Done | null {
-  const json = docOf(editor);
-  const grab = grabAt(json, index);
-  if (!grab) return null;
-  const plan = planRemove(json, grab);
+  const grab = grabAt(docOf(editor), index);
+  return grab && cutOut(editor, grab);
+}
+
+function cutOut(editor: Editor, grab: Grab): Done {
+  const plan = planRemove(docOf(editor), grab);
   const { state, view } = editor;
   const tr = closeHistory(state.tr);
   const start = posOf(state.doc, grab.from);
@@ -124,6 +143,21 @@ export interface Placed {
   title: string;
 }
 
+/** A clause's fields with new ids: each insertion is fields of its own. */
+export function withFreshFieldIds(doc: PMDoc): PMNode[] {
+  const fresh = (n: PMNode): PMNode => {
+    const next: PMNode = { ...n };
+    if (n.type === "agreementField") {
+      const kind = String(n.attrs?.kind ?? "text");
+      const role = String(n.attrs?.role ?? "client");
+      next.attrs = { ...n.attrs, id: `${kind}-${role}-${Math.random().toString(36).slice(2, 8)}` };
+    }
+    if (n.content) next.content = n.content.map(fresh);
+    return next;
+  };
+  return doc.content.map(fresh);
+}
+
 /** Puts blocks in at `spot`, set as the agreement sets its own, taking the place of an empty line next to it. The caret goes after them. */
 export function putIn(editor: Editor, clause: PMNode[], spot: number, title: string): void {
   const nodes = inStyle(docOf(editor), clause);
@@ -135,24 +169,60 @@ export function putIn(editor: Editor, clause: PMNode[], spot: number, title: str
   const to = blank === null ? from : from + doc.child(blank).nodeSize;
   const content = Fragment.fromArray(nodes.map((n) => schema.nodeFromJSON(n)));
   const tr = closeHistory(state.tr).replaceWith(from, to, content);
-  tr.setSelection(TextSelection.near(tr.doc.resolve(from + content.size), -1));
+  const end = from + content.size;
+  // A fee table has no text to put the caret in, and selected, the next thing typed or put in would take its place:
+  // the caret goes to the text after it, with a line made for it at the very end.
+  if (nodes.at(-1)?.type === FEE_TABLE) {
+    if (!Selection.findFrom(tr.doc.resolve(end), 1, true)) tr.insert(end, schema.nodes.paragraph!.create());
+    tr.setSelection(Selection.findFrom(tr.doc.resolve(end), 1, true)!);
+  } else tr.setSelection(TextSelection.near(tr.doc.resolve(end), -1));
   tr.setMeta(PLACED, { from: index, to: index + nodes.length, title } satisfies Placed);
   view.dispatch(tr);
+}
+
+/** The same block, whatever number it opens with now. */
+const alike = (a: PMModelNode, b: PMModelNode) => a.eq(b) || (a.type === b.type && sameButNumber(a.toJSON() as PMNode, b.toJSON() as PMNode));
+
+/** Where these blocks stand in the text, one after another as they were put in; null once one of them was changed. */
+export function standsAt(doc: PMModelNode, blocks: readonly PMModelNode[]): number | null {
+  for (let i = 0; blocks.length > 0 && i + blocks.length <= doc.childCount; i += 1) if (blocks.every((b, k) => alike(b, doc.child(i + k)))) return i;
+  return null;
+}
+
+/** Whether any of these blocks is still in the text, or one that opens as the first of them did. */
+export function anyLeft(doc: PMModelNode, blocks: readonly PMModelNode[]): boolean {
+  const said = blocks.filter((b) => b.content.size > 0);
+  const opens = unnumbered(blocks[0]?.textContent ?? "");
+  let left = false;
+  doc.forEach((block) => (left ||= said.some((b) => alike(b, block)) || (opens !== "" && unnumbered(block.textContent) === opens)));
+  return left;
+}
+
+/** Takes those blocks out again, and what was numbered on from them goes back; null when they aren't there as they were. */
+export function takeBack(editor: Editor, blocks: readonly PMModelNode[]): Done | null {
+  const at = editor.isEditable ? standsAt(editor.state.doc, blocks) : null;
+  return at === null ? null : cutOut(editor, { from: at, to: at + blocks.length, section: null });
 }
 
 /** The caret hasn't been put anywhere: it's still at the very start, before the title. */
 export const untouched = (state: EditorState) => state.selection.empty && state.selection.from <= 1 && state.doc.firstChild?.type.name === "heading";
 
+/** The block a place is in. A block with no text of its own (a fee table) is selected whole, and the place at its end is just past it. */
+function blockOf(doc: PMModelNode, place: number): number {
+  const $place = doc.resolve(Math.min(place, doc.content.size));
+  return Math.min(Math.max($place.index(0) - ($place.depth ? 0 : 1), 0), doc.childCount - 1);
+}
+
 /**
  * Where something new goes when it's picked from a list: the empty line the caret is on, or after the paragraph it's
  * in (after the section, for a clause with a heading of its own). With the caret nowhere yet it's after the
- * agreement's last words; with it among the signatures, before them.
+ * agreement's last words; with it among the signatures, before them. `place` is somewhere the caret was, and stands for it.
  */
-export function newSpot(editor: Editor, nodes: PMNode[] = []): number {
+export function newSpot(editor: Editor, nodes: PMNode[] = [], place?: number): number {
   const { state } = editor;
   const doc = docOf(editor);
-  const at = caretBlock(state);
-  if (untouched(state)) return textEnd(doc);
+  const at = place === undefined ? caretBlock(state) : blockOf(state.doc, place);
+  if (place === undefined ? untouched(state) : place <= 1 && state.doc.firstChild?.type.name === "heading") return textEnd(doc);
   if (isBlank(state.doc.child(at))) return at;
   return signingFrom(doc, at) ?? spotAfter(doc, nodes, at);
 }
@@ -175,6 +245,7 @@ function reads(n: PMNode, values: VariableValues): string {
 export function nameOf(doc: PMDoc, grab: Grab, values: VariableValues = {}): string | null {
   const first = doc.content[grab.from]!;
   if (grab.section && first.type !== "heading") return grab.section.title || null;
+  if (first.type === FEE_TABLE) return "Fee table";
   const text = reads(first, values).replace(/\s+/g, " ").trim();
   if (text) return text.length > 40 ? `${text.slice(0, 40).trimEnd()}…` : text;
   const field = first.content?.find((n) => n.type === "agreementField");

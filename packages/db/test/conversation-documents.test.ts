@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import {
   chatDocument,
+  chatFileTakenOut,
   clearChatDocument,
   createConversation,
   createMatter,
@@ -52,7 +53,7 @@ describe("a chat's stored document", () => {
 
   it("is saved for the chat's member and read back", async () => {
     expect(await saveChatDocument(db, danaM, lease("file_a"))).toEqual({ fileRef: "file_a", replaced: [] });
-    expect(await chatDocument(db, danaM, danaChat)).toEqual({ name: "Lease.pdf", sha256: SHA_A, chars: 1200, fileRef: "file_a" });
+    expect(await chatDocument(db, danaM, danaChat)).toEqual({ name: "Lease.pdf", sha256: SHA_A, chars: 1200, fileRef: "file_a", savedAt: expect.any(String) });
   });
 
   it("keeps the first file saved for the same document: a second save is told the one kept, and replaces nothing", async () => {
@@ -63,7 +64,7 @@ describe("a chat's stored document", () => {
   it("is replaced by the chat's next document, whose save answers the old file to remove", async () => {
     const notice = { conversationId: danaChat, name: "Notice.pdf", sha256: SHA_B, chars: 300, fileRef: "file_b" };
     expect(await saveChatDocument(db, danaM, notice)).toEqual({ fileRef: "file_b", replaced: ["file_a"] });
-    expect(await chatDocument(db, danaM, danaChat)).toEqual({ name: "Notice.pdf", sha256: SHA_B, chars: 300, fileRef: "file_b" });
+    expect(await chatDocument(db, danaM, danaChat)).toEqual({ name: "Notice.pdf", sha256: SHA_B, chars: 300, fileRef: "file_b", savedAt: expect.any(String) });
     const rows = await pg.query("select 1 from public.conversation_documents where conversation_id = $1", [danaChat]);
     expect(rows.rows).toHaveLength(1);
   });
@@ -125,6 +126,29 @@ describe("a chat's stored document", () => {
     expect(await getConversation(db, danaM, chat)).toBeNull();
     const left = await pg.query("select 1 from public.conversation_documents where conversation_id = $1", [chat]);
     expect(left.rows).toEqual([]);
+  });
+
+  it("whose file was taken out keeps its name, and nothing answers a reference to remove for it", async () => {
+    const chat = idOf(await createConversation(db, danaM, { matterId: null }));
+    const doc = { conversationId: chat, name: "One.pdf", sha256: SHA_A, chars: 1, fileRef: "file_out" };
+    await saveChatDocument(db, danaM, doc);
+    // Another firm's, or a file the chat no longer holds: nothing changes.
+    await chatFileTakenOut(db, "00000000-0000-4000-8000-0000000000ff", "file_out");
+    await chatFileTakenOut(db, firmId, "file_before");
+    expect(await chatDocument(db, danaM, chat)).toEqual({ name: "One.pdf", sha256: SHA_A, chars: 1, fileRef: "file_out", savedAt: expect.any(String) });
+    await chatFileTakenOut(db, firmId, "file_out");
+    expect(await chatDocument(db, danaM, chat)).toMatchObject({ name: "One.pdf", gone: true });
+    // The same document added again is stored anew, with its own file.
+    expect(await saveChatDocument(db, danaM, { ...doc, fileRef: "file_new" })).toEqual({ fileRef: "file_new", replaced: [] });
+    expect(await chatDocument(db, danaM, chat)).toEqual({ name: "One.pdf", sha256: SHA_A, chars: 1, fileRef: "file_new", savedAt: expect.any(String) });
+    await chatFileTakenOut(db, firmId, "file_new");
+    expect(await saveChatDocument(db, danaM, { ...doc, sha256: SHA_B, fileRef: "file_other" })).toEqual({ fileRef: "file_other", replaced: [] });
+    await chatFileTakenOut(db, firmId, "file_other");
+    expect(await clearChatDocument(db, danaM, chat)).toEqual([]);
+    expect(await chatDocument(db, danaM, chat)).toBeNull();
+    await saveChatDocument(db, danaM, doc);
+    await chatFileTakenOut(db, firmId, "file_out");
+    expect(await deleteConversationWithFiles(db, danaM, chat)).toEqual({ status: "ok", fileRefs: [] });
   });
 
   it("can't be saved into a deleted chat: the save answers null, so the caller removes its upload", async () => {

@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   currentFontFamily,
   currentFontSize,
+  setFontFamily,
   isEnabled,
   isShown,
   runCommand,
@@ -57,6 +58,9 @@ function testUi(firm: DocStyles | null = null, admin = true) {
     newDocument: vi.fn(),
     openDocument: vi.fn(),
     makeCopy: vi.fn(),
+    print: vi.fn(),
+    saveNow: vi.fn(),
+    share: vi.fn(),
     rename: vi.fn(),
     move: vi.fn(),
     trash: vi.fn(),
@@ -83,6 +87,8 @@ function testUi(firm: DocStyles | null = null, admin = true) {
     openImageAlt: vi.fn(),
     openImageSize: vi.fn(),
     openMergeField: vi.fn(),
+    openClauses: vi.fn(),
+    saveAsClause: vi.fn(),
     saveAsTemplate: vi.fn(),
     images: { upload: vi.fn(), resolve: vi.fn(async () => ({})), notify: vi.fn() },
     addComment: vi.fn(),
@@ -95,6 +101,14 @@ function testUi(firm: DocStyles | null = null, admin = true) {
     author: () => null,
     openVersions: vi.fn(),
     nameVersion: vi.fn(),
+    toggleAssistant: vi.fn(),
+    rewriteSelection: null,
+    askSelection: null,
+    helpMeWrite: null,
+    draftWithAi: null,
+    proofread: null,
+    fillBlanks: null,
+    translate: null,
   } satisfies DocUi;
 }
 
@@ -198,6 +212,34 @@ describe("a document's styles", () => {
   });
 });
 
+describe("the page's own font, picked from the toolbar", () => {
+  const fonts = (e: Editor) => {
+    const found: unknown[] = [];
+    e.state.doc.descendants((node) => {
+      if (node.isText) found.push(node.marks[0]?.attrs.fontFamily ?? null);
+    });
+    return found;
+  };
+
+  it("takes a font off the text, or says the page's where the paragraph's style has another", () => {
+    const e = open(doc(p(t("Body", look({ fontFamily: "Georgia" })))));
+    select(e, 1, 5);
+    setFontFamily(e, null);
+    expect(fonts(e)).toEqual([null]);
+
+    runCommand("styles.use_firm_defaults", e, testUi(FIRM));
+    expect(currentFontFamily(e)).toBe("Times New Roman");
+    setFontFamily(e, null);
+    expect(fonts(e)).toEqual(["var(--font-serif)"]);
+    expect(currentFontFamily(e)).toBeNull();
+
+    // The style can take it from the text, which then says nothing itself.
+    expect(runCommand("style_update.normal", e, testUi())).toBe(true);
+    expect(stylesOf(e.state.doc).normal.font).toBeNull();
+    expect(fonts(e)).toEqual([null]);
+  });
+});
+
 describe('Update "<style>" to match', () => {
   it("takes the selected text's look, keeps the style's own where it sets none, and is one undo step", () => {
     const red = look({ color: "#CC0000", fontSize: "24pt", fontFamily: "Georgia" });
@@ -260,6 +302,9 @@ describe("Paragraph styles > Options", () => {
     expect(runCommand("styles.reset", e, ui)).toBe(true);
     expect(stylesOf(e.state.doc)).toEqual(SPECTOR_STYLES);
     expect(ui.notify).toHaveBeenLastCalledWith("Styles reset");
+    // Nothing to change, and it doesn't say it did.
+    runCommand("styles.reset", e, ui);
+    expect(ui.notify).toHaveBeenLastCalledWith("This document already has Spector's own styles");
     e.commands.undo();
     expect(stylesOf(e.state.doc)).toEqual(FIRM);
 

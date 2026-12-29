@@ -2,11 +2,14 @@ import type { Metadata } from "next";
 import { notFound, unstable_rethrow } from "next/navigation";
 import { Suspense } from "react";
 import { AgreementView, AgreementViewSkeleton } from "@/components/agreements/agreement-view";
+import { aiFeatureOn } from "@/lib/ai-features";
 import { chatOn } from "@/lib/chat-server";
 import { agreementChat } from "@/server/agreements/chat";
 import { filedEngagement } from "@/server/agreements/onboarding";
 import { getAgreementOn } from "@/server/agreements/queries";
+import { agreementRetainerOn } from "@/server/agreements/retainers";
 import { sweepAgreements } from "@/server/agreements/run";
+import { viewOnly } from "@/server/crm/view-only";
 import { asViewer } from "@/server/sql";
 
 export const metadata: Metadata = { title: "Agreement" };
@@ -30,6 +33,7 @@ async function Loader({ params, searchParams }: Pick<PageProps<"/agreements/[id]
   try {
     loaded = await asViewer(async (q, viewer) => ({
       agreement: await getAgreementOn(q, viewer, id),
+      retainer: await agreementRetainerOn(q, id),
       reader: { id: viewer.id },
       now: new Date().toISOString(),
       timeZone: viewer.firm.timezone,
@@ -40,15 +44,23 @@ async function Loader({ params, searchParams }: Pick<PageProps<"/agreements/[id]
     throw error;
   }
   if (!loaded.agreement || loaded.agreement.deleted_at) notFound();
-  const filed = loaded.agreement.status === "completed" && loaded.agreement.matter_id ? await filedEngagement(id) : null;
+  const { matter_id, client_id, status } = loaded.agreement;
+  const looks = await (matter_id ? viewOnly("matter", matter_id) : viewOnly("client", client_id));
+  const filed = status === "completed" && matter_id && !looks ? await filedEngagement(id) : null;
   // ?signed=1: back from signing it in Spector. ?ai=1: with Spector open beside it, where the chat on it goes on.
   return (
     <AgreementView
       {...loaded}
       agreement={loaded.agreement}
+      viewOnly={looks}
       filed={filed}
       justSigned={signed === "1"}
       chatOn={chatOn(process.env)}
+      canReword={aiFeatureOn(process.env, "agreements-reword")}
+      canWrite={aiFeatureOn(process.env, "agreements-write")}
+      canProofread={aiFeatureOn(process.env, "agreements-proofread")}
+      canImprove={aiFeatureOn(process.env, "agreements-improve")}
+      canFill={aiFeatureOn(process.env, "agreements-fill")}
       openAi={ai === "1"}
       keptChat={agreementChat(id)}
     />

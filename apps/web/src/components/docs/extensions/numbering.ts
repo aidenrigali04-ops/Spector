@@ -14,12 +14,13 @@ import {
   type Editor,
 } from "@tiptap/core";
 import { OrderedList, orderedListInputRegex } from "@tiptap/extension-list";
-import type { Fragment, Node as ProseMirrorNode, ResolvedPos } from "@tiptap/pm/model";
+import { Slice, type Fragment, type Node as ProseMirrorNode, type ResolvedPos } from "@tiptap/pm/model";
 import { Plugin, PluginKey, type EditorState, type Transaction } from "@tiptap/pm/state";
 import { AttrStep, DocAttrStep, ReplaceAroundStep, ReplaceStep } from "@tiptap/pm/transform";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
+import { listsFromWord } from "../word-lists";
 import { setDocAttribute } from "./document";
-import { holdsSuggestions } from "./suggestions";
+import { holdsSuggestions, isSuggesting } from "./suggestions";
 
 /*
  * Legal numbering in the editor. The labels are computed by `numberTree` in @spector/core/docs from
@@ -286,10 +287,52 @@ export const NumberedList = OrderedList.extend({
     ];
   },
 
+  // In place of Tiptap's, which turns pasted lines of "1. …" into a list: Word's lists come in as lists (word-lists.ts).
   addProseMirrorPlugins() {
-    return [];
+    let fromWord = false;
+    return [
+      new Plugin({
+        props: {
+          transformPastedHTML: (html, view) => {
+            const made = listsFromWord(html, parseScheme(view.state.doc.attrs.headingNumbering));
+            fromWord = made !== html;
+            return made;
+          },
+          transformPasted: (slice, view, plain) => {
+            const pasted = fromWord ? besideText(slice, view.state) : slice;
+            fromWord = false;
+            return plain ? pasted : inOwnFormat(pasted, view.state);
+          },
+        },
+      }),
+    ];
   },
 });
+
+/**
+ * A list pasted from Word into a line that has text goes beside the text, as in Word: its first item joined onto the
+ * line would lose its number, and shift the others. In an item of a list, the pasted items join that list.
+ */
+function besideText(slice: Slice, state: EditorState): Slice {
+  const { $from, $to } = state.selection;
+  const isList = (node: ProseMirrorNode | null) => node?.type.name === "orderedList" || node?.type.name === "bulletList";
+  const inItem = ($pos: ResolvedPos) => $pos.depth > 1 && $pos.node(-1).type.name === "listItem";
+  const start = isList(slice.content.firstChild) && $from.parentOffset > 0 && !inItem($from);
+  const end = isList(slice.content.lastChild) && $to.parentOffset < $to.parent.content.size && !inItem($to);
+  return start || end ? new Slice(slice.content, start ? 0 : slice.openStart, end ? 0 : slice.openEnd) : slice;
+}
+
+/**
+ * Paragraphs pasted into an empty line keep the first one's format too (a centered title, say), as in Google Docs:
+ * poured into the line, it would take the line's. One paragraph alone is only its words, and in Suggesting the line
+ * is left as it is.
+ */
+function inOwnFormat(slice: Slice, state: EditorState): Slice {
+  const { empty, $from } = state.selection;
+  const whole = slice.openStart === 1 && slice.content.childCount > 1 && slice.content.firstChild!.type.name === "paragraph";
+  const line = empty && $from.parent.type.name === "paragraph" && $from.parent.content.size === 0;
+  return whole && line && !isSuggesting(state) ? new Slice(slice.content, 0, slice.openEnd) : slice;
+}
 
 /* ───────────────────────────── commands ───────────────────────────── */
 

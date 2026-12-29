@@ -49,6 +49,8 @@ export interface KeptAnswer {
   review: { decision: ReviewDecision; outdated: boolean } | null;
   /** The page of the record its source was on, if it had one. */
   sourcePageNo: number | null;
+  /** A person typed in that page's text. */
+  sourceTyped: boolean;
 }
 
 /** A question as the table asks it now, with its earlier versions, newest first. */
@@ -97,6 +99,8 @@ export interface ReviewSource {
   revision: number | null;
   /** The passage no longer reads so: its record was removed, or its page is gone or reads differently now. */
   stale: boolean;
+  /** A person typed in the page's text, because nobody could read the page. */
+  typed: boolean;
 }
 
 export type ReviewDecision = "reviewed" | "needs_review";
@@ -128,6 +132,8 @@ export interface SourcePage {
   id: string;
   pageNo: number;
   text: string;
+  /** As a source's. */
+  typed: boolean;
 }
 
 export interface ReviewTable {
@@ -172,7 +178,7 @@ const CELLS = `select c.row_id as "rowId", c.column_id as "columnId", c.answer, 
               c.answered_at as "answeredAt",
               case when c.source_start is not null then json_build_object(
                 'pageNo', c.source_page_no, 'start', c.source_start, 'end', c.source_end, 'quote', c.source_quote,
-                'linkedByName', ${PERSON("c.source_linked_by")}, 'linkedAt', c.source_linked_at, 'revision', p.text_revision,
+                'linkedByName', ${PERSON("c.source_linked_by")}, 'linkedAt', c.source_linked_at, 'revision', p.text_revision, 'typed', coalesce(p.quality = 'typed', false),
                 'stale', f.removed_at is not null or p.id is null
                          or substr(p.text, c.source_start + 1, c.source_end - c.source_start) is distinct from c.source_quote
               ) end as source,
@@ -304,7 +310,7 @@ export function keptAnswersOn(q: Queryable, firmId: string, columnId: string): P
        select o.replaces from chain ch join public.review_columns o on o.id = ch.id where o.replaces is not null
      )
      select x.row_id as "rowId", x.column_id as "versionId", f.name as document, x.answer,
-            ${PERSON("x.answered_by")} as "answeredByName", x.answered_at as "answeredAt", x.source_page_no as "sourcePageNo",
+            ${PERSON("x.answered_by")} as "answeredByName", x.answered_at as "answeredAt", x.source_page_no as "sourcePageNo", coalesce(sp.quality = 'typed', false) as "sourceTyped",
             case when d.decision is not null then json_build_object(
               'decision', d.decision,
               'outdated', x.answered_at > d.decided_at or coalesce(x.source_changed_at > d.decided_at, false)
@@ -313,6 +319,7 @@ export function keptAnswersOn(q: Queryable, firmId: string, columnId: string): P
      join public.review_cells x on x.column_id = ch.id
      join public.review_rows r on r.id = x.row_id
      join public.evidence_files f on f.id = r.file_id
+     left join public.evidence_pages sp on sp.id = x.source_page_id
      left join lateral (
        select y.decision, y.decided_at from public.review_decisions y
        where y.row_id = x.row_id and y.column_id = x.column_id and y.decision in ('reviewed', 'needs_review')
@@ -344,7 +351,7 @@ export const SOURCE_PAGES_MAX = 300;
 export function sourcePagesOn(q: Queryable, firmId: string, rowId: string): Promise<SourcePage[]> {
   return rows<SourcePage>(
     q,
-    `select p.id, p.page_no as "pageNo", p.text
+    `select p.id, p.page_no as "pageNo", p.text, p.quality = 'typed' as typed
      from public.review_rows r
      join public.evidence_files f on f.id = r.file_id and f.removed_at is null
      join public.evidence_pages p on p.file_id = r.file_id

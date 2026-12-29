@@ -3,7 +3,8 @@
 import { reminderAt, type Reminder } from "@spector/core";
 import { z } from "zod";
 import type { RecordRef } from "@/server/crm/timeline";
-import { tryAsViewer } from "@/server/sql";
+import { viewOnlyWords } from "@/server/crm/view-only";
+import { tryAsViewer, type DbError } from "@/server/sql";
 
 /*
  * Tasks on a client, a person or a matter, as HubSpot's: a title, when it's due and when to remind (both on
@@ -66,7 +67,9 @@ function fields(v: z.output<typeof Input>, timeZone: string) {
   };
 }
 
-function refusal(error: { code?: string }, failed: string): string {
+function refusal(error: DbError, failed: string): string {
+  const words = viewOnlyWords(error);
+  if (words) return words;
   // A colleague who left the firm, or a matter that's gone, fails the foreign keys.
   if (error.code === "23503") return "The colleague or matter on this task was removed. Check it and try again.";
   console.error("[spector] Could not save a task", error);
@@ -140,6 +143,8 @@ export async function setTaskDone(id: string, done: boolean): Promise<Done> {
     return now.rows[0] !== undefined && now.rows[0].done === done;
   });
   if (error) {
+    const words = viewOnlyWords(error);
+    if (words) return { ok: false, message: words };
     console.error("[spector] Could not complete or reopen a task", error);
     return { ok: false, message: done ? "Couldn't complete the task. Try again." : "Couldn't reopen the task. Try again." };
   }
@@ -166,6 +171,8 @@ async function setDeleted(id: string, deleted: boolean): Promise<Done> {
     return r.affectedRows ?? 0;
   });
   if (error) {
+    const words = viewOnlyWords(error);
+    if (words) return { ok: false, message: words };
     console.error("[spector] Could not delete or restore a task", error);
     return { ok: false, message: deleted ? "Couldn't delete the task. Try again." : "Couldn't restore the task. Try again." };
   }

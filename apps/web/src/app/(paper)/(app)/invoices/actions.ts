@@ -1,12 +1,16 @@
 "use server";
 
-import { LINE_KINDS, MAX_CENTS, parseTerms } from "@spector/core";
+import { LINE_KINDS, MAX_CENTS, MAX_TAX_PPM, parseTerms, type PrebillFinding } from "@spector/core";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import type { DraftInput } from "@/lib/billing";
+import { draftBudgetOn, type MatterBudget } from "@/server/billing/budget";
+import { clientCreditAvailableOn, hasClientCredit } from "@/server/billing/client-credit";
 import { deliverDueEmail, emailOn } from "@/server/billing/email";
 import { readInvoiceOn } from "@/server/billing/invoice";
 import { storedInvoicePdf } from "@/server/billing/pdf";
+import { prebillCheckOn } from "@/server/billing/prebill";
+import { viewOnlyWords } from "@/server/crm/view-only";
 import { row, tryAsViewer, type DbError } from "@/server/sql";
 
 /*
@@ -16,7 +20,7 @@ import { row, tryAsViewer, type DbError } from "@/server/sql";
  * person can't see answers exactly as one that doesn't exist.
  */
 
-export type Done<T = object> = ({ ok: true } & T) | { ok: false; message: string; stale?: true };
+export type Done<T = object> = ({ ok: true } & T) | { ok: false; message: string; stale?: true; creditChanged?: true };
 
 const GONE = "This invoice was deleted, or you no longer have access to it.";
 const FAILED = "Something went wrong. Try again.";
@@ -37,6 +41,9 @@ const Line = z.object({
   noCharge: z.boolean().optional(),
   writeDownCents: z.number().int().min(0).max(MAX_CENTS).optional(),
   adjustNote: z.string().max(500).optional(),
+  taskCode: z.string().regex(/^[A-Z]\d{3}$/).nullable().optional(),
+  activityCode: z.string().regex(/^[A-Z]\d{3}$/).nullable().optional(),
+  taxed: z.boolean().optional(),
 });
 const Draft = z.object({
   terms: z.string().refine((t) => parseTerms(t) !== null),
@@ -45,6 +52,7 @@ const Draft = z.object({
   discount: z
     .union([z.object({ kind: z.literal("percent"), basisPoints: z.number().int().min(0).max(10000) }), z.object({ kind: z.literal("amount"), cents: z.number().int().min(0).max(MAX_CENTS) })])
     .nullable(),
+  tax: z.object({ rateId: Id, ppm: z.number().int().min(1).max(MAX_TAX_PPM) }).nullable().optional(),
   recipients: z
     .array(z.object({ kind: z.enum(["to", "cc"]), name: z.string().trim().max(200), email: z.string().trim().max(320).regex(/^[^@\s]+@[^@\s]+\.[^@\s]+$/) }))
     .max(20),
@@ -52,10 +60,15 @@ const Draft = z.object({
 });
 
 /** A refusal as the person reads it. Missing and walled are 23503; a rule the invoice breaks is 23514. */
-function refusal(error: DbError, what: string): { ok: false; message: string; stale?: true } {
+function refusal(error: DbError, what: string): { ok: false; message: string; stale?: true; creditChanged?: true } {
   const said = error.message ?? "";
+  const looks = viewOnlyWords(error);
+  if (looks) return { ok: false, message: looks };
   if (error.code === "23503") return { ok: false, message: GONE };
+  // The editor stays open: another choice under Tax saves.
+  if (error.code === "SP409" && /tax rate changed/.test(said)) return { ok: false, message: "That tax rate changed since you opened this draft. Choose another under Tax, or reload to see the new one." };
   if (error.code === "SP409") return { ok: false, message: STALE, stale: true };
+  if (error.code === "SP412") return { ok: false, message: "The client's credit changed since you opened this review. Check the total due, then finalize.", creditChanged: true };
   if (error.code === "SP403") return { ok: false, message: "Only the matter's lead attorney, an admin or the owner can do that." };
   if (error.code === "SP410") return { ok: false, message: "This invoice was already finalized. Reload to see it." };
   if (error.code === "42501") return { ok: false, message: "This invoice needs the approval of the matter's lead attorney, an admin or the owner." };
@@ -65,6 +78,7 @@ function refusal(error: DbError, what: string): { ok: false; message: string; st
     if (/99,999,999\.99/.test(said)) return { ok: false, message: "An invoice holds up to $99,999,999.99." };
     if (/due date is not before/.test(said)) return { ok: false, message: "The due date is before today. Choose a later date or other terms." };
     if (/does not change|keeps its|never deleted/.test(said)) return { ok: false, message: "This invoice was finalized and can't be changed. Reload to see it." };
+    if (/credit note on it/.test(said)) return { ok: false, message: "Void this invoice's credit note first, then void the invoice." };
     if (/payment on it/.test(said)) return { ok: false, message: "An invoice with a payment on it can't be voided." };
     if (/still processing/.test(said)) return { ok: false, message: "A payment on this invoice is still processing, so it can't be voided now." };
     if (/only an open invoice is sent/.test(said)) return { ok: false, message: "Only an open invoice can be sent. Reload to see its status." };
@@ -105,7 +119,7 @@ export async function saveInvoiceDraft(
   id: string,
   version: number,
   input: DraftInput,
-): Promise<Done<{ version: number; lineAmounts: number[]; subtotalCents: number; discountCents: number; totalCents: number }>> {
+): Promise<Done<{ version: number; lineAmounts: number[]; subtotalCents: number; discountCents: number; totalCents: number; budget: MatterBudget | null }>> {
   const parsed = Draft.safeParse(input);
   if (!Id.safeParse(id).success) return { ok: false, message: GONE };
   if (!parsed.success || !Number.isInteger(version)) {
@@ -119,6 +133,7 @@ export async function saveInvoiceDraft(
     footer: d.footer.trim(),
     discount: d.discount === null ? null : { kind: d.discount.kind, value: d.discount.kind === "percent" ? d.discount.basisPoints : d.discount.cents },
     recipients: d.recipients,
+    ...(d.tax === undefined ? {} : { tax: d.tax === null ? null : { rate_id: d.tax.rateId, ppm: d.tax.ppm } }),
   };
   const lines = d.lines.map((l) => ({
     kind: l.kind,
@@ -135,16 +150,21 @@ export async function saveInvoiceDraft(
     no_charge: l.kind !== "adjustment" && l.noCharge === true,
     write_down_cents: l.kind !== "adjustment" && !l.noCharge ? (l.writeDownCents ?? 0) : 0,
     adjust_note: l.adjustNote?.trim() || null,
+    // Named here, a line has these and not its time entry's, none included. Left out, it has its entry's.
+    task_code: l.kind === "time" ? l.taskCode : null,
+    activity_code: l.kind === "time" ? l.activityCode : null,
+    taxed: l.taxed !== false,
   }));
   const { data, error } = await tryAsViewer(async (q) => {
-    const saved = await row<{ version: number; subtotalCents: number; discountCents: number; totalCents: number }>(
+    const saved = await row<{ version: number; matterId: string; subtotalCents: number; discountCents: number; totalCents: number }>(
       q,
-      `select version, subtotal_cents as "subtotalCents", discount_cents as "discountCents", total_cents as "totalCents"
+      `select version, matter_id::text as "matterId", subtotal_cents as "subtotalCents", discount_cents as "discountCents", total_cents as "totalCents"
        from public.invoice_save_draft($1, $2, $3::jsonb, $4::jsonb)`,
       [id, version, JSON.stringify(fields), JSON.stringify(lines)],
     );
     const amounts = await q.query<{ a: number }>("select amount_cents as a from public.invoice_lines where invoice_id = $1 order by position", [id]);
-    return { ...saved!, lineAmounts: amounts.rows.map((r) => Number(r.a)) };
+    // What this draft does to its matter's fee budget, so the editor's line about it keeps up.
+    return { ...saved!, lineAmounts: amounts.rows.map((r) => Number(r.a)), budget: await draftBudgetOn(q, saved!.matterId) };
   });
   if (error) return refusal(error, "save a draft invoice");
   return {
@@ -154,6 +174,7 @@ export async function saveInvoiceDraft(
     subtotalCents: Number(data.subtotalCents),
     discountCents: Number(data.discountCents),
     totalCents: Number(data.totalCents),
+    budget: data.budget,
   };
 }
 
@@ -168,13 +189,18 @@ export async function deleteInvoiceDraft(id: string): Promise<Done> {
 /**
  * Finalizes a draft: the database checks who asks, adds up the lines, takes the next number and locks the invoice.
  * `key` is made when the review sheet opens, so a double-click or a retry returns the same invoice and uses one
- * number. `version` is the draft's version as reviewed: a draft saved since then is refused. The PDF is then drawn and stored; if that fails the invoice is still finalized, and its first download
- * stores it.
+ * number. `version` is the draft's version as reviewed: a draft saved since then is refused. So is one the client's
+ * credit no longer pays `creditCents` of. The PDF is then drawn and stored; if that fails the invoice is still
+ * finalized, and its first download stores it.
  */
-export async function finalizeInvoice(id: string, key: string, version: number): Promise<Done<{ number: string }>> {
+export async function finalizeInvoice(id: string, key: string, version: number, creditCents?: number): Promise<Done<{ number: string }>> {
   if (!Id.safeParse(id).success) return { ok: false, message: GONE };
-  if (!Id.safeParse(key).success || !Number.isInteger(version)) return { ok: false, message: FAILED };
-  const { data, error } = await tryAsViewer((q) => row<{ number: string }>(q, "select number from public.invoice_finalize($1, $2, $3)", [id, key, version]));
+  if (!Id.safeParse(key).success || !Number.isInteger(version) || (creditCents !== undefined && !Number.isSafeInteger(creditCents))) return { ok: false, message: FAILED };
+  const { data, error } = await tryAsViewer(async (q) =>
+    creditCents !== undefined && (await hasClientCredit(q))
+      ? row<{ number: string }>(q, "select number from public.invoice_finalize($1, $2, $3, $4)", [id, key, version, creditCents])
+      : row<{ number: string }>(q, "select number from public.invoice_finalize($1, $2, $3)", [id, key, version]),
+  );
   if (error) return refusal(error, "finalize an invoice");
   const stored = await tryAsViewer(async (q, v) => {
     const invoice = await readInvoiceOn(q, v.firm.id, id);
@@ -183,6 +209,22 @@ export async function finalizeInvoice(id: string, key: string, version: number):
   if (stored.error) console.error("[spector] An invoice was finalized but its PDF wasn't stored", stored.error.code, stored.error.message);
   revalidatePath("/invoices");
   return { ok: true, number: data!.number };
+}
+
+/** The client's credit a draft can use now. Another invoice may have used it since the editor opened. */
+export async function draftCredit(id: string): Promise<Done<{ cents: number }>> {
+  if (!Id.safeParse(id).success) return { ok: false, message: GONE };
+  const { data, error } = await tryAsViewer((q) => clientCreditAvailableOn(q, id));
+  if (error) return refusal(error, "read a client's credit");
+  return { ok: true, cents: data };
+}
+
+/** What the pre-bill check finds on a saved draft, read afresh for each review. */
+export async function checkDraft(id: string): Promise<Done<{ findings: PrebillFinding[] }>> {
+  if (!Id.safeParse(id).success) return { ok: false, message: GONE };
+  const { data, error } = await tryAsViewer((q) => prebillCheckOn(q, id));
+  if (error) return refusal(error, "check a draft");
+  return data ? { ok: true, findings: data } : { ok: false, message: GONE };
 }
 
 export async function voidInvoice(id: string, reason: string): Promise<Done> {
@@ -316,16 +358,6 @@ export async function pauseInvoiceReminders(id: string, paused: boolean): Promis
   if (!Id.safeParse(id).success || typeof paused !== "boolean") return { ok: false, message: GONE };
   const { error } = await tryAsViewer((q) => row(q, "select 1 as one from public.invoice_pause_reminders($1, $2)", [id, paused]));
   if (error) return refusal(error, "pause an invoice's reminders");
-  revalidatePath("/invoices");
-  return { ok: true };
-}
-
-/** Turns the firm's payment reminders on or off and sets their days from the due date. An owner's or admin's. */
-export async function setInvoiceReminders(on: boolean, offsets: number[]): Promise<Done> {
-  const read = z.object({ on: z.boolean(), offsets: z.array(z.number().int().min(-60).max(180)).max(8) }).safeParse({ on, offsets });
-  if (!read.success) return { ok: false, message: "Choose up to eight reminder steps." };
-  const { error } = await tryAsViewer((q, v) => row(q, "select 1 as one from public.billing_set_reminders($1, $2, $3::int[])", [v.firm.id, read.data.on, read.data.offsets]));
-  if (error) return error.code === "SP403" ? { ok: false, message: "Only an owner or an admin sets reminders." } : refusal(error, "set invoice reminders");
   revalidatePath("/invoices");
   return { ok: true };
 }

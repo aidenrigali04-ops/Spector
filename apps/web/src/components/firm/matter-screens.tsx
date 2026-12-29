@@ -15,10 +15,12 @@ import { Button } from "@/components/ui";
 import { navFeatures } from "@/lib/checks-server";
 import { firmContext, tryLoad } from "@/lib/firm";
 import { matterChecks } from "@/lib/matter-checks";
+import { viewOnly } from "@/server/crm/view-only";
 import { getViewer } from "@/server/viewer";
 import { CheckRows } from "@/components/history/history-list";
 import { AskForAccessHere } from "../access/ask-here";
 import { MatterAccess } from "../access/matter-access";
+import { ViewOnlyBanner } from "../crm/view-only-banner";
 import { Suspense } from "react";
 import { AccessForm } from "./access-form";
 import { AccessLabel } from "./access-label";
@@ -40,20 +42,21 @@ export async function MatterScreen({ id }: { id: string }) {
   const loaded = await tryLoad(async () => {
     const matter = await getMatter(db, member, id);
     if (!matter) return null;
-    const [activity, people, facts, versions, checks, viewer] = await Promise.all([
+    const [activity, people, facts, versions, checks, viewer, looks] = await Promise.all([
       listActivity(db, member, matter.id, 50),
       matter.canManage ? listFirmPeople(db, member) : Promise.resolve([]),
       listFacts(db, member, matter.id, { retired: true }),
       listFactVersions(db, member, matter.id),
       matterChecks(db, member, matter.id),
       getViewer(),
+      viewOnly("matter", matter.id),
     ]);
-    return { matter, activity, people, facts, versions, checks, timeZone: viewer.firm.timezone };
+    return { matter, activity, people, facts, versions, checks, looks, timeZone: viewer.firm.timezone };
   });
   if (!loaded.ok) return <MatterLoadError />;
   // Walled, missing or a bad id: the same not-found.
   if (!loaded.value) notFound();
-  const { matter, activity, people, facts, versions, checks, timeZone } = loaded.value;
+  const { matter, activity, people, facts, versions, checks, looks, timeZone } = loaded.value;
   const day = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric", timeZone });
   const factRows: (FactSheetRow & { retired: boolean })[] = facts.map((f) => ({
     id: f.id,
@@ -87,8 +90,11 @@ export async function MatterScreen({ id }: { id: string }) {
   const candidates = people
     .filter((p) => !onTeam.has(p.userId))
     .map((p) => ({ id: p.userId, name: personName(p.name) }));
+  // Everyone at the firm opens it now. Kept to its team, it takes its lead attorney along (20261228001017).
+  const joins = matter.access === "open" ? candidates.find((p) => p.id === matter.leadId)?.name : undefined;
   return (
     <PageFrame title={matter.name} nav={nav()}>
+      {looks ? <ViewOnlyBanner object="matter" {...looks} /> : null}
       <PageBody>
         <PageIntro
           description={
@@ -108,6 +114,7 @@ export async function MatterScreen({ id }: { id: string }) {
           matterId={matter.id}
           facts={factRows.filter((f) => !f.retired)}
           retired={factRows.filter((f) => f.retired)}
+          readOnly={looks !== null}
         />
         <section aria-labelledby="matter-checks" className="flex flex-col gap-3">
           <SectionHeading id="matter-checks">Checks</SectionHeading>
@@ -125,7 +132,7 @@ export async function MatterScreen({ id }: { id: string }) {
             candidates={candidates}
             canManage={matter.canManage}
           />
-          {matter.canManage ? <AccessForm matterId={matter.id} access={matter.access} /> : null}
+          {matter.canManage ? <AccessForm matterId={matter.id} access={matter.access} joins={joins} /> : null}
           <Suspense fallback={null}>
             <MatterAccess matterId={matter.id} />
           </Suspense>

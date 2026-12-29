@@ -24,6 +24,10 @@ import type { Timekeeper } from "@/server/billing/invoice";
 import { useShell } from "../shell/shell-context";
 import { Badge, Button, Callout, Dialog, EmptyState, Field, FOCUS_RING, Input, Segmented, Sheet, Textarea } from "../ui";
 import { BillingNav } from "./billing-nav";
+import { CheckNarrative } from "./check-descriptions";
+import { ActivityOptions, TaskOptions } from "./code-options";
+import { DaySheet } from "./day-sheet";
+import { ExportButton } from "./export-dialog";
 import { NativeSelect } from "./native-select";
 import { TIMER_EVENT } from "./timer-control";
 
@@ -56,6 +60,11 @@ export function TimeSheet({
   seesBilling,
   administers,
   everyone,
+  exportsOn = false,
+  dayOn = false,
+  writesDay = false,
+  checksWords = false,
+  codeMatters = [],
 }: {
   days: string[];
   today: string;
@@ -68,6 +77,16 @@ export function TimeSheet({
   seesBilling: boolean;
   administers: boolean;
   everyone: boolean;
+  /** Whether the database can record an export yet. */
+  exportsOn?: boolean;
+  /** Whether the database can say what an entry was logged from yet. */
+  dayOn?: boolean;
+  /** And Spector can write its descriptions. */
+  writesDay?: boolean;
+  /** And better the words of an entry. */
+  checksWords?: boolean;
+  /** The matters whose time is asked for a task and an activity code. */
+  codeMatters?: string[];
 }) {
   const [sheet, setSheet] = useState<SheetState | null>(null);
   const who = everyone ? "&who=all" : "";
@@ -126,7 +145,7 @@ export function TimeSheet({
             ))}
           </nav>
         ) : null}
-        <div className="ml-auto flex items-center gap-4 text-sm">
+        <div className="ml-auto flex items-center gap-4 text-sm max-sm:ml-0 max-sm:flex-wrap max-sm:gap-y-2">
           <span className="text-muted">
             <span className="font-semibold text-ink tabular-nums">{formatHours(weekTotal)}</span> h this week
           </span>
@@ -135,6 +154,8 @@ export function TimeSheet({
               <span className="font-semibold text-ink tabular-nums">{formatMoney(billableCents)}</span> billable
             </span>
           ) : null}
+          {exportsOn ? <ExportButton size="sm" of={{ list: "time", today, everyone, from: days[0]!, to: days.at(-1)! }} /> : null}
+          {dayOn && matters.length > 0 ? <DaySheet key={defaultDay} me={viewer.id} day={defaultDay} week={days} writes={writesDay} /> : null}
           <Button variant="primary" size="sm" onClick={() => setSheet({ entry: null, matterId: matters[0]?.id ?? "", day: defaultDay })} disabled={matters.length === 0}>
             <Plus aria-hidden className="size-4" />
             New entry
@@ -149,7 +170,8 @@ export function TimeSheet({
           Type it above, as &ldquo;1.5 contract drafted the reply&rdquo;, or start the timer from the top bar.
         </EmptyState>
       ) : (
-        <div className="overflow-x-auto rounded-lg border border-line bg-card">
+        // A phone has no room for seven days side by side: the entries below say the same, day by day.
+        <div className="overflow-x-auto rounded-lg border border-line bg-card max-sm:hidden">
           <table className="w-full min-w-[760px] text-sm" aria-label="Timesheet">
             <thead>
               <tr className="border-b border-line text-xs text-muted">
@@ -226,6 +248,8 @@ export function TimeSheet({
                     <span className="block truncate text-xs text-muted">
                       {matterLabel({ number: i.matterNumber, name: i.matterName })}
                       {everyone || i.personId !== viewer.id ? ` · ${i.personName}` : ""}
+                      {i.taskCode ? ` · ${i.taskCode}` : ""}
+                      {i.activityCode ? ` · ${i.activityCode}` : ""}
                     </span>
                   </span>
                   {i.billable !== "billable" ? <Badge tone="neutral">{BILLABLE_LABELS[i.billable]}</Badge> : null}
@@ -243,6 +267,8 @@ export function TimeSheet({
           key={sheet.entry?.id ?? `${sheet.matterId}-${sheet.day}`}
           state={sheet}
           matters={matters}
+          codeMatters={codeMatters}
+          checksWords={checksWords}
           timekeepers={timekeepers}
           viewer={viewer}
           seesBilling={seesBilling}
@@ -344,6 +370,8 @@ function QuickEntry({ matters, day }: { matters: TimeMatter[]; day: string }) {
 function EntrySheet({
   state,
   matters,
+  codeMatters,
+  checksWords,
   timekeepers,
   viewer,
   seesBilling,
@@ -352,6 +380,8 @@ function EntrySheet({
 }: {
   state: SheetState;
   matters: TimeMatter[];
+  codeMatters: string[];
+  checksWords: boolean;
   timekeepers: Timekeeper[];
   viewer: { id: string; name: string };
   seesBilling: boolean;
@@ -362,7 +392,8 @@ function EntrySheet({
   const { notify } = useShell();
   const e = state.entry;
   const locked = e !== null && e.state !== "unbilled";
-  const mine = e === null || e.personId === viewer.id || administers;
+  const viewed = e?.viewOnly === true;
+  const mine = !viewed && (e === null || e.personId === viewer.id || administers);
   const [matterId, setMatterId] = useState(state.matterId);
   const [day, setDay] = useState(state.day);
   const [hours, setHours] = useState(e?.minutes ? formatHours(e.minutes) : "");
@@ -373,6 +404,16 @@ function EntrySheet({
   const [rate, setRate] = useState(initialRate);
   // Sent only when typed: otherwise a moved entry takes the rate in force on its new matter, person or day.
   const rateTyped = rate.trim() !== "" && rate !== initialRate;
+  const [task, setTask] = useState(e?.taskCode ?? "");
+  const [activity, setActivity] = useState(e?.activityCode ?? "");
+  // Once shown, the codes stay while the sheet is open, so choosing None doesn't take the field away.
+  const [codesShown, setCodesShown] = useState(Boolean(e?.taskCode || e?.activityCode));
+  const [codesAsked, setCodesAsked] = useState(false);
+  const codesOpen = codesShown || codesAsked || codeMatters.includes(matterId);
+  const setCode = (set: (code: string) => void) => (ev: React.ChangeEvent<HTMLSelectElement>) => {
+    set(ev.target.value);
+    setCodesShown(true);
+  };
   const [error, setError] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [pending, startTransition] = useTransition();
@@ -395,6 +436,9 @@ function EntrySheet({
         billable,
         timekeeperId: administers ? keeper : null,
         rateCents: seesBilling && rateTyped ? rateCents : null,
+        // Only what was changed: a code from elsewhere that isn't in the lists stays as it is.
+        ...(task === (e?.taskCode ?? "") ? {} : { taskCode: task || null }),
+        ...(activity === (e?.activityCode ?? "") ? {} : { activityCode: activity || null }),
       });
       if (!r.ok) return setError(r.message);
       notify(e ? "Entry saved" : `Recorded ${formatHours(minutes)} h`);
@@ -440,7 +484,9 @@ function EntrySheet({
           {e === null ? (
             <Button variant="ghost" onClick={startTimer} disabled={pending || !matterId}>
               <Clock aria-hidden className="size-4" />
-              Start timer instead
+              <span>
+                Start timer<span className="max-sm:hidden"> instead</span>
+              </span>
             </Button>
           ) : null}
           <span className="flex-1" />
@@ -469,7 +515,11 @@ function EntrySheet({
             ) : null}
           </Callout>
         ) : null}
-        {!mine && !locked ? <Callout tone="info" title={`${e!.personName}'s entry`}>Only they or an admin can change it.</Callout> : null}
+        {!mine && !locked ? (
+          <Callout tone="info" title={viewed ? "You can view this matter" : `${e!.personName}'s entry`}>
+            {viewed ? "Its time is changed by somebody who works on it." : "Only they or an admin can change it."}
+          </Callout>
+        ) : null}
         <fieldset disabled={locked || !mine || pending} className="flex flex-col gap-4">
           <Field label="Matter">
             {({ id }) => (
@@ -506,6 +556,30 @@ function EntrySheet({
           <Field label="Narrative" hint="What was done, as the client will read it on the invoice.">
             {({ id, describedBy }) => <Textarea id={id} rows={3} maxLength={2000} value={narrative} onChange={(ev) => setNarrative(ev.target.value)} aria-describedby={describedBy} />}
           </Field>
+          {checksWords && mine && !locked ? <CheckNarrative me={viewer.id} entryId={e?.id ?? null} matterId={matterId} words={narrative} onWords={setNarrative} onNoMatter={() => setError("Choose a matter.")} /> : null}
+          {codesOpen ? (
+            <div className="grid grid-cols-2 gap-3 max-sm:grid-cols-1">
+              <Field label="Task code" optional>
+                {({ id }) => (
+                  <NativeSelect id={id} value={task} onChange={setCode(setTask)} autoFocus={codesAsked}>
+                    <TaskOptions current={e?.taskCode ?? ""} />
+                  </NativeSelect>
+                )}
+              </Field>
+              <Field label="Activity code" optional>
+                {({ id }) => (
+                  <NativeSelect id={id} value={activity} onChange={setCode(setActivity)}>
+                    <ActivityOptions current={e?.activityCode ?? ""} />
+                  </NativeSelect>
+                )}
+              </Field>
+            </div>
+          ) : locked || !mine ? null : (
+            <Button size="sm" variant="ghost" className="self-start" onClick={() => setCodesAsked(true)}>
+              <Plus aria-hidden />
+              Add task code
+            </Button>
+          )}
           <div className="flex flex-col gap-1.5">
             <span className="text-sm font-medium text-ink">Billing</span>
             <Segmented aria-label="Billing" value={billable} onValueChange={setBillable} options={BILLABLE_KINDS.map((k) => ({ value: k, label: BILLABLE_LABELS[k] }))} fill size="sm" />

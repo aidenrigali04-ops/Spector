@@ -38,10 +38,14 @@ export function SendInvoice({
       billingEmail({
         kind: "invoice",
         firmName: invoice.firm.name,
+        letterhead: invoice.firm.letterhead,
         number: invoice.number ?? "",
         matterName: invoice.matterName,
         totalCents: invoice.totalCents,
         amountDueCents: invoice.amountDueCents,
+        creditedCents: invoice.creditedCents,
+        clientCreditCents: invoice.clientCreditCents,
+        replacesNumber: invoice.revisionOf?.number ?? null,
         dueOn: invoice.dueOn,
         to,
         // The address is this site's, known once the page is in a browser.

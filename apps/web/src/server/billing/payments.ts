@@ -1,12 +1,15 @@
 import "server-only";
 import { PostgresAttemptLimiter, serverQueryable, type AttemptLimit, type Queryable } from "@spector/db";
 import { authHash, addressKey } from "@/lib/auth-limits";
-import type { InvoicePayment, PaymentListRow, PaymentsSummary, PayView, PayViewVoid } from "@/lib/billing-pay";
+import type { Letterhead } from "@/lib/billing-letterhead";
+import type { InvoicePayment, InvoiceRefund, PaymentListRow, PaymentsSummary, PayView, PayViewVoid } from "@/lib/billing-pay";
 import { firmDbFromEnv } from "@/lib/db";
 import { localDbOn } from "@/lib/local-db";
 import { call, row, rows } from "@/server/sql";
+import { logoBytes, payPageLetterhead } from "./letterhead";
 import { isPayLinkToken, payLinkHash, payLinkToken } from "./pay-link";
-import { paymentProvider } from "./provider";
+import { hasDisputes } from "./disputes";
+import { paymentProvider, type RefundRef } from "./provider";
 
 /*
  * Getting paid on the server (M5, slice 3a): an invoice's payments and the firm's Payments list, read as the
@@ -16,33 +19,89 @@ import { paymentProvider } from "./provider";
 
 type Env = Record<string, string | undefined>;
 
-const PAYMENT_COLUMNS = `p.id::text as id, p.method::text as method, p.status::text as status, p.amount_cents::float8 as "amountCents",
+/** A payment, with where its dispute stands where the database keeps disputes. */
+const paymentColumns = (disputes: boolean) => `p.id::text as id, p.method::text as method, p.status::text as status, p.amount_cents::float8 as "amountCents",
   p.destination::text as destination, p.fee_cents::float8 as "feeCents", p.received_on::text as "receivedOn", p.reference,
   p.card_last4 as "cardLast4", p.settles_on::text as "settlesOn", p.failure_message as "failureMessage",
+  coalesce((to_jsonb(p) ->> 'refunded_cents')::float8, 0) as "refundedCents",
+  coalesce((to_jsonb(p) ->> 'kept_cents')::float8, 0) as "keptCents",
+  coalesce((to_jsonb(p) ->> 'disputed_cents')::float8, 0) as "disputedCents",
+  ${disputes ? "(select d.amount_cents::float8 from public.payment_disputes d where d.payment_id = p.id)" : "null"} as "disputeAmountCents",
+  ${disputes ? "(select d.status from public.payment_disputes d where d.payment_id = p.id)" : "null"} as "disputeStatus",
+  ${disputes ? "coalesce((select d.fee_cents::float8 from public.payment_disputes d where d.payment_id = p.id), 0)" : "0"} as "disputeFeeCents",
+  ${disputes ? "(select d.respond_by::text from public.payment_disputes d where d.payment_id = p.id and d.status = 'needs_response' and d.responded_at is null)" : "null"} as "disputeRespondBy",
   (select coalesce(nullif(pr.display_name, ''), pr.email) from public.profiles pr where pr.id = p.created_by) as "createdByName",
   p.created_at as "createdAt"`;
 
 /** An invoice's payments, oldest first, including those that failed. */
-export function readInvoicePaymentsOn(q: Queryable, invoiceId: string): Promise<InvoicePayment[]> {
-  return rows<InvoicePayment>(q, `select ${PAYMENT_COLUMNS} from public.payments p where p.invoice_id = $1 order by p.created_at, p.id`, [invoiceId]);
+export async function readInvoicePaymentsOn(q: Queryable, invoiceId: string): Promise<InvoicePayment[]> {
+  return rows<InvoicePayment>(q, `select ${paymentColumns(await hasDisputes(q))} from public.payments p where p.invoice_id = $1 order by p.created_at, p.id`, [invoiceId]);
 }
 
-/** Every payment the member can see, newest first, with the month's figures on the firm's clock. */
+/** Whether the live database has retainer requests yet: a deploy's code is on for a few minutes before its migration. */
+export async function hasRetainers(q: Queryable): Promise<boolean> {
+  return (await row<{ on: boolean }>(q, `select to_regclass('public.retainer_requests') is not null as "on"`))?.on === true;
+}
+
+/** The payments on a retainer request, oldest first, including those that failed. */
+export async function readRetainerPaymentsOn(q: Queryable, retainerId: string): Promise<InvoicePayment[]> {
+  return rows<InvoicePayment>(q, `select ${paymentColumns(await hasDisputes(q))} from public.payments p where p.retainer_id = $1 order by p.created_at, p.id`, [retainerId]);
+}
+
+/** Whether the live database has refunds yet: a deploy's code is on for a few minutes before its migration. */
+export async function hasRefunds(q: Queryable): Promise<boolean> {
+  return (await row<{ on: boolean }>(q, `select to_regclass('public.refunds') is not null as "on"`))?.on === true;
+}
+
+const REFUND_COLUMNS = `r.id::text as id, r.payment_id::text as "paymentId", r.credit_note_id::text as "creditNoteId", r.amount_cents::float8 as "amountCents",
+  r.status, r.method::text as method, r.from_account::text as "fromAccount", r.to_trust as "toTrust", r.reason, r.reference, r.refunded_on::text as "refundedOn",
+  r.settles_on::text as "settlesOn", r.failure_message as "failureMessage",
+  (select coalesce(nullif(pr.display_name, ''), pr.email) from public.profiles pr where pr.id = r.created_by) as "createdByName"`;
+
+/** An invoice's refunds, oldest first; null where the database has none to keep yet. */
+export async function readInvoiceRefundsOn(q: Queryable, invoiceId: string): Promise<InvoiceRefund[] | null> {
+  if (!(await hasRefunds(q))) return null;
+  return rows<InvoiceRefund>(q, `select ${REFUND_COLUMNS} from public.refunds r where r.invoice_id = $1 order by r.created_at, r.id`, [invoiceId]);
+}
+
+/** The newest 500 payments the member can see, by the day they were received, and any older one a bank is deciding on, with the month's figures on the firm's clock. */
 export async function readPaymentsOn(q: Queryable, firmId: string): Promise<{ rows: PaymentListRow[]; summary: PaymentsSummary; today: string }> {
+  const [refunds, disputes, retainers] = [await hasRefunds(q), await hasDisputes(q), await hasRetainers(q)];
   const list = await rows<PaymentListRow>(
     q,
-    `select ${PAYMENT_COLUMNS}, i.id::text as "invoiceId", i.number as "invoiceNumber", c.name as "clientName", m.name as "matterName"
+    `with newest as (
+       select x.id from public.payments x where x.workspace_id = $1 and x.status <> 'requires_payment_method' order by x.received_on desc, x.created_at desc, x.id limit 500)
+     select ${paymentColumns(disputes)},
+            ${refunds ? "(select coalesce(sum(r.amount_cents), 0)::float8 from public.refunds r where r.payment_id = p.id and r.status = 'failed')" : "0"} as "refundNotSentCents",
+            i.id::text as "invoiceId", ${retainers ? "p.retainer_id::text" : "null"} as "retainerId", i.number as "invoiceNumber", c.name as "clientName", m.name as "matterName"
        from public.payments p
-       join public.invoices i on i.id = p.invoice_id
-       join public.clients c on c.id = i.client_id
-       join public.matters m on m.id = i.matter_id
-      where p.workspace_id = $1 and p.status <> 'requires_payment_method'
-      order by p.created_at desc, p.id
-      limit 500`,
+       left join public.invoices i on i.id = p.invoice_id
+       ${retainers ? "left join public.retainer_requests rr on rr.id = p.retainer_id" : ""}
+       join public.matters m on m.id = ${retainers ? "coalesce(i.matter_id, rr.matter_id)" : "i.matter_id"}
+       join public.clients c on c.id = coalesce(i.client_id, m.client_id)
+      where p.id in (select n.id from newest n)
+         ${disputes ? "or p.id in (select d.payment_id from public.payment_disputes d where d.workspace_id = $1 and d.status in ('needs_response', 'under_review'))" : ""}
+      order by p.received_on desc, p.created_at desc, p.id`,
     [firmId],
   );
   const today = (await row<{ today: string }>(q, "select private.billing_today($1)::text as today", [firmId]))!.today;
   const month = today.slice(0, 7);
+  const refunded = refunds
+    ? await row<{ all: number; trust: number }>(
+        q,
+        `select coalesce(sum(r.amount_cents), 0)::float8 as "all",
+                coalesce(sum(r.amount_cents) filter (where r.from_account = 'trust'), 0)::float8 as trust
+           from public.refunds r where r.workspace_id = $1 and to_char(r.refunded_on, 'YYYY-MM') = $2`,
+        [firmId, month],
+      )
+    : null;
+  const disputeFees = disputes
+    ? await row<{ cents: number }>(
+        q,
+        "select coalesce(sum(d.fee_cents), 0)::float8 as cents from public.payment_disputes d where d.workspace_id = $1 and to_char(d.opened_on, 'YYYY-MM') = $2",
+        [firmId, month],
+      )
+    : null;
   const inMonth = (p: PaymentListRow) => p.status === "succeeded" && p.receivedOn.slice(0, 7) === month;
   const sum = (xs: PaymentListRow[], f: (p: PaymentListRow) => number) => xs.reduce((t, p) => t + f(p), 0);
   return {
@@ -55,10 +114,14 @@ export async function readPaymentsOn(q: Queryable, firmId: string): Promise<{ ro
         (p) => p.amountCents,
       ),
       feesThisMonthCents: sum(list.filter(inMonth), (p) => p.feeCents),
+      disputeFeesThisMonthCents: Number(disputeFees?.cents ?? 0),
+      disputedThisMonthCents: sum(list.filter(inMonth), (p) => p.disputedCents),
       intoTrustThisMonthCents: sum(
         list.filter((p) => inMonth(p) && p.destination === "trust"),
         (p) => p.amountCents,
       ),
+      refundedThisMonthCents: Number(refunded?.all ?? 0),
+      refundedFromTrustThisMonthCents: Number(refunded?.trust ?? 0),
     },
   };
 }
@@ -98,8 +161,16 @@ interface RawPayView {
   subtotal_cents: number;
   discount_cents: number;
   tax_cents: number;
+  /** Absent until the database has the firm's rates, as each line's mark is. */
+  tax_name?: string | null;
+  tax_ppm?: number | null;
   total_cents: number;
   amount_paid_cents: number;
+  credited_cents?: number;
+  client_credit_cents?: number;
+  kept_cents?: number;
+  credit_notes?: { number: string; issued_on: string; total_cents: number }[];
+  replaced?: boolean;
   amount_due_cents: number;
   processing_cents: number;
   has_pdf: boolean;
@@ -113,8 +184,10 @@ interface RawPayView {
     quantity: number | null;
     rate_cents: number;
     amount_cents: number;
+    taxed?: boolean;
   }[];
-  payments: { method: PayView["payments"][number]["method"]; status: PayView["payments"][number]["status"]; amount_cents: number; received_on: string; card_last4: string | null; settles_on: string | null }[];
+  refunds?: { method: PayView["refunds"][number]["method"]; status: PayView["refunds"][number]["status"]; amount_cents: number; refunded_on: string; card_last4: string | null; to_trust: boolean }[];
+  payments: { method: PayView["payments"][number]["method"]; status: PayView["payments"][number]["status"]; amount_cents: number; received_on: string; card_last4: string | null; settles_on: string | null; taken_back_cents?: number | null }[];
 }
 
 /**
@@ -125,7 +198,7 @@ export async function readPayPage(token: string, viewed: boolean, env: Env = pro
   if (!isPayLinkToken(token)) return null;
   const raw = await asServer((q) => call<RawPayView | null>(q, "public.pay_page($1, $2)", [token, viewed]), env);
   if (!raw) return null;
-  if (raw.status === "void") return { status: "void", number: raw.number, firmName: raw.firm_name };
+  if (raw.status === "void") return { status: "void", number: raw.number, firmName: raw.firm_name, replaced: raw.replaced === true };
   return {
     status: raw.status as PayView["status"],
     number: raw.number,
@@ -144,9 +217,15 @@ export async function readPayPage(token: string, viewed: boolean, env: Env = pro
     timeZone: raw.time_zone,
     subtotalCents: Number(raw.subtotal_cents),
     discountCents: Number(raw.discount_cents),
+    taxName: raw.tax_name ?? null,
+    taxPpm: raw.tax_ppm ?? null,
     taxCents: Number(raw.tax_cents),
     totalCents: Number(raw.total_cents),
     amountPaidCents: Number(raw.amount_paid_cents),
+    creditedCents: Number(raw.credited_cents ?? 0),
+    creditNotes: (raw.credit_notes ?? []).map((n) => ({ number: n.number, issuedOn: n.issued_on, totalCents: Number(n.total_cents) })),
+    clientCreditCents: Number(raw.client_credit_cents ?? 0),
+    keptCents: Number(raw.kept_cents ?? 0),
     amountDueCents: Number(raw.amount_due_cents),
     processingCents: Number(raw.processing_cents),
     hasPdf: raw.has_pdf,
@@ -160,6 +239,15 @@ export async function readPayPage(token: string, viewed: boolean, env: Env = pro
       quantity: l.quantity,
       rateCents: Number(l.rate_cents),
       amountCents: Number(l.amount_cents),
+      taxed: l.taxed !== false,
+    })),
+    refunds: (raw.refunds ?? []).map((r) => ({
+      method: r.method,
+      status: r.status,
+      amountCents: Number(r.amount_cents),
+      refundedOn: r.refunded_on,
+      cardLast4: r.card_last4,
+      toTrust: r.to_trust,
     })),
     payments: raw.payments.map((p) => ({
       method: p.method,
@@ -168,8 +256,29 @@ export async function readPayPage(token: string, viewed: boolean, env: Env = pro
       receivedOn: p.received_on,
       cardLast4: p.card_last4,
       settlesOn: p.settles_on,
+      takenBackCents: Number(p.taken_back_cents ?? 0),
     })),
   };
+}
+
+/** The firm's letterhead on its payment page. A page that can't read it is the page of a firm without one: still a page to pay from. */
+export async function readPayPageLetterhead(token: string, env: Env = process.env): Promise<Letterhead | null> {
+  try {
+    return await asServer((q) => payPageLetterhead(q, payLinkHash(token)), env);
+  } catch (error) {
+    console.error("[spector] The payment page's letterhead could not be read", error);
+    return null;
+  }
+}
+
+/** The logo on that page, or null: the link isn't one, or its firm has none. */
+export async function readPayPageLogo(token: string, env: Env = process.env): Promise<{ type: string; bytes: Buffer } | null> {
+  if (!isPayLinkToken(token)) return null;
+  return asServer(async (q) => {
+    const logo = (await payPageLetterhead(q, payLinkHash(token)))?.logo;
+    const bytes = logo ? await logoBytes(q, logo.id) : null;
+    return logo && bytes ? { type: logo.type, bytes } : null;
+  }, env);
 }
 
 /** The stored PDF's path behind a pay link, or null. */
@@ -231,6 +340,36 @@ export async function settleDueTransfers(firmId: string | null, env: Env = proce
     }
   }
   return settled;
+}
+
+/**
+ * Works the refunds that are due, for one firm or all: asks the processor for each it doesn't have yet, and settles
+ * the bank refunds whose day has come. A refund is written down before it is sent, so a run that stops partway is
+ * finished by the next one, and never sent twice. Returns how many moved on.
+ */
+export async function workRefunds(firmId: string | null, env: Env = process.env): Promise<number> {
+  const due = await asServer(
+    async (q) =>
+      (await hasRefunds(q))
+        ? rows<{ id: string; unsent: boolean; method: RefundRef["method"]; cardLast4: string | null }>(
+            q,
+            `select w.provider_id as id, w.unsent, w.method::text as method, w.card_last4 as "cardLast4" from public.refunds_to_work($1) w`,
+            [firmId],
+          )
+        : [],
+    env,
+  );
+  const provider = paymentProvider(env);
+  let worked = 0;
+  for (const r of due) {
+    try {
+      await (r.unsent ? provider.refund(r) : provider.settleRefund(r));
+      worked++;
+    } catch (error) {
+      console.error("[spector] A refund could not be sent or settled", error);
+    }
+  }
+  return worked;
 }
 
 /** Moves a firm's billing clock forward. The caller has checked the member is an admin and the database is local. */

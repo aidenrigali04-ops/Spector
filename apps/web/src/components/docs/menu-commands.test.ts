@@ -6,6 +6,7 @@ import StarterKit from "@tiptap/starter-kit";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { dayIn, ownTimeZone } from "./chips";
 import {
+  disabledReason,
   hasCommand,
   isActive,
   isEnabled,
@@ -15,6 +16,8 @@ import {
   type DocUi,
   type DocView,
 } from "./commands";
+import { DOC_EXTENSIONS } from "./doc-body";
+import { findStateOf, PLAIN_FIND, setFind } from "./extensions/find-highlight";
 import { DocChips } from "./extensions/mention";
 import { PageBreak } from "./extensions/page-break";
 
@@ -69,6 +72,9 @@ function fakeUi(shown: Partial<Record<DocView, boolean>> = {}, inTrash = false) 
     newDocument: vi.fn(),
     openDocument: vi.fn(),
     makeCopy: vi.fn(),
+    print: vi.fn(),
+    saveNow: vi.fn(),
+    share: vi.fn(),
     rename: vi.fn(),
     move: vi.fn(),
     trash: vi.fn(),
@@ -97,6 +103,8 @@ function fakeUi(shown: Partial<Record<DocView, boolean>> = {}, inTrash = false) 
     openImageAlt: vi.fn(),
     openImageSize: vi.fn(),
     openMergeField: vi.fn(),
+    openClauses: vi.fn(),
+    saveAsClause: vi.fn(),
     saveAsTemplate: vi.fn(),
     images: { upload: vi.fn(), resolve: vi.fn(async () => ({})), notify: vi.fn() },
     addComment: vi.fn(),
@@ -109,6 +117,14 @@ function fakeUi(shown: Partial<Record<DocView, boolean>> = {}, inTrash = false) 
     author: () => null,
     openVersions: vi.fn(),
     nameVersion: vi.fn(),
+    toggleAssistant: vi.fn(),
+    rewriteSelection: null,
+    askSelection: null,
+    helpMeWrite: null,
+    draftWithAi: null,
+    proofread: null,
+    fillBlanks: null,
+    translate: null,
   } satisfies DocUi;
 }
 
@@ -320,6 +336,25 @@ describe("Insert", () => {
   });
 });
 
+describe("Spector on what's selected", () => {
+  it("is about the text, so it's off while a header or a footnote is being edited", () => {
+    const nested = open(doc("In the header"));
+    const text = open(doc("Client shall pay."));
+    select(text, 1, 7);
+    const ui = { ...fakeUi(), rewriteSelection: vi.fn(), askSelection: vi.fn() };
+    for (const id of ["explain_selection", "ask_selection", "rewrite.plainer"] as ShortcutId[]) {
+      expect(isEnabled(id, text, ui), id).toBe(true);
+      const inHeader = { ...ui, nestedEditor: () => nested };
+      expect(isEnabled(id, text, inHeader), id).toBe(false);
+      expect(disabledReason(id, text, inHeader), id).toBe("Not in a header or footer");
+      expect(runCommand(id, text, inHeader), id).toBe(false);
+    }
+    expect(ui.askSelection).not.toHaveBeenCalled();
+    expect(runCommand("explain_selection", text, ui)).toBe(true);
+    nested.destroy();
+  });
+});
+
 describe("Help", () => {
   it("opens the shortcut list and menu search, read-only too", () => {
     const e = open(doc("Text"), false);
@@ -328,5 +363,138 @@ describe("Help", () => {
     expect(runCommand("menu_search", e, ui)).toBe(true);
     expect(ui.openShortcuts).toHaveBeenCalledOnce();
     expect(ui.openMenuSearch).toHaveBeenCalledOnce();
+  });
+});
+
+describe("commands Google Docs has by keyboard", () => {
+  /** An editor with everything a document can hold. */
+  function full(content: JSONContent, editable = true): Editor {
+    editor = new Editor({ extensions: DOC_EXTENSIONS, content, editable });
+    return editor;
+  }
+
+  it("opens Share and saves from anywhere, also where the text can't be edited, but doesn't share what's in the trash", () => {
+    const e = open(doc("Some text"), false);
+    const ui = fakeUi();
+    expect([isEnabled("share", e, ui), isEnabled("save", e, ui)]).toEqual([true, true]);
+    runCommand("share", e, ui);
+    expect(ui.share).toHaveBeenCalledOnce();
+    expect(runFromKeys("save", e, ui)).toBe(true);
+    expect(ui.saveNow).toHaveBeenCalledOnce();
+    expect(isEnabled("share", e, fakeUi({}, true))).toBe(false);
+  });
+
+  it("changes the letters' case only with something selected", () => {
+    const e = open(doc("some text"));
+    const ui = fakeUi();
+    expect(isEnabled("case.upper", e, ui)).toBe(false);
+    select(e, 1, 5);
+    expect(isEnabled("case.upper", e, ui)).toBe(true);
+    runCommand("case.upper", e, ui);
+    expect(e.getText()).toBe("SOME text");
+    runCommand("case.lower", e, ui);
+    expect(e.getText()).toBe("some text");
+    runCommand("case.title", e, ui);
+    expect(e.getText()).toBe("Some text");
+  });
+
+  it("copies formatting and pastes it as often as it's asked for", () => {
+    const e = full({
+      type: "doc",
+      content: [
+        { type: "paragraph", content: [{ type: "text", text: "Bold", marks: [{ type: "bold" }] }, text(" one two")] },
+      ],
+    });
+    const ui = fakeUi();
+    select(e, 6, 9);
+    runCommand("format.paste", e, ui);
+    expect(ui.notify).toHaveBeenCalledWith("Copy some formatting first");
+    select(e, 1, 5);
+    runCommand("format.copy", e, ui);
+    select(e, 6, 9);
+    runCommand("format.paste", e, ui);
+    // With nothing selected, the word at the caret takes it.
+    select(e, 11, 11);
+    runCommand("format.paste", e, ui);
+    const marked = ((e.getJSON() as JSONContent).content![0]!.content ?? []).filter((n) => n.marks?.length).map((n) => n.text);
+    expect(marked).toEqual(["Bold", "one", "two"]);
+    expect(ui.notify).toHaveBeenCalledOnce();
+  });
+
+  it("ticks the checklist item at the caret, and unticks only when every one selected is ticked", () => {
+    const item = (t: string, checked: boolean, ...inside: JSONContent[]): JSONContent => ({
+      type: "taskItem",
+      attrs: { checked },
+      content: [{ type: "paragraph", content: [text(t)] }, ...inside],
+    });
+    const list = (...items: JSONContent[]): JSONContent => ({ type: "taskList", content: items });
+    const e = full({
+      type: "doc",
+      content: [list(item("File", false, list(item("Serve", false))), item("Docket", true)), { type: "paragraph", content: [text("After")] }],
+    });
+    const ui = fakeUi();
+    const place = (t: string) => {
+      let at = 0;
+      e.state.doc.descendants((n, pos) => {
+        if (n.isText && n.text === t) at = pos;
+      });
+      return at;
+    };
+    const ticked = () => {
+      const on: string[] = [];
+      e.state.doc.descendants((n) => {
+        if (n.type.name === "taskItem" && n.attrs.checked) on.push(n.firstChild!.textContent);
+      });
+      return on;
+    };
+    select(e, place("Serve"), place("Serve"));
+    runCommand("list.check", e, ui);
+    // Its own box, not the box of the item it's under.
+    expect(ticked()).toEqual(["Serve", "Docket"]);
+    select(e, place("File"), place("Docket") + 2);
+    runCommand("list.check", e, ui);
+    expect(ticked()).toEqual(["File", "Serve", "Docket"]);
+    runCommand("list.check", e, ui);
+    expect(ticked()).toEqual([]);
+    e.commands.undo();
+    expect(ticked()).toEqual(["File", "Serve", "Docket"]);
+    // Outside a checklist the key is left alone.
+    select(e, place("After"), place("After"));
+    expect(runFromKeys("list.check", e, ui)).toBe(false);
+  });
+
+  it("opens the link at the caret in a tab of its own, and leaves the key alone where there's none", () => {
+    const opened = vi.spyOn(window, "open").mockReturnValue(null);
+    const e = full({
+      type: "doc",
+      content: [
+        {
+          type: "paragraph",
+          content: [{ type: "text", text: "The rule", marks: [{ type: "link", attrs: { href: "https://court.example/rule" } }] }, text(" says so")],
+        },
+      ],
+    });
+    const ui = fakeUi();
+    select(e, 14, 14);
+    expect(runFromKeys("open_link", e, ui)).toBe(false);
+    select(e, 3, 3);
+    expect(runFromKeys("open_link", e, ui)).toBe(true);
+    expect(opened).toHaveBeenCalledExactlyOnceWith("https://court.example/rule", "_blank", "noopener,noreferrer");
+    opened.mockRestore();
+  });
+
+  it("goes from match to match while find is open, and opens find when it isn't", () => {
+    const e = full(doc("rent and rent and rent"));
+    const ui = fakeUi();
+    runCommand("find_next", e, ui);
+    expect(ui.openFind).toHaveBeenCalledOnce();
+    setFind(e, "rent", PLAIN_FIND);
+    const at = () => findStateOf(e.state).current;
+    const first = at();
+    runCommand("find_next", e, ui);
+    expect(at()).not.toBe(first);
+    runCommand("find_previous", e, ui);
+    expect(at()).toBe(first);
+    expect(ui.openFind).toHaveBeenCalledOnce();
   });
 });

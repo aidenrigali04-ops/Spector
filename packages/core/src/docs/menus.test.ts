@@ -52,6 +52,7 @@ describe("the menus", () => {
       "make_copy",
       "save_as_template",
       "—",
+      "share",
       { Download: ["download.docx", "download.pdf"] },
       "—",
       "rename",
@@ -113,6 +114,11 @@ describe("the menus", () => {
       "smart_chips",
       "merge_field",
       "—",
+      "help_me_write",
+      "draft_with_ai",
+      "clause",
+      "save_clause",
+      "—",
       {
         "Special characters": [
           "special_characters.section",
@@ -140,6 +146,8 @@ describe("the menus", () => {
           "—",
           "font_size.increase",
           "font_size.decrease",
+          "—",
+          { Capitalization: ["case.lower", "case.upper", "case.title"] },
         ],
       },
       {
@@ -223,9 +231,16 @@ describe("the menus", () => {
       "clear_formatting",
     ]);
     expect(outline(menu("tools").items)).toEqual([
-      { "Spelling and grammar": ["spell_check", "show_spelling", "—", "firm_dictionary"] },
+      { "Spelling and grammar": ["spell_check", "proofread", "show_spelling", "—", "firm_dictionary"] },
       "word_count",
       "review_suggestions",
+      "—",
+      "ask_spector",
+      "fill_blanks",
+      "translate_document",
+      { "Rewrite what's selected": ["rewrite.words", "rewrite.protective", "rewrite.plainer", "rewrite.shorter", "rewrite.formal", "rewrite.tighten", "rewrite.expand"] },
+      "explain_selection",
+      "ask_selection",
     ]);
     expect(outline(menu("help").items)).toEqual(["shortcuts", "menu_search"]);
   });
@@ -255,6 +270,7 @@ describe("the menus", () => {
       "items" in e ? e.items.flatMap((i) => ("items" in i ? [i.label] : [])) : [],
     );
     expect(inner).toEqual([
+      shortcut("case").label,
       ...STYLE_IDS.map((id) => shortcut(`style.${id}`).label),
       shortcut("heading_numbering").label,
       "Options",
@@ -361,9 +377,24 @@ describe("searchMenus", () => {
 
   it("is case and accent blind, in the menus' order, each command once", () => {
     const ids = (query: string) => searchMenus(query).map((r) => r.id);
-    expect(ids("INDENT")).toEqual(["indent.increase", "indent.decrease"]);
+    expect(ids("INDENT").slice(0, 2)).toEqual(["indent.increase", "indent.decrease"]);
     expect(ids("pàste")).toEqual(["paste", "paste_plain"]);
     expect(ids("zzz")).toEqual([]);
+  });
+
+  it("finds a submenu's commands by its name, after those of that name themselves", () => {
+    const found = searchMenus("numbered list");
+    expect(found.map((r) => r.id)).toEqual([
+      "numbering.decimal",
+      "numbering.legal",
+      "numbering.multilevel",
+      "numbering.outline",
+    ]);
+    expect(found[0]!.path).toEqual(["Format", "Bullets & numbering", "Numbered list"]);
+    const indents = searchMenus("indent").map((r) => r.id);
+    expect(indents.indexOf("align.left")).toBeGreaterThan(indents.indexOf("indent.decrease"));
+    // Not a whole menu by its own name.
+    expect(searchMenus("format").some((r) => r.id === "bold")).toBe(false);
   });
 
   it("lists every menu command when nothing is typed", () => {

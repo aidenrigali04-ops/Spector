@@ -1,12 +1,15 @@
 "use client";
 
-import { US_STATES, clockLabel, exactTime, relativeTime, shortDay, zonedParts } from "@spector/core";
+import { US_STATES, clockLabel, exactTime, formatMoney, fullDate, relativeTime, shortDay, zonedParts } from "@spector/core";
 import { clsx } from "clsx";
-import { BadgeCheck, Bell, Circle, CircleCheck, Flag, Hourglass, Settings } from "lucide-react";
+import { BadgeCheck, Bell, Circle, CircleCheck, Flag, Gauge, Hourglass, Landmark, LockKeyhole, LockKeyholeOpen, Settings, Unplug } from "lucide-react";
 import Link from "next/link";
 import { Popover as RadixPopover } from "radix-ui";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { markAllRead, markRead, markUnread } from "@/app/(paper)/(app)/notification-actions";
+import { UNASKED_BECAUSE } from "@/lib/agreement-retainers";
+import { CHECK_NAMES } from "@/lib/closing-names";
+import { openHere } from "@/lib/integrations/return";
 import type { Notice, NoticeKey } from "@/server/notifications";
 import { Avatar, Button, EmptyState, IconButton, Segmented, Skeleton, Tip, floating } from "../ui";
 import { useViewerOrNull } from "../viewer";
@@ -23,7 +26,10 @@ import { useShell } from "./shell-context";
  * invitation and a guest's answer (Slice 4a) name the event, and an answer quotes its note. How an agreement ended
  * names who signed last or who declined, quoting why; one that expired, which no one did, reads as a deadline does. What
  * a client sent for something they were asked for (client portal, Slice 4) is from them, with its matter under it. An
- * intake form is from whoever sent it, with what they wrote, and opens the lead it made.
+ * intake form is from whoever sent it, with what they wrote, and opens the lead it made. Someone asking for access to a
+ * matter says why; the answer, declined, names neither the matter nor who said no. A share and a cover say until when.
+ * A dispute is from no one: the client's bank opens it and decides, and it opens the invoice. Nor is a fee budget, which
+ * opens the matter, or a connected tool that has stopped, which opens the tool's page where they are if it can.
  */
 
 type Tab = "unread" | "all";
@@ -45,6 +51,9 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
 const RECORDS = { client: ["client", "clients"], person: ["person", "people"], matter: ["matter", "matters"] } as const;
 const isRecord = (object: Notice["object"]): object is keyof typeof RECORDS => object !== null && object in RECORDS;
 
+/** The last day of what somebody was given: nothing when it lasts until it's ended, or when an older server didn't say. */
+const lasting = (day: string | null | undefined) => (day ? ` until ${fullDate(day)}` : "");
+
 /** What a notice is about: its record by name, or how many when one change touched several. */
 function about(n: Notice): string {
   if (n.count > 1 && isRecord(n.object)) {
@@ -62,11 +71,14 @@ export function noticeBy(n: Notice): string {
   return (n.kind === "sign" ? n.agreement?.after : (n.ending?.by ?? n.request?.from ?? n.reply?.from ?? n.inquiry?.from)) ?? n.actorName;
 }
 
-/** A notice no one sent: a deadline's reminder, an agreement that expired. It reads on its own, with its record under it. */
-const fromNoOne = (n: Notice) => n.kind === "deadline" || n.kind === "agreement_expired" || n.kind === "bar_check";
+/** A notice no one sent, or that doesn't say who did: a deadline's reminder, an agreement that expired, a request that was declined. It reads on its own, with its record under it. */
+const fromNoOne = (n: Notice) => n.kind === "deadline" || n.kind === "agreement_expired" || n.kind === "bar_check" || n.kind === "dispute" || n.kind === "budget" || n.kind === "retainer_unasked" || n.kind === "tool_stopped" || (n.kind === "access_answer" && !n.key.actor) || words(n) === null;
 
 /** The notice in words, after the name noticeBy gives; one that no one sent, in words of its own. */
-export function noticeText(n: Notice): string {
+export const noticeText = (n: Notice): string => words(n) ?? "There's something new here. Reload the page to see what it is.";
+
+/** Null for a kind this page doesn't know: the database can be ahead of a page that's still open. */
+function words(n: Notice): string | null {
   switch (n.kind) {
     case "deadline": {
       const left = n.deadline?.daysLeft ?? 0;
@@ -145,8 +157,54 @@ export function noticeText(n: Notice): string {
       const [h, m] = time.split(":").map(Number) as [number, number];
       return `${did} and booked a consultation for ${shortDay(date)} at ${clockLabel(h * 60 + m)}`;
     }
+    case "access_request":
+      return n.access?.toWork ? `asked to work on ${about(n)}` : `asked for access to ${about(n)}`;
+    case "access_answer":
+      if (n.access?.answer === "declined") return n.access.toWork && n.key.actor ? `declined your request to work on ${about(n)}` : "Your request for access was declined";
+      if (n.access?.toWork) return n.key.actor ? `let you work on ${about(n)}${lasting(n.access.until)}` : "You can work on the matter you asked about now";
+      return n.key.actor ? `gave you access to ${n.access?.toView ? "view " : ""}${about(n)}${lasting(n.access?.until)}` : "You can open the matter you asked for now";
+    case "release": {
+      const title = n.release?.title ?? "a package";
+      if (n.release?.outcome === "approved") return `approved ${title}: it can go out`;
+      if (n.release?.outcome === "changes") return `asked for changes to ${title}`;
+      return `asked you to approve ${title} before it goes out`;
+    }
+    case "closing_check":
+      return `asked you to see to ${(n.closing && CHECK_NAMES[n.closing.check]) ?? "a check"} so ${about(n)} can close`;
+    case "share": {
+      const what = n.object === "client" ? `the matters of ${about(n)}` : about(n);
+      if (n.share?.changed) return n.share.toView ? `changed your share of ${what} to view only` : `let you work on ${what}${lasting(n.share.until)}`;
+      return `shared ${what} with you${n.share?.toView ? " to view" : ""}${lasting(n.share?.until)}`;
+    }
+    case "cover": {
+      const { covering = true, colleague = null, from = null, until = null } = n.cover ?? {};
+      const when = `${from ? ` from ${fullDate(from)}` : ""}${lasting(until)}`;
+      if (covering) return `asked you to cover for ${colleague ?? "them"}${when}`;
+      if (colleague) return `arranged for ${colleague} to cover for you${when}`;
+      return `arranged to cover for you${when}`;
+    }
+    case "dispute": {
+      const on = n.dispute?.invoice ? ` on ${n.dispute.invoice}` : "";
+      const money = n.dispute?.cents ? formatMoney(n.dispute.cents) : "the payment";
+      if (n.dispute?.state === "won") return `You won the dispute${on}: the firm keeps ${money}`;
+      if (n.dispute?.state === "lost") return `You lost the dispute${on}: the client's bank took back ${money}`;
+      return `A client's bank disputes ${n.dispute?.cents ? money : "a payment"}${on}${n.dispute?.respondBy ? `. Answer by ${shortDay(n.dispute.respondBy)}` : ""}`;
+    }
+    case "budget": {
+      const all = n.budget?.mark === 100;
+      if (n.count > 1) return `${about(n)} have used ${all ? "all" : "80%"} of their fee budgets`;
+      return all ? "The fee budget is all used" : "80% of the fee budget is used";
+    }
+    case "retainer_unasked":
+      return n.count > 1
+        ? `${n.count} signed agreements didn't ask for their retainers. Ask for them yourself`
+        : `The retainer in a signed agreement wasn't asked for: ${UNASKED_BECAUSE[n.unasked ?? "other"]}`;
+    case "tool_stopped":
+      return `Changes from ${n.tool?.name ?? "a connected tool"} have stopped coming in. Connect it again to carry on`;
     case "agreement_expired":
       return n.count > 1 ? `${n.count} agreements expired before they were finished` : `Expired before it was finished: ${n.ending?.title ?? "an agreement"}`;
+    default:
+      return null;
   }
 }
 
@@ -394,9 +452,11 @@ export function NotificationsRow({ narrow }: { narrow: boolean }) {
                     <Link
                       href={n.href}
                       data-notice
-                      onClick={() => {
+                      onClick={(e) => {
                         setOpen(false);
                         void setRead(n, true);
+                        const newTab = e.metaKey || e.ctrlKey || e.shiftKey || e.altKey;
+                        if (n.tool && !newTab && openHere(n.tool.id)) e.preventDefault();
                       }}
                       className="flex gap-2.5 py-2.5 pr-9 pl-3 outline-none hover:bg-surface focus-visible:bg-surface focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-cta"
                     >
@@ -407,6 +467,33 @@ export function NotificationsRow({ narrow }: { narrow: boolean }) {
                       ) : n.kind === "agreement_expired" ? (
                         <span aria-hidden className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full bg-surface text-icon">
                           <Hourglass className="size-3.5" />
+                        </span>
+                      ) : n.kind === "dispute" ? (
+                        <span
+                          aria-hidden
+                          className={clsx("mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full", n.dispute?.state === "opened" ? "bg-danger-soft text-danger" : "bg-surface text-icon")}
+                        >
+                          <Landmark className="size-3.5" />
+                        </span>
+                      ) : n.kind === "retainer_unasked" ? (
+                        <span aria-hidden className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full bg-warn-soft text-warn">
+                          <Landmark className="size-3.5" />
+                        </span>
+                      ) : n.kind === "tool_stopped" ? (
+                        <span aria-hidden className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full bg-warn-soft text-warn">
+                          <Unplug className="size-3.5" />
+                        </span>
+                      ) : n.kind === "budget" ? (
+                        <span aria-hidden className={clsx("mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full", n.budget?.mark === 100 ? "bg-danger-soft text-danger" : "bg-warn-soft text-warn")}>
+                          <Gauge className="size-3.5" />
+                        </span>
+                      ) : n.kind === "access_answer" && fromNoOne(n) ? (
+                        <span aria-hidden className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full bg-surface text-icon">
+                          {n.access?.answer === "declined" ? <LockKeyhole className="size-3.5" /> : <LockKeyholeOpen className="size-3.5" />}
+                        </span>
+                      ) : words(n) === null ? (
+                        <span aria-hidden className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full bg-surface text-icon">
+                          <Bell className="size-3.5" />
                         </span>
                       ) : n.kind === "bar_check" ? (
                         <span aria-hidden className={clsx("mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full", n.bar?.verified ? "bg-cta-soft text-cta-ink" : "bg-surface text-icon")}>
@@ -426,7 +513,7 @@ export function NotificationsRow({ narrow }: { narrow: boolean }) {
                             <span className="font-medium text-ink">{noticeBy(n)}</span> {noticeText(n)}
                           </span>
                         )}
-                        {n.reply && n.recordName ? <span className="truncate text-xs text-muted">{n.recordName}</span> : null}
+                        {(n.reply || n.release) && n.recordName ? <span className="truncate text-xs text-muted">{n.recordName}</span> : null}
                         {n.reply?.words ? (
                           <span data-notice-note className="line-clamp-2 text-xs text-muted">
                             “{n.reply.words}”
@@ -435,6 +522,21 @@ export function NotificationsRow({ narrow }: { narrow: boolean }) {
                         {n.inquiry?.about ? (
                           <span data-notice-note className="line-clamp-2 text-xs text-muted">
                             “{n.inquiry.about}”
+                          </span>
+                        ) : null}
+                        {n.access?.why && n.access.answer !== "approved" ? (
+                          <span data-notice-note className="line-clamp-2 text-xs text-muted">
+                            {n.access.answer ? "You wrote: " : null}“{n.access.why}”
+                          </span>
+                        ) : null}
+                        {n.release?.note ? (
+                          <span data-notice-note className="line-clamp-2 text-xs text-muted">
+                            “{n.release.note}”
+                          </span>
+                        ) : null}
+                        {n.cover?.note ? (
+                          <span data-notice-note className="line-clamp-2 text-xs text-muted">
+                            “{n.cover.note}”
                           </span>
                         ) : null}
                         {n.activity?.excerpt && (n.kind === "mention" || n.kind === "activity") ? (
@@ -485,11 +587,11 @@ export function NotificationsRow({ narrow }: { narrow: boolean }) {
               </ul>
             ) : tab === "unread" ? (
               <EmptyState title="You're all caught up." className="py-10">
-                New mentions, assignments, invitations, deadline reminders, signed agreements, new leads, clients&apos; replies and changes to records you follow show up here.
+                New mentions, assignments, approvals, invitations, deadline reminders, signed agreements, new leads, clients&apos; replies, requests for access, matters shared with you, covers and changes to records you follow show up here.
               </EmptyState>
             ) : (
               <EmptyState title="No notifications yet." className="py-10">
-                You&apos;ll hear here when someone mentions you, assigns you something, invites you, signs your agreement, sends what you asked for or changes a record you follow, and as your deadlines come due.
+                You&apos;ll hear here when someone mentions you, assigns you something, needs your approval, invites you, signs your agreement, sends what you asked for, asks for access to your matter, shares one with you, asks you to cover for them or changes a record you follow, and as your deadlines come due.
               </EmptyState>
             )}
           </div>

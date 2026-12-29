@@ -111,7 +111,11 @@ export async function expectHydrated(element: Locator): Promise<void> {
  * animations end first: a dialog read mid-fade is partly transparent, and its text fails contrast. One that
  * follows scrolling (the chat box's edges) runs on no clock and never ends, so it isn't waited for.
  */
-export async function expectAccessible(page: Page): Promise<void> {
+export async function expectAccessible(
+  page: Page,
+  /** What something open on the page half covers: axe takes what still shows for a control that's too small. */
+  halfCovered?: string,
+): Promise<void> {
   await page.evaluate(() =>
     Promise.all(
       document
@@ -120,10 +124,11 @@ export async function expectAccessible(page: Page): Promise<void> {
         .map((a) => a.finished.catch(() => undefined)),
     ),
   );
-  const { violations } = await new AxeBuilder({ page })
+  const axe = new AxeBuilder({ page })
     .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
-    .exclude("nextjs-portal")
-    .analyze();
+    .exclude("nextjs-portal");
+  if (halfCovered) axe.exclude(halfCovered);
+  const { violations } = await axe.analyze();
   const found = violations.flatMap((v) =>
     v.nodes.map((n) => `${v.id}: ${v.help}\n    ${n.html.slice(0, 240)}`),
   );
@@ -234,6 +239,10 @@ export const templateUsesAt = (name: string) => ask<number>({ op: "uses", templa
 export const deleteTemplatesNamedLike = (prefix: string) =>
   ask({ op: "deleteTemplates", prefix }).then(() => undefined);
 
+/** Deletes the firm's own clauses whose title starts with `prefix`. */
+export const deleteClausesTitledLike = (prefix: string) =>
+  ask({ op: "deleteClauses", prefix }).then(() => undefined);
+
 /* ───────────────────────────── records ───────────────────────────── */
 
 /** A seeded client's id, by name. */
@@ -246,9 +255,12 @@ export const matterIdByNumber = (number: string) => ask<string>({ op: "matterId"
 export const createTestClient = (name: string, deleted = false) =>
   ask<string>({ op: "addClient", name, deleted });
 
-/** A matter on a test client, in intake or closed; its number is the firm's next. */
-export const addMatter = (client: string, name: string, status: "intake" | "closed" = "intake") =>
+/** A matter on a test client, in intake, open or closed; its number is the firm's next. */
+export const addMatter = (client: string, name: string, status: "intake" | "open" | "closed" = "intake") =>
   ask<{ id: string; number: string }>({ op: "addMatter", client, name, status });
+
+/** Has a matter in intake sit `days` in a stage that has a limit. */
+export const stallMatter = (id: string, days: number) => ask({ op: "stallMatter", id, days }).then(() => undefined);
 
 /** Removes for good the clients a test made with this name, with their matters and documents. Only for names no seed uses. */
 export const deleteClientsWithDocumentsNamed = (name: string) =>
@@ -310,6 +322,17 @@ export const addRecords = (matter: string, names: string[], page?: string) =>
 /** Reads a record's first page again as other text, as reprocessing would. */
 export const rewritePage = (name: string, text: string) => ask({ op: "rewritePage", name, text }).then(() => undefined);
 
+/** Leaves a record as a reading that failed for this reason, before its first page was stored, does. */
+export const failRecord = (name: string, failure: string) => ask({ op: "failRecord", name, failure }).then(() => undefined);
+
 /** Deletes the review tables, and the records, whose names start with one of `prefixes`. */
 export const deleteReviewTables = (...prefixes: string[]) =>
   ask({ op: "deleteReviewTables", prefixes }).then(() => undefined);
+
+/* ───────────────────────────── pictures ───────────────────────────── */
+
+/** A picture of the page as it is, where `SPECTOR_E2E_SHOTS` says; none without it. */
+export const shot = async (page: Page, name: string) => {
+  const folder = process.env.SPECTOR_E2E_SHOTS;
+  if (folder) await page.screenshot({ path: `${folder}/${name}.png` });
+};

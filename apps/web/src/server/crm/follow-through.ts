@@ -70,6 +70,8 @@ export interface ClientUpdate {
   deliveredAt: string | null;
   failedReason: string | null;
   approvedBy: string | null;
+  /** Somebody held it for review: from then on only a reviewer sends it, back in draft too. */
+  wasHeld: boolean;
   createdBy: string;
   createdAt: string;
 }
@@ -215,6 +217,8 @@ type UpdateRow = {
   delivered_at: string | null;
   failed_reason: string | null;
   approved_by: string | null;
+  /** Missing until 20261228001041 is applied. */
+  held_at?: string | null;
   created_by: string;
   created_at: string;
 };
@@ -230,6 +234,7 @@ const toUpdate = (u: UpdateRow): ClientUpdate => ({
   deliveredAt: iso(u.delivered_at),
   failedReason: u.failed_reason,
   approvedBy: u.approved_by,
+  wasHeld: u.status === "held" || Boolean(u.held_at),
   createdBy: u.created_by,
   createdAt: iso(u.created_at)!,
 });
@@ -281,7 +286,11 @@ export async function matterFollowThrough(matterId: string): Promise<MatterFollo
       allRows<ItemRow>(q, `${ITEM_SELECT} where s.matter_id = $1 and s.state in ('open', 'partly') order by s.review_on, s.created_at`, [matterId]),
       allRows<UpdateRow>(
         q,
-        `select * from public.client_updates where deleted_at is null and matter_id = $1 order by coalesce(delivered_at, sent_at, created_at) desc limit 20`,
+        // The newest 20, and however old it is, one a lawyer hasn't looked at or that didn't go through.
+        `select * from (
+           select u.*, row_number() over (order by coalesce(delivered_at, sent_at, created_at) desc, id) as nth
+           from public.client_updates u where deleted_at is null and matter_id = $1
+         ) u where nth <= 20 or status in ('held', 'failed') order by nth`,
         [matterId],
       ),
       allRows<PromiseRow>(q, `${PROMISE_SELECT} where p.deleted_at is null and p.matter_id = $1 and p.status = 'open' order by p.due_on`, [matterId]),

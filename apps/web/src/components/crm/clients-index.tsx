@@ -2,12 +2,13 @@
 
 import {
   CLIENT_PROPERTIES,
-  CLIENT_TABLE,
+  clientTable,
   clientQueryToParams,
   clientViewParams,
   DEFAULT_CLIENT_QUERY,
   PAGE_SIZES,
   parseClientQuery,
+  placeClientFilters,
   shownColumns,
   type ActivityWindow,
   type ClientQuery,
@@ -29,12 +30,13 @@ import type { ClientRow, Option } from "@/server/crm/clients";
 import { useShell } from "../shell/shell-context";
 import { Avatar, Button, EmptyState, floating, menuItem, menuSeparator, Monogram } from "../ui";
 import { ImportButton } from "./import-sheet";
-import { AttentionCell, CopyCellButton, CountCell, DateCell, MattersCell, STATUS_LABELS, TextCell, TimeCell } from "./cells";
+import { AttentionCell, CopyCellButton, CountCell, DateCell, DueCell, MattersCell, STATUS_LABELS, TextCell, TimeCell } from "./cells";
 import { useCurrentIndexEditor, useTableColumns } from "./edit-columns";
 import { ExportDialog, useCurrentIndexExport, useIndexExport, type IndexExport } from "./export-dialog";
 import { IndexTable, IndexTableSkeleton, type IndexColumn } from "./index-table";
 import { IndexFooter } from "./pagination";
 import { AdvancedFilters, MoreFilters } from "./filter-builder";
+import { useFilterWords, WORDS_PLACEHOLDER } from "./filter-words";
 import { FilterMenu, SearchBox } from "./quick-filters";
 import { rememberClientList } from "./list-memory";
 import { BulkBar, fixedSegmentIn, type SegmentOption } from "./bulk-bar";
@@ -80,6 +82,9 @@ const CLEARED = {
   adv: [],
 } satisfies Partial<ClientQuery>;
 
+const FILTERS = Object.keys(CLEARED) as (keyof typeof CLEARED)[];
+const SEARCH = { label: "Search clients", placeholder: "Name, email, phone or matter number" };
+
 const clientName = (r: ClientRow) => r.name;
 
 const isFiltered = (q: ClientQuery) =>
@@ -106,9 +111,12 @@ export function ClientToolbar({
   attorneys,
   practices,
   segments,
+  inWords = false,
 }: {
   attorneys: Option[];
   practices: string[];
+  /** Whether the search box can turn words into filters (`clients-filters`). */
+  inWords?: boolean;
   /** The firm's client segments, for the Segment filter and Add to segment. */
   segments: SegmentOption[];
 }) {
@@ -121,6 +129,15 @@ export function ClientToolbar({
     const next: ClientQuery = { ...query, ...patch, page: 1 };
     navigate(next, clientQueryToParams(next));
   };
+  const words = useFilterWords<ClientQuery>({
+    object: "client",
+    on: inWords,
+    query,
+    filters: FILTERS,
+    view: query.view === "all" ? null : CLIENT_VIEW_NAMES[query.view],
+    place: placeClientFilters,
+    show: (next) => navigate(next, clientQueryToParams(next)),
+  });
   if (selection.count) {
     return (
       <BulkBar
@@ -141,12 +158,7 @@ export function ClientToolbar({
         aria-label="Filter clients"
         className="flex min-w-0 flex-1 flex-wrap items-center gap-2"
       >
-        <SearchBox
-          label="Search clients"
-          placeholder="Name, email, phone or matter number"
-          value={query.q}
-          onSearch={(q) => update({ q })}
-        />
+        <SearchBox label={SEARCH.label} placeholder={inWords ? WORDS_PLACEHOLDER.client : SEARCH.placeholder} value={query.q} onSearch={(q) => update({ q })} offer={words.offer} />
         <FilterChips>
           <FilterMenu
             label="Attorney"
@@ -186,6 +198,7 @@ export function ClientToolbar({
           ) : null}
           <ViewChanges index={CLIENT_INDEX} />
         </FilterChips>
+        {words.note}
       </div>
     </IndexToolbar>
   );
@@ -202,6 +215,7 @@ export function ClientsTable({
   timeZone,
   firmIsEmpty,
   choices,
+  seesBilling,
 }: {
   rows: ClientRow[];
   total: number;
@@ -214,6 +228,8 @@ export function ClientsTable({
   firmIsEmpty: boolean;
   /** Who can be picked as an attorney, and the firm's practice areas, for cells edited in place. */
   choices: Omit<PropertyChoices, "names">;
+  /** Whether the reader sees billing: only then is Amount due theirs to show. */
+  seesBilling: boolean;
 }) {
   const { query, navigate, pending } = useIndexState<ClientQuery>();
   const { preview, openRecord } = useShell();
@@ -244,9 +260,9 @@ export function ClientsTable({
     );
     return {
       status: { sort: { key: "status", first: "asc" }, render: (r) => editable(r, "status", r.status) },
-      // Why it needs attention: its overdue tasks, unanswered emails and stalled matters.
+      // Why it needs attention: its overdue invoices and tasks, unanswered emails and stalled matters.
       attention: {
-        render: (r) => <AttentionCell overdueTasks={r.overdueTasks} unansweredEmails={r.unansweredEmails} stalledMatters={r.stalledMatters} />,
+        render: (r) => <AttentionCell overdueInvoices={r.overdueInvoices} overdueTasks={r.overdueTasks} unansweredEmails={r.unansweredEmails} stalledMatters={r.stalledMatters} />,
       },
       attorney: { sort: { key: "attorney", first: "asc" }, render: (r) => editable(r, "responsible_id", r.responsibleId) },
       originating: { render: (r) => editable(r, "originating_id", r.originatingId) },
@@ -269,6 +285,7 @@ export function ClientsTable({
       overdue_tasks: { render: (r) => <CountCell value={r.overdueTasks} /> },
       unanswered_emails: { render: (r) => <CountCell value={r.unansweredEmails} /> },
       stalled_matters: { render: (r) => <CountCell value={r.stalledMatters} /> },
+      due: { render: (r) => <DueCell cents={r.dueCents} overdue={r.overdueInvoices} /> },
       created: { sort: { key: "created", first: "desc" }, render: (r) => <DateCell at={r.createdAt} timeZone={timeZone} /> },
     };
   }, [now, timeZone, choices]);
@@ -278,7 +295,7 @@ export function ClientsTable({
     navigate(next, clientQueryToParams(next), history);
   };
 
-  const table = useCustomTable(CLIENT_TABLE);
+  const table = useCustomTable(clientTable(seesBilling));
   const custom = useCustomCells<ClientRow>("client", clientName, timeZone);
   const { columns, widthOf, resize, editor } = useTableColumns<ClientRow>({
     table,
@@ -337,6 +354,7 @@ export function ClientsTable({
         empty={
           <ClientsEmpty
             firmIsEmpty={firmIsEmpty}
+            seesBilling={seesBilling}
             query={query}
             onClear={() => go({ ...CLEARED, page: 1 })}
           />
@@ -358,10 +376,12 @@ export function ClientsTable({
 
 function ClientsEmpty({
   firmIsEmpty,
+  seesBilling,
   query,
   onClear,
 }: {
   firmIsEmpty: boolean;
+  seesBilling: boolean;
   query: ClientQuery;
   onClear: () => void;
 }) {
@@ -405,7 +425,7 @@ function ClientsEmpty({
   if (query.view === "attention") {
     return (
       <EmptyState title="Nothing needs attention">
-        Clients with an overdue task, an email waiting two days for a reply, or a matter stalled in its stage show up here.
+        Clients with an overdue {seesBilling ? "invoice or task" : "task"}, an email waiting two days for a reply, or a matter stalled in its stage show up here.
       </EmptyState>
     );
   }
@@ -413,7 +433,7 @@ function ClientsEmpty({
 }
 
 /** An index's Actions, as HubSpot's: what's about the list rather than one record. `duplicates`: its Manage duplicates. */
-export function IndexMenu({ duplicates }: { duplicates?: string } = {}) {
+export function IndexMenu({ duplicates, records }: { duplicates?: string; records?: string } = {}) {
   // Edit columns and Export view belong to the table on screen, which offers them here.
   const editor = useCurrentIndexEditor();
   const exporter = useCurrentIndexExport();
@@ -440,6 +460,11 @@ export function IndexMenu({ duplicates }: { duplicates?: string } = {}) {
               </DropdownMenu.Item>
             ) : null}
             {editor || exporter ? <DropdownMenu.Separator className={menuSeparator} /> : null}
+            {records ? (
+              <DropdownMenu.Item asChild className={menuItem}>
+                <Link href={records}>Search records</Link>
+              </DropdownMenu.Item>
+            ) : null}
             <DropdownMenu.Item asChild className={menuItem}>
               <Link href="/clients/segments">Segments</Link>
             </DropdownMenu.Item>
@@ -476,7 +501,7 @@ export function ClientActions() {
 }
 
 /** The views and filters before the address is read: the same controls, not yet live. */
-export function ClientsIndexFallback() {
+export function ClientsIndexFallback({ inWords = false }: { inWords?: boolean }) {
   return (
     <>
       <TabLinks
@@ -490,13 +515,7 @@ export function ClientsIndexFallback() {
       />
       <IndexToolbar>
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
-          <SearchBox
-            label="Search clients"
-            placeholder="Name, email, phone or matter number"
-            value=""
-            onSearch={() => {}}
-            disabled
-          />
+          <SearchBox label={SEARCH.label} placeholder={inWords ? WORDS_PLACEHOLDER.client : SEARCH.placeholder} value="" onSearch={() => {}} disabled />
           <FilterChips>
             {["Attorney", "Status", "Practice area", "Last activity"].map((label) => (
               <FilterMenu
@@ -517,8 +536,8 @@ export function ClientsIndexFallback() {
 }
 
 /** The rows' shape while they load: the columns the address asks for, at their widths. */
-export function ClientResultsSkeleton({ cols = null, view }: { cols?: ColumnSpec[] | null; view?: string }) {
-  const [name, ...rest] = shownColumns(useCustomTable(CLIENT_TABLE), cols, view);
+export function ClientResultsSkeleton({ cols = null, view, seesBilling = false }: { cols?: ColumnSpec[] | null; view?: string; seesBilling?: boolean }) {
+  const [name, ...rest] = shownColumns(useCustomTable(clientTable(seesBilling)), cols, view);
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <IndexTableSkeleton name={{ header: name!.label, width: name!.width }} columns={rest.map((c) => ({ key: c.key, header: c.label, width: c.width, align: c.align }))} />

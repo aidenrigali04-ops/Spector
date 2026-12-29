@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { CheckResult } from "./checks";
 import { RecordPageSpan, type Passage } from "./legal";
+import { typedMark } from "./record-page";
 import type { RecordScope } from "./record-review";
 import type { CitationView } from "./run-view";
 
@@ -24,6 +25,8 @@ export const RecordSpan = RecordPageSpan.extend({
    * was kept: an unknown reading is never taken as a clear one.
    */
   quality: z.enum(["ok", "low_confidence"]).optional(),
+  /** Nobody could read the page, and a person typed in its text (`citedReading`). */
+  typed: z.boolean().optional(),
   /** Which reading of the page's text the offsets are in: 1 as first read, one more for each correction. */
   revision: z.number().int().positive().optional(),
   /**
@@ -46,9 +49,9 @@ export function passageHref(p: Pick<Passage, "span" | "url">): string | null {
   return p.span ? recordSpanHref(p.span) : (p.url ?? null);
 }
 
-/** A span as a lawyer cites it in text: the file and the page. */
-export function recordSpanLabel(s: Pick<RecordSpan, "fileName" | "page">): string {
-  return `${s.fileName}, p. ${s.page}`;
+/** A span as a lawyer cites it in text: the file and the page, and whether a person typed the page's text in. */
+export function recordSpanLabel(s: Pick<RecordSpan, "fileName" | "page" | "typed">): string {
+  return `${s.fileName}, p. ${s.page}${typedMark(s.typed)}`;
 }
 
 /** Where one point of an answer comes from. `none` is shown as "Not from the record". */
@@ -190,8 +193,14 @@ export type FactProposal = z.infer<typeof FactProposal>;
  * - `move_event`: an event to another time, both as ISO instants.
  * - `edit_document`: words in a document replaced by others, written into it as a suggestion to accept or reject.
  * - `change_agreement`: a draft agreement renamed, given a passage, or a variable filled.
+ * - `add_task`, `add_event`, `log_time`, `start_agreement`: something new on a client or a matter.
  */
 const Span = z.object({ startsAt: z.string().datetime(), endsAt: z.string().datetime() });
+const Title = z.string().trim().min(1).max(300);
+const Day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const Clock = z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/);
+/** The client it's for, and the matter when it's on one. `name` is the matter's, or the client's without one. */
+const FiledTo = z.object({ clientId: z.string().uuid(), matterId: z.string().uuid().nullable(), name: z.string().max(300) });
 export const AgreementChange = z.discriminatedUnion("action", [
   z.object({ action: z.literal("rename"), title: z.string().trim().min(1).max(200) }),
   z.object({ action: z.literal("add_text"), markup: z.string().trim().min(1).max(8000), after: z.string().trim().min(1).max(200).nullable() }),
@@ -202,6 +211,8 @@ export const ChangeProposal = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("move_event"), eventId: z.string().uuid(), title: z.string().max(300), from: Span, to: Span }),
   z.object({ kind: z.literal("edit_document"), documentId: z.string().uuid(), title: z.string().max(300), find: z.string().min(1).max(2000), replace: z.string().max(4000) }),
   z.object({ kind: z.literal("change_agreement"), agreementId: z.string().uuid(), title: z.string().max(300), change: AgreementChange }),
+  // A message written for a firm channel, saved as the member's unsent draft there: never posted.
+  z.object({ kind: z.literal("draft_message"), channelId: z.string().uuid(), title: z.string().max(300), text: z.string().trim().min(1).max(4000) }),
   // One field of a client or a matter: what it holds now (null when empty) and what it would hold.
   z.object({
     kind: z.literal("set_field"),
@@ -213,6 +224,21 @@ export const ChangeProposal = z.discriminatedUnion("kind", [
     was: z.string().max(300).nullable(),
     value: z.string().trim().min(1).max(300),
   }),
+  // Work handed on from a document (Docs, Slice 8). What isn't known yet is null, for the person to choose on the card.
+  // `time` is when it's due that day, in the firm's zone; null for the usual time. `remind` is then too.
+  z.object({ kind: z.literal("add_task"), title: Title, on: FiledTo, assignee: z.object({ id: z.string().uuid(), name: z.string().max(300) }), day: Day.nullable(), time: Clock.nullable(), remind: z.boolean(), notes: z.string().max(5000) }),
+  // `from` and `to` are the clock's, in the firm's zone; null for all day.
+  z.object({
+    kind: z.literal("add_event"),
+    title: Title,
+    on: FiledTo,
+    type: z.enum(["deadline", "hearing", "deposition", "meeting", "consultation"]),
+    day: Day.nullable(),
+    time: z.object({ from: Clock, to: Clock }).nullable(),
+    notes: z.string().max(5000),
+  }),
+  z.object({ kind: z.literal("log_time"), title: z.string().trim().max(2000), on: FiledTo, day: Day, minutes: z.number().int().min(1).max(1440).nullable() }),
+  z.object({ kind: z.literal("start_agreement"), title: z.string().trim().min(1).max(200), on: FiledTo, template: z.object({ id: z.string().uuid(), name: z.string().max(300) }).nullable() }),
 ]);
 export type ChangeProposal = z.infer<typeof ChangeProposal>;
 /** The most changes proposed under one answer. */

@@ -1,6 +1,7 @@
 import "server-only";
 import { unstable_rethrow } from "next/navigation";
 import {
+  isStalled,
   MATTER_PROPERTIES,
   parseMatterQuery,
   searchPatterns,
@@ -13,6 +14,7 @@ import {
 } from "@spector/core";
 import type { Queryable } from "@spector/db";
 import { cache } from "react";
+import { canSuggestNextStep, canTidyNotes } from "@/server/ai/consent";
 import { withProfileAreas } from "@/server/firm-profile";
 import { asViewer, rows } from "@/server/sql";
 import { getViewer, type Viewer } from "@/server/viewer";
@@ -24,6 +26,7 @@ import type { Option } from "./clients";
 import { getMatterRecord, type MatterDetail, type MatterParty, type MatterRecord } from "./matter-record";
 import { firmMembers } from "./members";
 import type { TimelineItem } from "./timeline";
+import { viewOnly } from "./view-only";
 
 /*
  * Matters, as HubSpot's deals index: a row of `matter_index` for each live matter of the firm, with
@@ -290,6 +293,8 @@ export interface MatterSummary {
    * ends, Open and Closed, it sits in no pipeline's stage, so there is no pipeline to name.
    */
   stage: { name: string; pipeline: string | null; enteredAt: string; stalledAfterDays: number | null };
+  /** Spector can suggest what to do next: it has stalled, the reader can add a task to it, and its client hasn't said no to AI use. */
+  nextStep: boolean;
   parties: MatterParty[];
   partyCount: number;
   upcoming: TaskItem[];
@@ -303,6 +308,26 @@ export interface MatterSummary {
   choices: LogChoices;
 }
 
+/** The stage a matter shows: its work stage while it's open, else its intake stage. */
+function shownStage({ matter, intake, work }: Pick<MatterRecord, "matter" | "intake" | "work">): MatterSummary["stage"] {
+  const workStage = work?.stages.find((s) => s.id === matter.workStageId);
+  const intakeStage = intake.stages.find((s) => s.id === matter.intakeStageId);
+  return workStage && work && matter.workEnteredAt
+    ? { name: workStage.name, pipeline: work.name, enteredAt: matter.workEnteredAt, stalledAfterDays: workStage.stalledAfterDays }
+    : {
+        name: intakeStage?.name ?? "",
+        pipeline: intakeStage?.kind === "active" ? intake.name : null,
+        enteredAt: matter.intakeEnteredAt,
+        stalledAfterDays: intakeStage?.stalledAfterDays ?? null,
+      };
+}
+
+/** Whether it has sat in that stage past the stage's limit. */
+export function hasStalled(record: Pick<MatterRecord, "matter" | "intake" | "work">, now: Date, timeZone: string): boolean {
+  const stage = shownStage(record);
+  return record.matter.status !== "closed" && stage.pipeline !== null && isStalled(stage.enteredAt, stage.stalledAfterDays, now, timeZone);
+}
+
 /** The preview's summary of a matter, or null when the reader can't see it or it was deleted. */
 export async function getMatterSummary(id: string): Promise<MatterSummary | null> {
   const [record, viewer, members] = await Promise.all([getMatterRecord(id), getViewer(), firmMembers()]);
@@ -310,22 +335,12 @@ export async function getMatterSummary(id: string): Promise<MatterSummary | null
   // The conflict search's hits stay on the record.
   const matter: MatterSummary["matter"] & { conflictsHits?: unknown } = { ...record.matter };
   delete matter.conflictsHits;
-  const workStage = record.work?.stages.find((s) => s.id === matter.workStageId);
-  const intakeStage = record.intake.stages.find((s) => s.id === matter.intakeStageId);
-  const stage =
-    workStage && record.work && matter.workEnteredAt
-      ? { name: workStage.name, pipeline: record.work.name, enteredAt: matter.workEnteredAt, stalledAfterDays: workStage.stalledAfterDays }
-      : {
-          name: intakeStage?.name ?? "",
-          pipeline: intakeStage?.kind === "active" ? record.intake.name : null,
-          enteredAt: matter.intakeEnteredAt,
-          stalledAfterDays: intakeStage?.stalledAfterDays ?? null,
-        };
   const latest = record.timeline.filter((i) => !(i.kind === "note" && i.pinned)).slice(0, RECENT_LIMIT);
   return {
     matter,
     client: record.client,
-    stage,
+    stage: shownStage(record),
+    nextStep: canSuggestNextStep(record.client.aiConsent) && hasStalled(record, new Date(), viewer.firm.timezone) && !(await viewOnly("matter", matter.id)),
     parties: record.parties.slice(0, SUMMARY_LIMIT),
     partyCount: record.parties.length,
     upcoming: record.upcoming.slice(0, SUMMARY_LIMIT),
@@ -333,6 +348,6 @@ export async function getMatterSummary(id: string): Promise<MatterSummary | null
     recent: record.pinned ? [record.pinned, ...latest] : latest,
     asOf: new Date().toISOString(),
     timeZone: viewer.firm.timezone,
-    choices: { matters: [], people: record.people, members: members.map((m) => ({ id: m.id, name: m.name })), viewerId: viewer.id },
+    choices: { matters: [], people: record.people, members: members.map((m) => ({ id: m.id, name: m.name })), viewerId: viewer.id, tidy: canTidyNotes(record.client.aiConsent) },
   };
 }

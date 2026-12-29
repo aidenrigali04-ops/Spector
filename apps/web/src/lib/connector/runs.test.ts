@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { RunEvent, RunEventInput } from "@spector/core";
 import type { ConnectorLink } from "@spector/db";
-import { DEMO_CAP_COPY, EMPTY_DRAFT_COPY, LINK_CAP_COPY, NOT_FOUND_COPY, readConnectorCheck, startConnectorCheck, TOO_LONG_COPY, type RunsDeps } from "./runs";
+import { DECLINED_TEXT_COPY, DEMO_CAP_COPY, draftName, EMPTY_DRAFT_COPY, LINK_CAP_COPY, NOT_FOUND_COPY, readConnectorCheck, startConnectorCheck, TOO_LONG_COPY, versionOf, type RunsDeps } from "./runs";
 
 const LINK: ConnectorLink = {
   id: "11111111-1111-4111-8111-111111111111",
@@ -33,6 +33,7 @@ function fake(over: Partial<RunsDeps> = {}) {
     reportUrl: (runId: string) => `https://spector.example/checks/${runId}/report`,
     demoCounter: () => ({ tryStart: vi.fn(async () => true) }),
     maxBytes: 1000,
+    declined: vi.fn(async () => false),
     counter: () => ({ tryStart: vi.fn(async () => true) }),
     start: vi.fn(async () => ({ ok: true as const, runId: "wrun_1" })),
     cancel: vi.fn(async () => undefined),
@@ -48,11 +49,30 @@ function fake(over: Partial<RunsDeps> = {}) {
   return { deps, owned };
 }
 
+describe("the version a report covers", () => {
+  it("is twelve hex characters of the text's hash: the same text the same version, one character changed another", () => {
+    expect(versionOf(DRAFT)).toMatch(/^[0-9a-f]{12}$/);
+    expect(versionOf(DRAFT)).toBe(versionOf(DRAFT));
+    expect(versionOf(`${DRAFT}.`)).not.toBe(versionOf(DRAFT));
+  });
+  it("travels with the run, so a check read later still names it; an older run has none", async () => {
+    const version = versionOf(DRAFT);
+    const named: RunEventInput[] = [{ type: "run_started", task: "t", spectorModel: "auto", documentName: draftName(version) }, ...FINISHED.slice(1)];
+    const { deps } = fake({ runs: { status: vi.fn(async () => "completed"), events: vi.fn(async () => events(named)) } });
+    const answer = await startConnectorCheck(deps, MEMBER, DRAFT);
+    expect(answer).toMatchObject({ kind: "findings", version });
+    expect(deps.save).toHaveBeenCalledWith({ userId: "u1", firmId: "f1" }, expect.objectContaining({ name: draftName(version) }));
+    expect(await readConnectorCheck(deps, MEMBER, "wrun_1")).toMatchObject({ kind: "findings", version });
+    const old = await startConnectorCheck(fake().deps, LINK, DRAFT);
+    expect(old.kind === "findings" && old.version).toBeUndefined();
+  });
+});
+
 describe("startConnectorCheck", () => {
   it("starts a quick check on the text and answers its findings", async () => {
     const { deps } = fake();
     const answer = await startConnectorCheck(deps, LINK, `  ${DRAFT}  `);
-    expect(deps.start).toHaveBeenCalledWith({ text: DRAFT, mode: "quick" });
+    expect(deps.start).toHaveBeenCalledWith({ text: DRAFT, mode: "quick", name: draftName(versionOf(DRAFT)) });
     expect(deps.store.addRun).toHaveBeenCalledWith(LINK.id, "wrun_1", expect.any(Date));
     if (answer.kind !== "findings") throw new Error("expected findings");
     expect(answer.runId).toBe("wrun_1");
@@ -76,6 +96,20 @@ describe("startConnectorCheck", () => {
     expect(await startConnectorCheck(deps, LINK, DRAFT)).toEqual({ kind: "message", text: TOO_LONG_COPY });
     expect(tryStart).not.toHaveBeenCalled();
     expect(deps.start).not.toHaveBeenCalled();
+  });
+
+  it("a member's text that names a client who declined AI use starts nothing and spends no slot, and a demo has no clients to ask about", async () => {
+    const tryStart = vi.fn(async () => true);
+    const declined = vi.fn(async () => true);
+    const { deps } = fake({ counter: () => ({ tryStart }), declined });
+    expect(await startConnectorCheck(deps, MEMBER, DRAFT)).toEqual({ kind: "message", text: DECLINED_TEXT_COPY });
+    expect(declined).toHaveBeenCalledWith({ userId: "u1", firmId: "f1" }, DRAFT);
+    expect(tryStart).not.toHaveBeenCalled();
+    expect(deps.start).not.toHaveBeenCalled();
+    expect((await startConnectorCheck(deps, LINK, DRAFT)).kind).toBe("findings");
+    const down = fake({ declined: async () => Promise.reject(new Error("down")) });
+    expect((await startConnectorCheck(down.deps, MEMBER, DRAFT)).kind).toBe("message");
+    expect(down.deps.start).not.toHaveBeenCalled();
   });
 
   it("a link at its daily cap starts nothing", async () => {
@@ -106,7 +140,7 @@ describe("startConnectorCheck", () => {
     const answer = await startConnectorCheck(deps, MEMBER, DRAFT);
     // Counted under the person, not the link: five links, or a link remade, are still one day's checks.
     expect(counter).toHaveBeenCalledWith("member:u1", 50);
-    expect(deps.save).toHaveBeenCalledWith({ userId: "u1", firmId: "f1" }, { runId: "wrun_1", startedAt: expect.any(Date) });
+    expect(deps.save).toHaveBeenCalledWith({ userId: "u1", firmId: "f1" }, { runId: "wrun_1", startedAt: expect.any(Date), name: draftName(versionOf(DRAFT)) });
     if (answer.kind !== "findings") throw new Error("expected findings");
     expect(answer.reportUrl).toBe("https://spector.example/checks/wrun_1/report");
     const read = await readConnectorCheck(deps, MEMBER, "wrun_1");
@@ -160,6 +194,20 @@ describe("startConnectorCheck", () => {
     if (second.kind !== "findings") throw new Error("expected findings");
     expect(second.findings.state).toBe("finished");
     expect(second.findings.findings[0]!.status).toBe("Verified");
+  });
+
+  it("reads a draft's or a Word export's id as not found, not as a check that did not finish", async () => {
+    const { deps } = fake();
+    const first = await startConnectorCheck(deps, LINK, DRAFT);
+    if (first.kind !== "findings") throw new Error("expected findings");
+    const isCheck = vi.fn(async () => false);
+    expect(await readConnectorCheck({ ...deps, isCheck }, LINK, first.runId)).toEqual({ kind: "message", text: NOT_FOUND_COPY });
+    expect(isCheck).toHaveBeenCalledWith(first.runId);
+    // Another link's run is not asked about at all.
+    const other = vi.fn(async () => true);
+    expect(await readConnectorCheck({ ...deps, isCheck: other, store: { ...deps.store, ownsRun: async () => false } }, LINK, first.runId)).toEqual({ kind: "message", text: NOT_FOUND_COPY });
+    expect(other).not.toHaveBeenCalled();
+    expect(await readConnectorCheck({ ...deps, isCheck: async () => true }, LINK, first.runId)).toMatchObject({ kind: "findings" });
   });
 
   it("a run that can't be recorded is cancelled, and the draft is in no message", async () => {

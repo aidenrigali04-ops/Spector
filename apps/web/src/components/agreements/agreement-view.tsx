@@ -7,6 +7,8 @@ import {
   dateText,
   EVENT_LABELS,
   FIELD_INFO,
+  FEE_TABLE,
+  feeTableGaps,
   fieldsIn,
   inPersonText,
   isClosed,
@@ -18,6 +20,7 @@ import {
   stepNumbers,
   variablesIn,
   type PMDoc,
+  type PMNode,
   reassignedText,
   RECIPIENT_COLORS,
   RECIPIENT_ROLE_LABELS,
@@ -36,9 +39,17 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { agreementAction } from "@/app/(paper)/(app)/agreements/actions";
+import { askForRetainerNow } from "@/app/(paper)/(app)/agreements/retainer-actions";
+import { retainerLine, type AgreementRetainer } from "@/lib/agreement-retainers";
 import { scrollWithin } from "@/lib/scroll-within";
 import type { AgreementChat } from "@/server/agreements/chat";
 import type { AgreementDetail } from "@/server/agreements/queries";
+import type { ViewOnly } from "@/server/crm/view-only";
+import { ViewOnlyBanner } from "../crm/view-only-banner";
+import { goToSpot } from "../docs/go-to-passage";
+import type { WriteControl } from "../docs/help-me-write";
+import type { Spot } from "../docs/rewrite-selection";
+import type { SelectionControl } from "../docs/selection-spector";
 import { useIsWide } from "../shell/use-layout";
 import { useShell } from "../shell/shell-context";
 import { Badge, Button, Callout, Field, IconButton, Input, Segmented, Select, Skeleton, Switch, TabPanel, Tabs, Tip } from "../ui";
@@ -46,16 +57,19 @@ import { AgreementBody, type BodyValue } from "./agreement-body";
 import { AgreementMenu } from "./agreement-menu";
 import { SAVE_LABEL, useBodySaves, type BodySaveStatus } from "./body-saves";
 import { AccessCode, canRemoveAccessCode, canSetAccessCode } from "./access-code";
+import { goToBlank } from "./go-to-blank";
 import { ApprovalBanner, approvalHold, AskApproval, canAskApproval, useApprovalAfterSaves } from "./approval";
 import { canChangeRecipient, ChangeRecipient } from "./change-recipient";
 import { canSignInPerson, SignInPerson } from "./in-person";
 import { partiesOf, roleName } from "./parties";
 import { HandledNote, MessageActions } from "./outbox";
+import { useKeptPlan, wordsOfReword, wordsOfWriting } from "./plan-rows";
 import { ProgressChip, ProgressStrip } from "./progress-strip";
 import { RecipientDot } from "./recipients";
 import { names, PassItOnDialog, SendDialog } from "./send-dialog";
 import { SheetHandle } from "./sheet-handle";
 import { StatusPill } from "./status-pill";
+import { wordsOnPage } from "./words-on-page";
 
 /*
  * One agreement, as PandaDoc's document page: a top bar (back, name, status, save state, what it's filed under, Send),
@@ -73,6 +87,21 @@ const DraftToolbar = dynamic(() => import("./draft-tools").then((m) => m.DraftTo
 const FieldsPanel = dynamic(() => import("./draft-tools").then((m) => m.FieldsPanel), { ssr: false });
 const ClausesPanel = dynamic(() => import("./clause-tools").then((m) => m.ClausesPanel), { ssr: false });
 
+/** Brings the fee table with this left to fill in into view, on its Edit fees button: the table selected, a key typed would take its place. */
+function goToFees(editor: Editor, problem: string) {
+  let at = -1;
+  editor.state.doc.forEach((n, pos) => {
+    if (at < 0 && n.type.name === FEE_TABLE && feeTableGaps({ type: "doc", content: [n.toJSON() as PMNode] }).includes(problem)) at = pos;
+  });
+  const drawn = at < 0 ? null : editor.view.nodeDOM(at);
+  if (!(drawn instanceof HTMLElement)) return;
+  drawn.querySelector("button")?.focus({ preventScroll: true });
+  scrollWithin(drawn, { block: "center" });
+}
+
+const RewordCard = dynamic(() => import("./reword-card").then((m) => m.RewordCard), { ssr: false });
+const WriteCard = dynamic(() => import("./write-card").then((m) => m.WriteCard), { ssr: false });
+
 const loadAiPanel = () => import("./ai-panel");
 const AiPanel = dynamic(loadAiPanel, {
   ssr: false,
@@ -87,20 +116,31 @@ type Mode = "edit" | "preview";
 const NO_ROLE = "none";
 
 export function AgreementView({
-  agreement: saved,
+  agreement: given,
   reader,
+  viewOnly = null,
   filed = null,
+  retainer = null,
   now,
   timeZone,
   justSigned = false,
   chatOn = false,
+  canReword = false,
+  canWrite = false,
+  canProofread = false,
+  canImprove = false,
+  canFill = false,
   openAi = false,
   keptChat,
 }: {
   agreement: AgreementDetail;
   reader: { id: string };
+  /** The reader can only look at the matter (or the client) it's filed under: it reads as it stands, and says who to ask. */
+  viewOnly?: ViewOnly | null;
   /** The onboarding of a signed engagement filed on its matter from the intake queue, when the reader may take it off. */
   filed?: string | null;
+  /** What it asks the client to pay once it's signed, when the reader sees its matter's billing. */
+  retainer?: AgreementRetainer | null;
   /** When the server read it, so "2h ago" in its progress reads the same there and here. */
   now: string;
   timeZone: string;
@@ -108,12 +148,26 @@ export function AgreementView({
   justSigned?: boolean;
   /** The firm's chat answers here. */
   chatOn?: boolean;
+  /** Spector can reword what's selected in a draft (its switch). */
+  canReword?: boolean;
+  /** Spector can find or write a clause for a draft (its switch). */
+  canWrite?: boolean;
+  /** Spector can proofread a draft, in its panel (its switch). */
+  canProofread?: boolean;
+  /** And find its loose ends there (its switch). */
+  canImprove?: boolean;
+  /** And look up what goes in its blanks (its switch). */
+  canFill?: boolean;
   /** Opened with Spector beside it (?ai=1). */
   openAi?: boolean;
   /** The reader's latest chat on it, still being read as the page opens: only Spector's panel waits for it. */
   keptChat?: Promise<AgreementChat | null>;
 }) {
-  const draft = saved.status === "draft";
+  const looks = viewOnly !== null;
+  // Whoever can only look sends nothing, whatever their role, and has nothing to pass on.
+  const saved = useMemo(() => (looks ? { ...given, canSend: false, outbox: [] } : given), [looks, given]);
+  // One being written here. A draft somebody can only look at reads as a sent one does.
+  const draft = saved.status === "draft" && !looks;
   // A draft's text is the editor's from the moment it opens; what's derived from it (fields, empty values) follows it.
   const [doc, setDoc] = useState<PMDoc>(saved.content);
   const [editor, setEditor] = useState<Editor | null>(null);
@@ -130,8 +184,12 @@ export function AgreementView({
   const [panel, setPanel] = useState<Panel>(!draft ? "recipients" : saved.missing.length > 0 ? "variables" : "fields");
   const roleLabels = useMemo(() => Object.fromEntries(a.fields.map((f) => [f.role, roleName(f.role)])), [a.fields]);
   // What still stops a draft going out, as Send says it: an approval doesn't make it ready.
-  const todos = useMemo(() => (draft ? sendTodos(a) : []), [draft, a]);
-  const steps = useMemo(() => signingSteps({ ...a, unready: todos.length > 0 }, reader, new Date(now), timeZone), [a, todos, reader, now, timeZone]);
+  const todos = useMemo(() => (a.status === "draft" ? sendTodos(a) : []), [a]);
+  const steps = useMemo(() => {
+    const all = signingSteps({ ...a, unready: todos.length > 0 }, reader, new Date(now), timeZone);
+    // With no signers yet, the step says to add them: that's for whoever writes it.
+    return looks ? all.map((s) => (s.kind === "sign" && s.recipients.length === 0 ? { ...s, detail: "Nobody yet" } : s)) : all;
+  }, [a, looks, todos, reader, now, timeZone]);
   // The firm's own view numbers each signature box with its signer's step; Preview, what they'll see, doesn't.
   const numbers = useMemo(() => stepNumbers(steps), [steps]);
   const numbered = useMemo(() => a.recipients.map((r) => ({ ...r, step: numbers[r.id] })), [a.recipients, numbers]);
@@ -164,6 +222,10 @@ export function AgreementView({
   const [ai, setAi] = useState(openAi);
   const [aiUsed, setAiUsed] = useState(openAi);
   const [aiAsks, setAiAsks] = useState(0);
+  // Counts the toolbar's asks for a proofread: each starts one in Spector's panel.
+  const [proofAsks, setProofAsks] = useState(0);
+  const [improveAsks, setImproveAsks] = useState(0);
+  const [fillAsks, setFillAsks] = useState(0);
   const aiButton = useRef<HTMLButtonElement>(null);
   const before = useRef<HTMLElement | null>(null);
   const wide = useIsWide();
@@ -195,11 +257,13 @@ export function AgreementView({
   const tools = useRef<HTMLElement>(null);
   const focusTab = () => tools.current?.querySelector<HTMLElement>("[role=tab][aria-selected=true]")?.focus({ preventScroll: true });
   /** Where something Spector says is left gets done: its panel, with the keyboard on the value to fill in or on its tab. */
-  const fix = ({ fix: where, variable, party: whose }: SendTodo) => {
-    if (where === "text") {
+  const fix = ({ fix: where, problem, blank, variable, party: whose }: SendTodo) => {
+    if (where === "text" || where === "fees") {
       setMode("edit");
       if (!wide) setAi(false);
-      editor?.commands.focus("start");
+      if (where === "text" && !blank) editor?.commands.focus("start");
+      // Once the page is off its preview, which hides the editor.
+      else requestAnimationFrame(() => editor && (blank ? goToBlank(editor, blank) : goToFees(editor, problem)));
       return;
     }
     show(where);
@@ -212,8 +276,50 @@ export function AgreementView({
     });
   };
   const { change, flush, settle } = saves;
+  /** Its text can be changed and saved now: not in its preview, nor once someone else's save or its sending stopped this one's. */
+  const editing = mode === "edit" && saves.status !== "stale" && saves.status !== "locked";
+  const reword = useRef<SelectionControl>(null);
+  const writer = useRef<WriteControl>(null);
+  /** The card for a clause, where the caret is, or for a request made elsewhere: one card at a time, and on a narrow screen the tools step aside. */
+  const askForClause: WriteControl["open"] = (asked) => {
+    reword.current?.putAway();
+    if (!wide) setSheet(false);
+    setMode("edit");
+    requestAnimationFrame(() => writer.current?.open(asked));
+  };
+  /** What was asked for as the draft was made and its template lacks, still to put in ("agreements-draft"). */
+  const plan = useKeptPlan(saved.id);
+  /** Why a fix can't go into the text now; null when it can. */
+  const cantFix = editing ? null : saves.status === "stale" || saves.status === "locked" ? SAVE_LABEL[saves.status] : "Go back to Edit to make these.";
+  /** Shows a place in the text. On a narrow screen Spector steps aside for it. */
+  const toText = (show: () => void) => {
+    setMode("edit");
+    if (!wide) setAi(false);
+    // Once the page is off its preview, which hides the editor.
+    requestAnimationFrame(show);
+  };
+  const showSpot = (spot: Spot) => toText(() => editor && goToSpot(editor, spot));
   const { notify } = useShell();
   const router = useRouter();
+  const page = useRef<HTMLElement>(null);
+  /** Words an answer quotes, selected where they are in the text. On a narrow screen Spector steps aside for them. */
+  const showWords = (words: string) => {
+    const found = page.current && wordsOnPage(page.current, words);
+    if (!found) return notify("Those words aren't in the agreement's text now.");
+    if (!wide) setAi(false);
+    requestAnimationFrame(() => {
+      const { startContainer, startOffset, endContainer, endOffset } = found;
+      if (editor && draft && mode === "edit") {
+        goToSpot(editor, { from: editor.view.posAtDOM(startContainer, startOffset), to: editor.view.posAtDOM(endContainer, endOffset) });
+        return;
+      }
+      if (!wide) page.current?.closest("main")?.focus({ preventScroll: true });
+      const selection = window.getSelection();
+      selection?.removeAllRanges();
+      selection?.addRange(found);
+      scrollWithin(startContainer.parentElement, { block: "center" });
+    });
+  };
 
   // Back from signing it in Spector (?signed=1): said once, and the address loses it, so a reload doesn't say it again.
   useEffect(() => {
@@ -288,7 +394,7 @@ export function AgreementView({
         </Tip>
         <div className="flex min-w-0 flex-1 basis-72 flex-col">
           <div className="flex min-w-0 items-center gap-2">
-            <Title agreement={a} />
+            <Title agreement={a} editable={draft} />
             <StatusPill status={a.status} />
             {draft ? <SaveState status={saves.status} /> : null}
           </div>
@@ -349,9 +455,10 @@ export function AgreementView({
               {a.me?.turn && a.me.link_path ? <SignNow me={a.me} /> : null}
             </>
           )}
-          <AgreementMenu agreement={a} filed={filed} onReminded={() => setPassing(true)} settle={draft ? settle : undefined} />
+          <AgreementMenu agreement={a} viewOnly={looks} filed={filed} onReminded={() => setPassing(true)} settle={draft ? settle : undefined} />
         </div>
       </header>
+      {viewOnly ? <ViewOnlyBanner object={a.matter_id ? "matter" : "client"} {...viewOnly} /> : null}
       {ai && wide ? null : (
         <div inert={covered}>
           <ProgressStrip {...progress} />
@@ -364,7 +471,13 @@ export function AgreementView({
         <main
           inert={covered}
           tabIndex={0}
-          className="@container/desk scroll-quiet min-h-0 flex-1 overflow-y-auto bg-desk px-3 py-6 focus-visible:-outline-offset-2 md:px-8"
+          // Where Docs' tools for a text in an editor look for the page they're over.
+          data-doc-desk={draft ? "" : undefined}
+          className={clsx(
+            "@container/desk scroll-quiet min-h-0 flex-1 overflow-y-auto bg-desk px-3 py-6 focus-visible:-outline-offset-2 md:px-8",
+            // What's brought into view stops under the toolbar, which stays over the top.
+            draft && "scroll-pt-14",
+          )}
         >
           {draft ? (
             <div className="@container/tools sticky top-0 z-20 mx-auto mb-3 flex max-w-[816px] items-center gap-2 rounded-md border border-line bg-paper/95 px-2 py-1.5 shadow-[0_1px_2px_rgb(14_20_34/0.06)] backdrop-blur">
@@ -375,6 +488,39 @@ export function AgreementView({
                     show("clauses");
                     setClauseAsks((n) => n + 1);
                   }}
+                  onReword={
+                    canReword
+                      ? (style) => {
+                          writer.current?.putAway();
+                          reword.current?.rewrite(style);
+                        }
+                      : undefined
+                  }
+                  onWrite={canWrite ? () => askForClause() : undefined}
+                  onProofread={
+                    canProofread
+                      ? () => {
+                          openSpector();
+                          setProofAsks((n) => n + 1);
+                        }
+                      : undefined
+                  }
+                  onImprove={
+                    canImprove
+                      ? () => {
+                          openSpector();
+                          setImproveAsks((n) => n + 1);
+                        }
+                      : undefined
+                  }
+                  onFill={
+                    canFill
+                      ? () => {
+                          openSpector();
+                          setFillAsks((n) => n + 1);
+                        }
+                      : undefined
+                  }
                 />
               ) : (
                 <p className="px-1 text-sm text-ink-2">What the signers see: values filled in, fields to complete.</p>
@@ -408,6 +554,7 @@ export function AgreementView({
             </div>
           ) : null}
           <article
+            ref={page}
             data-page
             aria-label={a.title}
             className="mx-auto max-w-[816px] rounded-sm bg-paper px-6 py-10 shadow-[0_1px_3px_rgb(14_20_34/0.10),0_8px_24px_rgb(14_20_34/0.06)] @min-[480px]/desk:px-12 @min-[640px]/desk:px-[72px] @min-[640px]/desk:py-[64px]"
@@ -458,10 +605,11 @@ export function AgreementView({
         >
           <SheetHandle open={sheet} onToggle={() => setSheet((o) => !o)} />
           <div className={clsx("shrink-0", !sheet && "max-lg:hidden")}>
-            <Warnings agreement={a} timeZone={timeZone} onFill={() => show("variables")} />
+            <Warnings agreement={a} viewOnly={looks} timeZone={timeZone} onFill={() => show("variables")} />
           </div>
           <Tabs<Panel>
-            value={panel}
+            // Sent from one of the draft's own tabs, which go with it: who signs is what's looked at next.
+            value={!draft && (panel === "fields" || panel === "clauses") ? "recipients" : panel}
             onValueChange={show}
             aria-label="Panels"
             className={clsx(
@@ -489,15 +637,20 @@ export function AgreementView({
                     <FieldsPanel editor={editor} parties={parties} doc={doc} variables={a.variables} steps={partySteps} party={party} onParty={setParty} />
                   </TabPanel>
                   <TabPanel value="clauses">
-                    <ClausesPanel editor={editor} focused={clauseAsks} />
+                    <ClausesPanel
+                      editor={editor}
+                      focused={clauseAsks}
+                      onWrite={canWrite ? (request) => askForClause(request && editor ? { request, picks: [], at: editor.state.selection.to } : undefined) : undefined}
+                    />
                   </TabPanel>
                 </>
               ) : null}
               <TabPanel value="recipients">
-                <Recipients agreement={a} numbers={numbers} timeZone={timeZone} pointed={pointed} />
+                {retainer?.asks && !draft ? <RetainerAsked agreementId={saved.id} retainer={retainer} asks={retainer.asks} status={saved.status} /> : null}
+                <Recipients agreement={a} editable={draft} viewOnly={looks} numbers={numbers} timeZone={timeZone} pointed={pointed} />
               </TabPanel>
               <TabPanel value="variables">
-                <Variables agreement={a} />
+                <Variables agreement={a} editable={draft} />
               </TabPanel>
               <TabPanel value="history">
                 <History agreement={a} timeZone={timeZone} />
@@ -509,7 +662,7 @@ export function AgreementView({
           <AiPanel
             agreement={a}
             steps={steps}
-            todos={todos}
+            todos={looks ? [] : todos}
             timeZone={timeZone}
             now={now}
             chatOn={chatOn}
@@ -518,16 +671,69 @@ export function AgreementView({
             modal={!wide}
             hidden={!ai}
             toPassOn={waiting.length}
+            proof={canProofread && draft ? { editor, why: cantFix, onShow: showSpot } : null}
+            proofAsks={proofAsks}
+            improve={canImprove && draft ? { editor, why: cantFix, onShow: showSpot, toText, onWrite: canWrite ? askForClause : null, values: a.variables } : null}
+            improveAsks={improveAsks}
+            fill={canFill && draft ? { editor, why: cantFix, onShow: showSpot } : null}
+            fillAsks={fillAsks}
+            plan={
+              draft && plan.plan
+                ? {
+                    kept: plan,
+                    host: {
+                      editor,
+                      why: cantFix,
+                      toText,
+                      onWrite: canWrite ? askForClause : null,
+                      onReword: canReword
+                        ? ({ request, spots }) => {
+                            writer.current?.putAway();
+                            reword.current?.change({ request, picks: [], spots, found: true });
+                          }
+                        : null,
+                      values: a.variables,
+                    },
+                  }
+                : null
+            }
+            settle={settle}
             className={PANEL_WIDTH}
             onFix={fix}
             onPass={() => setPassing(true)}
+            onShowWords={showWords}
             onClose={closeSpector}
           />
         ) : null}
       </div>
+      {canReword && draft && !covered ? (
+        <RewordCard
+          agreement={saved}
+          values={saved.variables}
+          editor={editor}
+          control={reword}
+          editing={editing}
+          readerId={reader.id}
+          settle={settle}
+          onWrite={canWrite ? askForClause : null}
+          onPut={(pieces, request) => plan.wentIn(request, "spector", wordsOfReword(pieces))}
+        />
+      ) : null}
+      {canWrite && draft && !covered ? (
+        <WriteCard
+          agreement={saved}
+          values={saved.variables}
+          editor={editor}
+          control={writer}
+          editing={editing}
+          settle={settle}
+          onPut={(writing, request) => plan.wentIn(request, writing.kept ? "library" : "spector", wordsOfWriting(writing))}
+        />
+      ) : null}
       {sending ? (
         <SendDialog
           agreement={a}
+          retainer={retainer}
           onClose={() => setSending(false)}
           onSent={(signPath) => {
             setSending(false);
@@ -640,12 +846,11 @@ function FiledUnder({ agreement: a, now, timeZone }: { agreement: AgreementDetai
   );
 }
 
-function Title({ agreement: a }: { agreement: AgreementDetail }) {
+function Title({ agreement: a, editable }: { agreement: AgreementDetail; editable: boolean }) {
   const router = useRouter();
   const { notify } = useShell();
   const [value, setValue] = useState(a.title);
-  const draft = a.status === "draft";
-  if (!draft) return <h1 className="min-w-0 truncate text-base font-semibold text-ink">{a.title}</h1>;
+  if (!editable) return <h1 className="min-w-0 truncate text-base font-semibold text-ink">{a.title}</h1>;
   const save = async () => {
     const next = value.trim();
     if (!next || next === a.title) {
@@ -697,7 +902,19 @@ export function turnNote(me: NonNullable<AgreementDetail["me"]>): string {
   return alongside ? `${alongside.slice(0, -1)}: it's complete once ${all} have.` : "You're the last one: it's complete once you have.";
 }
 
-function Warnings({ agreement: a, timeZone, onFill }: { agreement: AgreementDetail; timeZone: string; onFill: () => void }) {
+function Warnings({
+  agreement: a,
+  viewOnly,
+  timeZone,
+  onFill,
+}: {
+  agreement: AgreementDetail;
+  viewOnly: boolean;
+  timeZone: string;
+  onFill: () => void;
+}) {
+  // What a draft still needs is for whoever writes it.
+  if (viewOnly && a.status === "draft") return null;
   if (a.status !== "draft") {
     const me = a.me;
     const open = a.status === "sent" || a.status === "viewed";
@@ -720,13 +937,15 @@ function Warnings({ agreement: a, timeZone, onFill }: { agreement: AgreementDeta
             ? `Sent ${stampText(a.sent_at, timeZone)}.`
             : null}{" "}
         {a.expires_at && (a.status === "sent" || a.status === "viewed") ? `Expires ${until(a.expires_at, new Date(), timeZone)}.` : null}{" "}
-        {a.status === "completed"
-          ? "It's signed: duplicate it to make changes."
-          : a.canSend
-            ? a.status === "sent" || a.status === "viewed"
-              ? "To change who signs, use Change in Recipients; to change the text, revert it to a draft (More)."
-              : "To change it, revert it to a draft (More)."
-            : "A sent agreement can't be edited."}
+        {viewOnly
+          ? null
+          : a.status === "completed"
+            ? "It's signed: duplicate it to make changes."
+            : a.canSend
+              ? a.status === "sent" || a.status === "viewed"
+                ? "To change who signs, use Change in Recipients; to change the text, revert it to a draft (More)."
+                : "To change it, revert it to a draft (More)."
+              : "A sent agreement can't be edited."}
         {a.status === "voided" && a.voided_at ? (
           <span className="mt-2 block text-ink-2">
             Voided {stampText(a.voided_at, timeZone)}
@@ -766,13 +985,72 @@ function Warnings({ agreement: a, timeZone, onFill }: { agreement: AgreementDeta
   );
 }
 
+/** The retainer asked for with it: that it will be, the request once it's made, or why the client wasn't asked, to ask now. */
+function RetainerAsked({
+  agreementId,
+  retainer,
+  asks,
+  status,
+}: {
+  agreementId: string;
+  retainer: AgreementRetainer;
+  asks: NonNullable<AgreementRetainer["asks"]>;
+  status: AgreementDetail["status"];
+}) {
+  const router = useRouter();
+  const { notify } = useShell();
+  const [asking, start] = useTransition();
+  const [error, setError] = useState<string | null>(null);
+  // Declined, expired or withdrawn before everyone signed: nothing is asked.
+  if (!asks.request && !asks.unasked && status !== "sent" && status !== "viewed") return null;
+  const waits = asks.unasked !== null && !asks.askedSince;
+  const link = asks.request
+    ? { href: `/invoices/retainers/${asks.request.id}`, label: "Open the request" }
+    : asks.unasked && asks.unasked !== "matter" && !(waits && retainer.canAskNow)
+      ? { href: `/matters/${retainer.matterId}`, label: "Open the matter" }
+      : null;
+  const ask = () =>
+    start(async () => {
+      setError(null);
+      const r = await askForRetainerNow(agreementId);
+      if (!r.ok) return setError(r.message);
+      notify(retainer.emailOn ? "Asked. The client gets an email with the link to pay." : "Asked. The client can pay from the page they signed on.");
+      router.refresh();
+    });
+  return (
+    <section aria-label="Retainer" className={clsx("mb-4 rounded-md border px-3 py-2.5 text-sm", waits ? "border-warn-line bg-warn-soft" : "border-line")}>
+      <p className={waits ? "text-warn" : "text-ink-2"}>{retainerLine(asks)}</p>
+      {waits && retainer.canAskNow ? (
+        <Button variant="secondary" size="sm" className="mt-2" loading={asking} onClick={ask}>
+          Ask for it now
+        </Button>
+      ) : null}
+      {error ? (
+        <p role="alert" className="mt-2 text-danger">
+          {error}
+        </p>
+      ) : null}
+      {link ? (
+        <Link href={link.href} className="mt-1 inline-block font-medium text-cta hover:underline">
+          {link.label}
+        </Link>
+      ) : null}
+    </section>
+  );
+}
+
 function Recipients({
   agreement: a,
+  editable: draft,
+  viewOnly,
   numbers,
   timeZone,
   pointed,
 }: {
   agreement: AgreementDetail;
+  /** A draft the reader can change. */
+  editable: boolean;
+  viewOnly: boolean;
   /** Each signer's step, as the progress strip and their signature box number it. */
   numbers: Record<string, number>;
   timeZone: string;
@@ -780,7 +1058,6 @@ function Recipients({
 }) {
   const router = useRouter();
   const { notify } = useShell();
-  const draft = a.status === "draft";
   const people = useRef<HTMLOListElement>(null);
   const add = useRef<HTMLDivElement>(null);
   // Pointed to from the progress strip: brought into view and lit for a moment. With nobody to show, where to add one.
@@ -871,14 +1148,14 @@ function Recipients({
                 <p className="mt-1 text-xs text-ink-2">
                   {RECIPIENT_ROLE_LABELS[r.role]}
                   {r.role_key && !isOwnParty(r.role_key) ? ` as ${r.role_key.replace(/_/g, " ")}` : ""} · {fields.length} {fields.length === 1 ? "field" : "fields"}
-                  {draft ? "" : ` · ${RECIPIENT_STATUS_LABELS[r.status]}`}
+                  {a.status === "draft" ? "" : ` · ${RECIPIENT_STATUS_LABELS[r.status]}`}
                   {!draft && r.completed_at && (r.status === "signed" || r.status === "approved") ? ` ${stampText(r.completed_at, timeZone)}` : ""}
                 </p>
                 {r.decline_reason ? <p className="mt-1 text-xs text-ink-2">“{r.decline_reason}”</p> : null}
-                {r.access_code || (!r.in_app && r.role !== "cc") ? (
+                {r.access_code || (!r.in_app && r.role !== "cc" && !viewOnly) ? (
                   <AccessCode agreementId={a.id} recipient={r} editable={canSetAccessCode(a, r)} removable={r.access_code && canRemoveAccessCode(a)} />
                 ) : null}
-                {r.in_app && draft ? <p className="mt-1 text-xs text-muted">{r.role === "approver" ? "Approves" : "Signs"} in Spector</p> : null}
+                {r.in_app && a.status === "draft" ? <p className="mt-1 text-xs text-muted">{r.role === "approver" ? "Approves" : "Signs"} in Spector</p> : null}
                 {!draft && r.in_app && r.turn ? (
                   // Someone at the firm, whose turn it is: nothing to pass on. Their own turn is a button; anyone
                   // else's, a note (a colleague's own link is shown to no one else).
@@ -1064,10 +1341,9 @@ function AddRecipient({ agreement: a, roles, onDone }: { agreement: AgreementDet
   );
 }
 
-function Variables({ agreement: a }: { agreement: AgreementDetail }) {
+function Variables({ agreement: a, editable: draft }: { agreement: AgreementDetail; editable: boolean }) {
   const router = useRouter();
   const { notify } = useShell();
-  const draft = a.status === "draft";
   if (a.usedVariables.length === 0) return <p className="text-sm text-muted">This agreement has no variables.</p>;
   const groups = new Map<string, string[]>();
   for (const k of a.usedVariables) {

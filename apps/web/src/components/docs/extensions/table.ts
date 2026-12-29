@@ -13,7 +13,7 @@ import {
 } from "@tiptap/pm/tables";
 import type { NodeView, ViewMutationRecord } from "@tiptap/pm/view";
 import { holdsSuggestions } from "./suggestions";
-import { tableFit } from "./table-fit";
+import { setWidths, tableFit } from "./table-fit";
 
 /*
  * Tables (Task 15): Tiptap's MIT table extension. Insert > Table puts one in from the grid picker
@@ -34,7 +34,8 @@ import { tableFit } from "./table-fit";
 
 /**
  * A table as the page draws it: the `<table>` itself, with no box around it, its `<colgroup>` drawn
- * again whenever the table changes (a column added or deleted, a width dragged or undone). The editor
+ * again whenever the table changes (a column added or deleted, a width dragged or undone). With every
+ * width set, each column is drawn as its share of the text's width, whatever the margins are now. The editor
  * asks a table to update only when that table changed, so text typed elsewhere costs it nothing.
  */
 export class DocTableView implements NodeView {
@@ -48,15 +49,25 @@ export class DocTableView implements NodeView {
   ) {
     this.dom = document.createElement("table");
     this.colgroup = this.dom.appendChild(document.createElement("colgroup"));
-    updateColumnsOnResize(node, this.colgroup, this.dom, cellMinWidth);
+    this.draw();
     this.contentDOM = this.dom.appendChild(document.createElement("tbody"));
   }
 
   update(node: ProseMirrorNode): boolean {
     if (node.type !== this.node.type) return false;
     this.node = node;
-    updateColumnsOnResize(node, this.colgroup, this.dom, this.cellMinWidth);
+    this.draw();
     return true;
+  }
+
+  private draw() {
+    updateColumnsOnResize(this.node, this.colgroup, this.dom, this.cellMinWidth);
+    const widths = setWidths(this.node);
+    const all = widths.reduce<number>((sum, w) => sum + (w ?? NaN), 0);
+    if (!(all > 0)) return;
+    [...this.colgroup.children].forEach((col, i) => {
+      (col as HTMLElement).style.width = `${((100 * widths[i]!) / all).toFixed(3)}%`;
+    });
   }
 
   /** The widths written here, and by a drag as it goes, aren't the text changing. */

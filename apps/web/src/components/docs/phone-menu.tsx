@@ -6,16 +6,21 @@ import { clsx } from "clsx";
 import { useRef, useState } from "react";
 import {
   EllipsisVertical,
+  FilePen,
   Hash,
+  Languages,
   ListChecks,
   MessageSquarePlus,
   Redo2,
   Search,
+  Sparkles,
+  SpellCheck,
+  TextCursorInput,
   Undo2,
 } from "lucide-react";
 import { DropdownMenu } from "radix-ui";
 import { floating, FOCUS_RING, menuItem, Tip } from "../ui";
-import { isEnabled, runCommand, type DocMode, type DocUi } from "./commands";
+import { isEnabled, isShown, runCommand, type DocMode, type DocUi } from "./commands";
 
 /*
  * The phone layout (Slice 4d): on a phone the menu bar and the toolbar give way to this one menu at the end of the
@@ -42,6 +47,11 @@ const ITEMS: readonly ({ id: ShortcutId; label: string; icon: React.ReactNode } 
   "separator",
   { id: "find", label: "Find in document", icon: <Search aria-hidden className="size-4" /> },
   { id: "word_count", label: "Word count", icon: <Hash aria-hidden className="size-4" /> },
+  { id: "ask_spector", label: "Ask Spector", icon: <Sparkles aria-hidden className="size-4" /> },
+  { id: "draft_with_ai", label: "Draft with AI", icon: <FilePen aria-hidden className="size-4" /> },
+  { id: "proofread", label: "Proofread with AI", icon: <SpellCheck aria-hidden className="size-4" /> },
+  { id: "fill_blanks", label: "Fill in the blanks with AI", icon: <TextCursorInput aria-hidden className="size-4" /> },
+  { id: "translate_document", label: "Translate document", icon: <Languages aria-hidden className="size-4" /> },
 ];
 
 export function PhoneMenu({
@@ -90,7 +100,7 @@ export function PhoneMenu({
             });
           }}
         >
-          {ITEMS.map((item, i) =>
+          {ITEMS.filter((item) => item === "separator" || isShown(item.id, ui)).map((item, i) =>
             item === "separator" ? (
               <DropdownMenu.Separator key={`separator-${i}`} className="my-1 h-px bg-line" />
             ) : (

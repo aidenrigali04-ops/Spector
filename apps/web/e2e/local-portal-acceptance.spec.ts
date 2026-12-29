@@ -215,7 +215,7 @@ test("a photo nobody can read waits for the firm, and isn't in Records until a l
     const tab = p.getByRole("tab", { name: "Records" });
     await expectHydrated(tab);
     await tab.click();
-    await expect(p.getByLabel("Choose PDF records to add")).toBeAttached();
+    await expect(p.getByLabel("Choose records to add")).toBeAttached();
     return p.getByRole("link", { name });
   };
 

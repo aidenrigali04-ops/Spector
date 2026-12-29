@@ -56,6 +56,13 @@ export function messageFullTime(at: string | Date, now: Date, timeZone: string):
   return `${messageDay(at, now, timeZone)} at ${p.hour}:${p.minute}:${p.second} ${p.dayPeriod}`;
 }
 
+/** "Mon, Dec 28, 2:14 PM", with the year when it isn't this year: when a message Spector read was said. */
+export function saidAt(at: string | Date, now: Date, timeZone: string): string {
+  const p = parts(new Date(at), timeZone, { weekday: "short", month: "short", day: "numeric", year: "numeric" });
+  const year = parts(now, timeZone, { year: "numeric" }).year;
+  return `${p.weekday}, ${p.month} ${p.day}${p.year === year ? "" : `, ${p.year}`}, ${messageTime(at, timeZone)}`;
+}
+
 /** The firm's calendar day of an instant, as YYYY-MM-DD. */
 export function dayKey(at: string | Date, timeZone: string): string {
   const p = parts(new Date(at), timeZone, { year: "numeric", month: "2-digit", day: "2-digit" });

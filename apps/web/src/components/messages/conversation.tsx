@@ -1,7 +1,6 @@
 "use client";
 
-import { channelLine, compareMessages, groupMessages, inConversation, isDirect, isNewsTo, messageFullTime, messageTime, sinceWhen, untilText, type MessageRow } from "@spector/core/messages";
-import { useRouter } from "next/navigation";
+import { CATCH_UP_FROM, channelLine, compareMessages, groupMessages, inConversation, isAfter, isDirect, isNewsTo, messageFullTime, messageTime, sinceWhen, untilText, type MessageRow } from "@spector/core/messages";
 import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { Button } from "@/components/ui";
 import { scrollWithin } from "@/lib/scroll-within";
@@ -11,15 +10,19 @@ import type { HistoryPage, Unread } from "@/server/messages/history";
 import type { ComposerData } from "@/server/messages/panels";
 import type { Reading } from "@/server/messages/prefs";
 import { markUnread } from "@/server/messages/thread-actions";
+import { ActionItemsCard, useActionItems } from "./action-items";
+import { CatchUpCard, useCatchUp } from "./catch-up";
 import { ChannelIntro } from "./channel-intro";
 import { Composer, type ComposerHandle, type Outgoing } from "./composer";
 import { useGo } from "./connection";
 import { JoinBar } from "./join-bar";
 import { typingLine, useLive } from "./live";
 import { Message, NewLine, useList } from "./message";
+import { NoComposer } from "./no-composer";
 import { usePersonState } from "./presence";
+import { SpectorCard, useSpector } from "./spector";
 import { useCommands } from "./use-commands";
-import { offline, useMessages } from "./use-messages";
+import { lookOnly, offline, useMessages } from "./use-messages";
 
 /** A conversation at its newest message, for someone who otherwise starts where they left off. */
 export const latestOf = (channelId: string) => `/messages/${channelId}?at=latest`;
@@ -71,9 +74,11 @@ interface News {
  * first message says how many there are.
  */
 export function Conversation({ channel, initial, unread, start, reading, announce, composer: data, target, again, shown, beside, box, autoFocus, onFocus }: ConversationProps) {
-  const router = useRouter();
   const go = useGo();
   const { me, rows, timeZone, now, learn, say } = useMessages();
+  const spector = useSpector(me.id, channel.id, null);
+  const catchUp = useCatchUp(me.id, channel.id);
+  const todo = useActionItems(me.id, channel.id, null);
   const { typing, reload } = useLive();
   const scroller = useRef<HTMLDivElement>(null);
   const newLineRef = useRef<HTMLDivElement>(null);
@@ -82,6 +87,8 @@ export function Conversation({ channel, initial, unread, start, reading, announc
   const retryOlder = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const [olderRetries, setOlderRetries] = useState(0);
   const lastMarked = useRef<string | null>(channel.lastReadMessageId);
+  /** What was marked unread here last, until the page has it too. */
+  const putOff = useRef<string | null>(null);
 
   // What's loaded reaches from `from` (the start of the conversation when it's null). The screen may hold a message
   // from before it, an old one that changed or a thread's first: here it would stand above a gap, so it waits for its page.
@@ -119,6 +126,9 @@ export function Conversation({ channel, initial, unread, start, reading, announc
   /** Whether the line is among what's loaded, and in view. */
   const lineHere = here.some((r) => r.id === first);
   const [lineSeen, setLineSeen] = useState(true);
+  // A few new messages are quicker read. Spector reads a direct message only when it's asked in it.
+  const lineAt = here.find((r) => r.id === first);
+  const catchesUp = Boolean(data.catchUp && lineAt && !isDirect(channel.kind) && here.filter((r) => isNewsTo(me.id)(r) && compareMessages(r, lineAt) >= 0).length >= CATCH_UP_FROM);
 
   // A copied link opens at its message, in the middle of the view; where you left off is at the top. It's there before
   // the first look at what's on screen, so nothing below it is read by that.
@@ -153,10 +163,10 @@ export function Conversation({ channel, initial, unread, start, reading, announc
       lastMarked.current = id;
       // Offline, neither goes through: the marker moves the next time a message is read.
       void markRead(channel.id, id)
-        .then(() => navigator.onLine && router.refresh())
+        .then(reload)
         .catch(() => undefined);
     },
-    [channel.id, router, joining],
+    [channel.id, reload, joining],
   );
   /** What was new isn't, from here on. */
   const settle = (n: News): News => (keeps ? { id: null, at: null, count: 0, upTo: newest ?? null, dismissed: false, left: false } : { ...n, dismissed: true, left: false });
@@ -176,6 +186,21 @@ export function Conversation({ channel, initial, unread, start, reading, announc
     document.addEventListener("visibilitychange", markIfAtBottom);
     return () => document.removeEventListener("visibilitychange", markIfAtBottom);
   }, [markIfAtBottom, beside]);
+
+  // Marked unread in another of your windows, it's unread here too, as if it had been done here.
+  const takeIn = useEffectEvent((was: string | null) => {
+    const read = rows.find((r) => r.id === was);
+    if (!unread || !read || isAfter(unread.at, read.createdAt)) return;
+    if (unread.id === putOff.current) return void (putOff.current = null);
+    lastMarked.current = null;
+    setNews({ ...unread, upTo: initial.messages.at(-1) ?? null, dismissed: false, left: true });
+  });
+  const marker = useRef(channel.lastReadMessageId);
+  useEffect(() => {
+    const was = marker.current;
+    marker.current = channel.lastReadMessageId;
+    if (was !== marker.current) takeIn(was);
+  }, [channel.lastReadMessageId]);
 
   // Older pages while scrolling up. The list is laid out bottom first, so adding above never moves the view.
   useEffect(() => {
@@ -218,15 +243,18 @@ export function Conversation({ channel, initial, unread, start, reading, announc
     onUnread: (m) => {
       const read = lastMarked.current;
       const from = here.slice(here.findIndex((r) => r.id === m.id));
-      const unread: News = { id: m.id, at: m.createdAt, count: from.filter(isNewsTo(me.id)).length, upTo: newest ?? null, dismissed: false, left: true };
+      // One of your own counts, when there's nothing newer: it's what you marked.
+      const unread: News = { id: m.id, at: m.createdAt, count: Math.max(from.filter(isNewsTo(me.id)).length, 1), upTo: newest ?? null, dismissed: false, left: true };
       setNews(unread);
       lastMarked.current = null;
+      putOff.current = m.id;
       void markUnread(m.id, false)
         .catch(offline("Nothing changed."))
         .then((r) => {
           say(m.id, r.ok ? null : r.error);
-          if (r.ok) return void (navigator.onLine && router.refresh());
+          if (r.ok) return reload();
           lastMarked.current ??= read;
+          putOff.current = null;
           setNews((n) => (n === unread ? news : n));
         });
     },
@@ -299,7 +327,22 @@ export function Conversation({ channel, initial, unread, start, reading, announc
               </div>
               {day.messages.map(({ message: m, startsGroup, run }) => (
                 <div key={m.id} ref={m.id === target ? targetRef : undefined}>
-                  {m.id === first ? <NewLine ref={newLineRef} /> : null}
+                  {m.id === first ? (
+                    <NewLine ref={newLineRef}>
+                      {catchesUp ? (
+                        <Button
+                          variant="link"
+                          size="sm"
+                          onClick={() => {
+                            // One card at a time over the composer.
+                            void catchUp.ask(m.id);
+                          }}
+                        >
+                          Catch me up
+                        </Button>
+                      ) : null}
+                    </NewLine>
+                  ) : null}
                   {m.kind === "message" ? <Message message={m} startsGroup={startsGroup} item={list.item(m)} highlighted={m.id === target} /> : <ChannelLine rows={run ?? [m]} />}
                 </div>
               ))}
@@ -310,7 +353,10 @@ export function Conversation({ channel, initial, unread, start, reading, announc
       <p className="h-5 shrink-0 truncate px-5 text-xs text-muted" aria-live={announce ? "polite" : "off"}>
         {typingLine(typing.channel === channel.id ? typing.people.filter((t) => t.id !== me.id) : []) ?? paused}
       </p>
-      {channel.ready && channel.canPost && !channel.joined && !isDirect(channel.kind) ? <JoinBar channel={channel} onJoined={() => box.current?.focus()} /> : null}
+      {channel.canPost && !channel.joined && !isDirect(channel.kind) ? <JoinBar channel={channel} onJoined={() => box.current?.focus()} /> : null}
+      <SpectorCard spector={spector} channelId={channel.id} thread={null} canPost={channel.canPost} rows={rows} onShared={(m) => learn([m], [])} onDone={() => box.current?.focus()} />
+      <ActionItemsCard todo={todo} thread={null} onDone={() => box.current?.focus()} />
+      <CatchUpCard catchUp={catchUp} inChannel rows={rows} timeZone={timeZone} onDone={() => box.current?.focus()} className="mx-4 mb-2 max-h-[min(24rem,50%)]" />
       {channel.canPost ? (
         <Composer
           key={channel.id}
@@ -325,14 +371,21 @@ export function Conversation({ channel, initial, unread, start, reading, announc
             void list.send(m);
           }}
           onSchedule={schedule}
-          onCommand={channel.ready ? commands.run : undefined}
+          onCommand={commands.run}
+          onAsk={
+            data.spector
+              ? (question, namesRecord) => {
+                  void spector.ask(question, namesRecord);
+                }
+              : undefined
+          }
           onEditLast={list.editLast}
           onFocus={onFocus}
         />
       ) : (
-        <p className="m-4 mt-0 rounded-md border border-line bg-surface px-4 py-3 text-sm text-muted" role="status">
-          {channel.archivedAt ? "This channel is archived. Its history stays, and no one can post in it." : "You can't post in this conversation."}
-        </p>
+        <NoComposer key={channel.id} ref={box} onAsk={data.spector ? (question) => void spector.ask(question) : undefined}>
+          {channel.archivedAt ? "This channel is archived. Its history stays, and no one can post in it." : channel.onlyView ? lookOnly(channel.onlyView, "post in it") : "You can't post in this conversation."}
+        </NoComposer>
       )}
       {commands.dialogs}
     </div>

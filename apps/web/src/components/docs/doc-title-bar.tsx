@@ -13,6 +13,7 @@ import {
   Lock,
   MessageSquare,
   MessageSquareText,
+  Sparkles,
   Star,
 } from "lucide-react";
 import Link from "next/link";
@@ -82,6 +83,7 @@ export function DocTitleBar({
   phoneEnd,
   onHistory,
   access = "editor",
+  assistant,
   onShare,
 }: {
   title: string;
@@ -110,6 +112,8 @@ export function DocTitleBar({
   onHistory?: () => void;
   /** What the signed-in person may do with it: a viewer or commenter is told so. */
   access?: DocRole;
+  /** Spector beside the page (Tools > Ask Spector); absent where it's off. */
+  assistant?: { open: boolean; onToggle: () => void };
   /** Opens the Share dialog; absent when it can't be shared (in the trash). */
   onShare?: () => void;
 }) {
@@ -145,7 +149,7 @@ export function DocTitleBar({
           <button
             type="button"
             onClick={onOpenFiling}
-            className="ml-1 flex h-7 max-w-64 min-w-0 shrink items-center gap-1.5 rounded-sm border border-line bg-surface px-2 text-sm text-ink-2 transition-colors hover:border-line-strong hover:bg-surface-strong hover:text-ink max-sm:hidden"
+            className="ml-1 flex h-7 max-w-64 min-w-8 shrink items-center gap-1.5 rounded-sm border border-line bg-surface px-2 text-sm text-ink-2 transition-colors hover:border-line-strong hover:bg-surface-strong hover:text-ink max-sm:hidden"
           >
             {filing.kind === "matter" ? (
               <Briefcase aria-hidden className="size-3.5 shrink-0 text-icon" />
@@ -159,7 +163,7 @@ export function DocTitleBar({
       </div>
       {lease ? <Lease note={lease} /> : null}
       <SaveState status={status} tooLarge={tooLarge} onRetry={onRetry} />
-      {comments || onHistory || onShare ? (
+      {comments || onHistory || onShare || assistant ? (
         <div className={clsx("flex shrink-0 items-center gap-0.5 pl-2", !lease && "ml-auto")}>
           {onHistory ? (
             <Tip label="See version history" shortcut={historyKeys}>
@@ -192,6 +196,21 @@ export function DocTitleBar({
                   </span>
                 ) : null}
               </button>
+            </Tip>
+          ) : null}
+          {assistant ? (
+            <Tip label={assistant.open ? "Close Spector" : "Ask Spector about this document"} shortcut={keysFor("ask_spector", platform) ?? undefined}>
+              <Button
+                variant="secondary"
+                size="sm"
+                aria-pressed={assistant.open}
+                aria-label="AI: ask Spector about this document"
+                onClick={assistant.onToggle}
+                className="ml-1.5 aria-pressed:border-cta-line aria-pressed:bg-cta-soft aria-pressed:text-cta-ink max-sm:hidden"
+              >
+                <Sparkles aria-hidden className="text-cta" />
+                AI
+              </Button>
             </Tip>
           ) : null}
           {onShare ? (
@@ -311,7 +330,9 @@ function DocTitle({
     input.current?.select();
   }, [editing]);
 
-  const heading = "min-w-0 text-lg font-normal text-ink";
+  // Room to read a word of it and to click it, however little there is beside the preview: what it's filed under gives way
+  // first. A phone has no more to give.
+  const heading = "min-w-0 text-lg font-normal text-ink sm:min-w-16";
   if (!onRename) return <h1 className={clsx(heading, "truncate px-1.5")}>{title}</h1>;
 
   const start = () => {

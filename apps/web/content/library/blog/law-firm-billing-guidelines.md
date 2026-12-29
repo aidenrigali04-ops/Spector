@@ -6,7 +6,7 @@ keyword: law firm billing guidelines
 pillar: Fees and billing
 standfirst: The client’s rules are mostly the same rules. Learn them once, and write entries that pass the first time.
 date: 2026-12-23
-updated: 2026-12-23
+updated: 2026-12-29
 legal: no
 ---
 
@@ -101,7 +101,7 @@ Ten minutes a matter, before the invoice leaves.
 7. Read it as the client. Would you pay it?
 
 ```next
-Set rates by client, matter and lawyer in Spector, review time before it's billed, and send a clean PDF. It doesn't produce LEDES files, so e-billing clients need an extra tool.
+Set rates by client, matter and lawyer in Spector, review time before it's billed, and send a clean PDF. It makes LEDES 1998B files too, with the task and activity codes you put on your time.
 ```
 
 ## If a line is rejected

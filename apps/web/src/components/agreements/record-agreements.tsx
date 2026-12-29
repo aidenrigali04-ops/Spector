@@ -6,7 +6,6 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { templatesForNewAgreement } from "@/app/(paper)/(app)/agreements/actions";
 import type { RecordAgreements as Loaded } from "@/server/agreements/record";
-import type { AgreementTemplate } from "@/server/agreements/queries";
 import type { PropertyChoices } from "../crm/properties";
 import { Section } from "../crm/record-frame";
 import { useShell } from "../shell/shell-context";
@@ -52,9 +51,12 @@ export function RecordAgreements({
   kind,
   id,
   choices,
+  readOnly = false,
 }: {
   kind: "client" | "matter";
   id: string;
+  /** The record is deleted, or only theirs to view: nothing new is filed under it. */
+  readOnly?: boolean;
   /** On a matter's record: what its checklist offers when opening the matter needs something filled in. Without them,
    * nothing is confirmed or opened from here. */
   choices?: PropertyChoices;
@@ -62,7 +64,7 @@ export function RecordAgreements({
   const { notify } = useShell();
   const key = `${kind}:${id}`;
   const [state, setState] = useState<State | null>(null);
-  const [templates, setTemplates] = useState<AgreementTemplate[] | null>(null);
+  const [templates, setTemplates] = useState<Awaited<ReturnType<typeof templatesForNewAgreement>>>(null);
   const [opening, setOpening] = useState(false);
   const [open, setOpen] = useState(false);
   const [version, setVersion] = useState(0);
@@ -119,10 +121,12 @@ export function RecordAgreements({
         title="Agreements"
         count={loaded?.signedCount}
         action={
-          <Button variant="ghost" size="xs" disabled={!loaded?.client || opening} onClick={start} className="shrink-0">
-            <Plus aria-hidden />
-            New agreement
-          </Button>
+          readOnly ? null : (
+            <Button variant="ghost" size="xs" disabled={!loaded?.client || opening} onClick={start} className="shrink-0">
+              <Plus aria-hidden />
+              New agreement
+            </Button>
+          )
         }
       >
         {result === null ? (
@@ -192,7 +196,8 @@ export function RecordAgreements({
           <NewAgreementDialog
             open={open}
             onOpenChange={setOpen}
-            templates={templates}
+            templates={templates.templates}
+            describes={templates.describes}
             initialTemplate={null}
             initialClient={loaded.client}
             initialMatter={kind === "matter" ? id : null}

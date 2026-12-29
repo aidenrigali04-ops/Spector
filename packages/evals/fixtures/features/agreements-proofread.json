@@ -1,0 +1,22 @@
+[
+  {
+    "when": "our invoices by email",
+    "fixes": [
+      {
+        "was": "to recieve our",
+        "now": "to receive our"
+      },
+      {
+        "was": "invoice are due",
+        "now": "invoice is due"
+      },
+      {
+        "was": "the principle contact",
+        "now": "the principal contact"
+      }
+    ]
+  },
+  {
+    "when": "This letter confirms the terms"
+  }
+]

@@ -1,6 +1,7 @@
 "use server";
 
-import { checkProperty, REQUIRED_MESSAGE, type ConflictsStatus, type PropertyValue, type RequirableProperty } from "@spector/core";
+import { checkProperty, REQUIRED_MESSAGE, suggestMatterNumber, type ConflictsStatus, type NumberedMatter, type PropertyValue, type RequirableProperty, type SuggestedNumber } from "@spector/core";
+import { dayIn } from "@spector/core/meetings";
 import { refresh } from "next/cache";
 import { z } from "zod";
 import { moreColumnCards, type Card } from "@/server/crm/board";
@@ -8,6 +9,7 @@ import type { Queryable } from "@spector/db";
 import type { PartyRole } from "@/server/crm/conflicts";
 import { personWithEmail } from "@/server/crm/people";
 import { Where } from "@/server/crm/query";
+import { viewOnlyWords } from "@/server/crm/view-only";
 import { asViewer, call, row, rows, tryAsViewer } from "@/server/sql";
 import { saveProperty, type SaveResult } from "../clients/property-actions";
 
@@ -21,6 +23,10 @@ import { saveProperty, type SaveResult } from "../clients/property-actions";
 export type MoveResult =
   | { ok: true }
   | { ok: false; reason: "missing" | "stale" | "failed" }
+  /** It was shared with them to view. */
+  | { ok: false; reason: "view_only" }
+  /** It closes through its checklist, and opens again with a reason: both on its closing page. */
+  | { ok: false; reason: "closing" | "reopening" }
   /** It isn't where the person saw it: where it is now, who moved it there and when. */
   | { ok: false; reason: "changed"; stage: { id: string; name: string } | null; by: string | null; at: string | null }
   /** Open waits for cleared conflicts and a signed engagement. */
@@ -32,7 +38,7 @@ const Move = z.object({ id: z.uuid(), stageId: z.uuid(), expectedStageId: z.uuid
 
 type MoveAnswer =
   | { moved: true }
-  | { moved: false; reason: "missing" | "stale" }
+  | { moved: false; reason: "missing" | "stale" | "closing" | "reopening" }
   | { moved: false; reason: "changed"; stage: { id: string; name: string } | null; by: string | null; at: string | null }
   | { moved: false; reason: "not_ready"; blockers: ("conflicts" | "engagement")[] }
   | { moved: false; reason: "required"; missing: RequirableProperty[] };
@@ -42,6 +48,7 @@ async function move(input: z.infer<typeof Move>): Promise<MoveResult> {
     call<MoveAnswer>(q, "public.move_matter(target => $1, to_stage => $2, expected_stage => $3)", [input.id, input.stageId, input.expectedStageId ?? null]),
   );
   if (error) {
+    if (viewOnlyWords(error)) return { ok: false, reason: "view_only" };
     console.error("[spector] Could not move a matter", error);
     return { ok: false, reason: "failed" };
   }
@@ -70,15 +77,47 @@ export async function moveMatter(input: { id: string; stageId: string; expectedS
   return result;
 }
 
+/** `changed`: somebody else leads the matter by now, so nobody was added. `denied`: whoever asked doesn't manage its team (any more). */
+export type AddLeadResult = "added" | "changed" | "denied" | "failed";
+
+/** Puts the lead attorney the page shows on the matter's team as a lead, for whoever manages the team. */
+export async function addLeadToTeam(input: { id: string; leadId: string }): Promise<AddLeadResult> {
+  const parsed = z.object({ id: z.uuid(), leadId: z.uuid() }).safeParse(input);
+  if (!parsed.success) return "failed";
+  const theirs = [parsed.data.id, parsed.data.leadId];
+  const { data: on, error } = await tryAsViewer(async (q) => {
+    await q.query(
+      `insert into public.matter_team (matter_id, workspace_id, user_id, role)
+       select m.id, m.workspace_id, m.lead_id, 'lead' from public.matters m where m.id = $1 and m.lead_id = $2 and m.deleted_at is null
+       on conflict (matter_id, user_id) do nothing`,
+      theirs,
+    );
+    const { rows } = await q.query(
+      `select 1 from public.matters m join public.matter_team t on t.matter_id = m.id and t.user_id = m.lead_id
+       where m.id = $1 and m.lead_id = $2 and m.deleted_at is null`,
+      theirs,
+    );
+    return rows.length > 0;
+  });
+  if (error && error.code !== "42501") console.error("[spector] Could not add a matter's lead to its team", error);
+  // What the page shows is read again either way.
+  refresh();
+  if (error) return error.code === "42501" ? "denied" : "failed";
+  return on ? "added" : "changed";
+}
+
 /** What the person filled in for a stage that needs it: the value, as its field holds it. */
 export type FillValues = Partial<Record<RequirableProperty, string>>;
 
-export type FillResult =
-  | MoveResult
-  /** What to fix in each field, before anything was saved. */
+/** `joined` is the new lead attorney, by name, when saving them put them on the matter's team: they stay on it whether or not the matter moved. */
+export type FillResult = { joined?: string } & (
+  | { ok: true }
+  | Exclude<MoveResult, { ok: true }>
+  /** What to fix in each field. */
   | { ok: false; reason: "invalid"; errors: Partial<Record<RequirableProperty, string>> }
   /** Someone else set one of them first: theirs stands, and the matter stayed where it was. */
-  | { ok: false; reason: "taken"; property: RequirableProperty; by: string | null; at: string | null };
+  | { ok: false; reason: "taken"; property: RequirableProperty; by: string | null; at: string | null }
+);
 
 const ORDER: RequirableProperty[] = ["practice_area", "jurisdiction", "fee_terms", "lead_id", "originating_id"];
 const Fill = Move.extend({ values: z.partialRecord(z.enum(ORDER), z.string().max(300)) });
@@ -107,27 +146,30 @@ export async function fillAndMove(input: { id: string; stageId: string; expected
   if (Object.keys(errors).length) return { ok: false, reason: "invalid", errors };
 
   let saved = false;
+  let joined: string | undefined;
+  const answer = (result: FillResult): FillResult => (joined ? { ...result, joined } : result);
   for (const [property, value] of checked) {
     const result: SaveResult = await saveProperty({ object: "matter", id, property, expected: null, value });
     if (result.ok) {
       saved = true;
+      joined = result.joined ?? joined;
       continue;
     }
     // Already holding this value (an earlier try saved it before failing on the next): nothing to do.
     if (result.reason === "changed" && same(result.value, value)) continue;
     if (saved || result.reason === "changed") refresh();
-    if (result.reason === "changed") return { ok: false, reason: "taken", property, by: result.by, at: result.at };
-    if (result.reason === "invalid") return { ok: false, reason: "invalid", errors: { [property]: result.message } };
-    return { ok: false, reason: result.reason };
+    if (result.reason === "changed") return answer({ ok: false, reason: "taken", property, by: result.by, at: result.at });
+    if (result.reason === "invalid") return answer({ ok: false, reason: "invalid", errors: { [property]: result.message } });
+    return answer({ ok: false, reason: result.reason });
   }
 
   const moved = await move(parsed.data);
   if (saved || moved.ok || moved.reason === "changed" || moved.reason === "stale" || moved.reason === "not_ready") refresh();
-  return moved;
+  return answer(moved);
 }
 
 /** `partial`: the person can't see every party (one is behind a wall), so their search wasn't run or kept. */
-export type SearchResult = { ok: true; hits: number } | { ok: false; reason: "missing" | "partial" | "failed" };
+export type SearchResult = { ok: true; hits: number } | { ok: false; reason: "missing" | "partial" | "view_only" | "failed" };
 
 /** Runs the matter's conflict search: the client's name and each party's. The matter goes to In review. */
 export async function checkConflicts(id: string): Promise<SearchResult> {
@@ -136,6 +178,7 @@ export async function checkConflicts(id: string): Promise<SearchResult> {
     call<{ checked: true; hits: unknown[] } | { checked: false; reason: "missing" | "partial" }>(q, "public.check_matter_conflicts(target => $1)", [id]),
   );
   if (error) {
+    if (viewOnlyWords(error)) return { ok: false, reason: "view_only" };
     console.error("[spector] Could not run a matter's conflict search", error);
     return { ok: false, reason: "failed" };
   }
@@ -159,7 +202,7 @@ export async function decideConflicts(input: { id: string; expected: ConflictsSt
 export type RecheckResult =
   | { ok: true; status: "reopened" | "kept" }
   /** missing: not one this person was asked. decided: answered already (`status` says how). walled: a party they can't see. */
-  | { ok: false; reason: "missing" | "decided" | "reason" | "walled" | "invalid" | "failed"; status?: string };
+  | { ok: false; reason: "missing" | "decided" | "reason" | "walled" | "invalid" | "view_only" | "failed"; status?: string };
 
 const Recheck = z.object({ id: z.uuid(), decision: z.enum(["reopen", "keep"]), reason: z.string().max(2000) });
 
@@ -179,6 +222,7 @@ export async function decideRecheck(input: { id: string; decision: "reopen" | "k
     ),
   );
   if (error) {
+    if (viewOnlyWords(error)) return { ok: false, reason: "view_only" };
     console.error("[spector] Could not answer a conflicts recheck", error);
     return { ok: false, reason: "failed" };
   }
@@ -190,7 +234,7 @@ export async function decideRecheck(input: { id: string; decision: "reopen" | "k
   return { ok: false, reason: answer.reason, ...(answer.status ? { status: answer.status } : {}) };
 }
 
-export type AliasResult = { ok: true } | { ok: false; reason: "invalid" | "missing" | "taken" | "failed" };
+export type AliasResult = { ok: true } | { ok: false; reason: "invalid" | "missing" | "taken" | "view_only" | "failed" };
 
 const Alias = z.object({ kind: z.enum(["person", "client", "party"]), target: z.uuid(), alias: z.string().trim().min(1).max(200) });
 
@@ -206,6 +250,7 @@ export async function addAlias(input: { kind: "person" | "client" | "party"; tar
     ]),
   );
   if (error) {
+    if (viewOnlyWords(error)) return { ok: false, reason: "view_only" };
     console.error("[spector] Could not add an alias", error);
     return { ok: false, reason: "failed" };
   }
@@ -218,6 +263,7 @@ export async function removeAlias(id: string): Promise<AliasResult> {
   if (!z.uuid().safeParse(id).success) return { ok: false, reason: "missing" };
   const { data: answer, error } = await tryAsViewer((q) => call<{ removed: boolean }>(q, "public.remove_name_alias(target => $1)", [id]));
   if (error) {
+    if (viewOnlyWords(error)) return { ok: false, reason: "view_only" };
     console.error("[spector] Could not remove an alias", error);
     return { ok: false, reason: "failed" };
   }
@@ -444,6 +490,8 @@ export async function addParty(input: { matterId: string; role: PartyRole | ""; 
     return { answer, name: !answer.added && answer.reason === "taken" ? await nameOf(q, viewer.firm.id, who) : null };
   });
   if (error) {
+    const words = viewOnlyWords(error);
+    if (words) return { ok: false, message: words };
     console.error("[spector] Could not add a party", error);
     return { ok: false, message: "Couldn't add the party. Try again." };
   }
@@ -496,6 +544,8 @@ export async function changePartyRole(input: { id: string; expected: PartyRole; 
     return { answer, name: !answer.changed && answer.reason === "taken" ? await partyName(q, id) : null };
   });
   if (error) {
+    const words = viewOnlyWords(error);
+    if (words) return { ok: false, message: words };
     console.error("[spector] Could not change a party's role", error);
     return { ok: false, message: "Couldn't change the role. Try again." };
   }
@@ -519,6 +569,8 @@ export async function removeParty(id: string): Promise<PartyDone> {
     ]),
   );
   if (error) {
+    const words = viewOnlyWords(error);
+    if (words) return { ok: false, message: words };
     console.error("[spector] Could not take a party off a matter", error);
     return { ok: false, message: "Couldn't remove them. Try again." };
   }
@@ -533,9 +585,29 @@ export async function restoreParty(id: string): Promise<PartyDone> {
     rows<{ id: string }>(q, "update public.matter_parties set removed_at = null where workspace_id = $1 and id = $2 returning id", [viewer.firm.id, id]),
   );
   if (error) {
+    const words = viewOnlyWords(error);
+    if (words) return { ok: false, message: words };
     console.error("[spector] Could not put a party back on a matter", error);
     return { ok: false, message: "Couldn't put them back. Try again." };
   }
   refresh();
   return data.length ? { ok: true, id } : { ok: false, message: MATTER_GONE };
+}
+
+/**
+ * The number a client's next matter would take, from every matter of the firm the person can see, deleted ones too: a
+ * deleted matter keeps its number until it's removed for good. Null when there's nothing to go by.
+ */
+export async function nextNumberFor(clientId: string): Promise<SuggestedNumber | null> {
+  if (!z.uuid().safeParse(clientId).success) return null;
+  const { data, error } = await tryAsViewer(async (q, viewer) => ({
+    matters: await rows<NumberedMatter>(q, "select client_id as client, number from public.matters where workspace_id = $1 order by created_at, number", [viewer.firm.id]),
+    // The year it is where the firm is: on New Year's Eve it's the next one in UTC already.
+    year: Number(dayIn(new Date(), viewer.firm.timezone).slice(0, 4)),
+  }));
+  if (error) {
+    console.error("[spector] Could not suggest a matter number", error);
+    return null;
+  }
+  return suggestMatterNumber(clientId, data.matters, data.year);
 }

@@ -7,7 +7,8 @@ import { OPPOSED, PARTY_ROLE, STATUS_WORD } from "./record-words";
 
 /*
  * A conflict search's hits, as Create client lists them and a rename shows them: who, and what
- * they are to the firm. Someone on the other side of a matter is marked, and a deleted record says so.
+ * they are to the firm. Someone on the other side of a matter is marked, and a deleted record says so. One that was
+ * found by another name says which.
  */
 
 const KIND_ICON: Record<ConflictHit["kind"], LucideIcon> = {
@@ -36,6 +37,7 @@ export function ConflictHitItem({ hit }: { hit: ConflictHit }) {
       <Icon aria-hidden className="mt-0.5 size-4 shrink-0 text-icon" />
       <div className="min-w-0">
         <p className="truncate text-sm font-medium text-ink">{hit.name}</p>
+        {hit.alias ? <p className="truncate text-xs text-ink-2">Also known as {hit.alias}</p> : null}
         <p className={clsx("text-xs", opposed ? "font-medium text-warn" : "text-muted")}>
           {describe(hit)}
         </p>

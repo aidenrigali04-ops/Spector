@@ -1,11 +1,13 @@
 "use server";
 
-import { BILLABLE_KINDS, EXPENSE_TYPES, MAX_CENTS } from "@spector/core";
+import { BILLABLE_KINDS, isActivityCode, isTaskCode, MAX_CENTS } from "@spector/core";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import type { TimerState, WorkItem } from "@/lib/billing-time";
+import { receiptProblem } from "@/lib/receipts";
 import { receiptPath, removeReceipt, storeReceipt } from "@/server/billing/receipts";
 import { timerOn, unbilledOn } from "@/server/billing/time";
+import { onlyViews, viewOnly, viewOnlyWords } from "@/server/crm/view-only";
 import { row, tryAsViewer, type DbError } from "@/server/sql";
 
 /*
@@ -21,6 +23,8 @@ const Day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 
 function refusal(error: DbError, what: string): { ok: false; message: string; stale?: true } {
   const said = error.message ?? "";
+  const looks = viewOnlyWords(error);
+  if (looks) return { ok: false, message: looks };
   if (error.code === "SP409") return { ok: false, message: "This changed in another tab. Reload to see the latest.", stale: true };
   if (error.code === "23503") return { ok: false, message: "That matter or person wasn't found, or you can't record on it." };
   if (error.code === "42501") {
@@ -29,6 +33,7 @@ function refusal(error: DbError, what: string): { ok: false; message: string; st
     return { ok: false, message: "That's someone else's to change. Ask them or an admin." };
   }
   if (error.code === "23514") {
+    if (/no such expense type/.test(said)) return { ok: false, message: "This expense type was removed. Choose another." };
     if (/on an invoice|was on an invoice/.test(said)) return { ok: false, message: "This is on an invoice. Remove it from the invoice first." };
     return { ok: false, message: "Something here isn't valid. Check the hours, the amount and the date." };
   }
@@ -49,6 +54,9 @@ const Entry = z.object({
   narrative: z.string().max(2000),
   billable: z.enum(BILLABLE_KINDS),
   rateCents: z.number().int().min(0).max(99_999_999).nullable().optional(),
+  /** Left out, the entry keeps the code it has; null is none. */
+  taskCode: z.string().refine(isTaskCode).nullable().optional(),
+  activityCode: z.string().refine(isActivityCode).nullable().optional(),
 });
 export type EntryInput = z.infer<typeof Entry>;
 
@@ -66,6 +74,8 @@ export async function saveTimeEntry(id: string | null, version: number | null, i
   };
   if (e.timekeeperId) fields.timekeeper_id = e.timekeeperId;
   if (e.rateCents !== undefined && e.rateCents !== null) fields.rate_cents = e.rateCents;
+  if (e.taskCode !== undefined) fields.task_code = e.taskCode;
+  if (e.activityCode !== undefined) fields.activity_code = e.activityCode;
   const { data, error } = await tryAsViewer((q) =>
     row<{ id: string; version: number }>(q, "select id::text as id, version from public.time_entry_save($1, $2, $3::jsonb)", [id, version, JSON.stringify(fields)]),
   );
@@ -88,7 +98,8 @@ export async function deleteTimeEntry(id: string): Promise<Done> {
 const Expense = z.object({
   matterId: Id,
   incurredOn: Day,
-  expenseType: z.enum(EXPENSE_TYPES),
+  // One of the firm's, by its key: the database says whether it has it.
+  expenseType: z.string().regex(/^[a-z][a-z0-9_]{0,39}$/),
   description: z.string().trim().min(1).max(2000),
   quantity: z.number().int().min(1).max(100000),
   unitCents: z.number().int().min(0).max(MAX_CENTS),
@@ -97,8 +108,9 @@ const Expense = z.object({
 export type ExpenseInput = z.infer<typeof Expense>;
 
 /**
- * Records or edits an expense; a receipt file (PDF or image, up to 10 MB) is stored with it. With no `input` only
- * the receipt is attached, which an expense already on an invoice still allows.
+ * Records or edits an expense; a receipt file (PDF or image, up to 4 MB) is stored with it. With no `input` only
+ * the receipt is attached, which an expense already on an invoice still allows. A receipt comes through
+ * /api/billing/expenses, since an action's request is cut off at 1 MB.
  */
 export async function saveExpense(id: string | null, version: number | null, input: ExpenseInput | null, receipt: FormData | null): Promise<Done<{ id: string; version: number }>> {
   const parsed = input === null ? null : Expense.safeParse(input);
@@ -106,9 +118,8 @@ export async function saveExpense(id: string | null, version: number | null, inp
   const file = receipt?.get("receipt");
   const upload = file instanceof File && file.size > 0 ? file : null;
   if (parsed === null && (id === null || version === null || upload === null)) return { ok: false, message: "Choose a receipt to attach." };
-  if (upload && (upload.size > 10 * 1024 * 1024 || !/^(application\/pdf|image\/(png|jpeg|heic|webp))$/.test(upload.type))) {
-    return { ok: false, message: "A receipt is a PDF or a photo (PNG, JPEG, HEIC or WebP), up to 10 MB." };
-  }
+  const problem = upload && receiptProblem(upload);
+  if (problem) return { ok: false, message: problem };
   const x = parsed?.data;
   const fields = x
     ? {
@@ -164,9 +175,17 @@ export async function timerAction(
     else savedMinutes = (await row<{ minutes: number | null }>(q, "select minutes from public.timer_stop($1)", [args.narrative ?? null]))?.minutes ?? undefined;
     return { timer: await timerOn(q), savedMinutes };
   });
+  // Starting one saves the one that's running first, whichever matter that's on.
+  if (error && onlyViews(error) && (action === "start" || action === "stop")) return { ok: false, message: await timerInTheWay(args.matterId) };
   if (error) return refusal(error, `${action} the timer`);
   if (action === "stop" || action === "start") paths();
   return { ok: true, ...data! };
+}
+
+/** Why no time was saved: the matter they chose is one they can only view, or the timer they left running is on one. */
+async function timerInTheWay(chosen?: string): Promise<string> {
+  if (chosen && (await viewOnly("matter", chosen))) return "You can view this matter, not log time on it.";
+  return "Your timer is on a matter you can only view now, so its time can't be saved. Ask an admin to log it, then discard the timer.";
 }
 
 /** Sets a rate (admins and the owner): a timekeeper's default, or for a client or a matter, from a day. */

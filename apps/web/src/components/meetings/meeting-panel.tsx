@@ -15,40 +15,69 @@ import { useShell } from "@/components/shell/shell-context";
 import { Button, Dialog } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import type { MeetingDetail } from "@/server/meetings/queries";
+import type { MeetingSharing } from "@/server/meetings/share";
+import { LogTime } from "./log-time";
 import { MeetingForm } from "./meeting-form";
+import { ShareWithClient } from "./meeting-share";
+import { MeetingSpector, type MeetingAi, type NotesOnPage } from "./meeting-spector";
+import { PostToChannel } from "./post-to-channel";
 
 /*
- * The meeting's right panel (redesign R3): where it's filed, then what to do with it next. It opens in Docs as a
- * memo to file, and its follow-up goes on Calendar with the same people and matter. Sharing a recap with the client
- * comes with the portal (R4); posting to the matter's channel and logging time wait for Messages channels and time
- * entries, so they aren't offered. On a wide screen the panel sits beside the notes; on a narrow one, under them.
+ * The meeting's right panel (redesign R3): Spector on its notes, where it's filed, then what to do with it next. It
+ * opens in Docs as a memo to file, its link goes to the matter's channel, its follow-up goes on Calendar with the same
+ * people and matter, and its client sees it in their portal, recap and all, when someone shares it (R4). The person's
+ * own time on it goes on Invoicing's Time page. On a wide screen the panel sits beside the notes; on a narrow one, under them.
  */
 export function MeetingPanel({
   meeting: m,
+  sharing,
+  recordsTime,
+  ai,
+  notes,
+  viewerId,
+  members,
   now,
   confirmMove,
   className,
 }: {
   meeting: MeetingDetail;
+  ai: MeetingAi;
+  notes: NotesOnPage;
+  viewerId: string;
+  members: { id: string; name: string }[];
+  /** Null when it can't be told how it's shared: sharing isn't offered then. */
+  sharing: MeetingSharing | null;
+  /** Staff record no time, so it isn't offered to them. */
+  recordsTime: boolean;
   now: string;
   confirmMove: () => Promise<boolean>;
   className?: string;
 }) {
   return (
     <aside aria-label="File and share" className={cn("flex flex-col gap-1", className)}>
+      <MeetingSpector meeting={m} ai={ai} notes={notes} viewerId={viewerId} members={members} headingClass={HEADING} />
       <h2 className={HEADING}>Filed</h2>
       <Filed meeting={m} now={now} confirmMove={confirmMove} />
-      <h2 className={cn(HEADING, "mt-4")}>Share and move</h2>
-      <OpenInDocs meeting={m} />
-      <FollowUp meeting={m} />
+      {/* All of it changes the matter or the client, so not for somebody who can only look at it. */}
+      {m.viewOnly ? null : (
+        <>
+          <h2 className={cn(HEADING, "mt-4")}>Share and move</h2>
+          {sharing ? <ShareWithClient meeting={m} sharing={sharing} drafts={ai.recap} settle={notes.settle} now={now} actionClass={ACTION} subClass={SUB} /> : null}
+          <OpenInDocs meeting={m} />
+          <PostToChannel meeting={m} viewerId={viewerId} actionClass={ACTION} subClass={SUB} />
+          {recordsTime ? <LogTime meeting={m} viewerId={viewerId} actionClass={ACTION} subClass={SUB} /> : null}
+          <FollowUp meeting={m} />
+        </>
+      )}
     </aside>
   );
 }
 
 const HEADING = "px-2.5 pb-1 text-xs font-semibold tracking-wide text-muted uppercase";
 const ACTION =
-  "flex w-full items-start gap-2.5 rounded-md px-2.5 py-2 text-left text-ink hover:bg-surface-strong focus-visible:outline-2 focus-visible:outline-cta disabled:cursor-not-allowed disabled:hover:bg-transparent";
-const SUB = "mt-0.5 block text-xs leading-4 font-normal text-muted";
+  "group flex w-full items-start gap-2.5 rounded-md px-2.5 py-2 text-left text-ink hover:bg-surface-strong focus-visible:outline-2 focus-visible:outline-cta disabled:cursor-not-allowed disabled:hover:bg-transparent";
+// Darker with the row, whose hover colour is too close to the muted one to read by.
+const SUB = "mt-0.5 block text-xs leading-4 font-normal text-muted group-hover:text-ink-2 group-disabled:text-muted";
 
 /** Where the meeting is filed, and, for its organizer, a way to file or move it. */
 function Filed({
@@ -222,6 +251,12 @@ function FollowUp({ meeting: m }: { meeting: MeetingDetail }) {
               const r = await scheduleFollowUp(m.id, input);
               if (!r.ok) return r;
               setOpen(false);
+              if (r.left.length)
+                notify(
+                  `${new Intl.ListFormat("en").format(r.left)} ${r.left.length === 1 ? "wasn't" : "weren't"} invited: ${
+                    input.matterId ? "they can't open this matter" : input.clientId ? "they can't open this client" : "they've left the firm"
+                  }.`,
+                );
               if (r.id) router.push(`/meetings/${r.id}`);
               else
                 notify(

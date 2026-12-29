@@ -5,7 +5,7 @@ import { closeHistory } from "@tiptap/pm/history";
 import { TextSelection } from "@tiptap/pm/state";
 import type { Decoration } from "@tiptap/pm/view";
 import StarterKit from "@tiptap/starter-kit";
-import { afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { setStyle } from "./commands";
 import { DocumentAttributes, replaceDocument } from "./extensions/document";
 import { NamedStyle } from "./extensions/named-style";
@@ -56,6 +56,10 @@ function open(content: JSONContent | DocJSON): Editor {
   });
   return editor;
 }
+// The editor reads the selection on a short timer after a change. One still pending when the file ends would fire
+// after jsdom is gone ("document is not defined") and fail the whole run though every test passed (CI, 2026-12-28).
+afterAll(() => new Promise((done) => setTimeout(done, 100)));
+
 afterEach(() => {
   editor?.destroy();
   editor = null;

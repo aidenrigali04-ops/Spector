@@ -457,6 +457,8 @@ describe("the home's recents", () => {
         },
       },
       owner: { name: "Sam Reyes", me: false },
+      starred: true,
+      readOnly: false,
       at: at.toISOString(),
       modifiedInstead: true,
       group: recentGroup(at, new Date(), ZONE),
@@ -526,6 +528,19 @@ describe("the home's recents", () => {
     as("priya");
     expect(await list({ matter: ridgewayAcquisition })).toEqual([]);
     expect(await list({ client: ridgeway })).toEqual([]);
+  });
+
+  it("show only the reader's own starred ones, and mark them wherever they're listed", async () => {
+    const stars = async (q: Partial<DocsHomeQuery>) =>
+      (await queries.listRecentDocuments(home(q))).docs.filter((d) => d.starred).map((d) => d.id);
+    as("dana");
+    expect(ids((await queries.listRecentDocuments(home({ starred: true }))).docs)).toEqual([DOC.exhibit10]);
+    expect(await stars({})).toEqual([DOC.exhibit10]);
+    expect(await stars({ q: "exhibit" })).toEqual([DOC.exhibit10]);
+    expect(ids((await queries.listRecentDocuments(home({ starred: true, matter: leaseRenewal }))).docs)).toEqual([]);
+    as("sam");
+    expect(ids((await queries.listRecentDocuments(home({ starred: true }))).docs)).toEqual([]);
+    expect(await stars({})).toEqual([]);
   });
 
   it("search the title and text folded, the client's name, and the matter's number and name, with the words around the match", async () => {

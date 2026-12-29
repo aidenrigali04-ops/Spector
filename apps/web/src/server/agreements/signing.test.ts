@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { fieldsIn, fieldsToFill, type SigningValues } from "@spector/core/agreements";
+import { FEE_TABLE, fieldsIn, fieldsToFill, type PMDoc, type SigningValues } from "@spector/core/agreements";
 import { memberOf, openLocalDb, SEED, SEED_AGREEMENTS, seedLocalFirm, type LocalDb, type MemberRow } from "@spector/db";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
@@ -28,6 +28,8 @@ vi.mock("@/lib/member", async (importActual) => {
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
 // The browser's cookies, as the signing page's actions read and write them.
 const jar = new Map<string, { value: string; path?: string; httpOnly?: boolean; expires?: Date }>();
+// What runs once the answer is out: here, straight away.
+vi.mock("next/server", async (original) => ({ ...(await original<typeof import("next/server")>()), after: (then: () => unknown) => void then() }));
 vi.mock("next/headers", () => ({
   headers: async () => new Headers({ "x-forwarded-for": "203.0.113.5, 10.0.0.1", "user-agent": "Vitest browser" }),
   cookies: async () => ({
@@ -37,7 +39,7 @@ vi.mock("next/headers", () => ({
 }));
 
 const { runAgreementAction } = await import("./run");
-const { agreementAction, markOutboxHandled } = await import("@/app/(paper)/(app)/agreements/actions");
+const { agreementAction, markOutboxHandled, saveAgreementBody } = await import("@/app/(paper)/(app)/agreements/actions");
 const { declineSigning, enterAccessCode, finishSigning, signingPageOpened } = await import("@/app/(paper)/(sign)/sign/[token]/actions");
 const { signingHost, signingLock, signingView } = await import("./signing");
 const { accessCookieName } = await import("./access-cookie");
@@ -290,6 +292,54 @@ describe("signing", () => {
     expect(link?.handled_how).toBe("mailed");
     const seeded = await signingView(tokenOf(link!.link_path));
     expect(seeded!.agreement.content.type).toBe("doc");
+  });
+});
+
+describe("a fee table", () => {
+  type Draft = { content: PMDoc; body_version: string; missing: string[] };
+  const REVIEW = { service: "Work on [Matter.Name]", detail: null, charge: "flat", cents: 250_000, quantity: 1 };
+  const table = (rows: unknown[]) => ({ type: FEE_TABLE, attrs: { rows } });
+  const read = async (id: string) => (await detail(id)) as unknown as Draft;
+  /** The draft's text with this table at its end, saved as the editor saves it. */
+  const save = async (id: string, rows: unknown[]) => {
+    const { content, body_version } = await read(id);
+    const doc = { ...content, content: [...content.content.filter((n) => n.type !== FEE_TABLE), table(rows)] };
+    return saveAgreementBody(id, JSON.stringify(doc), body_version);
+  };
+  const tableIn = (doc: PMDoc) => doc.content.find((n) => n.type === FEE_TABLE)?.attrs?.rows;
+
+  it("can't go out with a price or a variable left empty, whoever sends it", async () => {
+    const id = await readyDraft();
+    expect(await save(id, [{ ...REVIEW, cents: null }])).toMatchObject({ ok: true });
+    expect(await agreementAction("send_agreement", { agreement_id: id })).toMatchObject({ ok: false, error: "not_ready", message: "Work on [Matter.Name] has no price in the fee table." });
+    expect(await save(id, [{ ...REVIEW, detail: "As in [Terms.Annex]" }])).toMatchObject({ ok: true });
+    // Listed with the text's own blanks, to be filled where they are.
+    expect((await read(id)).missing).toEqual(["Terms.Annex"]);
+    expect(await agreementAction("send_agreement", { agreement_id: id })).toMatchObject({ ok: false, error: "not_ready", message: "Terms.Annex is empty." });
+    await agreementAction("set_agreement_variables", { agreement_id: id, values: { "Terms.Annex": "Annex B" } });
+    expect(await agreementAction("send_agreement", { agreement_id: id })).toMatchObject({ ok: true });
+  });
+
+  it("is what the signer signs, and never changes once it's sent", async () => {
+    const id = await readyDraft({ ordered: false });
+    // No amount or total is taken from the browser: only what they're worked out from.
+    await save(id, [{ ...REVIEW, amount: 1, total: 1 }]);
+    expect(tableIn((await read(id)).content)).toEqual([REVIEW]);
+    await agreementAction("send_agreement", { agreement_id: id });
+
+    expect(await save(id, [{ ...REVIEW, cents: 1 }])).toMatchObject({ ok: false, error: "not_draft" });
+    await expect(
+      db.asMember(sam, (q) => q.query("update public.agreements set content = $2::jsonb where id = $1", [id, JSON.stringify({ type: "doc", content: [table([{ ...REVIEW, cents: 1 }])] })])),
+    ).rejects.toThrow("A sent agreement can't be edited.");
+
+    const token = tokenOf((await detail(id)).outbox.find((m) => m.to_name === "Marcus Hale")!.link_path);
+    const view = (await signingView(token))!;
+    expect(tableIn(view.agreement.content)).toEqual([REVIEW]);
+    expect(view.agreement.variables["Matter.Name"]).toBeTruthy();
+    expect(await finishSigning(token, fill(view.agreement.content, "client"), true)).toMatchObject({ ok: true });
+    as("sam");
+    expect(await save(id, [{ ...REVIEW, cents: 1 }])).toMatchObject({ ok: false, error: "not_draft" });
+    expect(tableIn((await read(id)).content)).toEqual([REVIEW]);
   });
 });
 

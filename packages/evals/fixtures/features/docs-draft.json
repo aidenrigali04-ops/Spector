@@ -1,0 +1,374 @@
+[
+  {
+    "when": "where the dispute stands",
+    "outline": {
+      "title": "",
+      "called": "Letter to the client on the contract dispute",
+      "numbered": false,
+      "sections": [
+        {
+          "name": "Opening",
+          "titled": false,
+          "covers": "Greets the client and says the letter sums up where the Bellhaven contract dispute stands."
+        },
+        {
+          "name": "Where things stand",
+          "titled": true,
+          "covers": "The motion to compel is set for a hearing, and what it is meant to get."
+        },
+        {
+          "name": "What comes next",
+          "titled": true,
+          "covers": "The expert disclosure and who is responsible for it, and what the firm needs from the client."
+        },
+        {
+          "name": "Closing",
+          "titled": false,
+          "covers": "Offers a call and closes for Dana Okafor."
+        }
+      ],
+      "missing": [
+        "what the client should send us, and by when"
+      ],
+      "from": [
+        "hearing: Hearing: motion to compel",
+        "deadline: Expert disclosure due"
+      ]
+    },
+    "sections": {
+      "Opening": [
+        {
+          "kind": "paragraph",
+          "text": "Dear [NEEDED: who the letter is to]:"
+        },
+        {
+          "kind": "paragraph",
+          "text": "This letter sums up where the contract dispute stands and what comes next."
+        }
+      ],
+      "Where things stand": [
+        {
+          "kind": "paragraph",
+          "text": "Our motion to compel is set for a hearing in Room 412. If the court grants it, the other side will have to produce the documents it has held back.",
+          "from": [
+            "hearing: Hearing: motion to compel"
+          ]
+        }
+      ],
+      "What comes next": [
+        {
+          "kind": "paragraph",
+          "text": "The expert disclosure is the next deadline. Dana Okafor is responsible for it.",
+          "from": [
+            "deadline: Expert disclosure due"
+          ]
+        },
+        {
+          "kind": "bullet",
+          "text": "Please send us [NEEDED: what the client should send us] by [NEEDED: the date it is needed]."
+        },
+        {
+          "kind": "bullet",
+          "text": "Please keep every document about the contract until the case is over."
+        }
+      ],
+      "Closing": [
+        {
+          "kind": "paragraph",
+          "text": "Please call with any questions."
+        },
+        {
+          "kind": "paragraph",
+          "text": "Sincerely,"
+        },
+        {
+          "kind": "paragraph",
+          "text": "____________________"
+        },
+        {
+          "kind": "paragraph",
+          "text": "Dana Okafor",
+          "from": [
+            "currently $450 per hour"
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "when": "confidentiality agreement",
+    "outline": {
+      "title": "Mutual Confidentiality Agreement",
+      "called": "Confidentiality agreement, Coastline Freight",
+      "numbered": true,
+      "sections": [
+        {
+          "name": "Parties",
+          "titled": false,
+          "covers": "Names both sides and why they are sharing information."
+        },
+        {
+          "name": "Confidential Information",
+          "titled": true,
+          "covers": "What is confidential, and what is not."
+        },
+        {
+          "name": "Use and Care",
+          "titled": true,
+          "covers": "Each side uses it only for the talks and keeps it safe."
+        },
+        {
+          "name": "Term",
+          "titled": true,
+          "covers": "How long the duties last."
+        },
+        {
+          "name": "Signatures",
+          "titled": false,
+          "covers": "A line for each side."
+        }
+      ],
+      "missing": [
+        "how long the duties last",
+        "the state whose law governs"
+      ],
+      "from": [],
+      "template": "Mutual NDA"
+    },
+    "sections": {
+      "Parties": [
+        {
+          "kind": "paragraph",
+          "text": "This Mutual Confidentiality Agreement (the “Agreement”) is between Bellhaven Marine Supply and [NEEDED: the other party] (each, a “Party”). The Parties plan to share information about a possible business arrangement (the “Purpose”)."
+        }
+      ],
+      "Confidential Information": [
+        {
+          "kind": "numbered",
+          "text": "“Confidential Information” means information a Party gives the other for the Purpose that is marked confidential or that a reasonable person would take to be confidential."
+        },
+        {
+          "kind": "numbered",
+          "text": "It does not include information that:"
+        },
+        {
+          "kind": "bullet",
+          "text": "is or becomes public other than by a breach of this Agreement;"
+        },
+        {
+          "kind": "bullet",
+          "text": "the receiving Party already had, or develops on its own."
+        }
+      ],
+      "Use and Care": [
+        {
+          "kind": "numbered",
+          "text": "Each Party shall use the other's Confidential Information only for the Purpose."
+        },
+        {
+          "kind": "numbered",
+          "text": "Each Party shall protect it with the care it uses for its own, and no less than reasonable care."
+        }
+      ],
+      "Term": [
+        {
+          "kind": "numbered",
+          "text": "The duties in this Agreement last for two years after the last disclosure.",
+          "from": [
+            "last for two years after the last disclosure"
+          ]
+        },
+        {
+          "kind": "numbered",
+          "text": "This Agreement is governed by the law of [NEEDED: the state whose law governs]."
+        }
+      ],
+      "Signatures": [
+        {
+          "kind": "paragraph",
+          "text": "Bellhaven Marine Supply: ____________________  Date: ____________"
+        },
+        {
+          "kind": "paragraph",
+          "text": "[NEEDED: the other party]: ____________________  Date: ____________"
+        }
+      ]
+    }
+  },
+  {
+    "when": "confidentiality agreement",
+    "change": "insurance",
+    "outline": {
+      "title": "Mutual Confidentiality Agreement",
+      "called": "Confidentiality agreement, Coastline Freight",
+      "numbered": true,
+      "sections": [
+        {
+          "name": "Parties",
+          "titled": false,
+          "covers": "Names both sides and why they are sharing information."
+        },
+        {
+          "name": "Confidential Information",
+          "titled": true,
+          "covers": "What is confidential, and what is not."
+        },
+        {
+          "name": "Use and Care",
+          "titled": true,
+          "covers": "Each side uses it only for the talks and keeps it safe."
+        },
+        {
+          "name": "Insurance",
+          "titled": true,
+          "covers": "Each side carries cyber insurance while it holds the other's information."
+        },
+        {
+          "name": "Term",
+          "titled": true,
+          "covers": "How long the duties last."
+        },
+        {
+          "name": "Signatures",
+          "titled": false,
+          "covers": "A line for each side."
+        }
+      ],
+      "missing": [
+        "how long the duties last",
+        "the insurance limits"
+      ],
+      "from": [],
+      "template": "Mutual NDA"
+    },
+    "sections": {
+      "Insurance": [
+        {
+          "kind": "numbered",
+          "text": "While it holds the other's Confidential Information, each Party shall carry cyber liability insurance with limits of at least [NEEDED: the insurance limits]."
+        }
+      ]
+    }
+  },
+  {
+    "when": "what is the filing fee",
+    "can": false,
+    "why": "That's a question, not a document to draft."
+  },
+  {
+    "when": "engagement letter",
+    "outline": {
+      "title": "Engagement Letter",
+      "called": "Engagement letter",
+      "numbered": false,
+      "sections": [
+        {
+          "name": "Opening",
+          "covers": "Thanks the client and says the firm is ready to start.",
+          "titled": false
+        },
+        {
+          "name": "Scope",
+          "covers": "What the firm will do, and what needs a new agreement.",
+          "titled": true,
+          "clause": "Scope limited to this matter"
+        },
+        {
+          "name": "Fees",
+          "covers": "The hourly rate, and how and when the firm bills.",
+          "titled": true,
+          "clause": "Hourly fees and monthly bills"
+        },
+        {
+          "name": "What we need from you",
+          "covers": "The documents to keep, and prompt answers.",
+          "titled": true
+        },
+        {
+          "name": "Ending the engagement",
+          "covers": "How either side ends it.",
+          "titled": true,
+          "clause": "Ending the engagement"
+        },
+        {
+          "name": "Signatures",
+          "covers": "Where the firm and the client sign.",
+          "titled": false
+        }
+      ],
+      "missing": [
+        "the hourly rate"
+      ],
+      "from": []
+    },
+    "sections": {
+      "Opening": [
+        {
+          "kind": "paragraph",
+          "text": "Thank you for choosing our firm. This letter sets out how we will work together.",
+          "from": []
+        }
+      ],
+      "Scope": [
+        {
+          "kind": "paragraph",
+          "text": "We will represent you in this matter only. Any other work needs a new agreement in writing.",
+          "from": []
+        }
+      ],
+      "Fees": [
+        {
+          "kind": "paragraph",
+          "text": "We bill for our time at [NEEDED: the hourly rate] an hour, and send a bill each month.",
+          "from": []
+        }
+      ],
+      "What we need from you": [
+        {
+          "kind": "paragraph",
+          "text": "Please help us by:",
+          "from": []
+        },
+        {
+          "kind": "bullet",
+          "text": "keeping every document about this matter, on paper and on your devices;",
+          "from": []
+        },
+        {
+          "kind": "bullet",
+          "text": "answering our questions promptly.",
+          "from": []
+        }
+      ],
+      "Ending the engagement": [
+        {
+          "kind": "paragraph",
+          "text": "You may end this engagement at any time by telling us in writing.",
+          "from": []
+        }
+      ],
+      "Signatures": [
+        {
+          "kind": "paragraph",
+          "text": "____________________",
+          "from": []
+        },
+        {
+          "kind": "paragraph",
+          "text": "For the firm",
+          "from": []
+        },
+        {
+          "kind": "paragraph",
+          "text": "____________________",
+          "from": []
+        },
+        {
+          "kind": "paragraph",
+          "text": "Client",
+          "from": []
+        }
+      ]
+    }
+  }
+]

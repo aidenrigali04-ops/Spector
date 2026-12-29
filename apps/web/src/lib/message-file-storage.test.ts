@@ -3,7 +3,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { isMessageFilePath, localFile, localLinkValid, messageFileStore } from "./message-file-storage";
+import { isMessageFilePath, localFile, localLinkValid, messageFileStore, nameInHeader } from "./message-file-storage";
 
 const WS = "11111111-1111-4111-8111-111111111111";
 const CHANNEL = "22222222-2222-4222-8222-222222222222";
@@ -15,6 +15,11 @@ it("takes only the paths the database picks", () => {
   expect(isMessageFilePath(PATH)).toBe(true);
   for (const bad of [`${WS}/${CHANNEL}/../x`, `${PATH}.pdf`, `${PATH}/x`, `/${PATH}`, `${WS}/${CHANNEL}`, `${WS}/${CHANNEL}/.signing-key`, ""])
     expect(isMessageFilePath(bad), bad).toBe(false);
+});
+
+it("names a download so that every browser keeps it, brackets and apostrophes too", () => {
+  expect(nameInHeader("O'Brien – Exhibit (A)*.pdf")).toBe("filename*=UTF-8''O%27Brien%20%E2%80%93%20Exhibit%20%28A%29%2A.pdf");
+  expect(decodeURIComponent(nameInHeader(docx.name))).toBe(`filename*=UTF-8''${docx.name}`);
 });
 
 describe("in Supabase Storage", () => {

@@ -106,6 +106,13 @@ describe("recording", () => {
     expect(await refused(recordWork(db, entry({ firstTokenMs: -5 })))).toBe("23514");
   });
 
+  it("takes a product feature's purpose by its shape, and nothing else that isn't listed", async () => {
+    for (const purpose of ["docs_ask", "clients_catch_up", "review_tables_fill_cell"])
+      expect(await refused(recordWork(db, entry({ purpose } as Partial<WorkRecord>))), purpose).toBe("ok");
+    for (const purpose of ["docs", "docs_", "docs_Ask", "sales_ask", "docs_what is the rent", "docs_ask\nmore", "docs_a_long_way_past_it", "chat_other"])
+      expect(await refused(recordWork(db, entry({ purpose } as Partial<WorkRecord>))), purpose).toBe("23514");
+  });
+
   it("has no column for prompts, answers or text", async () => {
     const { rows } = await pg.query<{ c: string }>(
       "select column_name as c from information_schema.columns where table_schema = 'public' and table_name = 'ai_work_log' order by 1",
@@ -147,6 +154,17 @@ describe("recording", () => {
 
   it("records a Research answer's case-search call under its own purpose", async () => {
     await expect(recordWork(db, entry({ purpose: "research_search", tier: "small" }))).resolves.toBeUndefined();
+  });
+
+  it("records every purpose the product names, the connector's fact comparison among them", async () => {
+    // The product's own list, read from its source: this package cannot import the one that holds it.
+    const source = readFileSync(join(MIGRATIONS_DIR, "..", "..", "packages", "brain", "src", "worklog", "purposes.ts"), "utf8");
+    const purposes = [...source.slice(0, source.indexOf("] as const")).matchAll(/^\s+"([a-z_]+)",$/gm)].map((m) => m[1]!);
+    expect(purposes).toContain("matter_fact_check");
+    expect(purposes).toContain("matter_draft");
+    expect(purposes.length).toBeGreaterThanOrEqual(14);
+    for (const purpose of purposes) await expect(recordWork(db, entry({ purpose }))).resolves.toBeUndefined();
+    expect(await refused(recordWork(db, entry({ purpose: "made_up" as never })))).toBe("23514");
   });
 
   it("records a discarded call (an early answer the route didn't use), and still refuses an unknown outcome", async () => {
@@ -424,7 +442,7 @@ describe("the check's author, for workflow runs", () => {
 
 describe("no provider names or model ids", () => {
   it("the migrations name none", () => {
-    for (const file of [MIGRATION, "20261207200100_ai_work_log_walls.sql", "20261224000200_chat_work_purposes.sql"]) {
+    for (const file of [MIGRATION, "20261207200100_ai_work_log_walls.sql", "20261224000200_chat_work_purposes.sql", "20261228001028_product_ai_purposes.sql"]) {
       expect(readFileSync(join(MIGRATIONS_DIR, file), "utf8")).not.toMatch(PROVIDER_TERMS);
     }
   });

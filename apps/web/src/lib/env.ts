@@ -38,8 +38,20 @@ export const ConnectorEnv = z.object({
   SPECTOR_CONNECTOR_WAIT_SECONDS: count(1, 45, 40),
   /** Checks all demo links together may start per day: below SPECTOR_DAILY_RUN_CAP, so a demo never uses up members' checks. */
   SPECTOR_CONNECTOR_DEMO_TOTAL_DAILY_RUNS: count(0, 100_000, 20),
+  /** The review panel inside an assistant: `off`, `on`, or `test` (only a link whose address ends `?panel=1`). */
+  SPECTOR_CONNECTOR_PANEL: z.enum(["off", "test", "on"]).default("test").catch("test"),
 });
 export type ConnectorEnv = z.infer<typeof ConnectorEnv>;
+
+/**
+ * Members connecting their own tools (HubSpot first), through WorkOS Pipes. WorkOS has nothing to do with signing in
+ * to Spector. Off unless there is a key and the tool is named in SPECTOR_INTEGRATIONS (lib/integrations/settings).
+ */
+export const IntegrationsEnv = z.object({
+  WORKOS_API_KEY: z.string().trim().optional(),
+  /** The tools members can connect, by their id in components/integrations/integrations.ts, separated by commas. */
+  SPECTOR_INTEGRATIONS: z.string().trim().optional(),
+});
 
 /**
  * Cite-check settings (Task 11). Checks are off by default: the routes answer 404 and the UI keeps the

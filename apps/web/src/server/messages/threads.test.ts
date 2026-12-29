@@ -32,7 +32,7 @@ vi.mock("@/lib/db", () => ({ firmDbOn: () => true, firmDbFromEnv: async () => db
 vi.mock("@/lib/member", () => ({ currentMember: async () => me, requireMember: async () => me }));
 vi.mock("@/lib/message-file-storage", () => ({ messageFileStore: () => null }));
 
-const { editMessage, postMessage, react, saveDraft } = await import("./actions");
+const { editMessage, markRead, postMessage, react, saveDraft } = await import("./actions");
 const { messagesBefore, placeOf } = await import("./history");
 const { composerData, draftsAndSent } = await import("./panels");
 const { channelView } = await import("./channel");
@@ -211,7 +211,7 @@ describe("a thread", () => {
     expect(await threadPage(root.id)).toBeNull();
     expect(await placeOf(room, root.id)).toBeNull();
     expect((await followedThreads()).threads.some((t) => t.rootId === root.id)).toBe(false);
-    expect((await activityFeed()).items.some((i) => i.message.channelId === room)).toBe(false);
+    expect((await activityFeed())!.items.some((i) => i.message.channelId === room)).toBe(false);
     expect((await savedForLater()).items.some((i) => i.message.channelId === room)).toBe(false);
   });
 });
@@ -227,9 +227,9 @@ describe("Activity", () => {
     await as(PRIYA, () => react(mine.id, "👍", true));
     await as(SAM, () => react(mine.id, "🙏", true));
     got(await remindMe(answer.id, new Date(Date.now() + 60_000).toISOString()));
-    expect((await activityFeed()).items.some((i) => i.kind === "reminder" && i.message.id === answer.id)).toBe(false);
+    expect((await activityFeed())!.items.some((i) => i.kind === "reminder" && i.message.id === answer.id)).toBe(false);
     await server("update public.saved_messages set remind_at = now() where message_id = $1", [answer.id]);
-    const { items, authors } = await activityFeed();
+    const { items, authors } = (await activityFeed())!;
     const about = items.filter((i) => [mine.id, answer.id, mention.id].includes(i.message.id));
     expect(about.map((i) => [i.kind, i.message.id, i.unread, i.where])).toEqual([
       ["reaction", mine.id, true, "#firm-general"],
@@ -243,19 +243,19 @@ describe("Activity", () => {
     expect(await badges()).toMatchObject({ activity: 2, more: true, due: 1 });
     await seeActivity();
     expect(await badges()).toMatchObject({ activity: 0, more: false, due: 1 });
-    expect((await activityFeed()).items.filter((i) => about.some((x) => x.message.id === i.message.id)).every((i) => !i.unread)).toBe(true);
+    expect((await activityFeed())!.items.filter((i) => about.some((x) => x.message.id === i.message.id)).every((i) => !i.unread)).toBe(true);
   });
 
   it("a reply that mentions you is a mention, once, and one you've read isn't news", async () => {
     await seeActivity();
     const root = await post(general, "Notes from today");
     const m = await reply(root, "@Dana Okafor one more thing", SAM, { mentions: [{ id: dana, label: "Dana Okafor" }] });
-    expect((await activityFeed()).items.filter((i) => i.message.id === m.id).map((i) => [i.kind, i.unread])).toEqual([["mention", true]]);
+    expect((await activityFeed())!.items.filter((i) => i.message.id === m.id).map((i) => [i.kind, i.unread])).toEqual([["mention", true]]);
     await readThread(m.id);
-    expect((await activityFeed()).items.find((i) => i.message.id === m.id)).toMatchObject({ unread: false });
+    expect((await activityFeed())!.items.find((i) => i.message.id === m.id)).toMatchObject({ unread: false });
     expect(await badges()).toMatchObject({ activity: 0, more: false });
     got(await markUnread(m.id, true));
-    expect((await activityFeed()).items.find((i) => i.message.id === m.id)).toMatchObject({ unread: true });
+    expect((await activityFeed())!.items.find((i) => i.message.id === m.id)).toMatchObject({ unread: true });
     await readThread(m.id);
   });
 });
@@ -414,6 +414,16 @@ describe("the live stream", () => {
     const reacted = (await live([], () => as(PRIYA, () => react(root.id, "👀", true)), (e) => e.some((x) => x.event === "activity"))).after;
     expect(reacted.filter((e) => e.event === "activity").map((e) => e.data)).toEqual([{ channels: [general] }]);
     expect(messagesIn(reacted)).toEqual([]);
+  }, 40_000);
+
+  it("says when they've read something, with the mark their counts have from then on", async () => {
+    const m = await post(general, "Read me in one window", SAM);
+    const marks = (events: { event: string; data: never }[]) => events.filter((e) => e.event === "read").map((e) => (e.data as { mark: string }).mark);
+    const before = (await as(DANA, () => messagesSidebar())).reads;
+    const { first, after } = await live([], () => markRead(general, m.id), (e) => marks(e).length > 0);
+    expect(marks(first)).toEqual([before]);
+    expect(marks(after)).toEqual([(await as(DANA, () => messagesSidebar())).reads]);
+    expect(marks(after)[0]).not.toBe(before);
   }, 40_000);
 
   it("tells someone who reads a channel without being in it of a mention, and of replies in a thread they follow", async () => {

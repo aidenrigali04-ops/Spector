@@ -107,6 +107,10 @@ describe("searching", () => {
     expect(await only('heron in:"@Sam Reyes"')).toEqual([[toSam.id, "Sam Reyes"]]);
     expect(await only("heron in:me")).toEqual([[toMe.id, "You"]]);
     expect(await only("heron in:#sam")).toEqual([]);
+    // A channel by all of its name, in either case, or by the start of a word in it; and a person by theirs.
+    for (const value of ["#firm-general", "Firm-General", "firm", "#general"]) expect(await only(`heron in:${value}`)).toEqual([[inFirm.id, "#firm-general"]]);
+    for (const value of ["sam", "@sam"]) expect(await only(`heron in:${value}`)).toEqual([[toSam.id, "Sam Reyes"]]);
+    expect(await only("heron -in:#firm-general -in:me")).toEqual([[toSam.id, "Sam Reyes"]]);
     expect(await only("heron to:sam")).toEqual([[toSam.id, "Sam Reyes"]]);
     // Nobody else's search has any of it, not even as a count.
     expect(await as(PRIYA, () => look("heron"))).toMatchObject({ messages: [{ id: inFirm.id }], counts: { messages: 1 } });
@@ -146,6 +150,6 @@ describe("searching", () => {
   it("offers everyone, you too, and the channels you can see", async () => {
     const names = await searchNames();
     expect(names.people.map((p) => p.name)).toEqual(expect.arrayContaining(["Dana Okafor", "Sam Reyes"]));
-    expect(names.channels).toContainEqual({ id: general, name: "firm-general" });
+    expect(names.channels).toContainEqual({ id: general, name: "firm-general", archived: false });
   });
 });

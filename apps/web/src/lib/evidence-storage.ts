@@ -10,8 +10,8 @@ type Env = Record<string, string | undefined>;
 
 /**
  * Where a matter's records and their page images are kept. The database picks every path
- * (`<workspace>/<matter>/<file>.pdf`, its pages at `<workspace>/<matter>/<file>/p<n>.png`); nothing here
- * takes a path from a browser without checking it against that shape. Bytes never pass through a server
+ * (`<workspace>/<matter>/<file>.pdf`, or .docx, .jpg, .png, .tif; its pages at `<workspace>/<matter>/<file>/p<n>.png`);
+ * nothing here takes a path from a browser without checking it against that shape. Bytes never pass through a server
  * action: the browser and the verify service PUT them to short-lived signed URLs.
  *
  * Hosted: the private Supabase Storage bucket `evidence`. On this computer (the local database): files under
@@ -23,8 +23,10 @@ export interface EvidenceStore {
    * replaced after its hash was checked; a page image may be written again, for a retried batch.
    */
   signUpload(path: string): Promise<string>;
-  /** A URL to read `path`, valid for `seconds`. */
-  signRead(path: string, seconds: number): Promise<string>;
+  /** A URL to read `path`, valid for `seconds`; with `saveAs`, one that saves it under that name. */
+  signRead(path: string, seconds: number, saveAs?: string): Promise<string>;
+  /** The bytes of `path`, or null when nothing is there. */
+  read(path: string): Promise<Uint8Array | null>;
   /** The bytes of `path`, base64. */
   readBase64(path: string): Promise<string>;
   /** Deletes these paths; a missing one is not an error. */
@@ -33,11 +35,18 @@ export interface EvidenceStore {
 
 export const EVIDENCE_BUCKET = "evidence";
 const UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
-const STORED_PATH = new RegExp(`^${UUID}/${UUID}/${UUID}(?:\\.pdf|/p[1-9][0-9]{0,3}\\.png)$`);
+const RECORD = `${UUID}/${UUID}/${UUID}`;
+const ORIGINAL = new RegExp(`^${RECORD}\\.(?:pdf|docx|jpg|png|tif)$`);
+const PAGE_IMAGE = new RegExp(`^${RECORD}/p[1-9][0-9]{0,3}\\.png$`);
 
 /** True for a path the database could have picked: a record or one of its page images. */
 export function isEvidencePath(path: string): boolean {
-  return STORED_PATH.test(path);
+  return ORIGINAL.test(path) || PAGE_IMAGE.test(path);
+}
+
+/** True for a page's image, which may be written again; an original (a photo among them) is written once. */
+export function isPageImage(path: string): boolean {
+  return PAGE_IMAGE.test(path);
 }
 
 function checked(path: string): string {
@@ -53,14 +62,22 @@ export function evidenceStore(env: Env = process.env): EvidenceStore | null {
   const bucket = () => admin.storage.from(EVIDENCE_BUCKET);
   return {
     async signUpload(path) {
-      const { data, error } = await bucket().createSignedUploadUrl(checked(path), { upsert: path.endsWith(".png") });
+      const { data, error } = await bucket().createSignedUploadUrl(checked(path), { upsert: isPageImage(path) });
       if (error || !data) throw new Error("Couldn't sign a record upload.", { cause: error });
       return data.signedUrl;
     },
-    async signRead(path, seconds) {
+    async signRead(path, seconds, saveAs) {
       const { data, error } = await bucket().createSignedUrl(checked(path), seconds);
       if (error || !data) throw new Error("Couldn't sign a record read.", { cause: error });
-      return data.signedUrl;
+      // The library's own `download` option encodes a name twice: "Smith & Jones" would be saved as "Smith %26 Jones".
+      return saveAs ? `${data.signedUrl}&download=${encodeURIComponent(saveAs)}` : data.signedUrl;
+    },
+    async read(path) {
+      const { data, error } = await bucket().download(checked(path));
+      if (data) return new Uint8Array(await data.arrayBuffer());
+      const { status, statusCode } = (error ?? {}) as { status?: number; statusCode?: string };
+      if (status === 404 || statusCode === "404") return null;
+      throw new Error("Couldn't read a stored record file.", { cause: error });
     },
     async readBase64(path) {
       const { data, error } = await bucket().download(checked(path));
@@ -105,11 +122,11 @@ function signingKey(env: Env): Promise<Buffer> {
 const signature = (key: Buffer, op: LocalOp, path: string, expires: number) =>
   createHmac("sha256", key).update(`${op}\n${path}\n${expires}`).digest("hex");
 
-async function localLink(env: Env, op: LocalOp, path: string, seconds: number): Promise<string> {
+async function localLink(env: Env, op: LocalOp, path: string, seconds: number, saveAs?: string): Promise<string> {
   const expires = Math.floor(Date.now() / 1000) + seconds;
   const sig = signature(await signingKey(env), op, checked(path), expires);
   const base = siteUrl(env) ?? `http://localhost:${env.PORT?.trim() || "3000"}`;
-  return `${base}/api/records/storage/${path}?op=${op}&expires=${expires}&sig=${sig}`;
+  return `${base}/api/records/storage/${path}?op=${op}&expires=${expires}&sig=${sig}${saveAs ? `&download=${encodeURIComponent(saveAs)}` : ""}`;
 }
 
 /** True when a local link's signature is good for `op` on `path` and it hasn't expired. */
@@ -134,7 +151,15 @@ export function localFile(env: Env, path: string): string {
 function localStore(env: Env): EvidenceStore {
   return {
     signUpload: (path) => localLink(env, "put", path, UPLOAD_SECONDS),
-    signRead: (path, seconds) => localLink(env, "get", path, seconds),
+    signRead: (path, seconds, saveAs) => localLink(env, "get", path, seconds, saveAs),
+    read: async (path) => {
+      try {
+        return new Uint8Array(await readFile(localFile(env, path)));
+      } catch (err) {
+        if ((err as { code?: string }).code === "ENOENT") return null;
+        throw err;
+      }
+    },
     readBase64: async (path) => (await readFile(localFile(env, path))).toString("base64"),
     async remove(paths) {
       await Promise.all(paths.map((p) => rm(localFile(env, p), { force: true })));

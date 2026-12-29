@@ -1,21 +1,25 @@
 "use client";
 
-import { cleanChoices, FIELD_KINDS, hasWords, newFieldAttrs, VARIABLE_KEY, type FieldKind, type PMDoc, type VariableValues } from "@spector/core/agreements";
+import { cleanChoices, FEE_TABLE, feeRows, feeTableLines, FIELD_KINDS, hasWords, newFieldAttrs, VARIABLE_KEY, type FieldKind, type PMDoc, type VariableValues } from "@spector/core/agreements";
 import { Extension, mergeAttributes, Node, type Editor } from "@tiptap/core";
 import { Plugin } from "@tiptap/pm/state";
 import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
 import { EditorContent, NodeViewWrapper, ReactNodeViewRenderer, useEditor, type ReactNodeViewProps } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import { clsx } from "clsx";
-import { createContext, useCallback, useContext, useEffect, useRef } from "react";
+import { Pencil } from "lucide-react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
+import { Button } from "@/components/ui";
 import { FieldChip, type BodyRecipient } from "./agreement-body";
 import { BlockGrip } from "./block-grip";
+import { FeeTable } from "./fee-table";
+import { FeeTableDialog } from "./fee-table-dialog";
 import { FIELD_DRAG_TYPE } from "./parties";
 
 /*
  * A draft's text, editable: Tiptap with the blocks an agreement uses (headings, paragraphs, lists, bold, italic,
- * underline) and two atoms of its own, a variable (drawn as its value, or its name while empty) and a signer's
- * field (a box in the signer's colour). Fields come from the Fields panel, by click or by dragging one onto the
+ * underline) and three atoms of its own: a variable (drawn as its value, or its name while empty), a signer's field
+ * (a box in the signer's colour) and a fee table, a block with its rows filled in in a dialog. Fields come from the Fields panel, by click or by dragging one onto the
  * text; a selected field's settings are the panel's too. In an agreement and a template its blocks and sections are
  * rearranged by a grip beside them (block-grip.tsx). The page loads this module only for a draft, so a sent
  * agreement's page carries no Tiptap.
@@ -168,6 +172,73 @@ export const AgreementField = Node.create({
   },
 });
 
+/** A fee table in a draft: as the signer will see it, with its rows a click away. */
+function FeeTableView({ node, selected, editor, updateAttributes }: ReactNodeViewProps) {
+  const [editing, setEditing] = useState(false);
+  const { variables } = useContext(Facts);
+  const rows = feeRows(node.attrs.rows);
+  return (
+    <NodeViewWrapper className={clsx("mb-4 rounded-sm", selected && "ring-2 ring-cta ring-offset-4")}>
+      <FeeTable rows={rows} variables={variables} />
+      {editor.isEditable ? (
+        <Button size="xs" className="mt-2" onClick={() => setEditing(true)}>
+          <Pencil aria-hidden />
+          Edit fees
+        </Button>
+      ) : null}
+      {editing ? (
+        <FeeTableDialog
+          rows={rows}
+          onClose={() => setEditing(false)}
+          onSave={(to) => {
+            updateAttributes({ rows: to });
+            setEditing(false);
+          }}
+        />
+      ) : null}
+    </NodeViewWrapper>
+  );
+}
+
+/** Its own group, which only the document itself holds: never inside a list, where nothing would draw it. */
+export const AgreementFeeTable = Node.create({
+  name: FEE_TABLE,
+  group: "feeTable",
+  atom: true,
+  selectable: true,
+  addAttributes() {
+    return { rows: { default: [], rendered: false } };
+  },
+  parseHTML() {
+    return [
+      {
+        tag: "div[data-agreement-fees]",
+        getAttrs: (el) => {
+          try {
+            const rows = feeRows(JSON.parse((el as HTMLElement).getAttribute("data-agreement-fees") ?? "null"));
+            return rows.length > 0 ? { rows } : false;
+          } catch {
+            return false;
+          }
+        },
+      },
+    ];
+  },
+  renderHTML({ node }) {
+    const rows = feeRows(node.attrs.rows);
+    return ["div", { "data-agreement-fees": JSON.stringify(rows) }, feeTableLines(rows).join("\n")];
+  },
+  renderText({ node }) {
+    return feeTableLines(feeRows(node.attrs.rows)).join("\n");
+  },
+  addNodeView() {
+    return ReactNodeViewRenderer(FeeTableView);
+  },
+});
+
+/** The document: StarterKit's blocks, and fee tables between them. */
+const AgreementDocument = Node.create({ name: "doc", topNode: true, content: "(block | feeTable)+" });
+
 /** A blank agreement's first line says what goes there, until anything is written. */
 const StartsHere = Extension.create({
   name: "startsHere",
@@ -197,8 +268,11 @@ function dropField(view: EditorView, kind: FieldKind, role: string, pos: number)
 /** Whether someone is already typing somewhere else: the page is loaded late, and never takes their place. */
 const typingElsewhere = () => document.activeElement?.closest("input, textarea, [contenteditable='true'], [role='dialog']") != null;
 
-const EXTENSIONS = [
+/** What an agreement's text may hold: its editor's schema. */
+export const AGREEMENT_EXTENSIONS = [
+  AgreementDocument,
   StarterKit.configure({
+    document: false,
     heading: { levels: [1, 2, 3] },
     code: false,
     codeBlock: false,
@@ -211,6 +285,7 @@ const EXTENSIONS = [
   }),
   AgreementVariable,
   AgreementField,
+  AgreementFeeTable,
 ];
 
 /** The page's type, as the read-only body sets it, so editing doesn't move a line. */
@@ -241,7 +316,7 @@ export interface AgreementEditorProps {
 export default function AgreementEditor({ doc, facts, onChange, onReady, startsBlank = false, rearranges = false, onField }: AgreementEditorProps) {
   const root = useRef<HTMLDivElement>(null);
   const editor = useEditor({
-    extensions: startsBlank ? [...EXTENSIONS, StartsHere] : EXTENSIONS,
+    extensions: startsBlank ? [...AGREEMENT_EXTENSIONS, StartsHere] : AGREEMENT_EXTENSIONS,
     content: doc,
     onCreate: ({ editor: e }) => {
       if (startsBlank && !hasWords(doc) && !typingElsewhere()) e.commands.focus("start");

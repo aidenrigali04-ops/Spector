@@ -1,6 +1,6 @@
 "use client";
 
-import { calendarDate, dueLabel } from "@spector/core";
+import { dueLabel } from "@spector/core";
 import { clsx } from "clsx";
 import { Check, Copy, Globe, Mail, Phone, type LucideIcon } from "lucide-react";
 import Link from "next/link";
@@ -16,10 +16,7 @@ import { TaskCheck, TaskMenu, useTaskActions, useTaskChecks, type TaskContext } 
  * and an open task.
  */
 
-export { KIND_LABEL, MATTER_STATUS, OPPOSED, PARTY_ROLE, PARTY_ROLE_ORDER, ROLE_LABEL, SEARCHED, STATUS_WORD } from "./record-words";
-
-/** A calendar date ("2021-03-15") as written, never shifted a day by a time zone. */
-export const dateOnly = (day: string) => calendarDate(new Date(`${day}T12:00:00Z`), "UTC");
+export { dateOnly, KIND_LABEL, MATTER_STATUS, OPPOSED, PARTY_ROLE, PARTY_ROLE_ORDER, ROLE_LABEL, SEARCHED, STATUS_WORD } from "./record-words";
 
 export const isPinned = (item: TimelineItem) => item.kind === "note" && item.pinned;
 
@@ -50,7 +47,7 @@ export function Consent({ value }: { value: boolean | null }) {
       ? ["Allowed", "text-ok", "Spector may read this client's files."]
       : value === false
         ? ["Declined", "text-warn", "Spector won't read this client's files."]
-        : ["Not on file", "text-warn", "Spector won't read this client's files until consent is on file."];
+        : ["Not on file", "text-warn", "Spector may read this client's files. Choose Declined to stop it."];
   // One block, so a row that lays its value out in a line can't set the word beside its meaning.
   return (
     <span className="block min-w-0">

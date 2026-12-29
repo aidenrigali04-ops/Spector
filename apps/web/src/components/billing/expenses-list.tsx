@@ -1,17 +1,20 @@
 "use client";
 
-import { EXPENSE_TYPES, WORK_STATE_LABELS, expenseTypeLabel, formatMoney, parseMoney, type ExpenseType } from "@spector/core";
+import { WORK_STATE_LABELS, formatMoney, parseMoney } from "@spector/core";
 import { clsx } from "clsx";
 import { Paperclip, Plus } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
-import { deleteExpense, saveExpense } from "@/app/(paper)/(app)/invoices/time/actions";
+import { deleteExpense, saveExpense, type ExpenseInput } from "@/app/(paper)/(app)/invoices/time/actions";
 import { formatDay } from "@/lib/billing";
+import { expenseTypeName, type FirmExpenseType } from "@/lib/billing-lists";
 import { matterLabel, type TimeMatter, type WorkItem } from "@/lib/billing-time";
+import { RECEIPT_ACCEPT, RECEIPT_RULE, receiptToSend } from "@/lib/receipts";
 import { useShell } from "../shell/shell-context";
 import { Badge, Button, Callout, Dialog, EmptyState, Field, FOCUS_RING, Input, Segmented, Sheet } from "../ui";
 import { BillingNav } from "./billing-nav";
+import { ExportButton } from "./export-dialog";
 import { NativeSelect } from "./native-select";
 import { STATE_TONES } from "./time-sheet";
 
@@ -22,24 +25,29 @@ import { STATE_TONES } from "./time-sheet";
  */
 
 const FRAME = "mx-auto flex w-full max-w-[1100px] flex-col gap-5 px-4 py-6 md:px-6";
-const ACCEPT = "application/pdf,image/png,image/jpeg,image/heic,image/webp";
 
 export function ExpensesList({
   today,
   items,
   matters,
+  types,
   viewer,
   seesBilling,
   administers,
   everyone,
+  exportsOn = false,
 }: {
   today: string;
   items: WorkItem[];
   matters: TimeMatter[];
+  /** The firm's expense types, the removed ones too: expenses can still have those. */
+  types: FirmExpenseType[];
   viewer: { id: string; name: string };
   seesBilling: boolean;
   administers: boolean;
   everyone: boolean;
+  /** Whether the database can record an export yet. */
+  exportsOn?: boolean;
 }) {
   const [sheet, setSheet] = useState<{ expense: WorkItem | null } | null>(null);
   const unbilled = items.filter((i) => i.state === "unbilled" && i.billable === "billable").reduce((s, i) => s + i.amountCents, 0);
@@ -69,6 +77,7 @@ export function ExpensesList({
         <span className="ml-auto text-sm text-muted">
           Unbilled <span className="font-medium text-ink tabular-nums">{formatMoney(unbilled)}</span>
         </span>
+        {exportsOn ? <ExportButton of={{ list: "expenses", today, everyone }} /> : null}
         <Button variant="primary" onClick={() => setSheet({ expense: null })} disabled={matters.length === 0}>
           <Plus aria-hidden />
           New expense
@@ -101,7 +110,7 @@ export function ExpensesList({
                       <span className="font-medium">{i.description}</span>
                     </button>
                     <span className="ml-2 text-xs text-muted">
-                      {expenseTypeLabel(i.expenseType as ExpenseType)}
+                      {expenseTypeName(types, i.expenseType)}
                       {i.quantity && i.quantity > 1 ? ` · ${i.quantity} × ${formatMoney(i.rateCents)}` : ""}
                     </span>
                     {i.hasReceipt ? (
@@ -125,14 +134,36 @@ export function ExpensesList({
           </table>
         </div>
       )}
-      {sheet ? <ExpenseSheet key={sheet.expense?.id ?? "new"} expense={sheet.expense} matters={matters} today={today} viewer={viewer} administers={administers} onClose={() => setSheet(null)} /> : null}
+      {sheet ? <ExpenseSheet key={sheet.expense?.id ?? "new"} expense={sheet.expense} matters={matters} types={types} today={today} viewer={viewer} administers={administers} onClose={() => setSheet(null)} /> : null}
     </div>
   );
+}
+
+/** Saves an expense with its receipt, through a route: an action's request is cut off at 1 MB. */
+async function sendWithReceipt(e: WorkItem | null, input: ExpenseInput | null, picked: File): Promise<{ ok: true } | { ok: false; message: string }> {
+  const receipt = await receiptToSend(picked);
+  if ("problem" in receipt) return { ok: false, message: receipt.problem };
+  const form = new FormData();
+  if (e) {
+    form.set("id", e.id);
+    form.set("version", String(e.version));
+  }
+  if (input) form.set("input", JSON.stringify(input));
+  form.set("receipt", receipt.file);
+  try {
+    const res = await fetch("/api/billing/expenses", { method: "POST", body: form });
+    // Refused by the host before Spector saw it, a 413 has nothing of ours to read.
+    if (res.status === 413) return { ok: false, message: RECEIPT_RULE };
+    return (await res.json()) as { ok: true } | { ok: false; message: string };
+  } catch {
+    return { ok: false, message: "Couldn't reach Spector. Check your connection, then try again." };
+  }
 }
 
 function ExpenseSheet({
   expense: e,
   matters,
+  types,
   today,
   viewer,
   administers,
@@ -140,6 +171,7 @@ function ExpenseSheet({
 }: {
   expense: WorkItem | null;
   matters: TimeMatter[];
+  types: FirmExpenseType[];
   today: string;
   viewer: { id: string; name: string };
   administers: boolean;
@@ -148,11 +180,14 @@ function ExpenseSheet({
   const router = useRouter();
   const { notify } = useShell();
   const locked = e !== null && e.state !== "unbilled";
-  // As the database has it: who spent it, or an admin.
-  const mine = e === null || e.personId === viewer.id || administers;
+  const viewed = e?.viewOnly === true;
+  // As the database has it: who spent it, or an admin, and never on a matter they can only view.
+  const mine = !viewed && (e === null || e.personId === viewer.id || administers);
   const [matterId, setMatterId] = useState(e?.matterId ?? matters[0]?.id ?? "");
   const [day, setDay] = useState(e?.day ?? today);
-  const [type, setType] = useState<ExpenseType>((e?.expenseType as ExpenseType) ?? "filing_fee");
+  // One removed since stays a choice on the expense that has it.
+  const choices = types.filter((t) => !t.removed || t.key === e?.expenseType);
+  const [type, setType] = useState(e?.expenseType ?? (choices.find((t) => t.key === "filing_fee") ?? choices[0])?.key ?? "other");
   const [description, setDescription] = useState(e?.description ?? "");
   const [quantity, setQuantity] = useState(String(e?.quantity ?? 1));
   const [unit, setUnit] = useState(e ? (e.rateCents / 100).toFixed(2) : "");
@@ -176,12 +211,10 @@ function ExpenseSheet({
       if (qty === null || qty < 1) return setError("Enter how many, as a whole number.");
       if (unitCents === null || unitCents < 0) return setError("Enter the cost like 435 or 435.00.");
     }
-    const form = file ? new FormData() : null;
-    if (file && form) form.set("receipt", file);
     startTransition(async () => {
       // Checked above: a receipt-only save sends no figures.
       const input = receiptOnly ? null : { matterId, incurredOn: day, expenseType: type, description, quantity: qty!, unitCents: unitCents!, billable };
-      const r = await saveExpense(e?.id ?? null, e?.version ?? null, input, form);
+      const r = file ? await sendWithReceipt(e, input, file) : await saveExpense(e?.id ?? null, e?.version ?? null, input, null);
       if (!r.ok) return setError(r.message);
       notify(e ? (receiptOnly ? "Receipt attached" : "Expense saved") : `Recorded ${formatMoney(total ?? 0)}`);
       onClose();
@@ -229,7 +262,11 @@ function ExpenseSheet({
       <div className="flex flex-col gap-4">
         {locked ? (
           <Callout tone="info" title={e!.state === "billed" ? `Billed on ${e!.invoiceNumber ?? "an invoice"}` : "On a draft invoice"}>
-            An expense on an invoice doesn&apos;t change, but you can still attach its receipt.
+            {viewed ? "An expense on an invoice doesn't change." : "An expense on an invoice doesn't change, but you can still attach its receipt."}
+          </Callout>
+        ) : viewed ? (
+          <Callout tone="info" title="You can view this matter">
+            Its expenses are changed by somebody who works on it.
           </Callout>
         ) : null}
         <fieldset disabled={locked || !mine || pending} className="flex flex-col gap-4">
@@ -248,10 +285,10 @@ function ExpenseSheet({
             <Field label="Date">{({ id }) => <Input id={id} type="date" value={day} onChange={(ev) => setDay(ev.target.value)} required />}</Field>
             <Field label="Type">
               {({ id }) => (
-                <NativeSelect id={id} value={type} onChange={(ev) => setType(ev.target.value as ExpenseType)}>
-                  {EXPENSE_TYPES.map((t) => (
-                    <option key={t} value={t}>
-                      {expenseTypeLabel(t)}
+                <NativeSelect id={id} value={type} onChange={(ev) => setType(ev.target.value)}>
+                  {choices.map((t) => (
+                    <option key={t.key} value={t.key}>
+                      {t.removed ? `${t.name} (removed)` : t.name}
                     </option>
                   ))}
                 </NativeSelect>
@@ -285,12 +322,12 @@ function ExpenseSheet({
           <span className="font-semibold text-ink tabular-nums">{total === null ? "—" : formatMoney(total)}</span>
         </div>
         {mine ? (
-          <Field label={e?.hasReceipt ? "Replace the receipt" : "Receipt"} hint="PDF or a photo, up to 10 MB." optional>
+          <Field label={e?.hasReceipt ? "Replace the receipt" : "Receipt"} hint="A PDF up to 4 MB, or a photo." optional>
             {({ id, describedBy }) => (
               <input
                 id={id}
                 type="file"
-                accept={ACCEPT}
+                accept={RECEIPT_ACCEPT}
                 aria-describedby={describedBy}
                 disabled={pending}
                 onChange={(ev) => setFile(ev.target.files?.[0] ?? null)}

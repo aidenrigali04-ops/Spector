@@ -26,6 +26,8 @@ vi.mock("@/lib/member", async (importActual) => {
   };
 });
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
+// What runs once the answer is out: here, straight away.
+vi.mock("next/server", async (original) => ({ ...(await original<typeof import("next/server")>()), after: (then: () => unknown) => void then() }));
 vi.mock("next/headers", () => ({
   headers: async () => new Headers({ "x-forwarded-for": "203.0.113.5, 10.0.0.1", "user-agent": "Vitest browser" }),
   // No access codes here: a browser with no cookies.

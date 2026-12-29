@@ -385,9 +385,9 @@ describe("a condition being built", () => {
 });
 
 describe("properties that stand for a built-in view", () => {
-  it("Needs attention: an overdue task, an unanswered email or a stalled matter, or none of them", () => {
-    expect(tree({ property: "attention", op: "is", value: true }, CLIENT_PROPERTIES)).toBe("overdue_tasks > 0 or unanswered_emails > 0 or stalled_matters > 0");
-    expect(tree({ property: "attention", op: "is", value: false }, CLIENT_PROPERTIES)).toBe("overdue_tasks = 0 and unanswered_emails = 0 and stalled_matters = 0");
+  it("Needs attention: an overdue task, an unanswered email, a stalled matter or an overdue invoice, or none of them", () => {
+    expect(tree({ property: "attention", op: "is", value: true }, CLIENT_PROPERTIES)).toBe("overdue_tasks > 0 or unanswered_emails > 0 or stalled_matters > 0 or overdue_invoices > 0");
+    expect(tree({ property: "attention", op: "is", value: false }, CLIENT_PROPERTIES)).toBe("overdue_tasks = 0 and unanswered_emails = 0 and stalled_matters = 0 and overdue_invoices = 0");
   });
 
   it("a person's type: an individual client, or anyone else", () => {

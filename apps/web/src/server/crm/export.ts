@@ -2,7 +2,7 @@ import "server-only";
 import {
   askedView,
   CLIENT_PROPERTIES,
-  CLIENT_TABLE,
+  clientTable,
   CLIENT_VIEW_NAMES,
   CONFLICTS_STATUSES,
   ENGAGEMENT_STATUSES,
@@ -29,6 +29,7 @@ import {
   type TableColumns,
   type XlsxCell,
 } from "@spector/core";
+import { viewerSeesBilling } from "@/server/billing/invoices";
 import { getViewer } from "@/server/viewer";
 import { listClients, type ClientRow } from "./clients";
 import { firmProperties } from "./custom-properties";
@@ -90,6 +91,7 @@ const CLIENT_VALUES: Values<ClientRow> = {
   // Why it needs attention, as the cell's badges say it.
   attention: (r) =>
     [
+      r.overdueInvoices ? plural(r.overdueInvoices, "overdue invoice", "overdue invoices") : null,
       r.overdueTasks ? plural(r.overdueTasks, "overdue task", "overdue tasks") : null,
       r.unansweredEmails ? (r.unansweredEmails === 1 ? "Email waiting" : `${r.unansweredEmails} emails waiting`) : null,
       r.stalledMatters ? plural(r.stalledMatters, "stalled matter", "stalled matters") : null,
@@ -115,6 +117,7 @@ const CLIENT_VALUES: Values<ClientRow> = {
   overdue_tasks: (r) => r.overdueTasks,
   unanswered_emails: (r) => r.unansweredEmails,
   stalled_matters: (r) => r.stalledMatters,
+  due: (r) => r.dueCents / 100,
   created: (r, tz) => day(r.createdAt, tz),
 };
 
@@ -225,7 +228,7 @@ export async function exportRecords(object: RecordObject, params: string, ids: r
     if (await segmentGone(object, query)) return { ok: false, reason: "segment_missing" };
     const rows = await readAll((page) => listClients({ ...query, page }, read));
     if (!rows) return { ok: false, reason: "too_many" };
-    const { table, values } = await withCustom("client", CLIENT_TABLE, CLIENT_VALUES, query.cols);
+    const { table, values } = await withCustom("client", clientTable(await viewerSeesBilling()), CLIENT_VALUES, query.cols);
     const columns = shownColumns(table, query.cols, query.view);
     return from(sheetOf(TITLE.client, savedName ?? CLIENT_VIEW_NAMES[query.view], columns, values, rows, timeZone));
   }

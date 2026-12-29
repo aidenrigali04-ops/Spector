@@ -35,7 +35,7 @@ const people = [
   { id: "priya", label: "Priya Natarajan", hint: null },
   { id: "sam", label: "Sam Reyes", hint: null },
 ];
-const listed = (id: string, name: string, more: Partial<ListedChannel> = {}): ListedChannel => ({ id, name, kind: "open", about: null, record: null, members: 2, joined: false, archived: false, ...more });
+const listed = (id: string, name: string, more: Partial<ListedChannel> = {}): ListedChannel => ({ id, name, kind: "open", about: null, record: null, members: 2, joined: false, archived: false, onlyView: false, ...more });
 
 const Offer = () => (useOfferPlaces({ rows, people, me: "dana", open: "c1" }), null);
 function Palette({ typed }: { typed: string }) {
@@ -111,13 +111,16 @@ describe("⌘K in Messages", () => {
   });
 
   it("asks for the channels you aren't in, once typing pauses", async () => {
-    server.listChannels.mockResolvedValue({ ok: true, data: { channels: [listed("c2", "bellhaven"), listed("c8", "bell-dispute"), listed("c9", "bell-2019", { archived: true })], more: false } });
+    server.listChannels.mockImplementation(async ({ show }: { show: string }) => ({ ok: true, data: { channels: show === "archived" ? [listed("c9", "bell-2019", { archived: true })] : [listed("c2", "bellhaven"), listed("c8", "bell-dispute")], more: false } }));
     await show("#be");
     await show("#bell");
     expect(found()).toEqual(["bellhaven (Unread)"]);
     await later();
-    expect(server.listChannels).toHaveBeenCalledTimes(1);
-    expect(server.listChannels).toHaveBeenCalledWith({ words: "bell", show: "all", after: null }, 10);
+    // Then the archived ones, as many as there's room for: a closed matter's channel is one.
+    expect(server.listChannels.mock.calls).toEqual([
+      [{ words: "bell", show: "all", after: null }, 10],
+      [{ words: "bell", show: "archived", after: null }, 3],
+    ]);
     expect(found()).toEqual(["bellhaven (Unread)", "bell-dispute (You aren’t in it)", "bell-2019 (Archived)"]);
     await choose("bell-dispute");
     expect(router.push).toHaveBeenCalledWith("/messages/c8");

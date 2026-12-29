@@ -1,6 +1,8 @@
 import "server-only";
 import type { MentionPick, MessageFile, MessageRow, Typed } from "@spector/core/messages";
+import { aiFeatureOn } from "@/lib/ai-features";
 import { asViewer, row, rows } from "@/server/sql";
+import { chipsIn, withNames, type Chips } from "./chips";
 import { authorsOf, type Author } from "./history";
 import { NAME, whereOf } from "./names";
 import { MESSAGE_COLUMNS } from "./rows";
@@ -18,9 +20,13 @@ export interface Person extends MentionPick {
 export interface ComposerData {
   /** Who @ offers: a private conversation's members, or the firm's. */
   people: Person[];
-  /** The channels # offers, and the ones a #name in a message links to. */
-  channels: { id: string; name: string }[];
   draft: Typed | null;
+  /** Whether Spector can be asked here, with @Spector. */
+  spector?: boolean;
+  /** Whether it can catch someone up on what's new here. */
+  catchUp?: boolean;
+  /** Whether it can find what's still to be done here. */
+  tasks?: boolean;
 }
 
 export async function composerData(channelId: string): Promise<ComposerData> {
@@ -37,14 +43,9 @@ export async function composerData(channelId: string): Promise<ComposerData> {
        order by wm.user_id = $3, 2, 3`,
       [channelId, viewer.firm.id, viewer.id],
     );
-    const channels = await rows<{ id: string; name: string }>(
-      q,
-      "select c.id, c.name from public.channels c where c.workspace_id = $1 and c.name is not null and c.kind not in ('dm', 'group_dm') and c.archived_at is null order by c.name",
-      [viewer.firm.id],
-    );
     // A thread's draft is read with the thread.
     const draft = await row<Typed>(q, "select d.text, d.mentions from public.message_drafts d where d.channel_id = $1 and d.user_id = $2 and d.thread_parent_id is null", [channelId, viewer.id]);
-    return { people, channels, draft };
+    return { people, draft, spector: aiFeatureOn(process.env, "messages-read"), catchUp: aiFeatureOn(process.env, "messages-catch-up"), tasks: aiFeatureOn(process.env, "messages-tasks") };
   });
 }
 
@@ -150,22 +151,22 @@ export async function draftsAndSent(): Promise<{ drafts: Outgoing[]; scheduled: 
       [viewer.id, viewer.firm.id],
     );
     // One for a conversation that has closed to them since stays on the list, to cancel or to learn it wasn't sent.
-    const scheduled = await rows<Outgoing>(
+    const scheduled = await rows<Outgoing & { chips: Chips }>(
       q,
       `select s.id, c.id as "channelId", null as "threadId", case when c.id is null then 'A conversation no longer open to you' else ${where} end as where,
-              s.body_text as text, s.send_at as at, s.failure
+              s.body_text as text, ${chipsIn("s.body")} as chips, s.send_at as at, s.failure
        from public.scheduled_messages s left join public.channels c on c.id = s.channel_id
        where s.author_id = $1 and s.workspace_id = $2 and s.sent_at is null and s.canceled_at is null order by s.send_at limit 100`,
       [viewer.id, viewer.firm.id],
     );
-    const sent = await rows<Outgoing>(
+    const sent = await rows<Outgoing & { chips: Chips }>(
       q,
-      `select m.id, c.id as "channelId", case when not m.also_in_channel then m.thread_parent_id end as "threadId", ${where} as where, m.body_text as text, m.created_at as at, null as failure
+      `select m.id, c.id as "channelId", case when not m.also_in_channel then m.thread_parent_id end as "threadId", ${where} as where, m.body_text as text, ${chipsIn("m.body")} as chips, m.created_at as at, null as failure
        from public.channel_messages m join public.channels c on c.id = m.channel_id
        where m.author_id = $1 and m.workspace_id = $2 and m.kind = 'message' and m.deleted_at is null
        order by m.created_at desc limit 50`,
       [viewer.id, viewer.firm.id],
     );
-    return { drafts, scheduled, sent };
+    return { drafts, scheduled: scheduled.map(withNames), sent: sent.map(withNames) };
   });
 }

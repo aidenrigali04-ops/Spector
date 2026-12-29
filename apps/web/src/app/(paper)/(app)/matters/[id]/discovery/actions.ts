@@ -21,6 +21,7 @@ import {
 import { z } from "zod";
 import { errorSummary } from "@/lib/error-summary";
 import { firmContext } from "@/lib/firm";
+import { viewOnlyWords } from "@/server/crm/view-only";
 
 /*
  * The discovery register (O: firm operations, slice 4). Each action runs as the signed-in member; the database
@@ -70,6 +71,8 @@ async function run(what: string, invalid: string, fn: (ctx: Awaited<ReturnType<t
     const w = await fn(ctx);
     return "ok" in w ? w : answer(w, invalid);
   } catch (err) {
+    const looks = viewOnlyWords(err);
+    if (looks) return { ok: false, message: looks };
     console.error(`Couldn't ${what}`, errorSummary(err));
     return { ok: false, message: FAILED };
   }

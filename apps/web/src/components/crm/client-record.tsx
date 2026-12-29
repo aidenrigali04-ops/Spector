@@ -1,17 +1,20 @@
 "use client";
 
 import type { PropertyValue } from "@spector/core";
-import { CalendarDays, ListTodo, Mail, MessageSquarePlus, NotebookPen, Pencil, Phone, TriangleAlert } from "lucide-react";
+import { CalendarDays, ListTodo, MessageSquarePlus, NotebookPen, Pencil, Phone, TriangleAlert } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useId, useRef, useState } from "react";
 import type { ClientDetail, ClientRecord, LogChoices, MatterSummary, PersonSummary } from "@/server/crm/client-record";
 import type { ConflictHit } from "@/server/crm/conflicts";
 import type { Member } from "@/server/crm/members";
+import type { OtherName } from "@/server/crm/other-names";
+import type { OutsideRecord } from "@/server/crm/outside-records";
 import type { RecordCustom } from "@/server/crm/record-custom";
 import type { InquiryView } from "@/server/intake";
 import { tabTitle } from "@/lib/title";
 import { RecordAgreements } from "../agreements/record-agreements";
+import { RecordBilling } from "../billing/record-billing";
 import { RecordDocuments } from "../docs/record-documents";
 import { ClientPortal } from "../portal/client-portal";
 import { AddPersonSheet } from "./add-person";
@@ -22,10 +25,14 @@ import { Avatar, Badge, Button, EmptyState, IconButton, Monogram, TBody, TD, TH,
 import { DateCell, EmptyCell, StatusCell, TimeCell } from "./cells";
 import { ConflictHitItem } from "./conflict-hits";
 import { InquiryPanel } from "./inquiry-panel";
+import { EmailAction } from "./email-action";
+import { SpectorBrief } from "./spector-brief";
 import { FormWaiting, SendFormButton } from "./intake-form-link";
 import { TextEditor, useInlineSave } from "./inline-edit";
 import { useClientListHref } from "./list-memory";
 import { ActivityProvider, useActivityActions } from "./log-sheets";
+import { OtherNames } from "./other-names";
+import { OutsideRecords } from "./outside-records";
 import {
   EditableProperty,
   ON_HOVER,
@@ -46,6 +53,8 @@ import { RecordActivities } from "./record-activities";
 import { AllProperties, CustomAbout } from "./record-custom";
 import { AddButton, Highlight, QuickAction, Quiet, RecentActivity, RecordCrumbs, RecordFrame, Section, SubHeading } from "./record-frame";
 import { TaskProvider, useTaskActions, type TaskContext } from "./task-sheet";
+import type { ViewOnly } from "@/server/crm/view-only";
+import { ViewOnlyBanner } from "./view-only-banner";
 
 /*
  * A client's record, modeled on HubSpot's: who the client is and their properties on the left,
@@ -60,6 +69,10 @@ export function ClientRecordView({
   record,
   custom,
   inquiries = [],
+  viewOnly = null,
+  brief = false,
+  followUps = false,
+  paste = false,
   members,
   choices,
   logChoices,
@@ -70,6 +83,14 @@ export function ClientRecordView({
   record: ClientRecord;
   /** The inquiries that made this lead, each with its conflict check: none for a client added another way. */
   inquiries?: InquiryView[];
+  /** The person reading it can work on none of the matters they open: nothing on it is theirs to change. */
+  viewOnly?: ViewOnly | null;
+  /** Whether Spector writes briefs here (its switch, `clients-brief`). */
+  brief?: boolean;
+  /** Whether Email opens a sheet Spector can draft in: its switch is on, and the client hasn't said no to AI use. */
+  followUps?: boolean;
+  /** Whether adding a person can start from something pasted (`clients-paste`, and the client hasn't said no to AI use). */
+  paste?: boolean;
   /** The firm's own properties of clients, and this client's values of them. */
   custom: RecordCustom;
   members: Member[];
@@ -84,8 +105,10 @@ export function ClientRecordView({
 }) {
   const [tab, setTab] = useState<RecordTab>("overview");
   const router = useRouter();
+  const { startChat } = useShell();
   const { client, matters, people } = record;
-  const readOnly = client.deleted !== null;
+  const chat = () => startChat(`About ${client.name}: `, [{ kind: "client", id: client.id, label: client.name }]);
+  const readOnly = client.deleted !== null || viewOnly !== null;
   // A saved property can change the rest of the record (a new client gets a Client since date): read it again.
   const reread = () => router.refresh();
   // The cards show in two places (beside the record from 1440px, under About below it), so what
@@ -95,6 +118,7 @@ export function ClientRecordView({
   const contacts = useContactChanges({ id: client.id, name: client.name }, people, reread);
   const connected = (
     <Connected
+      record={record}
       clientId={client.id}
       matters={matters}
       people={people}
@@ -126,7 +150,7 @@ export function ClientRecordView({
 
   const layout = (
     <RecordFrame
-      banner={client.deleted ? <DeletedBanner target={{ object: "client", id: client.id }} name={client.name} deleted={client.deleted} now={now} timeZone={timeZone} onRestored={reread} /> : null}
+      banner={client.deleted ? <DeletedBanner target={{ object: "client", id: client.id }} name={client.name} deleted={client.deleted} now={now} timeZone={timeZone} onRestored={reread} /> : viewOnly ? <ViewOnlyBanner object="client" {...viewOnly} /> : null}
       identity={
         <Identity
           client={client}
@@ -135,13 +159,16 @@ export function ClientRecordView({
           taskContext={taskContext}
           following={record.following}
           matterCount={matters.length}
+          emails={{ viewerId: logChoices.viewerId, drafts: followUps }}
           readOnly={readOnly}
+          deleted={client.deleted !== null}
+          onChat={chat}
           onSaved={reread}
         />
       }
       details={
         <Section title="About this client">
-          <About client={client} choices={known} custom={custom} members={members} timeZone={timeZone} readOnly={readOnly} onSaved={reread} />
+          <About client={client} names={record.otherNames} outside={record.outside} choices={known} custom={custom} members={members} timeZone={timeZone} readOnly={readOnly} onSaved={reread} />
         </Section>
       }
       connected={connected}
@@ -158,6 +185,9 @@ export function ClientRecordView({
         ]}
       >
         <TabPanel value="overview" className="pt-5">
+          {brief && !client.deleted ? (
+            <SpectorBrief object="client" id={client.id} viewerId={logChoices.viewerId} timeZone={timeZone} declined={client.aiConsent === false} onAsk={chat} className="mb-6" />
+          ) : null}
           <FormWaiting client={client} nonce={0} timeZone={timeZone} readOnly={readOnly} className="mb-6" />
           {readOnly || inquiries.length ? null : (
             <div className="mb-4 empty:hidden">
@@ -198,7 +228,7 @@ export function ClientRecordView({
     </RecordFrame>
   );
 
-  // A deleted client's record has nothing to log, assign or add to: no sheets, and no menus.
+  // A deleted client's record has nothing to log, assign or add to, and neither has one they only view: no sheets, and no menus.
   if (readOnly) return <RecordAnnouncer>{layout}</RecordAnnouncer>;
   return (
     <RecordAnnouncer>
@@ -218,6 +248,7 @@ export function ClientRecordView({
           if (!open) setAdding(null);
         }}
         opener={opener}
+        paste={paste}
         onAdded={() => {
           setAdding(null);
           reread();
@@ -225,7 +256,6 @@ export function ClientRecordView({
       />
       <CreateMatterSheet
         client={{ id: client.id, name: client.name, practiceArea: client.practiceArea, responsibleId: client.responsibleId }}
-        numbers={record.matterNumbers}
         attorneys={choices.attorneys}
         practices={choices.practices}
         viewerId={logChoices.viewerId}
@@ -254,7 +284,10 @@ function Identity({
   taskContext,
   following,
   matterCount,
+  emails,
   readOnly,
+  deleted,
+  onChat,
   onSaved,
 }: {
   client: ClientDetail;
@@ -263,12 +296,16 @@ function Identity({
   taskContext: TaskContext;
   following: boolean;
   matterCount: number;
-  /** A deleted client's: the name and the actions are put away until it's restored. */
+  /** Who is writing, and whether Spector can draft for them. */
+  emails: { viewerId: string; drafts: boolean };
+  /** Deleted, or only theirs to view: the name stays as it is, and there's nothing to log. */
   readOnly: boolean;
+  /** A deleted client's: the actions are put away until it's restored. */
+  deleted: boolean;
+  onChat: () => void;
   onSaved: () => void;
 }) {
   const listHref = useClientListHref();
-  const { startChat } = useShell();
   const log = useActivityActions()?.log;
   const tasks = useTaskActions();
   const trigger = useRef<HTMLButtonElement>(null);
@@ -285,7 +322,7 @@ function Identity({
       <RecordCrumbs current={name} />
 
       {/* As HubSpot's record: Follow, Copy link and Delete, above who the client is. */}
-      {readOnly ? null : (
+      {deleted ? null : (
         <div className="-mt-1.5 mb-1.5 flex justify-end">
           <RecordActionsMenu
             target={{ object: "client", id: client.id }}
@@ -294,7 +331,8 @@ function Identity({
             kept={matterCount > 0 ? { reason: "has_matters", count: matterCount } : null}
             leaveTo={listHref}
             former={{ id: client.id, status: client.status }}
-            merge={{ timeZone }}
+            deletable={!readOnly}
+            merge={readOnly ? undefined : { timeZone }}
             onChanged={onSaved}
           />
         </div>
@@ -346,16 +384,20 @@ function Identity({
       <ContactLines domain={client.domain} email={client.email} phone={client.phone} className="mt-3" />
 
       {/* As HubSpot's record: log what happened, or reach the client. Call opens Log call, which dials
-          from the sheet; Email stays a mail link until Messages can write one. Six share 268px, so
+          from the sheet; Email opens one to write in, where Spector can draft. Six share 268px, so
           each label is one short word: "New chat" beside "Meeting" read as "MeetingNew chat". */}
-      {readOnly ? null : (
+      {deleted ? null : (
         <div role="group" aria-label="Quick actions" className="mt-4 grid auto-cols-fr grid-flow-col gap-1">
-          <QuickAction Icon={NotebookPen} label="Note" onClick={(el) => log?.("note", el)} />
-          <QuickAction Icon={Mail} label="Email" href={client.email ? `mailto:${client.email}` : undefined} unavailable="No email on file" />
-          <QuickAction Icon={Phone} label="Call" onClick={(el) => log?.("call", el)} />
-          <QuickAction Icon={ListTodo} label="Task" onClick={(el) => tasks?.create(taskContext, el)} />
-          <QuickAction Icon={CalendarDays} label="Meeting" onClick={(el) => log?.("meeting", el)} />
-          <QuickAction Icon={MessageSquarePlus} label="Chat" onClick={() => startChat(`About ${client.name}: `, [{ kind: "client", id: client.id, label: client.name }])} />
+          {readOnly ? null : (
+            <>
+              <QuickAction Icon={NotebookPen} label="Note" onClick={(el) => log?.("note", el)} />
+              <EmailAction object="client" id={client.id} name={name} email={client.email} {...emails} />
+              <QuickAction Icon={Phone} label="Call" onClick={(el) => log?.("call", el)} />
+              <QuickAction Icon={ListTodo} label="Task" onClick={(el) => tasks?.create(taskContext, el)} />
+              <QuickAction Icon={CalendarDays} label="Meeting" onClick={(el) => log?.("meeting", el)} />
+            </>
+          )}
+          <QuickAction Icon={MessageSquarePlus} label="Chat" onClick={onChat} />
         </div>
       )}
     </header>
@@ -388,6 +430,8 @@ function RenameConflicts({ hits, onDismiss }: { hits: ConflictHit[]; onDismiss: 
 
 function About({
   client,
+  names,
+  outside,
   choices,
   custom,
   members,
@@ -396,6 +440,8 @@ function About({
   onSaved,
 }: {
   client: ClientDetail;
+  names: OtherName[];
+  outside: OutsideRecord[];
   choices: PropertyChoices;
   custom: RecordCustom;
   members: Member[];
@@ -428,10 +474,12 @@ function About({
     <>
       <dl className="flex flex-col gap-3">
         {shown.map(([key, value]) => property(key, value))}
+        <OtherNames of={{ kind: "client", id: client.id, name: client.name }} names={names} readOnly={readOnly} />
         <CustomAbout {...shared} />
         <Prop label="Created">
           <DateCell at={client.createdAt} timeZone={timeZone} />
         </Prop>
+        <OutsideRecords records={outside} />
       </dl>
       <AllProperties
         {...shared}
@@ -543,6 +591,7 @@ function MattersTable({ matters }: { matters: MatterSummary[] }) {
 const CARD_LIMIT = 5;
 
 function Connected({
+  record,
   clientId,
   matters,
   people,
@@ -552,6 +601,8 @@ function Connected({
   onAllMatters,
   onAdd,
 }: {
+  /** The record as the server last sent it: Billing reads again with each new one. */
+  record: ClientRecord;
   clientId: string;
   matters: MatterSummary[];
   people: PersonSummary[];
@@ -593,8 +644,9 @@ function Connected({
         ) : null}
       </Section>
 
-      <RecordDocuments kind="client" id={clientId} />
-      <RecordAgreements kind="client" id={clientId} />
+      <RecordDocuments kind="client" id={clientId} readOnly={!onAdd} />
+      <RecordAgreements kind="client" id={clientId} readOnly={!onAdd} />
+      <RecordBilling kind="client" id={clientId} record={record} />
       <ClientPortal clientId={clientId} clientName={clientName} contacts={shown} timeZone={timeZone} readOnly={!onAdd} />
 
       <Section title="People" count={shown.length} action={onAdd ? <AddButton label="Add person" onClick={(el) => onAdd("person", el)} /> : null}>

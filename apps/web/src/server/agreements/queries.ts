@@ -6,6 +6,9 @@ import {
   checkAgreementBody,
   esignExclusions,
   fieldsIn,
+  blankProblem,
+  blanksLeft,
+  feeTableGaps,
   hasWords,
   insertField,
   insertMarkup,
@@ -21,6 +24,7 @@ import {
   sectionsLike,
   sectionsNamed,
   sectionsOf,
+  variableInfo,
   variablesIn,
   type AgreementField,
   type AgreementsQuery,
@@ -38,6 +42,7 @@ import {
 import type { Queryable } from "@spector/db";
 import { call, row, rows } from "../sql";
 import type { FirmRole } from "../viewer";
+import { setAgreementRetainerOn } from "./retainers";
 
 /*
  * Agreements, read and written as the signed-in member: row-level security and the matter walls decide what they
@@ -271,7 +276,7 @@ export interface ClientForAgreement {
   people: { id: string; name: string; email: string; title: string | null }[];
 }
 
-/** What New agreement needs once a client is picked: its matters and the people who can sign for it. */
+/** What New agreement needs once a client is picked: its matters the reader works on, and the people who can sign for it. */
 export async function clientForAgreementOn(q: Queryable, reader: AgreementReader, clientId: string): Promise<ClientForAgreement | null> {
   if (!UUID.test(clientId)) return null;
   const client = await row<{ id: string; name: string }>(
@@ -284,7 +289,8 @@ export async function clientForAgreementOn(q: Queryable, reader: AgreementReader
     rows<ClientForAgreement["matters"][number]>(
       q,
       `select id, number, name as title, status = 'closed' as closed from public.matters
-       where workspace_id = $1 and client_id = $2 and deleted_at is null order by status = 'closed', number, id`,
+       where workspace_id = $1 and client_id = $2 and deleted_at is null and not private.views_matter_only(id)
+       order by status = 'closed', number, id`,
       [reader.firm.id, clientId],
     ),
     rows<ClientForAgreement["people"][number]>(
@@ -712,6 +718,7 @@ export async function setAgreementVariablesOn(
   reader: AgreementReader,
   agreementId: string,
   values: VariableValues,
+  expected: VariableValues = {},
 ): Promise<VariableValues> {
   const a = await row<{ content: PMDoc; variables: VariableValues }>(
     q,
@@ -720,6 +727,8 @@ export async function setAgreementVariablesOn(
     [reader.firm.id, agreementId],
   );
   if (!a) throw new AgreementNotFound();
+  const other = Object.entries(expected).find(([k, v]) => (a.variables[k] ?? "").trim() !== v.trim());
+  if (other) throw new AgreementInvalid(`${variableInfo(other[0]).label} has been changed since. It was left as it is now${Object.keys(values).length > 1 ? ", and nothing else was changed" : ""}.`);
   const next: VariableValues = { ...a.variables };
   for (const [k, v] of Object.entries(values)) {
     if (v.trim()) next[k] = v.trim();
@@ -973,6 +982,8 @@ export interface SendInput {
   remind_every_days: number | null;
   /** The lawyer sending it signs first: the others' links open once they have. */
   sign_first?: boolean;
+  /** Asked of the client once everyone has signed; none for nothing, whatever an earlier sending asked for. */
+  retainer?: { amount_cents: number; due_in_days: number } | null;
 }
 
 export interface SendResult {
@@ -991,13 +1002,18 @@ export interface SendResult {
  */
 export async function sendAgreementOn(q: Queryable, reader: AgreementReader, input: SendInput): Promise<SendResult> {
   if (!UUID.test(input.agreement_id)) throw new AgreementNotFound();
-  // Nobody signs a blank page. Everything else that can stop it, the database says.
-  const draft = await row<{ content: PMDoc }>(
+  // Nobody signs a blank page, one with a blank Spector left in its text, or a fee table with something left to fill in. Everything else that can stop it, the database says.
+  // Held until it's sent, so what goes out is what was read here.
+  const draft = await row<{ content: PMDoc; variables: VariableValues }>(
     q,
-    "select content from public.agreements where id = $1 and workspace_id = $2 and deleted_at is null and status = 'draft'",
+    "select content, variables from public.agreements where id = $1 and workspace_id = $2 and deleted_at is null and status = 'draft' for update",
     [input.agreement_id, reader.firm.id],
   );
-  if (draft && !hasWords(draft.content)) throw Object.assign(new Error(NO_WORDS), { hint: "agreement_not_ready" });
+  const blank = draft && blanksLeft(draft.content)[0];
+  const unready = draft ? (hasWords(draft.content) ? (blank ? blankProblem(blank) : feeTableGaps(draft.content, draft.variables)[0]) : NO_WORDS) : undefined;
+  if (unready) throw Object.assign(new Error(unready), { hint: "agreement_not_ready" });
+  // A lawyer's alone: anyone else is refused below, in the words for it.
+  if (draft && canSend(reader.role)) await setAgreementRetainerOn(q, input.agreement_id, input.retainer ?? null);
   return call<SendResult>(q, "public.send_agreement($1, $2, $3, $4, $5, $6)", [
     input.agreement_id,
     input.subject ?? null,

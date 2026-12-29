@@ -18,8 +18,8 @@ vi.mock("next/navigation", () => ({ useRouter: () => router }));
 vi.mock("@/app/(paper)/(app)/agreements/onboarding-actions", () => ({ fileSignedEngagement: file, takeEngagementOffMatter: takeOff }));
 vi.mock("../shell/shell-context", () => ({ useShell: () => ({ notify }) }));
 vi.mock("../crm/create-matter-sheet", () => ({
-  CreateMatterSheet: (p: { open: boolean; numbers: string[]; onCreated: (id: string) => void }) =>
-    p.open ? <button onClick={() => p.onCreated("m-new")}>Made after {p.numbers.join(", ")}</button> : null,
+  CreateMatterSheet: (p: { client: { name: string }; open: boolean; onCreated: (id: string) => void }) =>
+    p.open ? <button onClick={() => p.onCreated("m-new")}>Made for {p.client.name}</button> : null,
 }));
 
 const { IntakeQueueSection } = await import("./desk-intake");
@@ -31,7 +31,6 @@ const queued = (over: Partial<QueuedEngagement> = {}): QueuedEngagement => ({
   when: "Dec 23",
   client: { id: "c1", name: "Bellhaven Marine Supply Inc.", practiceArea: null, responsibleId: null },
   matters: [{ id: "m1", number: "1001", name: "Lease renewal" }],
-  numbers: ["1000", "1001"],
   ...over,
 });
 
@@ -116,7 +115,7 @@ describe("signed engagements with no matter", () => {
     show([queued({ matters: [] })]);
     expect(host.querySelector('[role="combobox"]')).toBeNull();
     await press("Create matter");
-    await press("Made after 1000, 1001");
+    await press("Made for Bellhaven Marine Supply Inc.");
     expect(file).toHaveBeenCalledWith("o1", "m-new");
     expect(router.push).toHaveBeenCalledWith("/matters/m-new");
   });

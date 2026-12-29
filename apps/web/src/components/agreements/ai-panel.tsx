@@ -1,23 +1,33 @@
 "use client";
 
-import { ago, agreementBrief, stepNow, variableInfo, type SendTodo, type SigningStep } from "@spector/core/agreements";
+import { ago, agreementBrief, asksToFillIn, asksToImprove, stepNow, variableInfo, type SendTodo, type SigningStep } from "@spector/core/agreements";
 import { DEFAULT_RUN_MODE } from "@spector/core";
+import { asksToProofread } from "@spector/core/docs";
 import { clsx } from "clsx";
-import { ArrowUp, Square, SquareArrowOutUpRight, SquarePen, X } from "lucide-react";
+import { ArrowLeft, ArrowUp, Square, SquareArrowOutUpRight, SquarePen, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { use, useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { scrollWithin } from "@/lib/scroll-within";
 import { turnsFromMessages } from "@/lib/chat-turns";
+import { useClientChoice } from "@/lib/use-client-choice";
 import { StartChatError, startChat, useChat } from "@/lib/use-chat";
 import type { AgreementChat } from "@/server/agreements/chat";
 import type { AgreementDetail } from "@/server/agreements/queries";
 import { approvalHold } from "./approval";
+import { CheckText, useTextCheck, type DraftHost, type TextCheck } from "./check-text";
+import { FillDraft, useDraftFill, type DraftFill } from "./fill-draft";
+import { ImproveDraft, useLooseEnds, type ImproveHost, type LooseEnds } from "./improve-draft";
+import { PlanDraft, type PlanHost } from "./plan-draft";
+import type { PlanKept } from "./plan-rows";
 import { SpectorMark } from "../brand/logos";
 import { ChatTurn, startCheckFrom } from "../chat/chat-thread";
 import { NextPrompts } from "../chat/next-prompts";
+import { threadView } from "../chat/thread-view";
 import { ClientContextProvider } from "../firm/selection-popover";
 import { RecordPagesProvider } from "../results/chat-answer-card";
+import { SourceView } from "../results/source-view";
+import { PreviewContext, usePreviewState } from "../shell/preview-state";
 import { Button, IconButton } from "../ui";
 
 /*
@@ -25,13 +35,18 @@ import { Button, IconButton } from "../ui";
  * and, where the firm's chat is on, questions about it. Each question carries the agreement as it reads at that
  * moment, typed-in changes included. The chat they make stays with the agreement: it's here again the next time the
  * panel opens, and in Chats where the agreement is filed.
+ *
+ * On a draft it also checks the text, where that's on (check-text.tsx).
+ *
+ * What an answer rests on opens from here as it does in a chat: words from the agreement on its page, a case in the
+ * panel, over the chat.
  */
 
 export const ASK_LABEL = "Ask Spector about this agreement";
 export const ASK_PLACEHOLDER = "Ask about this agreement";
 export const ASKING_OFF_COPY = "Questions about an agreement aren't open yet.";
 
-const FIX: Record<SendTodo["fix"], string> = { text: "Write it", recipients: "Open Recipients", fields: "Place a field", variables: "Fill it in" };
+const FIX: Record<SendTodo["fix"], string> = { text: "Write it", recipients: "Open Recipients", fields: "Place a field", variables: "Fill it in", fees: "Show the table" };
 /** The most that's listed before "and 3 more": a template's blanks can run to a page. */
 const LISTED = 6;
 
@@ -67,15 +82,45 @@ interface PanelProps {
   className?: string;
   /** How many links wait to be passed on. */
   toPassOn: number;
+  /** What a proofread's fixes are made in; null where Spector doesn't proofread ("agreements-proofread"), or it isn't a draft of theirs to change. */
+  proof?: DraftHost | null;
+  /** What its loose ends are put right in; null likewise ("agreements-improve"). */
+  improve?: ImproveHost | null;
+  /** What its blanks are filled in; null likewise ("agreements-fill"). */
+  fill?: DraftHost | null;
+  /** What was asked for as the draft was made and its template lacks, and what puts it in; null when there's nothing of it left ("agreements-draft"). */
+  plan?: { kept: PlanKept; host: PlanHost } | null;
   onFix: (todo: SendTodo) => void;
   onPass: () => void;
+  /** Shows words an answer quotes from the agreement where they are in its text. */
+  onShowWords: (words: string) => void;
   onClose: () => void;
 }
 
 /** `kept`: the reader's latest chat on the agreement, still being read as the page opens. */
-export default function AiPanel({ kept, ...props }: PanelProps & { kept?: Promise<AgreementChat | null> }) {
+export default function AiPanel({
+  kept,
+  proofAsks = 0,
+  improveAsks = 0,
+  fillAsks = 0,
+  settle,
+  ...props
+}: PanelProps & {
+  kept?: Promise<AgreementChat | null>;
+  /** Counts the times a proofread was asked for from the toolbar. */
+  proofAsks?: number;
+  /** The same for its loose ends. */
+  improveAsks?: number;
+  /** And for what goes in its blanks. */
+  fillAsks?: number;
+  /** Saves what's typed: false when it couldn't be. */
+  settle: () => Promise<boolean>;
+}) {
   const latest = kept ? use(kept) : null;
-  // New chat starts the panel over, but for what's typed and not sent yet.
+  const checking = useTextCheck(props.agreement.id, proofAsks, settle);
+  const improving = useLooseEnds(props.agreement.id, improveAsks, settle);
+  const filling = useDraftFill(props.agreement.id, fillAsks, settle);
+  // New chat starts the panel over, what the checks found too, but for what's typed and not sent yet.
   const [begun, setBegun] = useState(0);
   const [text, setText] = useState("");
   return (
@@ -84,10 +129,18 @@ export default function AiPanel({ kept, ...props }: PanelProps & { kept?: Promis
       {...props}
       asked={props.asked + begun}
       kept={latest}
+      checking={checking}
+      improving={improving}
+      filling={filling}
       fresh={begun > 0}
       text={text}
       setText={setText}
-      onNew={() => setBegun((n) => n + 1)}
+      onNew={() => {
+        checking.clear();
+        improving.clear();
+        filling.clear();
+        setBegun((n) => n + 1);
+      }}
     />
   );
 }
@@ -109,11 +162,22 @@ function Panel({
   hidden,
   className,
   toPassOn,
+  proof = null,
+  improve = null,
+  fill = null,
+  plan = null,
+  checking,
+  improving,
+  filling,
   onFix,
   onPass,
+  onShowWords,
   onClose,
 }: PanelProps & {
   kept: AgreementChat | null;
+  checking: TextCheck;
+  improving: LooseEnds;
+  filling: DraftFill;
   /** After New chat: nothing kept is opened. */
   fresh: boolean;
   text: string;
@@ -144,8 +208,31 @@ function Panel({
   // Read again as the page refreshes: the chat on screen goes on with it, and any other one is left alone.
   const same = kept?.id === chatId ? kept : null;
   const stored = useMemo(() => (same ? turnsFromMessages(same.messages) : []), [same]);
+  // Said before anyone types, as in the chat; the server decides again on each question.
+  const declined = useClientChoice(!chatOn ? null : chatId ? { kind: "chat", id: chatId } : { kind: "client", id: a.client_id });
   const chat = useChat(chatId ?? makeChat, stored);
   const latest = chat.turns.at(-1);
+  // Every answer's sources ask for this: without it, one that rests on anything can't be drawn at all.
+  const preview = usePreviewState("sources", chatId);
+  const cases = useMemo(() => threadView(chat.turns), [chat.turns]);
+  const settled = chat.turns.every((t) => t.reply.kind !== "answer" || t.reply.final);
+  const reading = preview.open && cases.citations.length > 0;
+  // A check is asked for here or on the toolbar: a source open over the chat makes way for what it finds.
+  const { close: closeSource } = preview;
+  const checks = [checking, improving, filling].some(({ now }) => now?.status === "asking");
+  useEffect(() => {
+    if (checks) closeSource();
+  }, [checks, closeSource]);
+  /** From a case back to the chat, at the citation it was opened from. */
+  const backToChat = () => {
+    const opener = preview.takeOpener();
+    preview.close();
+    requestAnimationFrame(() => {
+      if (!opener?.isConnected) return;
+      opener.focus({ preventScroll: true });
+      scrollWithin(opener, { block: "nearest" });
+    });
+  };
   // The browser's Back shows the page as it was left, and the chat may have gone on since, on its own page.
   const seen = useRef(false);
   useEffect(() => {
@@ -162,7 +249,15 @@ function Panel({
   async function ask(question: string) {
     const asking = question.trim();
     if (!asking || chat.busy) return;
+    // Each has its own list, whose changes are made in the draft.
+    const check = proof && asksToProofread(asking) ? checking : improve && asksToImprove(asking) ? improving : fill && asksToFillIn(asking) ? filling : null;
+    if (check) {
+      setNotice(null);
+      setText((now) => (now.trim() === asking ? "" : now));
+      return check.run();
+    }
     setNotice(null);
+    preview.close();
     if (await chat.send({ text: asking, mode: DEFAULT_RUN_MODE, document: brief(), matterId: a.matter_id })) {
       // A suggestion picked leaves what they were typing.
       setText((now) => (now.trim() === asking ? "" : now));
@@ -217,6 +312,7 @@ function Panel({
   const more = todos.length - listed;
 
   return (
+    <PreviewContext.Provider value={preview}>
     <aside
       ref={panel}
       tabIndex={-1}
@@ -228,7 +324,8 @@ function Panel({
         if (e.defaultPrevented) return;
         if (e.key === "Escape") {
           e.stopPropagation();
-          onClose();
+          if (reading) backToChat();
+          else onClose();
         } else if (e.key === "Tab" && modal) keepInside(e);
       }}
       className={clsx("outline-none flex min-h-0 w-full shrink-0 flex-col border-line bg-paper max-lg:fixed max-lg:inset-0 max-lg:z-[var(--z-modal)] lg:border-l", className)}
@@ -258,7 +355,15 @@ function Panel({
         </IconButton>
       </header>
 
-      <div className="scroll-quiet flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-5 py-4 text-sm leading-[1.6] text-ink">
+      {reading ? (
+        <section aria-label="Sources" className="scroll-quiet flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-5 py-4 text-ink">
+          <Button variant="ghost" size="sm" className="-ml-3 self-start text-muted" onClick={backToChat}>
+            <ArrowLeft aria-hidden /> Back to the chat
+          </Button>
+          <SourceView view={cases} settled={settled} live={!settled} />
+        </section>
+      ) : null}
+      <div hidden={reading} className="scroll-quiet flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-5 py-4 text-sm leading-[1.6] text-ink">
         {made ? (
           <p className="text-xs text-muted">
             {made.actor_label ?? "Someone"} made it{a.template_name ? ` from ${a.template_name}` : ""} · {ago(made.at, new Date(now), timeZone)}
@@ -275,7 +380,7 @@ function Panel({
                   <li key={t.problem}>
                     {t.variable ? `${variableInfo(t.variable).label} is empty.` : t.problem}{" "}
                     <button type="button" onClick={() => onFix(t)} className="font-medium text-cta-ink underline-offset-2 hover:underline">
-                      {FIX[t.fix]}
+                      {t.blank ? FIX.variables : FIX[t.fix]}
                     </button>
                   </li>
                 ))}
@@ -303,6 +408,11 @@ function Panel({
           ) : null}
         </section>
 
+        {plan ? <PlanDraft kept={plan.kept} host={plan.host} /> : null}
+        {fill ? <FillDraft checking={filling} host={fill} agreement={a} /> : null}
+        {improve ? <ImproveDraft checking={improving} host={improve} /> : null}
+        {proof ? <CheckText checking={checking} host={proof} /> : null}
+
         <RecordPagesProvider value={same?.pages}>
         <ClientContextProvider matter={a.matter_id ? { id: a.matter_id, name: a.matter_title ?? "this matter" } : null}>
           {chat.turns.map((turn) => (
@@ -315,6 +425,7 @@ function Panel({
               document={turn.reply.kind === "start_check" ? brief() : null}
               onRetry={() => chat.retry(turn.id, brief())}
               onPick={turn === latest && !chat.busy ? (picked) => void ask(picked) : undefined}
+              onOpenQuote={onShowWords}
               onCheck={(check) => startCheckFrom(check, setNotice, (path) => router.push(path))}
               matterId={a.matter_id}
               chatId={chatId}
@@ -325,6 +436,7 @@ function Panel({
         </ClientContextProvider>
         </RecordPagesProvider>
         {chatOn && !latest ? <NextPrompts suggestions={a.status === "draft" ? DRAFT_PROMPTS : SENT_PROMPTS} onPick={(picked) => void ask(picked)} /> : null}
+        {declined ? <p className="text-sm text-ink-2">{declined}</p> : null}
         {notice ? (
           <p role="alert" className="text-sm text-ink-2">
             {notice}
@@ -371,5 +483,6 @@ function Panel({
         )}
       </footer>
     </aside>
+    </PreviewContext.Provider>
   );
 }

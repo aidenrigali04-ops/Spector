@@ -2,9 +2,8 @@ import "server-only";
 import type { ChannelKind } from "@spector/core/messages";
 import { asViewer, row, rows } from "@/server/sql";
 import { readersOf } from "./channel";
-import { NAME } from "./names";
+import { NAME, ONLY_VIEWED } from "./names";
 import type { Person } from "./panels";
-import { channelsReady } from "./rows";
 import { isId } from "./write";
 
 /* The firm's channels a page at a time, who's in one and who could be, and where one went, as the signed-in member. */
@@ -23,6 +22,8 @@ export interface ListedChannel {
   members: number | null;
   joined: boolean;
   archived: boolean;
+  /** Its client or matter is the viewer's to look at only: they read it, and can't join. */
+  onlyView: boolean;
 }
 
 export interface ChannelQuery {
@@ -39,12 +40,15 @@ export interface ChannelsPage {
 
 const PAGE = 50;
 
-/** The channels open to the viewer, by name, with those whose name begins with the words first. Null until the database can say. */
-export async function findChannels({ words, show, after }: ChannelQuery, most = PAGE): Promise<ChannelsPage | null> {
+/** The channels open to the viewer, by name, with those whose name begins with the words first. */
+export async function findChannels({ words, show, after }: ChannelQuery, most = PAGE): Promise<ChannelsPage> {
   return asViewer(async (q, viewer) => {
-    if (!(await channelsReady(q))) return null;
-    const found = await rows<ListedChannel>(q, "select * from public.channel_find($1, $2, $3, $4, $5, $6)", [viewer.firm.id, words.slice(0, 200), show, after?.name ?? null, after?.id ?? null, most + 1]);
-    return { channels: found.slice(0, most), more: found.length > most };
+    const found = await rows<Omit<ListedChannel, "onlyView">>(q, "select * from public.channel_find($1, $2, $3, $4, $5, $6)", [viewer.firm.id, words.slice(0, 200), show, after?.name ?? null, after?.id ?? null, most + 1]);
+    const listed = found.slice(0, most);
+    const records = listed.filter((c) => (c.kind === "client" || c.kind === "matter") && !c.joined).map((c) => c.id);
+    const viewed = records.length ? await rows<{ id: string }>(q, `select c.id from public.channels c where c.id = any ($1::uuid[]) and ${ONLY_VIEWED} is not null`, [records]) : [];
+    const only = new Set(viewed.map((c) => c.id));
+    return { channels: listed.map((c) => ({ ...c, onlyView: only.has(c.id) })), more: found.length > most };
   });
 }
 
@@ -87,7 +91,6 @@ export async function channelPeople(id: string): Promise<ChannelPeople | null> {
 export async function movedTo(id: string): Promise<string | null> {
   if (!isId(id)) return null;
   return asViewer(async (q, viewer) => {
-    if (!(await channelsReady(q))) return null;
     const r = await row<{ id: string }>(q, "select r.channel_id as id from public.channel_redirects r where r.from_id = $1 and r.workspace_id = $2", [id, viewer.firm.id]);
     return r?.id ?? null;
   });

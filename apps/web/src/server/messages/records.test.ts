@@ -46,7 +46,7 @@ vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => undefined, s
 vi.mock("next/server", () => ({ after: () => undefined, connection: async () => undefined }));
 vi.mock("@/lib/db", () => ({ firmDbOn: () => true, firmDbFromEnv: async () => db }));
 vi.mock("@/lib/member", () => ({ currentMember: async () => me, requireMember: async () => me }));
-vi.mock("@/lib/message-file-storage", () => ({ messageFileStore: () => store }));
+vi.mock("@/lib/message-file-storage", async (real) => ({ ...(await real<object>()), messageFileStore: () => store }));
 
 const { deleteMessage, editMessage, pin, postMessage, react, setTopic, startUploads } = await import("./actions");
 const { joinChannel, removePerson } = await import("./channel-actions");

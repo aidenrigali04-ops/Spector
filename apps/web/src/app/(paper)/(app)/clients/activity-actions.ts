@@ -1,10 +1,15 @@
 "use server";
 
-import { mentionsIn, type Mentionable } from "@spector/core";
+import { mentionsIn, zonedTime, type Mentionable, type PropertyValue } from "@spector/core";
+import { MEETING_TASKS_MAX } from "@spector/core/meetings";
+import type { Queryable } from "@spector/db";
 import { z } from "zod";
+import { logCheck } from "@/server/crm/log-notes";
 import { firmMembers } from "@/server/crm/members";
 import type { CallOutcome, RecordRef } from "@/server/crm/timeline";
-import { rows, tryAsViewer } from "@/server/sql";
+import { viewOnlyWords } from "@/server/crm/view-only";
+import { call, pgCode, rows, tryAsViewer, type DbError } from "@/server/sql";
+import type { Viewer } from "@/server/viewer";
 
 /*
  * Notes, calls and meetings, logged on a client, a person or a matter as the signed-in person (one
@@ -99,7 +104,9 @@ function written(v: z.output<typeof Input>) {
   };
 }
 
-function refusal(error: { code?: string; message?: string }, kind: ActivityKind): string {
+function refusal(error: DbError, kind: ActivityKind): string {
+  const words = viewOnlyWords(error);
+  if (words) return words;
   if (error.code === "23503") return "A matter, person or colleague on this was removed. Check it and try again.";
   if (error.code === "42501") return `Only the colleague who logged this ${NOUN[kind]} can change it.`;
   // A marked note's own rules (it's about a matter, stays there and keeps its mark), in the database's words.
@@ -109,37 +116,130 @@ function refusal(error: { code?: string; message?: string }, kind: ActivityKind)
   return FAILED[kind];
 }
 
+async function insertActivity(q: Queryable, viewer: Viewer, v: z.output<typeof Input>, members: readonly Mentionable[]): Promise<string> {
+  const f = written(v);
+  const r = await q.query<{ id: string }>(
+    `insert into public.activities
+       (workspace_id, kind, client_id, person_id, matter_id, occurred_at, title, body, direction, outcome, duration_minutes, mentions, marked)
+     values ($1, $2::public.activity_kind, $3, $4, $5, coalesce($6::timestamptz, now()), $7, $8, $9, $10, $11, $12::uuid[], $13)
+     returning id`,
+    [
+      viewer.firm.id,
+      v.kind,
+      v.target.object === "client" ? v.target.id : null,
+      v.target.object === "person" ? v.target.id : (v.personId ?? null),
+      v.target.object === "matter" ? v.target.id : (v.matterId ?? null),
+      v.occurredAt ?? null,
+      f.title,
+      f.body,
+      f.direction,
+      f.outcome,
+      f.duration_minutes,
+      mentionsIn(f.body, members),
+      v.marked ?? null,
+    ],
+  );
+  return r.rows[0]!.id;
+}
+
 /** Logs a note, call or meeting on a client, a person or a matter. */
 export async function logActivity(input: ActivityInput): Promise<ActivityResult> {
   const checked = check(input);
   if (!checked.ok) return checked;
   const v = checked.value;
   const members = await firmMembers();
-  const f = written(v);
+  const { data, error } = await tryAsViewer((q, viewer) => insertActivity(q, viewer, v, members));
+  if (error) return { ok: false, message: refusal(error, v.kind) };
+  return { ok: true, id: data };
+}
+
+/** What a call's or a meeting's notes left to be done and changed, as the person accepted it. */
+export interface LogParts {
+  tasks: { title: string; /** The day it's due, on the firm's calendar. */ day: string | null; assigneeId: string; commitment: "firm" | "client" }[];
+  /** `expected` is what the property held when the notes were read: it changes only while it still does. */
+  changes: { object: "client" | "person" | "matter"; id: string; property: string; expected: PropertyValue; value: PropertyValue }[];
+}
+export type LoggedParts = ActivityResult | { ok: false; message: string; part: { kind: "task" | "change"; at: number } };
+
+const Value = z.union([z.string().max(1000), z.number(), z.boolean(), z.array(z.string()), z.null()]);
+const Parts = z.object({
+  tasks: z
+    .array(
+      z.object({
+        title: z.string().trim().min(1, "Give the task a title.").max(300, "Keep the title under 300 characters."),
+        day: z.iso.date("Choose a day, or leave it empty.").nullable(),
+        assigneeId: z.uuid(),
+        commitment: z.enum(["firm", "client"]),
+      }),
+    )
+    .max(MEETING_TASKS_MAX),
+  changes: z.array(z.object({ object: z.enum(["client", "person", "matter"]), id: z.uuid(), property: z.string().max(60), expected: Value, value: Value })).max(60),
+});
+
+/** A task's due time when only its day is chosen, as in Meetings. */
+const DUE_TIME = "09:00";
+const UNSAVED = "Nothing was saved.";
+
+/**
+ * Logs a call or a meeting with the tasks and changes accepted from its notes (M1, Slice 6): all of it, or nothing, so
+ * trying again never makes a task twice. What stops it is said of its own part. The changes are held to what notes may
+ * change (`logCheck`), whatever is sent.
+ */
+export async function logWithParts(input: ActivityInput, parts: LogParts): Promise<LoggedParts> {
+  const checked = check(input);
+  if (!checked.ok) return checked;
+  const v = checked.value;
+  const given = Parts.safeParse(parts);
+  if (v.kind === "note") return { ok: false, message: "That can't be saved. Check it and try again." };
+  if (!given.success) {
+    const { path, message } = given.error.issues[0]!;
+    const [list, at, field] = path;
+    if (typeof at !== "number") return { ok: false, message: "That can't be saved. Check it and try again." };
+    return { ok: false, part: { kind: list === "tasks" ? "task" : "change", at }, message: field === "title" || field === "day" ? message : "This can't be saved. Untick it and try again." };
+  }
+  const { tasks, changes } = given.data;
+  const [members, checkValue] = [await firmMembers(), await logCheck()];
+  const values: PropertyValue[] = [];
+  for (const [at, c] of changes.entries()) {
+    const ok = checkValue(c, c.value);
+    if (!ok.ok) return { ok: false, part: { kind: "change", at }, message: ok.message };
+    values.push(ok.value);
+  }
+  const stopped: { by?: LoggedParts } = {};
+  const stop = (kind: "task" | "change", at: number, message: string): never => {
+    stopped.by = { ok: false, part: { kind, at }, message };
+    throw new Error("A part of the log was refused");
+  };
   const { data, error } = await tryAsViewer(async (q, viewer) => {
-    const r = await q.query<{ id: string }>(
-      `insert into public.activities
-         (workspace_id, kind, client_id, person_id, matter_id, occurred_at, title, body, direction, outcome, duration_minutes, mentions, marked)
-       values ($1, $2::public.activity_kind, $3, $4, $5, coalesce($6::timestamptz, now()), $7, $8, $9, $10, $11, $12::uuid[], $13)
-       returning id`,
-      [
-        viewer.firm.id,
-        v.kind,
-        v.target.object === "client" ? v.target.id : null,
-        v.target.object === "person" ? v.target.id : (v.personId ?? null),
-        v.target.object === "matter" ? v.target.id : (v.matterId ?? null),
-        v.occurredAt ?? null,
-        f.title,
-        f.body,
-        f.direction,
-        f.outcome,
-        f.duration_minutes,
-        mentionsIn(f.body, members),
-        v.marked ?? null,
-      ],
-    );
-    return r.rows[0]!.id;
+    const id = await insertActivity(q, viewer, v, members);
+    const matterId = v.target.object === "matter" ? v.target.id : (v.matterId ?? null);
+    for (const [at, t] of tasks.entries()) {
+      try {
+        await q.query(
+          `insert into public.tasks (workspace_id, title, due_at, assignee_id, client_id, person_id, matter_id, commitment)
+           values ($1, $2, $3, $4, $5, $6, $7, $8)`,
+          [viewer.firm.id, t.title, t.day && zonedTime(t.day, DUE_TIME, viewer.firm.timezone), t.assigneeId, v.target.object === "client" ? v.target.id : null, v.target.object === "person" ? v.target.id : null, matterId, t.commitment],
+        );
+      } catch (err) {
+        const words = viewOnlyWords(err);
+        if (!words && !pgCode(err)) throw err;
+        stop("task", at, words ?? (pgCode(err) === "23503" ? `Whoever has this left the firm. Choose someone else. ${UNSAVED}` : `This task couldn't be made. ${UNSAVED}`));
+      }
+    }
+    for (const [at, c] of changes.entries()) {
+      let answer: { saved: boolean; reason?: string } | null = null;
+      try {
+        answer = await call<{ saved: boolean; reason?: string }>(q, "public.update_property(target_object => $1, target_id => $2, property => $3, expected => $4::jsonb, value => $5::jsonb)", [c.object, c.id, c.property, JSON.stringify(c.expected), JSON.stringify(values[at] ?? null)]);
+      } catch (err) {
+        const words = viewOnlyWords(err);
+        if (!words && !pgCode(err)) throw err;
+        stop("change", at, words ?? `This couldn't be changed. Untick it to log the ${NOUN[v.kind]}. ${UNSAVED}`);
+      }
+      if (!answer!.saved) stop("change", at, answer!.reason === "changed" ? `Someone changed this since the notes were read. Untick it to log the ${NOUN[v.kind]}. ${UNSAVED}` : `This record was deleted, or you no longer have access to it. ${UNSAVED}`);
+    }
+    return id;
   });
+  if (stopped.by) return stopped.by;
   if (error) return { ok: false, message: refusal(error, v.kind) };
   return { ok: true, id: data };
 }
@@ -217,6 +317,8 @@ async function setDeleted(id: string, deleted: boolean): Promise<Done> {
     return r.affectedRows ?? 0;
   });
   if (error) {
+    const words = viewOnlyWords(error);
+    if (words) return { ok: false, message: words };
     if (error.code === "42501") return { ok: false, message: `Only the colleague who logged it can ${deleted ? "delete" : "restore"} it.` };
     console.error("[spector] Could not delete or restore an activity", error);
     return { ok: false, message: deleted ? "Couldn't delete it. Try again." : "Couldn't restore it. Try again." };
@@ -238,6 +340,8 @@ export async function pinNote(target: RecordRef, activityId: string): Promise<Do
     ),
   );
   if (error) {
+    const words = viewOnlyWords(error);
+    if (words) return { ok: false, message: words };
     if (error.code === "23514") return { ok: false, message: `Only a note about this ${object} can be pinned here.` };
     console.error("[spector] Could not pin a note", error);
     return { ok: false, message: "Couldn't pin the note. Try again." };
@@ -252,6 +356,8 @@ export async function unpinNote(target: RecordRef): Promise<Done> {
   const { object, id } = parsed.data;
   const { error } = await tryAsViewer((q) => q.query("delete from public.record_pins where object = $1 and record_id = $2", [object, id]));
   if (error) {
+    const words = viewOnlyWords(error);
+    if (words) return { ok: false, message: words };
     console.error("[spector] Could not unpin a note", error);
     return { ok: false, message: "Couldn't unpin the note. Try again." };
   }

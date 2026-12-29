@@ -1,3 +1,4 @@
+import { signsAsClient } from "@spector/core/agreements";
 import type { Metadata } from "next";
 import { connection } from "next/server";
 import Link from "next/link";
@@ -5,8 +6,9 @@ import { Suspense } from "react";
 import { SpectorWordmark } from "@/components/brand/logos";
 import { AccessPrompt } from "@/components/agreements/signing/access-prompt";
 import { SigningPage, SigningPageSkeleton } from "@/components/agreements/signing/signing-page";
+import { KeepsEarly } from "@/components/shell/keeps-early";
 import { readAccessKey } from "@/server/agreements/access-cookie";
-import { signingHost, signingLock, signingView } from "@/server/agreements/signing";
+import { signingHost, signingLock, signingRetainer, signingView } from "@/server/agreements/signing";
 import { portalOfLink } from "@/server/portal/client";
 
 /*
@@ -22,7 +24,9 @@ export const metadata: Metadata = {
 export default function SignPage({ params, searchParams }: PageProps<"/sign/[token]">) {
   return (
     <Suspense fallback={<SigningPageSkeleton />}>
-      <Loader params={params} searchParams={searchParams} />
+      <KeepsEarly>
+        <Loader params={params} searchParams={searchParams} />
+      </KeepsEarly>
     </Suspense>
   );
 }
@@ -31,7 +35,8 @@ async function Loader({ params, searchParams }: Pick<PageProps<"/sign/[token]">,
   const [{ token }, { from }] = await Promise.all([params, searchParams]);
   // Every opening is read fresh (an agreement may have expired since): never prerendered.
   await connection();
-  const view = await signingView(token, await readAccessKey(token));
+  const key = await readAccessKey(token);
+  const view = await signingView(token, key);
   if (!view) {
     // A link that asks for an access code this browser hasn't entered: the code first, nothing of the agreement.
     const lock = await signingLock(token);
@@ -43,7 +48,8 @@ async function Loader({ params, searchParams }: Pick<PageProps<"/sign/[token]">,
   const back = from === "spector" ? `/agreements/${view.agreement.id}` : null;
   // Opened from the firm's client portal: the way back to that.
   const portal = from === "portal" && !view.host ? await portalOfLink(token) : null;
-  return <SigningPage token={token} view={view} back={back} portal={portal ? `/portal/${portal}` : null} />;
+  const retainer = signsAsClient(view.me.role_key) ? await signingRetainer(token, key, view.host !== null) : null;
+  return <SigningPage token={token} view={view} retainer={retainer} back={back} portal={portal ? `/portal/${portal}` : null} />;
 }
 
 /** A link that isn't one (mistyped, or from an agreement since removed): said plainly, nothing else shown. */

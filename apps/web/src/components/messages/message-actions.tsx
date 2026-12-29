@@ -1,12 +1,14 @@
 "use client";
 
-import type { MessageRow } from "@spector/core/messages";
-import { Bookmark, CircleDot, Clock, Copy, History, Link2, ListTodo, MessageSquareText, MoreHorizontal, Pencil, Pin, PinOff, SmilePlus, Trash2, type LucideIcon } from "lucide-react";
+import { textOf, type MessageRow } from "@spector/core/messages";
+import { Bookmark, CalendarPlus, CircleDot, Clock, Copy, History, Link2, ListTodo, MessageSquareText, MoreHorizontal, Pencil, Pin, PinOff, SmilePlus, Trash2, type LucideIcon } from "lucide-react";
+import Link from "next/link";
 import { Dialog } from "radix-ui";
 import { Fragment, useEffect, useRef, type PointerEvent, type SyntheticEvent } from "react";
 import { IconButton, Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import { EmojiPicker } from "./emoji-picker";
+import { newEventFrom } from "./from-message";
 import type { Item } from "./message";
 import { useStep } from "./phone";
 import { isDirectPlace, useMessages, type Asking } from "./use-messages";
@@ -16,7 +18,8 @@ import { isDirectPlace, useMessages, type Asking } from "./use-messages";
 interface Action {
   name: string;
   Icon: LucideIcon;
-  run: () => void;
+  /** What it does, or the page it opens. That one's address is made in the browser, which knows the site's. */
+  does: (() => void) | { opens: () => string };
   danger?: boolean;
   /** Why it can't be done here. */
   blocked?: string;
@@ -42,19 +45,40 @@ function useActions({ message: m, item, onAsk }: ActionsProps): Action[][] {
   const some = (...list: (Action | null | undefined | false)[]) => list.filter((a): a is Action => Boolean(a));
   return [
     some(
-      item.onUnread && { name: "Mark unread", Icon: CircleDot, run: item.onUnread },
-      { name: "Remind me", Icon: Clock, run: () => onAsk("remind") },
-      { name: "Copy link", Icon: Link2, run: () => copy(`${location.origin}/messages/${m.channelId}?m=${m.id}`) },
+      item.onUnread && { name: "Mark unread", Icon: CircleDot, does: item.onUnread },
+      { name: "Remind me", Icon: Clock, does: () => onAsk("remind") },
+      { name: "Copy link", Icon: Link2, does: () => copy(`${location.origin}/messages/${m.channelId}?m=${m.id}`) },
       // Pinning needs a conversation that's open to posts.
-      where?.canPost && { name: m.pinned ? "Unpin" : "Pin to this conversation", Icon: m.pinned ? PinOff : Pin, run: () => togglePin(m) },
-      where && !isDirectPlace(where) && { name: "Create or link a task", Icon: ListTodo, run: () => onAsk("task") },
+      where?.canPost && { name: m.pinned ? "Unpin" : "Pin to this conversation", Icon: m.pinned ? PinOff : Pin, does: () => togglePin(m) },
+      where && !isDirectPlace(where) && !where.onlyView && { name: "Create or link a task", Icon: ListTodo, does: () => onAsk("task") },
+      where && !isDirectPlace(where) && !where.onlyView && { name: "Create event", Icon: CalendarPlus, does: { opens: () => newEventFrom(m, where) } },
     ),
     some(
-      mine && { name: "Edit message", Icon: Pencil, run: item.onEdit },
-      theirs && m.editedAt !== null && { name: "See earlier versions", Icon: History, run: () => onAsk("versions") },
-      theirs && { name: "Delete message", Icon: Trash2, danger: true, run: () => onAsk("delete"), blocked: where?.onHold ? "On legal hold" : undefined },
+      mine && !where?.onlyView && { name: "Edit message", Icon: Pencil, does: item.onEdit },
+      theirs && m.editedAt !== null && { name: "See earlier versions", Icon: History, does: () => onAsk("versions") },
+      theirs && !where?.onlyView && { name: "Delete message", Icon: Trash2, danger: true, does: () => onAsk("delete"), blocked: where?.onHold ? "On legal hold" : undefined },
     ),
   ].filter((group) => group.length);
+}
+
+/** One of them in the menu: a component, so nothing of it is made until the menu is open. */
+function ActionItem({ action: { name, Icon, does, danger, blocked } }: { action: Action }) {
+  if (typeof does === "object")
+    return (
+      <MenuItem asChild>
+        <Link href={does.opens()} prefetch={false}>
+          <Icon aria-hidden />
+          {name}
+        </Link>
+      </MenuItem>
+    );
+  return (
+    <MenuItem destructive={danger} disabled={Boolean(blocked)} onSelect={does}>
+      <Icon aria-hidden />
+      {name}
+      {blocked ? <span className="ml-auto pl-3 text-xs">{blocked}</span> : null}
+    </MenuItem>
+  );
 }
 
 const TOOL = "inline-flex size-7 items-center justify-center rounded-md text-icon outline-none hover:bg-surface hover:text-ink focus-visible:ring-2 focus-visible:ring-ring";
@@ -110,11 +134,7 @@ export function MessageTools({ open, onBusy, ...props }: ActionsProps & { open: 
             <Fragment key={group[0]!.name}>
               {i ? <MenuSeparator /> : null}
               {group.map((a) => (
-                <MenuItem key={a.name} destructive={a.danger} disabled={Boolean(a.blocked)} onSelect={a.run}>
-                  <a.Icon aria-hidden />
-                  {a.name}
-                  {a.blocked ? <span className="ml-auto pl-3 text-xs">{a.blocked}</span> : null}
-                </MenuItem>
+                <ActionItem key={a.name} action={a} />
               ))}
             </Fragment>
           ))}
@@ -182,9 +202,9 @@ export function MessageSheet({ author, onClose, ...props }: ActionsProps & { aut
   const { place, quick, toggleReaction, toggleSaved, openThread } = useMessages();
   const canPost = Boolean(place(m.channelId)?.canPost);
   const first: Action[] = [
-    ...(canPost && !inThread ? [{ name: "Reply in thread", Icon: MessageSquareText, run: () => openThread(m.threadParentId ?? m.id) }] : []),
-    { name: m.saved ? "Remove from Later" : "Save for later", Icon: Bookmark, run: () => toggleSaved(m) },
-    ...(m.bodyText ? [{ name: "Copy text", Icon: Copy, run: () => copy(m.bodyText) }] : []),
+    ...(canPost && !inThread ? [{ name: "Reply in thread", Icon: MessageSquareText, does: () => openThread(m.threadParentId ?? m.id) }] : []),
+    { name: m.saved ? "Remove from Later" : "Save for later", Icon: Bookmark, does: () => toggleSaved(m) },
+    ...(m.bodyText ? [{ name: "Copy text", Icon: Copy, does: () => copy(textOf(m)) }] : []),
   ];
   const groups = [first, ...useActions(props)];
   // On a phone Back closes it. The step waits for the finger to lift: a browser's own Back passes over one nobody made.
@@ -197,9 +217,13 @@ export function MessageSheet({ author, onClose, ...props }: ActionsProps & { aut
     onClose();
     step.drop();
   };
-  const choose = (run: () => void) => {
+  const choose = (does: Action["does"]) => {
+    if (typeof does === "object") {
+      onClose();
+      return step.go(does.opens());
+    }
     close();
-    run();
+    does();
   };
   const react = (emoji: string) => choose(() => toggleReaction(m, emoji));
   return (
@@ -244,7 +268,7 @@ export function MessageSheet({ author, onClose, ...props }: ActionsProps & { aut
                   <button
                     type="button"
                     disabled={Boolean(a.blocked)}
-                    onClick={() => choose(a.run)}
+                    onClick={() => choose(a.does)}
                     className={cn(
                       "flex min-h-12 w-full items-center gap-3 rounded-md px-3 text-left text-[15px] outline-none active:bg-surface focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 [&_svg]:size-5 [&_svg]:shrink-0",
                       a.danger ? "text-danger" : "[&_svg]:text-icon",

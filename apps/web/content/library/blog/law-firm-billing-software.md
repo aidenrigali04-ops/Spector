@@ -7,7 +7,7 @@ secondary: legal billing software
 pillar: Fees and billing
 standfirst: Match the software to how you get paid: by corporate clients, by the hour, or from money you hold in trust.
 date: 2026-12-23
-updated: 2026-12-23
+updated: 2026-12-29
 verified: 2026-12-23
 legal: no
 ---
@@ -68,7 +68,7 @@ Published per-user monthly prices from vendors' own pages, December 2026. Clio's
 | [CosmoLex](https://www.cosmolex.com/pricing/) | $49 to $129, billed annually | From Core, $99 | Every plan; full accounting at $129 |
 | [Clio](https://www.clio.com/pricing/) | $49, then by quote | Every plan | Every plan |
 | [TimeSolv](https://www.timesolv.com/pricing/) | See its page | Yes | Yes |
-| [Spector](/product/invoices) | $195 a month | No | No |
+| [Spector](/product/invoices) | $195 a month | Yes | No |
 
 **If you live in QuickBooks**, LeanLaw is made around a two-way sync with QuickBooks Online, so your bookkeeper keeps the tool they know.
 
@@ -82,7 +82,7 @@ Published per-user monthly prices from vendors' own pages, December 2026. Clio's
 
 Spector tracks time in tenths, sets rates by matter, client or lawyer, handles flat fees and expenses, and holds each invoice until someone approves it. The time comes from the same place as the work, which cuts down on reconstructing Tuesday on Friday.
 
-As the table says, it has no LEDES export and no trust accounting, and it doesn't collect payments online. If a corporate client requires e-billing or you hold client funds, use one of the others for that part.
+As the table says, it has no trust accounting, and it doesn't collect payments online. It makes a LEDES 1998B file from a finalized invoice, with the task and activity codes you put on your time. If you hold client funds, use one of the others for that part.
 
 ```next
 ```

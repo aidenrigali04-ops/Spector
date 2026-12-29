@@ -1,0 +1,11 @@
+[
+  {
+    "when": "Bellhaven Marine Supply LLC asked us where its account stands",
+    "pairs": [
+      { "kind": "name", "about": "The client", "words": "Bellhaven Marine Supply LLC", "says": "Bellhaven Marine Supply Inc." },
+      { "kind": "amount", "about": "The hourly rate", "words": "$475 per hour", "says": "$450 per hour" },
+      { "kind": "amount", "about": "What is still owed on the invoice", "words": "$8,635", "says": "Still owed: $8,635.00" },
+      { "kind": "name", "about": "The client's general counsel", "words": "Marcus Hale", "says": "Marcus Hale" }
+    ]
+  }
+]

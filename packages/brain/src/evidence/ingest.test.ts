@@ -1,10 +1,12 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { BrainError, type StructuredModel, type StructuredRequest } from "../providers/types";
 import {
+  OCR_CONCURRENCY,
   PageUnreadableError,
   classifyPage,
   ingestRecord,
   readPageImage,
+  readPagesAgain,
   type IngestDeps,
   type PageImageReading,
   type VerifyRecordPage,
@@ -53,6 +55,13 @@ describe("classifyPage: what a page is, never guessed", () => {
     const r = classifyPage(page({ needs_ocr: true, text: "", chars: 0 }), ocr({ text: "Patient [illegible] lumbar strain improving over the period." }), null);
     expect(r).toMatchObject({ quality: "low_confidence", textSource: "ocr" });
     expect(r.qualityReason).toMatch(/illegible/i);
+  });
+
+  it("a page too blurred, dark or faint to rely on is low confidence, whatever the model says of it", () => {
+    const blurred = page({ needs_ocr: true, hard_to_read: true, text: "", chars: 0 });
+    expect(classifyPage(blurred, ocr(), null)).toMatchObject({ quality: "low_confidence", textSource: "ocr", text: ocr().text, qualityReason: "The page is blurred, dark or faint" });
+    expect(classifyPage(blurred, ocr({ legibility: "partial" }), null)).toMatchObject({ quality: "low_confidence", qualityReason: "Some words are illegible" });
+    expect(classifyPage(blurred, null, null)).toMatchObject({ quality: "unreadable", text: "" });
   });
 
   it("a partly legible page keeps its text and says why it's low confidence", () => {
@@ -201,6 +210,56 @@ describe("ingestRecord", () => {
     expect(written.find((p) => p.pageNo === 2)).toBeUndefined();
   });
 
+  describe("a page reader that's busy", () => {
+    afterEach(() => void vi.useRealTimers());
+    const fault = (status?: number) => new BrainError("Model request failed", "provider", { cause: status ? { status } : new Error("dropped") });
+
+    it("is asked for that page again, so the batch's other pages aren't read twice", async () => {
+      vi.useFakeTimers();
+      const asked: number[] = [];
+      const { deps, written, calls } = fakeDeps({
+        readImage: async (_png, _claim, pageNo) => {
+          asked.push(pageNo);
+          if (asked.length < 3) throw fault(asked.length === 1 ? 429 : undefined);
+          return ocr();
+        },
+      });
+      const done = ingestRecord(deps, "r1");
+      await vi.runAllTimersAsync();
+      expect(await done).toEqual({ outcome: "ready", pages: 4 });
+      expect(asked).toEqual([2, 2, 2]);
+      expect(calls).toEqual(["read 1-50", "finish"]);
+      expect(written.find((p) => p.pageNo === 2)).toMatchObject({ quality: "ok", textSource: "ocr" });
+    });
+
+    it("is asked three times, and once when it won't take the page", async () => {
+      vi.useFakeTimers();
+      for (const [status, times] of [[529, 3], [400, 1], [413, 1]] as const) {
+        const readImage = vi.fn(async () => {
+          throw fault(status);
+        });
+        const { deps, written } = fakeDeps({ readImage });
+        const done = expect(ingestRecord(deps, "r1")).rejects.toThrow("Model request failed");
+        await vi.runAllTimersAsync();
+        await done;
+        expect(readImage, String(status)).toHaveBeenCalledTimes(times);
+        expect(written).toEqual([]);
+      }
+    });
+  });
+
+  it("reads no more of a batch's pages once one has failed", async () => {
+    const pages = Array.from({ length: 20 }, (_, i) => page({ page_no: i + 1, text: "", chars: 0, needs_ocr: true }));
+    const readImage = vi.fn(async (_png: string, _claim: unknown, pageNo: number) => {
+      if (pageNo === 1) throw new BrainError("The month's limit was reached", "spend_cap");
+      return ocr();
+    });
+    const { deps } = fakeDeps({ readPages: async () => ({ page_count: pages.length, pages }), readImage });
+    await expect(ingestRecord(deps, "r1")).rejects.toThrow("The month's limit was reached");
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    expect(readImage.mock.calls.length).toBeLessThanOrEqual(OCR_CONCURRENCY);
+  });
+
   it("keeps what the database can store: no NUL, text cut with a flag, a repeat's reason within its limit", () => {
     const page = { page_no: 1, text: "a\u0000b".repeat(30), chars: 90, rotation: 0, image_hash: "0".repeat(16), blank: false, needs_ocr: false, image_uploaded: true };
     expect(classifyPage(page, null, null).text).toBe("ab".repeat(30));
@@ -210,6 +269,33 @@ describe("ingestRecord", () => {
     const dup = classifyPage(page, null, { pageId: "p", pageNo: 3, fileName: "n".repeat(300) });
     expect(dup.quality).toBe("duplicate");
     expect(dup.qualityReason!.length).toBeLessThanOrEqual(300);
+  });
+
+  describe("reading some of a record's pages again", () => {
+    const claim = { id: "r1", workspaceId: "f", matterId: "m", sha256: "a".repeat(64), bytes: 10, storagePath: "f/m/r1.pdf" };
+    const scans = (n: number) => Array.from({ length: n }, (_, i) => page({ page_no: i + 1, text: "", chars: 0, needs_ocr: true, image_hash: String(i + 1).padStart(16, "0") }));
+    const from = (pages: VerifyRecordPage[]) => async (req: { first_page: number; last_page: number }) => ({ page_count: pages.length, pages: pages.filter((p) => p.page_no >= req.first_page && p.page_no <= req.last_page) });
+
+    it("reads the images of those pages only, stores nothing, and gives back what each says now", async () => {
+      const readImage = vi.fn(async (_png: string, _claim: unknown, pageNo: number) => ocr({ text: `Page ${pageNo}. ${ocr().text}` }));
+      const { deps, written } = fakeDeps({ readPages: from(scans(6)), readImage });
+      const pages = await readPagesAgain(deps, claim, [5, 2]);
+      expect(pages.map((p) => [p.pageNo, p.quality, p.text.slice(0, 7)])).toEqual([[2, "ok", "Page 2."], [5, "ok", "Page 5."]]);
+      expect(readImage.mock.calls.map((c) => c[2]).sort()).toEqual([2, 5]);
+      expect(written).toEqual([]);
+      expect(await readPagesAgain(deps, claim, [])).toEqual([]);
+    });
+
+    it("one that repeats another keeps its own text and says which: what a stored page points at doesn't change", async () => {
+      const [first, second] = scans(2);
+      const { deps } = fakeDeps({
+        readPages: from([first!, { ...second!, hard_to_read: true }]),
+        knownPages: async () => [{ pageId: "p-9", fileId: "r9", fileName: "ER records.pdf", pageNo: 7, imageHash: second!.image_hash, text: ocr().text }],
+      });
+      const [page] = await readPagesAgain(deps, claim, [2]);
+      expect(page).toMatchObject({ quality: "low_confidence", text: ocr().text, qualityReason: "The page is blurred, dark or faint. Same as page 7 of ER records.pdf" });
+      expect(page).not.toHaveProperty("duplicateOfPageId");
+    });
   });
 
   it("does nothing for a record that isn't queued or processing", async () => {

@@ -9,6 +9,7 @@ export { findRecall, RECALL_TIE, saveRecalledFrom } from "./repo/recall";
 export { isSeedPerson, SEED, SEED_PEOPLE, seedLocalFirm, type SeedPerson } from "./seed";
 export { SEED_AGREEMENTS, SEED_CONTACTS } from "./seed-agreements";
 export { SEED_INVOICES, seedLocalInvoices, type SeedInvoice } from "./seed-invoices";
+export { seedLocalRetainers } from "./seed-retainers";
 export { SEED_TIME, seedLocalTime } from "./seed-time";
 export { SEED_CHANNELS } from "./seed-messages";
 export { firmsOf, listFirmPeople, listLocalSignUps, listSeedMembers, memberOf, recordSession, type FirmPerson, type MemberRow } from "./repo/members";
@@ -84,9 +85,12 @@ export {
   type MatterTeamMember,
   type MatterTeamRole,
   type TeamChange,
+  listMatterNames,
+  type MatterName,
 } from "./repo/matters";
 export { listActivity, type ActivityRow, type AuditAction } from "./repo/activity";
 export { LAST_LEAD_COPY, type Actor } from "./repo/errors";
+export { refuseIfViewOnly } from "./repo/view-only";
 export {
   addMessage,
   ConversationNotFound,
@@ -107,6 +111,7 @@ export {
   type ChatListRow,
   type ChatShares,
   settleAnswer,
+  markChangeOffered,
   saveSuggestions,
   TITLE_MAX,
   type AssistantMessageContent,
@@ -121,9 +126,11 @@ export {
 } from "./repo/conversations";
 export {
   chatDocument,
+  chatFileTakenOut,
   clearChatDocument,
   deleteConversationWithFiles,
   saveChatDocument,
+  TAKEN_OUT,
   type StoredChatDocument,
 } from "./repo/conversation-documents";
 export {
@@ -230,18 +237,34 @@ export {
   finishRecordProcessing,
   getRecord,
   listRecordPages,
+  recordPageText,
   listRecords,
   RECORD_KINDS,
   RECORD_MAX_BYTES,
   RECORD_MAX_PAGES,
   RECORD_NAME_MAX,
+  RECORD_TYPES,
+  readUnreadPage,
   removeRecord,
   restoreRecord,
+  retryRecordProcessing,
   startRecordProcessing,
+  unreadPageCounts,
+  unreadRecordPages,
+  WORD_TYPE,
   searchRecordPages,
   type RecordPageHit,
+  findInRecord,
+  RECORD_SEARCH_MAX,
+  RECORD_SEARCH_PAGE,
+  searchRecords,
+  type FoundInRecord,
+  type FoundRecord,
+  type FoundWords,
+  type RecordSearch,
   compareRecordPage,
   correctRecordPageText,
+  typeInRecordPage,
   listPageComparisons,
   listPageCorrections,
   pageReadings,
@@ -263,6 +286,7 @@ export {
   writeRecordPages,
   type FileRecordResult,
   type PageQuality,
+  type CitablePageQuality,
   type PageTextSource,
   type PageToWrite,
   type RecordChange,
@@ -271,6 +295,10 @@ export {
   type RecordRow,
   type RecordStatus,
   type RecordToProcess,
+  type RecordType,
+  type SecondReading,
+  type UnreadPage,
+  type UnreadPageResult,
 } from "./repo/evidence";
 export {
   addDiscoveryItem,

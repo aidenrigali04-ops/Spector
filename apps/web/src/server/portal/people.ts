@@ -1,6 +1,7 @@
 import "server-only";
 import { unstable_rethrow } from "next/navigation";
 import { canSend } from "../agreements/queries";
+import { viewOnlyWords } from "../crm/view-only";
 import { asViewer, call, row } from "../sql";
 import { administers } from "../viewer";
 
@@ -79,6 +80,8 @@ export function refusal(err: unknown): { ok: false; message: string } {
   unstable_rethrow(err);
   const e = err as { hint?: unknown; message?: unknown } | null;
   if (typeof e?.hint === "string" && e.hint.startsWith("portal_") && typeof e.message === "string") return { ok: false, message: e.message };
+  const looks = viewOnlyWords(err);
+  if (looks) return { ok: false, message: looks };
   console.error("[spector] A change to who has the client portal failed", err);
   return { ok: false, message: "That didn't go through. Try again." };
 }

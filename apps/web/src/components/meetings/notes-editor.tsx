@@ -3,7 +3,7 @@
 import { MAX_NOTE, textBlocks, type NoteVisibility } from "@spector/core/meetings";
 import type { Editor, JSONContent } from "@tiptap/react";
 import { Lock } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
 import { saveNote } from "@/app/(paper)/(app)/meetings/actions";
 import { NotesBody } from "@/components/docs/notes-body";
 import { Button } from "@/components/ui";
@@ -43,7 +43,10 @@ export function NotesEditor({
   viewerId = "",
   timeZone = "UTC",
   onTaskMade,
-  onNotepad,
+  onEditor,
+  onShared,
+  saves,
+  readOnly = false,
 }: {
   meetingId: string;
   /** The person's shared note, if they've written one. */
@@ -55,35 +58,58 @@ export function NotesEditor({
   viewerId?: string;
   timeZone?: string;
   onTaskMade?: (message: string) => void;
-  /** The notepad's editor, once it's made: for a template's headings. */
-  onNotepad?: (editor: Editor) => void;
+  /** Each editor, once it's made: for a template's headings, and what Spector adds or points to. */
+  onEditor?: (note: NoteVisibility, editor: Editor) => void;
+  /** Which note the shared one is, once it's first saved. */
+  onShared?: (id: string) => void;
+  /** Saves both notes now, and says whether the shared one is all saved: it's the only one Spector reads. */
+  saves?: Ref<() => Promise<boolean>>;
+  /** They can only look at the matter (Firm setup, Slice 4b): the notepad is the team's, and private notes stay theirs. */
+  readOnly?: boolean;
 }) {
   const [selected, setSelected] = useState<{ text: string; block: NoteVisibility } | null>(null);
   const [making, setMaking] = useState<{ text: string; noteId: string | null } | null>(null);
-  const notepad = useNoteSaver(meetingId, shared, "matter");
+  const notepad = useNoteSaver(meetingId, shared, "matter", onShared);
   const mine = useNoteSaver(meetingId, personal, "private");
   const blocks = { matter: notepad, private: mine };
+  const { flush: saveShared } = notepad;
+  const { flush: savePrivate } = mine;
+  useImperativeHandle(
+    saves,
+    () => () => {
+      void savePrivate();
+      return saveShared();
+    },
+    [saveShared, savePrivate],
+  );
 
   return (
     <section aria-label="Notes" className="mt-6">
-      <div className="flex items-center justify-end gap-3">
-        <SaveState saver={notepad} />
-      </div>
-      <NotesBody
-        label="Notes"
-        placeholder="Write notes as the meeting goes…"
-        content={noteContent(shared)}
-        onChange={(doc, text) => notepad.change(doc, text)}
-        onSelect={(text) => setSelected(text ? { text, block: "matter" } : null)}
-        onBlur={() => void notepad.flush()}
-        onReady={onNotepad}
-        describedBy="notepad-hint"
-        className="min-h-[220px]"
-      />
-      <p id="notepad-hint" className="mt-2 text-xs text-muted">
-        Everyone who can open this meeting reads these notes. They&apos;re marked privileged and confidential.
-      </p>
-      <NoteError saver={notepad} id="notepad-error" />
+      {readOnly ? (
+        // What they wrote while they worked on it is still there to read.
+        shared ? <NotesBody label="Notes" content={noteContent(shared)} editable={false} onReady={(e) => onEditor?.("matter", e)} /> : null
+      ) : (
+        <>
+          <div className="flex items-center justify-end gap-3">
+            <SaveState saver={notepad} />
+          </div>
+          <NotesBody
+            label="Notes"
+            placeholder="Write notes as the meeting goes…"
+            content={noteContent(shared)}
+            onChange={(doc, text) => notepad.change(doc, text)}
+            onSelect={(text) => setSelected(text ? { text, block: "matter" } : null)}
+            onBlur={() => void notepad.flush()}
+            onReady={(e) => onEditor?.("matter", e)}
+            describedBy="notepad-hint"
+            className="min-h-[220px]"
+          />
+          <p id="notepad-hint" className="mt-2 text-xs text-muted">
+            Everyone who can open this meeting reads these notes. They&apos;re marked privileged and confidential.
+          </p>
+          <NoteError saver={notepad} id="notepad-error" />
+        </>
+      )}
 
       <section aria-labelledby="private-notes" className="mt-6 rounded-lg border border-line bg-surface/50 px-4 py-3">
         <div className="mb-1 flex items-center gap-2">
@@ -100,12 +126,13 @@ export function NotesEditor({
           onChange={(doc, text) => mine.change(doc, text)}
           onSelect={(text) => setSelected(text ? { text, block: "private" } : null)}
           onBlur={() => void mine.flush()}
+          onReady={(e) => onEditor?.("private", e)}
           className="min-h-[56px]"
         />
         <NoteError saver={mine} id="private-error" />
       </section>
 
-      {members.length ? (
+      {members.length && !readOnly ? (
         <div className="mt-2 flex items-center justify-end gap-3">
           <p className="text-xs text-muted">{selected ? null : "Select words in your notes to make them a task."}</p>
           <Button
@@ -146,7 +173,8 @@ interface Saver {
   message: string | null;
   tooLong: boolean;
   change: (doc: JSONContent, text: string) => void;
-  flush: () => Promise<void>;
+  /** Whether all that's typed is saved. */
+  flush: () => Promise<boolean>;
   noteId: () => string | null;
 }
 
@@ -154,7 +182,7 @@ interface Saver {
  * Keeps one note saved: a rest in typing saves it, leaving the page saves it, and one save runs at a time, in order,
  * so a later one waits for the first's note id. Its visibility is fixed: the notepad is shared, the block private.
  */
-function useNoteSaver(meetingId: string, note: OpenNote | null, visibility: NoteVisibility): Saver {
+function useNoteSaver(meetingId: string, note: OpenNote | null, visibility: NoteVisibility, onMade?: (id: string) => void): Saver {
   const [status, setStatus] = useState<Status>("saved");
   const [message, setMessage] = useState<string | null>(null);
   const [tooLong, setTooLong] = useState(false);
@@ -163,20 +191,24 @@ function useNoteSaver(meetingId: string, note: OpenNote | null, visibility: Note
   const saving = useRef<Promise<void> | null>(null);
   const timer = useRef<number | undefined>(undefined);
   const dirty = useRef(false);
+  const made = useRef(onMade);
+  useEffect(() => {
+    made.current = onMade;
+  }, [onMade]);
 
   const flush = useCallback(async () => {
     window.clearTimeout(timer.current);
     while (saving.current) await saving.current;
-    if (!dirty.current) return;
+    if (!dirty.current) return true;
     // Nothing written yet and no note: nothing to save.
     if (!id.current && !latest.current.text.trim()) {
       dirty.current = false;
       setStatus("saved");
-      return;
+      return true;
     }
     if (latest.current.text.length > MAX_NOTE) {
       setStatus("failed");
-      return;
+      return false;
     }
     dirty.current = false;
     const sent = latest.current;
@@ -187,6 +219,7 @@ function useNoteSaver(meetingId: string, note: OpenNote | null, visibility: Note
         message: "Couldn't save your notes. Check your connection and try again.",
       }));
       if (r.ok) {
+        if (id.current !== r.id) made.current?.(r.id);
         id.current = r.id;
         setMessage(null);
         setStatus(dirty.current ? "unsaved" : "saved");
@@ -199,6 +232,7 @@ function useNoteSaver(meetingId: string, note: OpenNote | null, visibility: Note
     saving.current = run;
     await run;
     saving.current = null;
+    return !dirty.current;
   }, [meetingId, visibility]);
 
   const change = useCallback(

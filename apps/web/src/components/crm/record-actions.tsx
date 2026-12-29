@@ -9,6 +9,7 @@ import { DropdownMenu } from "radix-ui";
 import { useRef, useState } from "react";
 import { saveProperty } from "@/app/(paper)/(app)/clients/property-actions";
 import { deleteRecord, restoreRecord, setFollowing, type Done } from "@/app/(paper)/(app)/clients/record-actions";
+import { VIEW_ONLY } from "@/lib/view-only";
 import type { DeletedState } from "@/server/crm/client-record";
 import type { RecordRef } from "@/server/crm/timeline";
 import { useShell } from "../shell/shell-context";
@@ -47,6 +48,7 @@ export function RecordActionsMenu({
   former,
   deletable = true,
   merge,
+  closing,
   onChanged,
 }: {
   target: RecordRef;
@@ -63,6 +65,8 @@ export function RecordActionsMenu({
   deletable?: boolean;
   /** Offers Merge (a client or a person), in the firm's time zone. */
   merge?: { timeZone: string };
+  /** Closing the matter, or opening it again: a page of its own. */
+  closing?: { label: string; href: string };
   onChanged: () => void;
 }) {
   const router = useRouter();
@@ -136,8 +140,8 @@ export function RecordActionsMenu({
       return;
     }
     if (!result.ok) {
-      if (result.reason !== "failed") return setKept({ reason: result.reason, count: result.count, deleted: result.deleted, deletedUntil: result.deletedUntil });
-      notify(`Couldn't delete ${name}. Try again.`, { tone: "danger" });
+      if (result.reason !== "failed" && result.reason !== "view_only") return setKept({ reason: result.reason, count: result.count, deleted: result.deleted, deletedUntil: result.deletedUntil });
+      notify(result.reason === "view_only" && target.object !== "person" ? VIEW_ONLY[target.object] : `Couldn't delete ${name}. Try again.`, { tone: "danger" });
       trigger.current?.focus();
       return;
     }
@@ -206,6 +210,11 @@ export function RecordActionsMenu({
                   </DropdownMenu.Item>
                 ))
               : null}
+            {closing ? (
+              <DropdownMenu.Item className={clsx(menuItem, "pl-8")} onSelect={() => router.push(closing.href)}>
+                {closing.label}
+              </DropdownMenu.Item>
+            ) : null}
             {merge && target.object !== "matter" ? (
               <DropdownMenu.Item
                 className={clsx(menuItem, "pl-8")}
@@ -385,10 +394,12 @@ export function useRestore() {
       notify(`${name} restored`);
       return true;
     }
-    notify(
-      result.reason === "restore_expired" ? `${name} was deleted more than 90 days ago, so it can't be restored.` : `Couldn't restore ${name}. Try again.`,
-      { tone: "danger" },
-    );
+    const why = {
+      restore_expired: `${name} was deleted more than 90 days ago, so it can't be restored.`,
+      name_taken: `Another client is called ${name} now. Rename that one, then restore this one.`,
+      failed: `Couldn't restore ${name}. Try again.`,
+    };
+    notify(why[result.reason], { tone: "danger" });
     return false;
   };
 }

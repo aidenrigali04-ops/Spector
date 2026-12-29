@@ -56,12 +56,13 @@ describe("a thread's New line", () => {
     row("r3", { createdAt: "2026-12-22T15:00:00.000300+00:00", deletedAt: "2026-12-22T15:01:00Z" }),
     row("r4", { createdAt: "2026-12-22T15:00:00.000400+00:00" }),
   ];
-  it("is above the first reply after the place you'd read to, not yours and not deleted", () => {
-    expect(firstUnreadReply(replies, "2026-12-22T14:00:00+00:00", "dana")).toBe("r1");
-    expect(firstUnreadReply(replies, "2026-12-22T15:00:00.0001+00:00", "dana")).toBe("r4");
-    expect(firstUnreadReply(replies, "2026-12-22T15:00:00.0004+00:00", "dana")).toBeNull();
+  it("is above the first reply after the place you'd read to: your own too, which you marked unread, and not a deleted one", () => {
+    expect(firstUnreadReply(replies, "2026-12-22T14:00:00+00:00")).toBe("r1");
+    expect(firstUnreadReply(replies, "2026-12-22T15:00:00.0001+00:00")).toBe("r2");
+    expect(firstUnreadReply(replies, "2026-12-22T15:00:00.0002+00:00")).toBe("r4");
+    expect(firstUnreadReply(replies, "2026-12-22T15:00:00.0004+00:00")).toBeNull();
   });
-  it("isn't there for someone who doesn't follow the thread", () => expect(firstUnreadReply(replies, null, "dana")).toBeNull());
+  it("isn't there for someone who doesn't follow the thread", () => expect(firstUnreadReply(replies, null)).toBeNull());
   it("tells times apart by the microsecond", () => {
     expect(isAfter("2026-12-22T15:00:00.000400+00:00", "2026-12-22T15:00:00.0003+00:00")).toBe(true);
     expect(isAfter("2026-12-22T15:00:00.0003+00:00", "2026-12-22T15:00:00.000300+00:00")).toBe(false);

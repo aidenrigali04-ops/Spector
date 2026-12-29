@@ -13,11 +13,11 @@ permissions:
   contents: read
 
 jobs:
+  # Side by side since 2026-12-28: as one job, lint, types, tests, evals and build took 16 to 24 minutes.
   typescript:
-    name: TypeScript (lint, types, tests, evals, build)
+    name: TypeScript (lint, types, evals, build)
     runs-on: ubuntu-latest
-    # Lint, types, tests, evals and build ran to 16-20 minutes by 2026-12-28; 20 cut a passing run off in evals.
-    timeout-minutes: 30
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -34,10 +34,34 @@ jobs:
         working-directory: services/verify
       - run: pnpm lint
       - run: pnpm typecheck
-      - run: pnpm test
       - name: Evals (recorded fixtures)
         run: pnpm evals
       - run: pnpm build
+
+  # Every test `pnpm test` runs, once: web and db in shards, and "the rest" is every package but those two, new ones too.
+  tests:
+    name: Tests (${{ matrix.part.name }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        part:
+          - { name: web 1 of 3, run: pnpm --filter @spector/web test --shard=1/3 }
+          - { name: web 2 of 3, run: pnpm --filter @spector/web test --shard=2/3 }
+          - { name: web 3 of 3, run: pnpm --filter @spector/web test --shard=3/3 }
+          - { name: db 1 of 2, run: pnpm --filter @spector/db test --shard=1/2 }
+          - { name: db 2 of 2, run: pnpm --filter @spector/db test --shard=2/2 }
+          - { name: the rest, run: pnpm test --filter=!@spector/web --filter=!@spector/db }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: ${{ matrix.part.run }}
 
   verify-service:
     name: Python verify service
@@ -57,9 +81,14 @@ jobs:
       - run: uv run pytest -q
 
   supabase:
-    name: Supabase migrations (real Postgres image)
+    name: Supabase migrations (real Postgres image), ${{ matrix.part }} of 2
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    # Each part applies every migration; the database tests are split between them, and part 1 has the other checks.
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2]
     steps:
       - uses: actions/checkout@v4
       - uses: supabase/setup-cli@v1
@@ -72,13 +101,23 @@ jobs:
       - run: supabase db start
       # The rows the migrations insert, copied aside before anything else writes: the database tests put them back after each reset.
       - run: docker exec -i "$(docker ps --filter name=supabase_db_ --format '{{.Names}}' | head -n 1)" psql -U postgres -X -q -v ON_ERROR_STOP=1 < supabase/tests/keep-test-seed.sql
-      - run: supabase db lint --local --level error --fail-on error
+      - if: matrix.part == 1
+        run: supabase db lint --local --level error --fail-on error
       # Two real connections race on the client-name lock (PGlite has only one connection).
-      - run: bash supabase/tests/client-name-race.sh
+      - if: matrix.part == 1
+        run: bash supabase/tests/client-name-race.sh
       # Two real connections: the spend ledger's confirmed reset against a reservation in flight.
-      - run: bash supabase/tests/spend-reset-race.sh
+      - if: matrix.part == 1
+        run: bash supabase/tests/spend-reset-race.sh
+      # Two real connections: a share narrowed to view only while its holder is saving.
+      - if: matrix.part == 1
+        run: bash supabase/tests/share-narrowed-race.sh
+      # Ten real connections: ten invoices finalized at once take ten numbers in a row.
+      - if: matrix.part == 1
+        run: bash supabase/tests/invoice-number-race.sh
       # Diagnostic only: which call shape crashed this image's backend on private.record_work (signal 11, 2026-12-07).
       - name: record_work crash probe
+        if: matrix.part == 1
         continue-on-error: true
         run: bash supabase/tests/record-work-crash-probe.sh
       # The whole packages/db suite on this Postgres, through the hosted database (openHostedDb), one file at a time.
@@ -96,7 +135,7 @@ jobs:
           SPECTOR_TEST_DATABASE_URL="$(supabase status -o env | sed -n 's/^DB_URL="\{0,1\}\([^"]*\)"\{0,1\}$/\1/p')"
           test -n "$SPECTOR_TEST_DATABASE_URL" || { echo "supabase status gave no DB_URL" >&2; exit 1; }
           export SPECTOR_TEST_DATABASE_URL
-          pnpm --filter @spector/db test:postgres
+          pnpm --filter @spector/db test:postgres --shard=${{ matrix.part }}/2
       # On a failure, the database's own log: a backend crash shows as "terminated by signal" with the statement.
       - name: Database server log
         if: failure()

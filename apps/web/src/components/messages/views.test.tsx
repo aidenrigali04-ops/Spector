@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { statusClearsAt, type ActivityItem, type MessageRow } from "@spector/core/messages";
+import { composeMessage, statusClearsAt, type ActivityItem, type MessageRow } from "@spector/core/messages";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -16,7 +16,7 @@ const threads = {
   markUnread: vi.fn(async () => done),
   earlierReplies: vi.fn(),
   moreThreads: vi.fn(),
-  composerFor: vi.fn(async () => ({ ok: true, data: { people: [], channels: [], draft: null } })),
+  composerFor: vi.fn(async () => ({ ok: true, data: { people: [], draft: null } })),
   seeActivity: vi.fn(async () => done),
   saveForLater: vi.fn(),
   remindMe: vi.fn(async () => done),
@@ -161,8 +161,9 @@ describe("Threads", () => {
     where,
     kind: "matter",
     memberCount: 3,
-    canPost: true,
+    canPost: true, onlyView: null,
     onHold: false,
+    matterId: null,
     lastReplyAt,
     hasOlder: false,
     following: true,
@@ -173,7 +174,7 @@ describe("Threads", () => {
   const terms = [row("a", "the terms", 1, { replyCount: 1 }), row("a1", "Is 2.3 new?", 2, { threadParentId: "a" })];
   const lunch = [row("b", "lunch?", 3, { replyCount: 1 }), row("b1", "At noon.", 40, { threadParentId: "b" })];
   const screen = (list: FollowedThread[], messages: MessageRow[], hasMore = false) => (
-    <ThreadsScreen threads={list} messages={messages} authors={people} asOf="2026-12-22T15:30:00.000Z" hasMore={hasMore} channels={[]} me={people[0]!} canModerate={false} timeZone={zone} now={now} />
+    <ThreadsScreen threads={list} messages={messages} authors={people} asOf="2026-12-22T15:30:00.000Z" hasMore={hasMore} me={people[0]!} canModerate={false} timeZone={zone} now={now} />
   );
   const cards = () => [...document.querySelectorAll("h2")].map((h) => h.textContent);
 
@@ -195,6 +196,33 @@ describe("Threads", () => {
     await click(button("1 more thread has new replies"));
     expect(cards()).toEqual(["#firm", "#bell"]);
     expect(text()).toContain("At noon.");
+  });
+
+  it("asks Spector from a reply, and never posts what it's asked", async () => {
+    const asked = vi.fn<(url: string, init: RequestInit) => Promise<Response>>(async () => Response.json({ reading: { status: "answered", points: [{ text: "2.3 is new.", from: [], unsure: [] }], dropped: 0, since: null }, read: { from: null, to: now }, share: true, filed: false, notRead: [] }));
+    const was = globalThis.fetch;
+    globalThis.fetch = asked as unknown as typeof fetch;
+    const question = async () => {
+      await type(document.querySelector("textarea")!, "@Spector is 2.3 new?");
+      await press("Enter", document.querySelector("textarea")!);
+      await settled();
+    };
+    try {
+      // Before it's known whether Spector can be asked here, and after.
+      let known: (data: unknown) => void = () => {};
+      threads.composerFor.mockImplementationOnce(() => new Promise((yes) => (known = yes)) as never);
+      await show(screen([followed("a", "#bell", terms[1]!.createdAt)], terms));
+      await click(button("Reply to the thread in #bell"));
+      await question();
+      await act(async () => known({ ok: true, data: { people: [], draft: null, spector: true } }));
+      await question();
+      expect(asked.mock.calls.map(([url, init]) => [url, JSON.parse(init.body as string)])).toMatchObject(Array(2).fill(["/api/messages/c/spector", { kind: "question", thread: "a", question: "is 2.3 new?" }]));
+      expect(text()).toContain("2.3 is new.");
+      expect(text()).toContain("Only you can see this");
+      expect(button("Share in the thread")).toBeTruthy();
+    } finally {
+      globalThis.fetch = was;
+    }
   });
 
   it("lets go of the threads of a conversation that isn't theirs to read anymore", async () => {
@@ -414,6 +442,14 @@ describe("Drafts & sent", () => {
     vi.unstubAllGlobals();
   });
 
+  it("names the records in what wasn't sent, as its author does", async () => {
+    const hale = { kind: "matter" as const, id: "5eed3000-0000-4000-8000-000000000001", title: "Hale v. Ortiz" };
+    left("dana-3", "four", "", { ...composeMessage({ text: "Notes on @Hale v. Ortiz", mentions: [{ ...hale, label: hale.title }] }), records: [hale] }, "Not now.");
+    posting.placesOf.mockResolvedValue({ ok: true, data: { c: "#bell" } });
+    await show(screen("dana-3"));
+    expect(listed()[0]).toContain("Notes on Hale v. OrtizNot sent: Not now.");
+  });
+
   it("lists what waits for a connection too, which goes by itself", async () => {
     left("dana-2", "three", "On my way", { threadParentId: "t" });
     posting.placesOf.mockRejectedValue(new Error("offline"));
@@ -501,7 +537,7 @@ describe("direct messages", () => {
 describe("the rail", () => {
   const rail = (counts = {}) => (
     <AskProvider>
-      <MessagesRail me={people[0]!} counts={{ threads: 0, activity: 0, more: false, due: 0, dms: 0, ...counts }} ready timeZone={zone} now={now} />
+      <MessagesRail me={people[0]!} counts={{ threads: 0, activity: 0, more: false, due: 0, dms: 0, ...counts }} timeZone={zone} now={now} />
     </AskProvider>
   );
   const you = () => document.querySelector<HTMLElement>('button[aria-label^="You: "]')!;

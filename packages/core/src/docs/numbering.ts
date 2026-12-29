@@ -232,6 +232,8 @@ export interface NumberedBlock<At> {
   /** 1 to MAX_LEVEL: a heading's level, or an item's level in its scheme (headings' levels included). */
   level: number;
   label: string;
+  /** Its number at its own level, whatever the scheme draws it as: 3 for "3.", "(c)" and "2.3". */
+  count: number;
 }
 
 /**
@@ -291,7 +293,7 @@ export function numberTree<Node, At>(
       while (headingCounters.length < level) headingCounters.push(0);
       headingCounters[level - 1]! += 1;
       countSkipped(headingScheme, headingCounters);
-      out.push({ at, kind: "heading", level, label: levelLabel(headingScheme, headingCounters) });
+      out.push({ at, kind: "heading", level, label: levelLabel(headingScheme, headingCounters), count: headingCounters[headingCounters.length - 1]! });
       section = { prefix: [...headingCounters], counters: [] };
       return;
     }
@@ -334,7 +336,7 @@ export function numberTree<Node, At>(
       for (let i = 0; i < all.length; i++)
         if (i < prefix.length) prefix[i] = all[i]!;
         else counters[i - prefix.length] = all[i]!;
-      out.push({ at: itemAt, kind: "item", level: all.length, label: levelLabel(scheme, all) });
+      out.push({ at: itemAt, kind: "item", level: all.length, label: levelLabel(scheme, all), count: all[all.length - 1]! });
       tree.children(item, itemAt, (child, childAt) => {
         if (tree.type(child) !== ORDERED_LIST) return visit(child, childAt);
         const nested = Math.min(depth + 1, MAX_LEVEL - prefix.length) - 1;

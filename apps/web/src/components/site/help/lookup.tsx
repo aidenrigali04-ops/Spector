@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useDeferredValue, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useCallback, useDeferredValue, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { Shell } from "../heading";
 import { Clouds } from "../sky";
 import type { HelpCard } from "./cards";
@@ -20,7 +20,8 @@ export function HelpLookup({ cards, first }: { cards: HelpCard[]; /** Shown befo
   const router = useRouter();
   const [typed, setTyped] = useState("");
   const asked = useDeferredValue(typed).trim();
-  const found = useMemo(() => (asked ? findHelp(cards, asked).slice(0, ROOM) : first.flatMap((slug) => cards.find((c) => c.slug === slug) ?? [])), [asked, cards, first]);
+  const answers = useCallback((words: string) => (words ? findHelp(cards, words).slice(0, ROOM) : first.flatMap((slug) => cards.find((c) => c.slug === slug) ?? [])), [cards, first]);
+  const found = useMemo(() => answers(asked), [answers, asked]);
   const [looked, look] = useState<string | null>(null);
   const on = found.find((c) => c.slug === looked) ?? found[0];
   const list = useRef<HTMLUListElement>(null);
@@ -46,7 +47,10 @@ export function HelpLookup({ cards, first }: { cards: HelpCard[]; /** Shown befo
           className="help-ask"
           onSubmit={(e) => {
             e.preventDefault();
-            if (on) router.push(`/help/${on.slug}`);
+            // The list follows the words a moment later. What opens is the answer to the words in the box.
+            const words = typed.trim();
+            const to = words === asked ? on : answers(words)[0];
+            if (to) router.push(`/help/${to.slug}`);
           }}
         >
           <h1 id="page-title">

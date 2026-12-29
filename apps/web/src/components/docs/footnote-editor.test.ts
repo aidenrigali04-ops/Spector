@@ -59,6 +59,14 @@ function open(content: DocJSON) {
     author: () => null,
     openVersions: () => {},
     nameVersion: () => {},
+    toggleAssistant: null,
+    rewriteSelection: null,
+    askSelection: null,
+    helpMeWrite: null,
+    draftWithAi: null,
+    proofread: null,
+    fillBlanks: null,
+    translate: null,
     clipboardRefused: () => undefined,
   } as unknown as DocUi;
   desk.configure({ ui, zoom: 1 });

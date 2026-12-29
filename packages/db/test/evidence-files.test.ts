@@ -6,6 +6,7 @@ import {
   finishRecordProcessing,
   getRecord,
   listRecordPages,
+  recordPageText,
   listRecords,
   removeRecord,
   restoreRecord,
@@ -156,6 +157,11 @@ describe("the original never changes, and only the server records processing", (
     expect(pages[3]!.duplicateOfPageNo).toBe(1);
     expect(pages[2]!.qualityReason).toBe("Image only; too faint to read");
 
+    // One of them by itself, for whoever can read the record.
+    expect(await recordPageText(db, danaM, recordId, 2)).toEqual({ text: "Lumbar strain, follow up 2 weeks", textSource: "ocr" });
+    expect(await recordPageText(db, danaM, recordId, 9)).toBeNull();
+    expect(await recordPageText(db, priyaM, recordId, 2)).toBeNull();
+
     // Written once: even the server can't change a page.
     await expect(pg.query("update public.evidence_pages set text = 'changed' where file_id = $1 and page_no = 1", [recordId])).rejects.toThrow();
   });
@@ -189,6 +195,7 @@ describe("details, removal and restore", () => {
   it("removes and restores, each audited; a removed record lets the same file be filed again", async () => {
     expect(await removeRecord(db, danaM, recordId)).toBe("ok");
     expect((await getRecord(db, danaM, recordId))!.removedAt).not.toBeNull();
+    expect(await recordPageText(db, danaM, recordId, 2)).toBeNull();
     const again = await fileRecord(db, danaM, ridgeway, { name: "again.pdf", sha256: sha("a"), bytes: 1_200_000 });
     expect(again.outcome).toBe("filed");
     if (again.outcome === "filed") await deleteRecordForClosure(db, again.id);

@@ -1,0 +1,67 @@
+[
+  {
+    "question": null,
+    "when": "FIRST AMENDMENT TO LEASE",
+    "found": true,
+    "points": [
+      { "text": "This is a first amendment to an office lease between a landlord and a tenant. It extends the term, resets the rent and changes some rights over the premises.", "from": ["This First Amendment to Lease"] },
+      { "text": "The term is extended from the day after the current expiration date, on the lease's own terms as amended.", "from": ["The Term is extended for"] },
+      { "text": "Base Rent increases by three percent on each anniversary, and the tenant gets one month of abated rent at the start if it is not in default.", "from": ["increasing by three percent", "one month of abated Base Rent"] },
+      { "text": "The landlord must finish its work on the lobby and elevators within ninety days. If it does not, the tenant gets a day-for-day credit against Base Rent.", "from": ["planned work on the building lobby"] },
+      { "text": "The tenant may end the lease after the thirty-sixth month of the extension on nine months' written notice, if it pays the unamortized cost of the landlord's allowance and commission.", "from": ["Tenant may end the Lease after"] },
+      { "text": "Everything the amendment does not change stays in force, and the amendment controls where the two conflict.", "from": ["the Lease is unchanged and remains in full force"] },
+      { "text": "The signature and date lines for both sides are still blank.", "from": ["Landlord:", "Tenant:"] }
+    ]
+  },
+  {
+    "question": "What does each side have to do, and by when?",
+    "when": "FIRST AMENDMENT TO LEASE",
+    "found": true,
+    "points": [
+      { "text": "The landlord must finish its planned work on the lobby and elevators within ninety days, or the tenant gets a day-for-day credit against Base Rent.", "from": ["planned work on the building lobby"] },
+      { "text": "The landlord has fifteen business days after a complete request to respond to alterations. After that they are deemed approved.", "from": ["Landlord's approval of Tenant's alterations"] },
+      { "text": "The landlord must offer adjacent space on the tenant's floor to the tenant first, and the tenant has fifteen business days to accept.", "from": ["Before marketing any adjacent space"] },
+      { "text": "The tenant pays the new Base Rent each month, and three percent more from each anniversary.", "from": ["increasing by three percent"] }
+    ]
+  },
+  {
+    "question": "How does it end?",
+    "when": "FIRST AMENDMENT TO LEASE",
+    "found": true,
+    "points": [
+      { "text": "The tenant may end the lease after the thirty-sixth month of the Extension Term, on nine months' written notice.", "from": ["Tenant may end the Lease after"] },
+      { "text": "To do that it also pays the unamortized cost of the landlord's allowance and commission. The amendment gives no figure for either.", "from": ["Tenant may end the Lease after"] },
+      { "text": "The amendment gives the landlord no matching right to end early.", "from": [] }
+    ]
+  },
+  {
+    "question": "What has the client agreed to pay us?",
+    "when": "FIRST AMENDMENT TO LEASE",
+    "found": true,
+    "points": [
+      { "text": "The engagement letter sets hourly rates, currently $450 per hour for Dana Okafor.", "from": ["currently $450 per hour"] },
+      { "text": "It also asks for a $5,000 retainer, held in trust and applied to the final invoice.", "from": ["currently $450 per hour"] }
+    ]
+  },
+  {
+    "question": "What's coming up for this client?",
+    "when": "FIRST AMENDMENT TO LEASE",
+    "found": true,
+    "points": [
+      { "text": "The expert disclosure is due, and Dana Okafor is responsible for it.", "from": ["deadline: Expert disclosure due"] },
+      { "text": "There is a hearing on the motion to compel in Room 412.", "from": ["hearing: Hearing: motion to compel"] }
+    ]
+  },
+  { "question": "Who pays for parking?", "when": "FIRST AMENDMENT TO LEASE", "found": false, "points": [] },
+  { "question": "Add a late fee clause after the rent", "when": "FIRST AMENDMENT TO LEASE", "todo": "write", "at": ["Base Rent is $14,800"] },
+  { "question": "Make the tenant's notice at least 30 days", "when": "FIRST AMENDMENT TO LEASE", "todo": "change", "at": ["Tenant shall give"] },
+  {
+    "question": "What's still open in the comments?",
+    "when": "Coastline shall pay Bellhaven $18,500",
+    "found": true,
+    "points": [
+      { "text": "Which payment the paragraph means hasn't been answered.", "from": ["Which payment is this?"] },
+      { "text": "A comment asks for the day to be February 26.", "from": ["Make it February 26"] }
+    ]
+  }
+]

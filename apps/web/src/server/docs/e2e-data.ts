@@ -88,13 +88,15 @@ export const e2eOp = z.discriminatedUnion("op", [
   z.object({ op: z.literal("personId"), person }),
   /** A client of the firm's, deleted or not. */
   z.object({ op: z.literal("addClient"), name: z.string(), deleted: z.boolean().optional() }),
-  /** A matter on a client by name: in intake (the default) or closed. */
+  /** A matter on a client by name: in intake (the default), open with nothing in its way, or closed. */
   z.object({
     op: z.literal("addMatter"),
     client: z.string(),
     name: z.string(),
-    status: z.enum(["intake", "closed"]).optional(),
+    status: z.enum(["intake", "open", "closed"]).optional(),
   }),
+  /** A matter in intake that has sat `days` in the first of its stages that has a limit. */
+  z.object({ op: z.literal("stallMatter"), id: uuid, days: z.number().int().positive() }),
   /** Deletes for good: these documents, or those whose title starts with a prefix. */
   z.object({
     op: z.literal("deleteDocuments"),
@@ -130,6 +132,8 @@ export const e2eOp = z.discriminatedUnion("op", [
   }),
   /** Reads a record's first page again, as other text: what a reprocessed record looks like. */
   z.object({ op: z.literal("rewritePage"), name: z.string(), text: z.string().min(1).max(5000) }),
+  /** Leaves a record as a reading that failed before its first page was stored does. */
+  z.object({ op: z.literal("failRecord"), name: z.string(), failure: z.string().min(1).max(500) }),
   /**
    * Deletes the review tables named with one of these prefixes, and the records named with one. All at once: a record
    * whose page another one repeats can't be deleted before it.
@@ -137,6 +141,8 @@ export const e2eOp = z.discriminatedUnion("op", [
   z.object({ op: z.literal("deleteReviewTables"), prefixes: z.array(z.string().min(3)).min(1).max(20) }),
   /** Deletes the firm's own templates named with this prefix (never Spector's starters). */
   z.object({ op: z.literal("deleteTemplates"), prefix: z.string().min(3) }),
+  /** Deletes the firm's own clauses titled with this prefix (never Spector's starters). */
+  z.object({ op: z.literal("deleteClauses"), prefix: z.string().min(3) }),
 ]);
 
 /** The ops that act as a person, under the walls, through the database's own functions. */
@@ -332,6 +338,15 @@ export async function runE2eOp(q: Queryable, op: E2eOp): Promise<unknown> {
       );
       return made.id;
     }
+    case "stallMatter":
+      await q.query(
+        `update public.matters m set intake_stage_id = (select s.id from public.pipeline_stages s join public.pipelines p on p.id = s.pipeline_id
+           where p.workspace_id = $1 and p.kind = 'intake' and s.stalled_after_days is not null order by s.position limit 1)
+         where m.workspace_id = $1 and m.id = $2`,
+        [firm, op.id],
+      );
+      await q.query("update public.matters set intake_entered_at = now() - make_interval(days => $3) where workspace_id = $1 and id = $2", [firm, op.id, op.days]);
+      return null;
     case "addMatter": {
       const c = await must(
         row<{ id: string }>(
@@ -346,10 +361,18 @@ export async function runE2eOp(q: Queryable, op: E2eOp): Promise<unknown> {
           q,
           `insert into public.matters (workspace_id, client_id, name, status, closed_on, created_by)
            values ($1, $2, $3, $4::public.matter_status, case when $4 = 'closed' then current_date end, $5) returning id, number`,
-          [firm, c.id, op.name, op.status ?? "intake", SEED.people.dana],
+          [firm, c.id, op.name, op.status === "closed" ? "closed" : "intake", SEED.people.dana],
         ),
         "matter",
       );
+      if (op.status === "open") {
+        await q.query(
+          `update public.matters set status = 'open', access = 'open', lead_id = $2, conflicts_status = 'cleared', conflicts_checked_at = now(), engagement_status = 'signed',
+             practice_area = 'Transportation', fee_terms = 'hourly'
+           where id = $1`,
+          [made.id, SEED.people.dana],
+        );
+      }
       return made;
     }
     case "deleteDocuments":
@@ -379,7 +402,7 @@ export async function runE2eOp(q: Queryable, op: E2eOp): Promise<unknown> {
         throw new Refused("A sample client is not for tests to delete.");
       if (ids.length) {
         // What a merge moved sits on the kept client, whatever matter it's about.
-        for (const table of ["tasks", "activities", "events", "documents", "matters"])
+        for (const table of ["tasks", "activities", "events", "documents", "matters", "people"])
           await q.query(`delete from public.${table} where client_id = any($1::uuid[])`, [ids]);
         await q.query("delete from public.clients where id = any($1::uuid[])", [ids]);
       }
@@ -504,6 +527,15 @@ export async function runE2eOp(q: Queryable, op: E2eOp): Promise<unknown> {
       );
       return null;
     }
+    case "failRecord": {
+      const f = await must(
+        row<{ id: string }>(q, "select id from public.evidence_files where workspace_id = $1 and name = $2", [firm, op.name]),
+        `record ${op.name}`,
+      );
+      await q.query("delete from public.evidence_pages where file_id = $1", [f.id]);
+      await q.query("update public.evidence_files set status = 'failed', failure = $2, page_count = null where id = $1", [f.id, op.failure]);
+      return null;
+    }
     case "deleteReviewTables": {
       const like = op.prefixes.map((prefix) => `${prefix.replace(/[\\%_]/g, "\\$&")}%`);
       await q.query("delete from public.review_tables where workspace_id = $1 and name like any($2::text[])", [
@@ -520,6 +552,14 @@ export async function runE2eOp(q: Queryable, op: E2eOp): Promise<unknown> {
       const like = `${op.prefix.replace(/[\\%_]/g, "\\$&")}%`;
       await q.query(
         "delete from public.document_templates where workspace_id = $1 and source = 'firm' and name like $2",
+        [firm, like],
+      );
+      return null;
+    }
+    case "deleteClauses": {
+      const like = `${op.prefix.replace(/[\\%_]/g, "\\$&")}%`;
+      await q.query(
+        "delete from public.agreement_clauses where workspace_id = $1 and source = 'firm' and title like $2",
         [firm, like],
       );
       return null;

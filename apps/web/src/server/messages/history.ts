@@ -3,7 +3,7 @@ import type { MessageRow } from "@spector/core/messages";
 import type { Queryable } from "@spector/db";
 import { asViewer, call, row, rows } from "@/server/sql";
 import { isId } from "./write";
-import { AFTER_MARK, MESSAGE_COLUMNS, OWN_MESSAGES, peopleOf } from "./rows";
+import { AFTER_MARK, IS_NEWS, MESSAGE_COLUMNS, OWN_MESSAGES, peopleOf } from "./rows";
 
 /*
  * A channel's messages, read as the signed-in member: row-level security (private.can_read_channel) decides. Pages
@@ -92,16 +92,21 @@ export interface Unread {
   count: number;
 }
 
-/** What the viewer hasn't read in a conversation they're in, counted as the sidebar does. Null when there's nothing. */
+/**
+ * What the viewer hasn't read in a conversation they're in, counted as the sidebar does. Null when there's nothing. A
+ * message of their own that they marked it unread from is where it begins.
+ */
 export async function unreadIn(channelId: string): Promise<Unread | null> {
   return asViewer((q, viewer) =>
     row<Unread>(
       q,
-      `select (array_agg(m.id order by m.created_at, m.id))[1] as id, min(m.created_at) as at, count(*)::int as count
+      `select (array_agg(m.id order by m.created_at, m.id))[1] as id, min(m.created_at) as at,
+              greatest(count(*) filter (where m.author_id is distinct from cm.user_id), 1)::int as count
        from public.channel_members cm
        left join public.channel_messages mk on mk.id = cm.last_read_message_id
+       left join public.channel_prefs cp on cp.channel_id = cm.channel_id and cp.user_id = cm.user_id
        join public.channel_messages m on m.channel_id = cm.channel_id and m.kind = 'message' and m.deleted_at is null and ${OWN_MESSAGES}
-         and m.author_id is distinct from cm.user_id and ${AFTER_MARK}
+         and ${IS_NEWS} and ${AFTER_MARK}
        where cm.channel_id = $1 and cm.user_id = $2 and cm.workspace_id = $3
        having count(*) > 0`,
       [channelId, viewer.id, viewer.firm.id],

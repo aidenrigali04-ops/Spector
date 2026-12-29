@@ -1,3 +1,4 @@
+import type { PageQuality as StoredPageQuality, PageTextSource } from "@spector/core";
 import { z } from "zod";
 import { VerifyRejectedError } from "../citecheck/verify-client";
 import { FIXED_ROLES } from "../profiles";
@@ -92,12 +93,13 @@ export async function readPageImage(
 
 // ───────────────────────────── a page's quality ─────────────────────────────
 
-export type PageQuality = "ok" | "low_confidence" | "unreadable" | "blank" | "duplicate";
+/** What the reader makes of a page. It never types one in. */
+export type PageQuality = Exclude<StoredPageQuality, "typed">;
 
 export interface PageToStore {
   pageNo: number;
   text: string;
-  textSource: "layer" | "ocr" | "none";
+  textSource: Exclude<PageTextSource, "typed">;
   quality: PageQuality;
   qualityReason?: string;
   rotation?: 0 | 90 | 180 | 270;
@@ -115,6 +117,10 @@ const MAX_PAGE_TEXT = 200_000;
 /** NUL can't be stored in Postgres text; nothing else is changed. */
 const clean = (t: string) => t.replace(/\u0000/g, "");
 const shorten = (t: string, n: number) => (t.length > n ? `${t.slice(0, n - 1)}…` : t);
+/** The database's limit on why a page is as it is. */
+const MAX_REASON = 300;
+/** Which page a page repeats, in words. */
+const sameAs = (d: DuplicateOf) => `Same as page ${d.pageNo}${"pageId" in d && d.fileName ? ` of ${shorten(d.fileName, 200)}` : ""}`;
 
 /**
  * The page reader couldn't read this page: it declined, its answer was cut off or unusable, or there is no live
@@ -134,12 +140,46 @@ const pageLevel = (err: unknown) => err instanceof PageUnreadableError || (err i
 /** Page images read at once in a batch: enough to keep a batch quick, few enough not to trip rate limits. */
 export const OCR_CONCURRENCY = 4;
 
+/** Once one fails, the others finish what they're doing and take nothing more. */
 async function eachLimited<T>(items: readonly T[], limit: number, fn: (item: T) => Promise<void>): Promise<void> {
   let next = 0;
   const worker = async () => {
-    while (next < items.length) await fn(items[next++]!);
+    while (next < items.length) {
+      try {
+        await fn(items[next++]!);
+      } catch (err) {
+        next = items.length;
+        throw err;
+      }
+    }
   };
   await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+}
+
+/** A page reader that was busy or down, which it says without reading anything; not one that won't take the page. */
+export function readerIsBusy(err: unknown): boolean {
+  if (!(err instanceof BrainError) || err.code !== "provider") return false;
+  const status = (err.cause as { status?: unknown } | undefined)?.status;
+  return typeof status !== "number" || status >= 500 || [408, 409, 429].includes(status);
+}
+
+/** Seconds before a busy page reader is asked for the same page again. */
+const READER_PAUSES = [3, 10];
+
+/**
+ * A page's reading, asked for again when the reader was busy: pages are stored a batch at a time, so a batch that
+ * fails over one of them has all its others read, and paid for, again.
+ */
+async function patiently<T>(read: () => Promise<T>): Promise<T> {
+  for (const seconds of READER_PAUSES) {
+    try {
+      return await read();
+    } catch (err) {
+      if (!readerIsBusy(err)) throw err;
+      await new Promise((resolve) => setTimeout(resolve, seconds * 1000));
+    }
+  }
+  return read();
 }
 
 /** Fewer transcribed characters than this on an inked page is not a reading. */
@@ -168,13 +208,14 @@ export function classifyPage(page: VerifyRecordPage, reading: PageImageReading |
       quality: "unreadable",
       qualityReason: ocr.reason?.trim() || "Image only; too little of it could be read",
     };
-  } else if (ocr.legibility === "partial" || ILLEGIBLE.test(ocr.text)) {
+  } else if (ocr.legibility === "partial" || ILLEGIBLE.test(ocr.text) || p.hard_to_read) {
+    const missing = ocr.legibility === "partial" || ILLEGIBLE.test(ocr.text);
     stored = {
       ...base,
       text: ocr.text,
       textSource: "ocr",
       quality: "low_confidence",
-      qualityReason: ocr.reason?.trim() || "Some words are illegible",
+      qualityReason: ocr.reason?.trim() || (missing ? "Some words are illegible" : "The page is blurred, dark or faint"),
     };
   } else {
     stored = { ...base, text: ocr.text, textSource: "ocr", quality: "ok" };
@@ -185,12 +226,10 @@ export function classifyPage(page: VerifyRecordPage, reading: PageImageReading |
     stored = { ...stored, text: stored.text.slice(0, MAX_PAGE_TEXT), quality: "low_confidence", qualityReason: "The page's text was too long to keep in full" };
   }
   if (duplicate && (stored.quality === "ok" || stored.quality === "low_confidence")) {
-    const of = "pageId" in duplicate && duplicate.fileName ? ` of ${shorten(duplicate.fileName, 200)}` : "";
-    const reason = `Same as page ${duplicate.pageNo}${of}`;
     return {
       ...stored,
       quality: "duplicate",
-      qualityReason: reason,
+      qualityReason: sameAs(duplicate),
       ...("pageId" in duplicate ? { duplicateOfPageId: duplicate.pageId } : { duplicateOfPage: duplicate.pageNo }),
     };
   }
@@ -247,15 +286,41 @@ const normalized = (t: string) => t.replace(/\s+/g, " ").trim().toLowerCase();
 /** A page repeats another only when the images match and the text is the same, and there is enough text to tell. */
 const MIN_DUPLICATE_CHARS = 40;
 
+/** Beside the original, whatever kind of file that is. */
 export const pageImagePath = (claim: Pick<RecordClaim, "storagePath">, pageNo: number) =>
-  `${claim.storagePath.replace(/\.pdf$/, "")}/p${pageNo}.png`;
+  `${claim.storagePath.replace(/\.\w+$/, "")}/p${pageNo}.png`;
 
-/** A refusal about the file itself (it doesn't match, it isn't a PDF): fail the record rather than retry. */
+/** A refusal about the file itself (it doesn't match, it doesn't open): fail the record rather than retry. */
 const isRejection = (err: unknown) =>
   err instanceof VerifyRejectedError || (typeof err === "object" && err !== null && (err as { rejected?: unknown }).rejected === true);
 
 /** Reads and stores one batch of pages. Returns the record's page count. */
 export async function ingestBatch(deps: IngestDeps, claim: RecordClaim, first: number, last: number): Promise<number> {
+  const { pageCount, pages } = await readBatch(deps, claim, first, last);
+  await deps.writePages(claim.id, pages);
+  return pageCount;
+}
+
+/**
+ * What these pages of a stored record say now: ones whose image wasn't read before. They're judged as a first reading
+ * is, by the same code. One that turns out to repeat another keeps its own text and says which page it repeats: what a
+ * stored page points at never changes. The pages asked for are at most a batch apart; nothing is stored here.
+ */
+export async function readPagesAgain(deps: IngestDeps, claim: RecordClaim, pageNos: readonly number[]): Promise<PageToStore[]> {
+  if (pageNos.length === 0) return [];
+  const only = new Set(pageNos);
+  const { pages } = await readBatch(deps, claim, Math.min(...pageNos), Math.max(...pageNos), only);
+  return pages.filter((p) => only.has(p.pageNo));
+}
+
+async function readBatch(
+  deps: IngestDeps,
+  claim: RecordClaim,
+  first: number,
+  last: number,
+  /** Read again: no other page's image is read, or paid for, a second time. */
+  only?: ReadonlySet<number>,
+): Promise<{ pageCount: number; pages: PageToStore[] }> {
   const pageNos = Array.from({ length: last - first + 1 }, (_, i) => first + i);
   const paths = pageNos.map((n) => pageImagePath(claim, n));
   const [source, uploads] = await Promise.all([deps.sourceUrl(claim.storagePath), deps.uploadUrls(paths)]);
@@ -269,12 +334,12 @@ export async function ingestBatch(deps: IngestDeps, claim: RecordClaim, first: n
 
   const ocr = new Map<number, PageImageReading | null>();
   await eachLimited(
-    reading.pages.filter((p) => p.needs_ocr && !p.blank),
+    reading.pages.filter((p) => p.needs_ocr && !p.blank && (!only || only.has(p.page_no))),
     OCR_CONCURRENCY,
     async (p) => {
       const png = p.image_uploaded ? await deps.pageImage(pageImagePath(claim, p.page_no)) : null;
       try {
-        ocr.set(p.page_no, png ? await deps.readImage(png, claim, p.page_no) : null);
+        ocr.set(p.page_no, png ? await patiently(() => deps.readImage(png, claim, p.page_no)) : null);
       } catch (err) {
         if (!pageLevel(err)) throw err; // a passing fault: the batch is retried
         ocr.set(p.page_no, null); // an unread page is unreadable, never a guess
@@ -300,12 +365,11 @@ export async function ingestBatch(deps: IngestDeps, claim: RecordClaim, first: n
         if (k) dup = k.fileId === claim.id ? { pageId: k.pageId, pageNo: k.pageNo } : { pageId: k.pageId, pageNo: k.pageNo, fileName: k.fileName };
       }
     }
-    const page = dup ? classifyPage(p, ocr.get(p.page_no) ?? null, dup) : first;
+    const page = !dup ? first : only ? { ...first, qualityReason: shorten([first.qualityReason, sameAs(dup)].filter(Boolean).join(". "), MAX_REASON) } : classifyPage(p, ocr.get(p.page_no) ?? null, dup);
     if (!dup && text.length >= MIN_DUPLICATE_CHARS) inBatch.push({ pageNo: p.page_no, hash: p.image_hash, text });
     stored.push({ ...page, ...(p.image_uploaded ? { imagePath: pageImagePath(claim, p.page_no) } : {}) });
   }
-  await deps.writePages(claim.id, stored);
-  return reading.page_count;
+  return { pageCount: reading.page_count, pages: stored };
 }
 
 /** Reads a whole record, resuming after pages already written, and marks it ready or failed. */

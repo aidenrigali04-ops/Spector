@@ -6,6 +6,7 @@ import { PortalHomeView } from "@/components/portal/portal-home";
 import { PortalSignIn } from "@/components/portal/portal-sign-in";
 import { portalFirm, portalHome, portalLawyers } from "@/server/portal/client";
 import { readPortalSession } from "@/server/portal/cookie";
+import { portalMeetingsIfRead } from "@/server/portal/meetings";
 
 /*
  * A firm's client portal (Phase 3, Slice 3), at its published address: what a client signed in here is shown, or the
@@ -32,10 +33,10 @@ export default function PortalPage({ params, searchParams }: PageProps<"/portal/
 }
 
 async function Loader({ params, searchParams }: Pick<PageProps<"/portal/[address]">, "params" | "searchParams">) {
-  const [{ address }, { link, agreement }] = await Promise.all([params, searchParams]);
+  const [{ address }, { link, agreement, meeting }] = await Promise.all([params, searchParams]);
   await connection();
   const session = await readPortalSession();
-  const [firm, home, lawyers] = await Promise.all([portalFirm(address), portalHome(address, session), portalLawyers(address, session)]);
+  const [firm, home, lawyers, meetings] = await Promise.all([portalFirm(address), portalHome(address, session), portalLawyers(address, session), portalMeetingsIfRead(address, session)]);
   if (!firm) return <NoPortal />;
   if (!home) return <PortalSignIn address={address} firm={firm} />;
   return (
@@ -44,8 +45,9 @@ async function Loader({ params, searchParams }: Pick<PageProps<"/portal/[address
       firm={firm}
       home={home}
       lawyers={lawyers}
+      meetings={meetings}
       now={new Date().toISOString()}
-      notice={link === "other" ? "link" : agreement === "gone" ? "agreement" : null}
+      notice={link === "other" ? "link" : agreement === "gone" ? "agreement" : meeting === "gone" ? "meeting" : null}
     />
   );
 }

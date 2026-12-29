@@ -81,7 +81,7 @@ const row = (id: string, channelId: string, minute: number, extra: Partial<Messa
   createdAt: `2026-12-22T15:${String(minute).padStart(2, "0")}:00.000Z`,
   ...extra,
 });
-const place = (id: string, where: string, extra: Partial<UnreadPlace> = {}): UnreadPlace => ({ id, kind: "open", where, unread: 1, mentions: 0, memberCount: 3, canPost: true, onHold: false, hasMore: false, was: null, newest: "last", ...extra });
+const place = (id: string, where: string, extra: Partial<UnreadPlace> = {}): UnreadPlace => ({ id, kind: "open", where, unread: 1, mentions: 0, memberCount: 3, canPost: true, onlyView: null, onHold: false, matterId: null, hasMore: false, was: null, newest: "last", ...extra });
 
 let root: Root;
 const show = (view: React.ReactNode) => act(async () => root.render(<TooltipProvider>{view}</TooltipProvider>));
@@ -118,7 +118,7 @@ describe("Unreads", () => {
     messages: [row("m1", "c1", 10), row("m2", "c1", 12), row("m3", "d1", 20)],
     more: false,
   };
-  const screen = (to: Partial<UnreadsScreenProps> = {}) => <UnreadsScreen {...data} authors={authors} asOf={now} channels={[]} me={authors[0]!} canModerate={false} timeZone={zone} now={now} {...to} />;
+  const screen = (to: Partial<UnreadsScreenProps> = {}) => <UnreadsScreen {...data} authors={authors} asOf={now} me={authors[0]!} canModerate={false} timeZone={zone} now={now} {...to} />;
   const shown = () => all("main li, ul > li").filter((li) => li.querySelector("h2")).map((li) => [li.querySelector("h2")!.textContent, li.querySelector('[role="status"]')!.textContent, all('[role="article"], article', li).length]);
 
   it("has what's new in each conversation, and leads to where it begins", async () => {
@@ -128,6 +128,23 @@ describe("Unreads", () => {
       ["#bellhaven", "2 new messages", 2],
     ]);
     expect(all("h2 a").map((a) => a.getAttribute("href"))).toEqual(["/messages/d1?new=m3", "/messages/c1?new=m1"]);
+  });
+
+  it("can be summed up where that's on, which marks nothing read, and stays once it's all been read", async () => {
+    await show(screen());
+    expect(button("Catch me up")).toBeUndefined();
+    const asked = vi.fn<(url: string, init: RequestInit) => Promise<Response>>(async () => Response.json({ status: "nothing", leftOut: { direct: 1, declined: 0, further: false } }));
+    vi.stubGlobal("fetch", asked);
+    await show(screen({ catchUp: true }));
+    await click(button("Catch me up"));
+    expect(JSON.parse(asked.mock.calls[0]![1].body as string)).toEqual({ at: null });
+    expect(document.body.textContent).toContain("A direct message has something new too.");
+    expect(server.readConversation).not.toHaveBeenCalled();
+    await show(screen({ catchUp: true, places: [], messages: [] }));
+    expect(button("Dismiss")).toBeDefined();
+    await click(button("Dismiss"));
+    expect(button("Catch me up")).toBeUndefined();
+    vi.unstubAllGlobals();
   });
 
   it("marks one read where it stands, and takes it back to how far you were", async () => {
@@ -161,6 +178,14 @@ describe("Unreads", () => {
     expect(shown()[1]![1]).toBe("3 new messages");
     await show(screen({ places: [...data.places, place("c2", "#random")], messages: [...data.messages, row("m6", "c2", 32)] }));
     expect(shown().at(-1)).toEqual(["#random", "1 new message", 1]);
+  });
+
+  it("has a message of your own that you marked it unread from, and not the ones you wrote after it", async () => {
+    const own = [row("m1", "c1", 10, { authorId: "dana" }), row("m2", "c1", 12, { authorId: "dana" })];
+    await show(screen({ places: [place("c1", "#bellhaven")], messages: own.slice(0, 1) }));
+    expect(shown()).toEqual([["#bellhaven", "1 new message", 1]]);
+    arrive({ message: own[1]!, people: [] });
+    expect(shown()).toEqual([["#bellhaven", "1 new message", 1]]);
   });
 
   it("reads one as far as it's been shown, whatever came to it since", async () => {

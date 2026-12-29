@@ -342,9 +342,9 @@ describe("signing an engagement opens the file", () => {
     await leaveTeam(m, PRIYA);
     await joinTeam(m, PRIYA);
     await db.query("update public.matters set lead_id = $2 where id = $1", [m, RACHEL]);
-    // Omar confirmed a lead who could already open the matter: Sam never joined the team, so he's off it now.
-    expect(await staffOf(onb!.id)).toEqual(["Priya", "Rachel leads"]);
-    expect(await staffOf(onb!.id, false)).toEqual(["Priya", "Rachel leads"]);
+    // Sam led it, so they're on its team, and still are.
+    expect(await staffOf(onb!.id)).toEqual(["Priya", "Rachel leads", "Sam"]);
+    expect(await staffOf(onb!.id, false)).toEqual(["Priya", "Rachel leads", "Sam"]);
   });
 
   it("is the lead's to confirm where the firm's intake owner can't see the matter, and its tasks are theirs", async () => {

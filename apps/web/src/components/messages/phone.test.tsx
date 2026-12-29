@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, createRef, useState } from "react";
-import { createRoot, type Root } from "react-dom/client";
+import { createRoot, hydrateRoot, type Root } from "react-dom/client";
+import { renderToString } from "react-dom/server";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui";
 import type { ChannelView } from "@/server/messages/channel";
@@ -19,7 +20,7 @@ vi.mock("@/server/messages/actions", () => ({ saveDraft: vi.fn(async () => {}), 
 vi.mock("@/server/messages/people-actions", () => ({ setStatus: vi.fn(), setAway: vi.fn(), openDirect: vi.fn() }));
 vi.mock("@/server/messages/sidebar-actions", () => ({}));
 vi.mock("@/server/messages/channel-actions", () => ({}));
-vi.mock("./live", () => ({ useLive: () => ({ presence: {}, here: "active", reload: vi.fn() }) }));
+vi.mock("./live", () => ({ useLive: () => ({ presence: {}, here: "active", reload: vi.fn(), countedAt: vi.fn() }) }));
 vi.mock("./search-box", () => ({ useSearch: () => ({ open: vi.fn() }) }));
 
 const { Composer } = await import("./composer");
@@ -271,6 +272,21 @@ describe("what folds away when the keyboard leaves", () => {
     expect(shown()).toBe("false");
   });
 
+  it("stays for that press when the keyboard was there before React was", async () => {
+    const host = document.body.appendChild(document.createElement("div"));
+    host.innerHTML = renderToString(<Tools />);
+    host.querySelector("textarea")!.focus();
+    act(() => root.unmount());
+    await act(async () => void (root = hydrateRoot(host, <Tools />)));
+    await point("pointerdown");
+    await focus("div + button");
+    await later();
+    expect(shown()).toBe("true");
+    await point("pointerup");
+    await later();
+    expect(shown()).toBe("false");
+  });
+
   it("goes with the Tab key, and stays for a move inside or straight back", async () => {
     await show(<Tools />);
     await focus("textarea");
@@ -290,7 +306,7 @@ describe("what folds away when the keyboard leaves", () => {
 describe("Home", () => {
   const general = { id: "c1", kind: "general", label: "firm-general", isPrivate: false, unread: 0, mentions: 0, muted: false, notify: null, sectionId: null, lastMessageAt: null, peerId: null, alone: false } as const;
   const prefs = { notify: "mentions", threads: true, previews: true, sort: "name", unreadsOnly: false, shut: [], reading: "newest", announce: true } satisfies MessagePrefs;
-  const data = { rows: [general], sections: [], ready: true, asOf: "2026-12-25T15:30:00Z" };
+  const data = { reads: null, rows: [general], sections: [], asOf: "2026-12-25T15:30:00Z" };
   const sidebar = (due = 0) => (
     <MessagesSidebar
       firmName="Marrow & Lisle LLP"
@@ -333,7 +349,7 @@ describe("Home", () => {
   });
 
   it("is the tab for what's opened from it", async () => {
-    const rail = () => <MessagesRail me={{ id: "dana", name: "Dana Okafor" }} counts={{ threads: 0, activity: 0, more: false, due: 0, dms: 0 }} ready timeZone="America/New_York" now="2026-12-22T16:00:00.000Z" />;
+    const rail = () => <MessagesRail me={{ id: "dana", name: "Dana Okafor" }} counts={{ threads: 0, activity: 0, more: false, due: 0, dms: 0 }} timeZone="America/New_York" now="2026-12-22T16:00:00.000Z" />;
     // The second Home is the phone's.
     const marked = () => link("Home", 1).getAttribute("aria-current");
     for (const [at, home] of [["home", "page"], ["later", "page"], ["threads", "page"], ["dms", null], ["activity", null]] as const) {
@@ -360,7 +376,7 @@ describe("writing with a finger", () => {
     return !e.defaultPrevented;
   };
   const composer = (
-    <Composer ref={createRef()} channel={{ id: "c", kind: "matter", title: "#bell", memberCount: 2 } as ChannelView} data={{ people: [], channels: [], draft: null }} timeZone="America/New_York" onSend={onSend} onEditLast={() => {}} />
+    <Composer ref={createRef()} channel={{ id: "c", kind: "matter", title: "#bell", memberCount: 2 } as ChannelView} data={{ people: [], draft: null }} timeZone="America/New_York" onSend={onSend} onEditLast={() => {}} />
   );
 
   it("Enter starts a line, and Send sends", async () => {

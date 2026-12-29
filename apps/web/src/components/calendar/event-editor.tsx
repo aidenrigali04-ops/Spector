@@ -32,8 +32,9 @@ import { Button, Callout, Checkbox, Dialog, Field, IconButton, Input, Select, Ta
 import { cn } from "@/lib/cn";
 import { DeleteDeadline } from "./delete-deadline";
 import { FindATime } from "./find-a-time";
-import { countHint, formOf, inputOf, isCounted, returnDay, ruleChanged, withCount, withStart, type EditorEvent, type EventForm } from "./event-form";
+import { countHint, formOf, inputOf, isCounted, returnDay, ruleChanged, slotOf, takenBack, WHEN_FIELDS, withCount, withStart, withWords, type EditorEvent, type EventForm } from "./event-form";
 import { GuestsField } from "./guests-field";
+import { FilledIn, InWords } from "./in-words";
 import { KIND } from "./kinds";
 import { returnHref, useLastView } from "./last-view";
 import { useCalendarPrefs } from "./prefs";
@@ -86,6 +87,7 @@ export function EventEditor({
   timeZone,
   members = [],
   viewerId,
+  inWords = false,
 }: {
   event: EditorEvent;
   /** The firm's zone, the week's. */
@@ -93,6 +95,8 @@ export function EventEditor({
   /** The firm's members, you first: a deadline's people are chosen from them. */
   members?: Person[];
   viewerId?: string;
+  /** Whether Spector can fill a new event in from a title typed in words. */
+  inWords?: boolean;
 }) {
   const { weekStart } = useCalendarPrefs();
   const router = useRouter();
@@ -106,12 +110,17 @@ export function EventEditor({
   const [review, setReview] = useState<{ value: EventInput; moves: TriggerMoveOption[] } | null>(null);
   const [tab, setTab] = useState<"details" | "find">("details");
   const [question, ask] = useRecurringChoice();
+  /** The form before Spector filled it in and after, while the title is still the one it gave. */
+  const [filled, setFilled] = useState<{ was: EventForm; now: EventForm } | null>(null);
+  const titleBox = useRef<HTMLInputElement>(null);
   const root = useRef<HTMLFormElement>(null);
   const titleNote = useId();
   const whenNote = useId();
   const allDayId = useId();
 
   const readOnly = !event.canEdit;
+  // Words are read on the calendar's clock.
+  const slot = inWords && !event.id && !readOnly && form.kind !== "out_of_office" && form.timeZone === timeZone ? slotOf(form) : null;
   const isDeadline = form.kind === "deadline";
   const takesGuests = form.kind !== "deadline" && form.kind !== "out_of_office";
   const declineId = useId();
@@ -298,6 +307,7 @@ export function EventEditor({
 
       <div>
         <input
+          ref={titleBox}
           autoFocus={!event.id}
           aria-label="Title"
           placeholder={form.kind === "deadline" ? "What's due" : "Add title"}
@@ -312,6 +322,34 @@ export function EventEditor({
           <p id={titleNote} className="mt-1 text-xs text-danger">
             {problem!.message}
           </p>
+        ) : null}
+        {filled && form.title === filled.now.title ? (
+          <FilledIn
+            onUndo={() => {
+              setForm((f) => takenBack(f, filled.now, filled.was, WHEN_FIELDS));
+              setFilled(null);
+              titleBox.current?.focus();
+            }}
+          />
+        ) : slot ? (
+          <InWords
+            text={form.title}
+            slot={slot}
+            timeZone={timeZone}
+            held={{
+              matter: form.matter,
+              client: form.client,
+              location: form.location,
+              kind: form.kind === "meeting" || form.kind === "out_of_office" ? null : form.kind,
+              long: form.endDay > form.startDay && !(form.endTime === "00:00" && !form.allDay),
+            }}
+            onApply={(read, to) => {
+              const now = withWords(form, read, to);
+              setFilled({ was: form, now });
+              set(now);
+              titleBox.current?.focus();
+            }}
+          />
         ) : null}
       </div>
 

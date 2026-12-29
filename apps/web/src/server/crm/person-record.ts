@@ -1,10 +1,13 @@
 import "server-only";
 import type { ClientStatus } from "@spector/core";
 import { cache } from "react";
+import { canTidyNotes } from "@/server/ai/consent";
 import { asViewer, row as oneRow, rows } from "@/server/sql";
 import { mergedInto, type ContactRole, type DeletedState, type LogChoices, type MatterStatus, type TaskItem } from "./client-record";
 import type { PartyRole } from "./conflicts";
 import type { Member } from "./members";
+import { otherNames, type OtherName } from "./other-names";
+import { outsideRecords, type OutsideRecord } from "./outside-records";
 import { getPinned, getTimeline, UUID, type TimelineItem } from "./timeline";
 
 /*
@@ -41,8 +44,10 @@ export interface PersonMatter {
 
 export interface PersonRecord {
   person: PersonDetail;
+  otherNames: OtherName[];
+  outside: OutsideRecord[];
   /** The client they're a contact at; null for someone at no client. */
-  client: { id: string; name: string; status: ClientStatus; deleted: boolean } | null;
+  client: { id: string; name: string; status: ClientStatus; deleted: boolean; aiConsent: boolean | null } | null;
   matters: PersonMatter[];
   /** Their client's matters, which a note, call or task about them can be about too. */
   clientMatters: { id: string; number: string; name: string }[];
@@ -113,11 +118,13 @@ export const getPersonRecord = cache(async (id: string): Promise<PersonRecord | 
         [firm, id],
       );
       const follow = await oneRow(q, "select record_id from public.follows where user_id = $1 and object = 'person' and record_id = $2", [viewer.id, id]);
+      const others = await otherNames(q, "person", id);
+      const outside = await outsideRecords(q, "person", id);
       // Their client, its matters (a note about them can be about one), and the names of who's on the tasks.
       const client = row.client_id
-        ? await oneRow<{ id: string | null; name: string | null; status: string | null; deleted_at: string | null }>(
+        ? await oneRow<{ id: string | null; name: string | null; status: string | null; deleted_at: string | null; ai_consent: boolean | null }>(
             q,
-            "select id, name, status, deleted_at from public.client_records where workspace_id = $1 and id = $2",
+            "select id, name, status, deleted_at, ai_consent from public.client_records where workspace_id = $1 and id = $2",
             [firm, row.client_id],
           )
         : null;
@@ -129,7 +136,7 @@ export const getPersonRecord = cache(async (id: string): Promise<PersonRecord | 
         ? await rows<{ id: string; name: string | null }>(q, "select id, coalesce(nullif(display_name, ''), email) as name from public.profiles where id = any($1::uuid[])", [userIds])
         : [];
       const into = row.deleted_at ? await mergedInto(q, "person", id) : null;
-      return { row, parties, tasks, following: follow !== null, client, clientMatters, profiles, into };
+      return { row, others, outside, parties, tasks, following: follow !== null, client, clientMatters, profiles, into };
     }),
     getTimeline(target),
     getPinned(target),
@@ -164,7 +171,9 @@ export const getPersonRecord = cache(async (id: string): Promise<PersonRecord | 
       createdAt: row.created_at,
       lastActivityAt: row.last_activity_at,
     },
-    client: c && c.id && c.name && c.status ? { id: c.id, name: c.name, status: c.status as ClientStatus, deleted: c.deleted_at !== null } : null,
+    otherNames: read.others,
+    outside: read.outside,
+    client: c && c.id && c.name && c.status ? { id: c.id, name: c.name, status: c.status as ClientStatus, deleted: c.deleted_at !== null, aiConsent: c.ai_consent } : null,
     matters,
     clientMatters: about.map((m) => ({ id: m.id, number: m.number, name: m.name })),
     upcoming: tasks
@@ -212,12 +221,12 @@ export async function isIndividualClient(id: string): Promise<boolean> {
  * they're a party on, for About, and the firm's members to @mention. The person is who it's with,
  * so there's no one else to pick.
  */
-export function toPersonLogChoices(record: Pick<PersonRecord, "clientMatters" | "matters">, members: Member[], viewerId: string): LogChoices {
+export function toPersonLogChoices(record: Pick<PersonRecord, "client" | "clientMatters" | "matters">, members: Member[], viewerId: string): LogChoices {
   const seen = new Set<string>();
   const matters = [...record.clientMatters, ...record.matters].flatMap((m) => {
     if (seen.has(m.id)) return [];
     seen.add(m.id);
     return [{ id: m.id, number: m.number, name: m.name }];
   });
-  return { matters, people: [], members: members.map((m) => ({ id: m.id, name: m.name })), viewerId };
+  return { matters, people: [], members: members.map((m) => ({ id: m.id, name: m.name })), viewerId, tidy: canTidyNotes(record.client?.aiConsent) };
 }

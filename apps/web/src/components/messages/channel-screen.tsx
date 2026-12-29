@@ -14,6 +14,7 @@ import type { ComposerData } from "@/server/messages/panels";
 import type { MessagePrefs } from "@/server/messages/prefs";
 import type { ThreadPage } from "@/server/messages/threads";
 import { useAsk } from "./ask";
+import { useActionItems } from "./action-items";
 import { ChannelDetails, type DetailsTab } from "./channel-details";
 import { ChannelHeader } from "./channel-header";
 import { FilesPanel, PinsPanel } from "./channel-panels";
@@ -85,6 +86,8 @@ function Screen({ channel, initial, composer, opened, unread, me, canModerate, p
   const opener = useRef<Element | null>(null);
   const box = useRef<ComposerHandle>(null);
   const threadBox = useRef<ComposerHandle>(null);
+  /** The frame that gives the keyboard back after closing. What opens before it has come keeps the keyboard. */
+  const giving = useRef(0);
   const touch = useTouch();
   /** The composer someone typed in last, of the two: a dropped file is for it. */
   const [writing, setWriting] = useState<"conversation" | "thread">(thread ? "thread" : "conversation");
@@ -93,6 +96,7 @@ function Screen({ channel, initial, composer, opened, unread, me, canModerate, p
   const openThread = (rootId: string) => {
     // One panel at a time beside the conversation.
     closePreview();
+    cancelAnimationFrame(giving.current);
     step.take();
     lastThread.current = rootId;
     setBeside({ thread: rootId });
@@ -102,6 +106,7 @@ function Screen({ channel, initial, composer, opened, unread, me, canModerate, p
   };
   const openDetails = (at: DetailsTab) => {
     closePreview();
+    cancelAnimationFrame(giving.current);
     step.take();
     if (!details) opener.current = document.activeElement;
     setBeside({ details: at });
@@ -113,7 +118,7 @@ function Screen({ channel, initial, composer, opened, unread, me, canModerate, p
     setWriting("conversation");
     // Back to the message the thread is from, or to what opened the details. On a narrow screen those are only there
     // once the panel has gone.
-    requestAnimationFrame(() => (from instanceof HTMLElement && from !== document.body && from.isConnected ? from.focus({ preventScroll: true }) : box.current?.focus()));
+    giving.current = requestAnimationFrame(() => (from instanceof HTMLElement && from !== document.body && from.isConnected ? from.focus({ preventScroll: true }) : box.current?.focus()));
   };
   const step = useStep(showConversation);
   const closeBeside = () => {
@@ -162,6 +167,7 @@ function Screen({ channel, initial, composer, opened, unread, me, canModerate, p
     if (opened.thread) setBeside({ thread: opened.thread.rootId });
     setAgain((n) => n + 1);
   };
+  const todo = useActionItems(me.id, channel.id, null);
   const [messages] = useState(() => mergeMessages(page.messages, opened.thread?.messages ?? []));
   const authors = [...page.authors, ...(opened.thread?.authors ?? [])];
   const clock = useMemo(() => new Date(now), [now]);
@@ -172,8 +178,7 @@ function Screen({ channel, initial, composer, opened, unread, me, canModerate, p
       canModerate={canModerate}
       timeZone={timeZone}
       now={now}
-      places={[{ ...channel, onHold: channel.hold !== null }]}
-      channels={composer.channels}
+      places={[{ ...channel, onHold: channel.hold !== null, matterId: channel.record?.kind === "matter" ? channel.record.id : null }]}
       messages={messages}
       authors={authors}
       asOf={page.asOf}
@@ -183,7 +188,18 @@ function Screen({ channel, initial, composer, opened, unread, me, canModerate, p
     >
       <div className="@container flex min-h-0 flex-1">
         <div ref={conversation} className={cn("flex min-w-0 flex-1 flex-col", beside && "@max-[46rem]:hidden")}>
-          <ChannelHeader channel={channel} onDetails={openDetails} />
+          <ChannelHeader
+            channel={channel}
+            onDetails={openDetails}
+            onActionItems={
+              composer.tasks && !isDirect(channel.kind)
+                ? () => {
+                    setTab("messages");
+                    void todo.ask();
+                  }
+                : undefined
+            }
+          />
           {channel.hold && channel.record ? <HoldBanner hold={channel.hold} matterId={channel.record.id} manage={canModerate} /> : null}
           <Tabs<Tab>
             aria-label="Conversation views"

@@ -3,6 +3,7 @@
 import {
   addDays,
   calendarHref,
+  longDay,
   MAX_GUESTS,
   ownDays,
   printHref,
@@ -54,10 +55,11 @@ import { EventCard, type CardTarget } from "./event-card";
 import { canChange } from "./kinds";
 import { lastView, useLastView } from "./last-view";
 import { useCalendarPrefs } from "./prefs";
+import { PrepBrief } from "./prep-brief";
 import { CalendarSettingsDialog } from "./settings-dialog";
 import { MiniMonth } from "./mini-month";
 import { MonthGrid } from "./month-grid";
-import { blockAfter, blockOf, duplicateHref, editHref, eventKey } from "./occurrence";
+import { blockAfter, blockOf, duplicateHref, editHref, eventKey, landing } from "./occurrence";
 import { QuickCreate, type Draft, type QuickFields } from "./quick-create";
 import { scopeWarnings, scopesFor, useRecurringChoice, type ScopeQuestion } from "./recurring-choice";
 import { ScheduleView } from "./schedule-view";
@@ -106,6 +108,9 @@ export function CalendarView({
   now = null,
   openEvent = null,
   openAt = null,
+  inWords = false,
+  prep = false,
+  recap = false,
   week,
 }: {
   /** The view the address asks for. */
@@ -124,6 +129,12 @@ export function CalendarView({
   openEvent?: string | null;
   /** Which occurrence of it, for a repeating event (`?at=`, its original start). */
   openAt?: string | null;
+  /** Whether Spector can fill quick create in from a title typed in words. */
+  inWords?: boolean;
+  /** Whether Spector writes the prep brief of a hearing or a meeting. */
+  prep?: boolean;
+  /** Whether Meetings drafts a recap from a meeting's notes. */
+  recap?: boolean;
   /** Null when the week couldn't be read: the frame stays, with a way to try again. */
   week: Promise<CalendarWeek | null>;
 }) {
@@ -374,6 +385,9 @@ export function CalendarView({
             viewerId={viewerId}
             openEvent={openEvent}
             openAt={openAt}
+            inWords={inWords}
+            prep={prep}
+            recap={recap}
             patches={patches}
             taskDone={taskDone}
             onToggleTask={toggleTask}
@@ -495,6 +509,9 @@ function GridFrom({
   viewerId,
   openEvent,
   openAt,
+  inWords,
+  prep,
+  recap,
   patches,
   taskDone,
   onToggleTask,
@@ -508,6 +525,9 @@ function GridFrom({
   viewerId: string;
   openEvent: string | null;
   openAt: string | null;
+  inWords: boolean;
+  prep: boolean;
+  recap: boolean;
   patches: Patch[];
   taskDone: Record<string, boolean>;
   onToggleTask: (task: WeekTask, done: boolean) => void;
@@ -521,6 +541,8 @@ function GridFrom({
   const router = useRouter();
   const { notify } = useShell();
   const [card, setCard] = useState<CardTarget | null>(null);
+  // The event whose prep brief is open: the card gives way to it.
+  const [preparing, setPreparing] = useState<{ event: WeekEvent; from: HTMLElement | null } | null>(null);
   // The event being made on the grid, and how many have been, so each draft opens a fresh quick create.
   const [draft, setDraft] = useState<{ n: number; draft: Draft } | null>(null);
   const draftBlock = useRef<HTMLDivElement>(null);
@@ -532,6 +554,7 @@ function GridFrom({
     setOpenedAt(place);
     setCard(null);
     setDraft(null);
+    setPreparing(null);
   }
   const [edits, patchEvent] = useOptimistic<EventPatch[], EventPatch>([], (all, p) => [...all, p]);
   const [editing, startEdit] = useTransition();
@@ -774,7 +797,33 @@ function GridFrom({
         onConfirm={confirm}
         onRespond={answer}
         onMeeting={openMeeting}
+        onPrep={
+          prep
+            ? (event) => {
+                setCard(null);
+                setPreparing({ event, from: open?.from ?? null });
+              }
+            : undefined
+        }
+        recap={recap}
+        now={now}
       />
+      {preparing ? (
+        <PrepBrief
+          key={eventKey(preparing.event)}
+          event={preparing.event}
+          viewerId={viewerId}
+          timeZone={timeZone}
+          onClose={() => setPreparing(null)}
+          // The button it was opened from went with the card.
+          onCloseAutoFocus={(e) => {
+            const back = landing(blockOf(eventKey(preparing.event)) ?? preparing.from);
+            if (!back) return;
+            e.preventDefault();
+            back.focus({ preventScroll: true });
+          }}
+        />
+      ) : null}
       {question}
       <QuickCreate
         key={draft?.n ?? 0}
@@ -783,13 +832,17 @@ function GridFrom({
         timeZone={timeZone}
         onClose={() => setDraft(null)}
         onSaved={(_, kind) => {
+          const day = draft?.draft.day;
           setDraft(null);
-          notify(kind === "deadline" ? "Deadline saved" : "Event saved");
+          // Typed in words, it can be on a day that isn't on screen.
+          notify(`${kind === "deadline" ? "Deadline" : "Event"} saved${day && !days.includes(day) ? ` for ${longDay(day)}` : ""}`);
         }}
         onMore={(fields) => router.push(newEventHref(fields))}
         members={calendars.filter((c) => c.group === "firm").map((c) => ({ id: c.id.slice(7), name: c.name }))}
         organizerId={viewerId}
         initialGuests={meeting}
+        inWords={inWords}
+        onDraft={(next) => setDraft((d) => d && { ...d, draft: next })}
       />
     </div>
   );

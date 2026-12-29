@@ -20,6 +20,7 @@ import { CHECKS_OFF_COPY, type CheckInput } from "@/lib/check-session";
 import { sameScope, scopeClient, scopeFromRefs, scopeHref, scopeMatter, UNFILED, type ChatScope } from "@/lib/chat-scope";
 import type { ChatAsk } from "@/lib/composer-state";
 import { handOff, startChat, type HandOff } from "@/lib/use-chat";
+import { aboutScope, useClientChoice } from "@/lib/use-client-choice";
 import { reportText } from "@/lib/report";
 import { useCheckSession } from "@/lib/use-check-session";
 import { MODE_LABELS } from "@spector/core";
@@ -128,6 +129,8 @@ export function CheckWorkspace({
   // same frame, the chat is made while the question is on its way, and the address moves to it with pushState (no
   // remount, no navigation). Back (or Home, or New chat) returns to the first screen.
   const [chatStart, setChatStart] = useState<{ key: number; ask: ChatAsk; scope: ChatScope; path: string | null } | null>(null);
+  // The client the next chat is about declined AI use: the box says so before anyone types.
+  const declined = useClientChoice(chatOn && run === null && !chatStart ? aboutScope(scope) : null);
   const pathname = usePathname();
   const [seenPath, setSeenPath] = useState(pathname);
   if (seenPath !== pathname) {
@@ -254,6 +257,8 @@ export function CheckWorkspace({
       <p>{session.notice.message}</p>
       {retryButton}
     </div>
+  ) : declined ? (
+    <p>{declined}</p>
   ) : nav?.checksOn === false && !(chatOn && run === null) ? (
     // On a member's first screen the Citations tile says it.
     checksOff

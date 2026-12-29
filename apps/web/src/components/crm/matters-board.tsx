@@ -17,6 +17,7 @@ import { ArrowRightLeft, Briefcase, CalendarCheck, Check, FileSignature, Landmar
 import Link from "next/link";
 import { DropdownMenu } from "radix-ui";
 import { useEffect, useId, useMemo, useOptimistic, useRef, useState, useTransition } from "react";
+import { NextStepButton } from "./next-step";
 import { useKeptScroll } from "./kept-scroll";
 import { moreCards, moveMatter, type MoveResult } from "@/app/(paper)/(app)/matters/actions";
 import type { Board, BoardStage, Card } from "@/server/crm/board";
@@ -27,6 +28,8 @@ import { RecordAnnouncer, useAnnounce, type PropertyChoices } from "./properties
 import { opensElsewhere, useIndexState } from "./record-index";
 import { dateOnly } from "./record-parts";
 import { RequiredDialog, type RequiredAsk } from "./required-dialog";
+import { closesOrReopens, closingHref } from "@/lib/closing";
+import { VIEW_ONLY } from "@/lib/view-only";
 import { toRefusal, useOpenBlockers, type Refusal } from "./stage-track";
 
 /*
@@ -77,7 +80,7 @@ function merge(board: Board, pages: Record<string, Card[]>, pinned: Record<strin
 function placeCard(columns: Shown[], move: { id: string; to: string; at: string }): Shown[] {
   const from = columns.find((c) => c.cards.some((k) => k.id === move.id));
   if (!from || from.stage.id === move.to) return columns;
-  const card = { ...from.cards.find((k) => k.id === move.id)!, enteredAt: move.at, stalled: false };
+  const card = { ...from.cards.find((k) => k.id === move.id)!, enteredAt: move.at, stalled: false, nextStep: false };
   return columns.map((c) => {
     if (c === from) return { ...c, count: c.count - 1, cards: c.cards.filter((k) => k.id !== move.id) };
     if (c.stage.id !== move.to) return c;
@@ -176,8 +179,11 @@ function BoardView({ board, now, timeZone, choices }: { board: Board; now: strin
     dismiss(card.id);
     setActive(card.id);
     if (how !== "drag") keep.current = card.id;
-    // As on the record: only a move that will likely go through shows before the answer.
-    const likely = !(to.kind === "open" && card.blockers.length) && to.required.every((p) => card.filled.includes(p));
+    // As on the record: only a move that will likely go through shows before the answer. Closing an open matter, or
+    // opening a closed one again, is a page of its own: the card says so and links there.
+    const status = from.kind === "active" ? "intake" : from.kind;
+    const elsewhere = board.pipeline.kind === "intake" && closesOrReopens({ status, openedOn: card.openedOn }, to.kind);
+    const likely = !elsewhere && !(to.kind === "open" && card.blockers.length) && to.required.every((p) => card.filled.includes(p));
     const settled = () => setAsking((a) => (a.has(card.id) ? new Set([...a].filter((k) => k !== card.id)) : a));
     if (!likely) setAsking((a) => new Set(a).add(card.id));
     inFlight.current.add(card.id);
@@ -574,7 +580,12 @@ function BoardCard({
             ) : (
               <span className="text-xs text-muted">No lead attorney</span>
             )}{" "}
-            {card.stalled ? <StalledDays card={card} stage={stage} now={at} timeZone={timeZone} /> : null}
+            {card.stalled ? (
+              <span className="flex shrink-0 items-center gap-1.5">
+                {card.nextStep ? <NextStepButton matterId={card.id} name={card.name} tabStop={tabStop} onOpen={onPreview} className="-my-1" /> : null}
+                <StalledDays card={card} stage={stage} now={at} timeZone={timeZone} />
+              </span>
+            ) : null}
           </div>
         ) : null}
       </div>
@@ -743,6 +754,20 @@ function CardNote({ what, card, timeZone, onDismiss }: { what: Refusal; card: Ca
       break;
     case "stale":
       body = <p className="text-ink">That stage changed while you were here. The board is up to date now.</p>;
+      break;
+    case "closing":
+    case "reopening":
+      body = (
+        <>
+          <p className="text-ink">{what.reason === "closing" ? "An open matter closes through its checklist." : "A closed matter opens again with a reason."}</p>
+          <Link href={closingHref(card.id)} className={clsx(buttonClass("link", "sm"), "mt-1")}>
+            {what.reason === "closing" ? "Go to the checklist" : "Go to its closing"}
+          </Link>
+        </>
+      );
+      break;
+    case "view_only":
+      body = <p className="text-ink">{VIEW_ONLY.matter}</p>;
       break;
     case "missing":
       tone = "danger";

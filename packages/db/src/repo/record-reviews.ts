@@ -2,6 +2,8 @@ import { reviewCovers } from "@spector/core";
 import type { Queryable, SpectorDb } from "../types";
 import { isUuid } from "./clients";
 import type { Actor } from "./errors";
+import { CITABLE_PAGE } from "./evidence";
+import { refuseIfViewOnly } from "./view-only";
 
 /**
  * "Review all records" (phase D, slice 5): every page of a matter's records accounted for.
@@ -36,6 +38,8 @@ export interface RecordReview {
   newRecords: number;
   /** Records in the manifest that were removed since. */
   removedRecords: number;
+  /** Pages whose text isn't the reading the manifest holds: corrected, read or typed in since. What the review found, or left out, was the page before. */
+  changedPages: number;
 }
 
 export interface RecordReviewPage {
@@ -46,6 +50,8 @@ export interface RecordReviewPage {
   seq: number;
   pageKey: string;
   outcome: ReviewOutcome;
+  /** A person typed in the page's text, which nobody could read. */
+  typed: boolean;
   excludedReason: ExcludedReason | null;
   canonicalPageId: string | null;
   /** The record and page a repeat repeats, when the reader can still see it. */
@@ -97,6 +103,7 @@ export async function startRecordReview(
   if (!isUuid(matterId)) return { outcome: "not_found" };
   if (opts.refreshFrom != null && !isUuid(opts.refreshFrom)) return { outcome: "not_found" };
   if (!(await canReadMatter(db, m, matterId))) return { outcome: "not_found" };
+  await refuseIfViewOnly(db, m, matterId);
   if (opts.refreshFrom) {
     const prior = await getRecordReview(db, m, opts.refreshFrom);
     if (!prior || prior.matterId !== matterId) return { outcome: "not_found" };
@@ -186,7 +193,11 @@ const REVIEW_SELECT = `
             and exists (select 1 from public.evidence_pages p where p.file_id = f.id)) as "newRecords",
          (select count(distinct x.file_id)::int from public.record_review_pages x
           join public.evidence_files f on f.id = x.file_id
-          where x.review_id = r.id and f.removed_at is not null) as "removedRecords"
+          where x.review_id = r.id and f.removed_at is not null) as "removedRecords",
+         (select count(*)::int from public.record_review_pages x
+          join public.evidence_pages p on p.id = x.page_id
+          join public.evidence_files f on f.id = x.file_id
+          where x.review_id = r.id and f.removed_at is null and p.text_revision <> x.text_revision) as "changedPages"
   from public.record_reviews r
   left join public.profiles pr on pr.id = r.started_by`;
 
@@ -224,8 +235,9 @@ export async function listRecordReviewPages(db: SpectorDb, m: Actor, reviewId: s
       `select x.page_id::text as "pageId", x.file_id::text as "fileId", f.name as "fileName", x.page_no as "pageNo",
               x.seq, x.page_key as "pageKey", x.outcome, x.excluded_reason as "excludedReason",
               x.canonical_page_id::text as "canonicalPageId", cf.name as "canonicalFile", cp.page_no as "canonicalPage",
-              x.matched, x.failure
+              x.matched, x.failure, coalesce(p.quality = 'typed', false) as typed
        from public.record_review_pages x
+       left join public.evidence_pages p on p.id = x.page_id
        join public.evidence_files f on f.id = x.file_id
        left join public.evidence_pages cp on cp.id = x.canonical_page_id
        left join public.evidence_files cf on cf.id = cp.file_id
@@ -312,6 +324,7 @@ export async function recordPageOutcome(
 export async function retryFailedReviewPages(db: SpectorDb, m: Actor, reviewId: string): Promise<number> {
   const review = await getRecordReview(db, m, reviewId);
   if (!review || review.counts.failed === 0) return 0;
+  await refuseIfViewOnly(db, m, review.matterId);
   const r = await db.asServer((q) =>
     q.query(
       `update public.record_review_pages x set outcome = 'pending', failure = null, decided_at = null
@@ -345,6 +358,7 @@ export async function runRecordReview(
 ): Promise<ReviewRunResult> {
   const review = await getRecordReview(db, m, reviewId);
   if (!review) return { decided: 0, review: null };
+  await refuseIfViewOnly(db, m, review.matterId);
   let left = Math.max(0, opts.maxPages ?? Number.POSITIVE_INFINITY);
   let decided = 0;
   while (left > 0 && !opts.signal?.aborted) {
@@ -388,7 +402,7 @@ export async function matterRecordScope(db: SpectorDb, m: Actor, matterId: strin
       `select count(*)::int as pages
        from public.evidence_pages p join public.evidence_files f on f.id = p.file_id
        where p.matter_id = $1 and p.workspace_id = $2 and f.removed_at is null and f.status = 'ready'
-         and p.quality in ('ok', 'low_confidence')`,
+         and p.quality ${CITABLE_PAGE}`,
       [matterId, m.firmId],
     ),
   );

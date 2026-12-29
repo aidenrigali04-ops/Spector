@@ -9,6 +9,7 @@ import {
   PERSON_TABLE,
   personQueryToParams,
   personViewParams,
+  placePersonFilters,
   shownColumns,
   type ColumnSpec,
   type EditableObject,
@@ -35,6 +36,7 @@ import { IndexFooter } from "./pagination";
 import { EditableCell, propertyDef, type PropertyChoices } from "./properties";
 import { useCustomCells, useCustomTable, useFilterProperties } from "./custom-index";
 import { AdvancedFilters, MoreFilters } from "./filter-builder";
+import { useFilterWords, WORDS_PLACEHOLDER } from "./filter-words";
 import { FilterMenu, SearchBox } from "./quick-filters";
 import { BulkBar, fixedSegmentIn, type SegmentOption } from "./bulk-bar";
 import { useIndexExport } from "./export-dialog";
@@ -70,6 +72,7 @@ const PEOPLE_INDEX: ViewIndex<PersonQuery> = {
 };
 
 const CLEARED = { q: "", role: [], more: [], adv: [] } satisfies Partial<PersonQuery>;
+const FILTERS = Object.keys(CLEARED) as (keyof typeof CLEARED)[];
 const isFiltered = (q: PersonQuery) => Boolean(q.q || q.role.length || q.more.length || q.adv.length);
 
 /** A role's name, at a client or on a matter (Billing contact and Decision maker are both). */
@@ -89,7 +92,7 @@ export function PeopleViewTabs() {
   return <ViewTabs index={PEOPLE_INDEX} />;
 }
 
-export function PeopleToolbar({ segments }: { segments: SegmentOption[] }) {
+export function PeopleToolbar({ segments, inWords = false }: { segments: SegmentOption[]; /** Whether the search box can turn words into filters (`clients-filters`). */ inWords?: boolean }) {
   const { query, navigate } = useIndexState<PersonQuery>();
   const selection = useIndexSelection();
   const choices = { members: [], practices: [], segments };
@@ -99,6 +102,15 @@ export function PeopleToolbar({ segments }: { segments: SegmentOption[] }) {
     const next: PersonQuery = { ...query, ...patch, page: 1 };
     navigate(next, personQueryToParams(next));
   };
+  const words = useFilterWords<PersonQuery>({
+    object: "person",
+    on: inWords,
+    query,
+    filters: FILTERS,
+    view: query.view === "all" ? null : PERSON_VIEW_NAMES[query.view],
+    place: placePersonFilters,
+    show: (next) => navigate(next, personQueryToParams(next)),
+  });
   if (selection.count) {
     return (
       <BulkBar
@@ -114,7 +126,7 @@ export function PeopleToolbar({ segments }: { segments: SegmentOption[] }) {
   return (
     <IndexToolbar>
       <div role="search" aria-label="Filter people" className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
-        <SearchBox label={SEARCH.label} placeholder={SEARCH.placeholder} value={query.q} onSearch={(q) => update({ q })} />
+        <SearchBox label={SEARCH.label} placeholder={inWords ? WORDS_PLACEHOLDER.person : SEARCH.placeholder} value={query.q} onSearch={(q) => update({ q })} offer={words.offer} />
         <FilterChips>
           <FilterMenu label="Role" options={ROLE_OPTIONS} selected={query.role} onChange={(role) => update({ role: role as PersonRole[] })} />
           <MoreFilters properties={properties} conditions={query.more} onChange={(more) => update({ more })} choices={choices} />
@@ -126,6 +138,7 @@ export function PeopleToolbar({ segments }: { segments: SegmentOption[] }) {
           ) : null}
           <ViewChanges index={PEOPLE_INDEX} />
         </FilterChips>
+        {words.note}
       </div>
     </IndexToolbar>
   );
@@ -342,7 +355,7 @@ export function PeopleActions() {
 }
 
 /** The views and filters before the address is read: the same controls, not yet live. */
-export function PeopleIndexFallback() {
+export function PeopleIndexFallback({ inWords = false }: { inWords?: boolean }) {
   return (
     <>
       <TabLinks
@@ -352,7 +365,7 @@ export function PeopleIndexFallback() {
       />
       <IndexToolbar>
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
-          <SearchBox label={SEARCH.label} placeholder={SEARCH.placeholder} value="" onSearch={() => {}} disabled />
+          <SearchBox label={SEARCH.label} placeholder={inWords ? WORDS_PLACEHOLDER.person : SEARCH.placeholder} value="" onSearch={() => {}} disabled />
           <FilterChips>
             <FilterMenu label="Role" options={[]} selected={[]} onChange={() => {}} disabled />
           </FilterChips>

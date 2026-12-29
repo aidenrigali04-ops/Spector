@@ -30,6 +30,7 @@ const MATTER: MatterDetail = {
   number: "2026-0001",
   name: "Harbor lease",
   status: "intake",
+  access: "open",
   practiceArea: null,
   jurisdiction: null,
   feeTerms: null,
@@ -91,7 +92,7 @@ describe("the conflicts panel", () => {
   it("asks someone who can see the hidden hits to search again when parties changed", () => {
     const { text, buttons } = render({ conflictsHidden: 1, conflictsStale: true });
     expect(buttons).toEqual(["Mark conflict"]);
-    expect(text).toContain("Parties changed after the last search. Someone who can see everything it found searches again before conflicts can be cleared.");
+    expect(text).toContain("Parties or their names changed after the last search. Someone who can see everything it found searches again before conflicts can be cleared.");
     expect(text).not.toContain("Search again before clearing");
   });
 
@@ -119,14 +120,23 @@ describe("the conflicts panel", () => {
   it("tells someone outside the wall that the search waits for someone inside it", () => {
     const { text, buttons } = render({ seesEveryParty: false, conflictsStale: true });
     expect(buttons).toEqual(["Mark conflict"]);
-    expect(text).toContain("Parties changed after the last search, and one is behind a wall you're not on.");
+    expect(text).toContain("Parties or their names changed after the last search, and one is behind a wall you're not on.");
     expect(text).not.toContain("Search again before clearing");
   });
 
   it("asks for a search before clearing when parties changed, to someone who can run it", () => {
     const { text, buttons } = render({ conflictsStale: true });
     expect(buttons).toEqual(["Mark conflict", "Search again"]);
-    expect(text).toContain("Parties changed after the last search. Search again before clearing.");
+    expect(text).toContain("Parties or their names changed after the last search. Search again before clearing.");
+  });
+
+  it("asks only for the search on a matter that's cleared already: a name since doesn't take that back", () => {
+    const cleared = { conflictsStatus: "cleared", conflictsStale: true } as const;
+    const { text, buttons } = render(cleared);
+    expect(buttons).toEqual(["Mark conflict", "Search again"]);
+    expect(text).toContain("Parties or their names changed after the last search. Search again.");
+    expect(render({ ...cleared, conflictsHidden: 1 }).text).toContain("Someone who can see everything it found searches again.");
+    expect(render({ ...cleared, seesEveryParty: false }).text).toContain("Someone who can see every party searches again.");
   });
 
   it("shows the team the hold and who decides, and nothing of the party", () => {

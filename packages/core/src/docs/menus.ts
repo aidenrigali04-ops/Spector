@@ -1,4 +1,5 @@
 import { fold } from "../crm/search";
+import { REWRITE_STYLES } from "./rewrite";
 import { shortcut, type KeyLike, type Platform, type ShortcutId } from "./shortcuts";
 import { STYLE_IDS } from "./styles";
 
@@ -8,7 +9,7 @@ import { STYLE_IDS } from "./styles";
  * label and keys are only ever the table's, so the menus, the toolbar, the shortcut list and the keys
  * never disagree. A submenu takes its name from the table where the table names it (Special
  * characters, Headers & footers, Page numbers, Line & paragraph spacing, each paragraph style,
- * Table, Download). Only what works is in a menu: Share and the assistant come with their slices.
+ * Table, Download). Only what works is in a menu, and what is off for a firm (Ask Spector) isn't drawn.
  *
  * A menu opens from the keyboard with Ctrl+⌥+its letter on a Mac and Alt+its letter elsewhere, as
  * Google Docs does (menuForKeys).
@@ -42,6 +43,7 @@ export const MENUS: readonly Menu[] = [
       c("make_copy"),
       c("save_as_template"),
       SEPARATOR,
+      c("share"),
       sub(shortcut("download").label, c("download.docx"), c("download.pdf")),
       SEPARATOR,
       c("rename"),
@@ -117,6 +119,11 @@ export const MENUS: readonly Menu[] = [
       c("smart_chips"),
       c("merge_field"),
       SEPARATOR,
+      c("help_me_write"),
+      c("draft_with_ai"),
+      c("clause"),
+      c("save_clause"),
+      SEPARATOR,
       sub(
         shortcut("special_characters").label,
         c("special_characters.section"),
@@ -148,6 +155,8 @@ export const MENUS: readonly Menu[] = [
         SEPARATOR,
         c("font_size.increase"),
         c("font_size.decrease"),
+        SEPARATOR,
+        sub(shortcut("case").label, c("case.lower"), c("case.upper"), c("case.title")),
       ),
       sub(
         "Paragraph styles",
@@ -231,12 +240,20 @@ export const MENUS: readonly Menu[] = [
       sub(
         "Spelling and grammar",
         c("spell_check"),
+        c("proofread"),
         c("show_spelling"),
         SEPARATOR,
         c("firm_dictionary"),
       ),
       c("word_count"),
       c("review_suggestions"),
+      SEPARATOR,
+      c("ask_spector"),
+      c("fill_blanks"),
+      c("translate_document"),
+      sub("Rewrite what's selected", c("rewrite.words"), ...REWRITE_STYLES.map((style) => c(`rewrite.${style}`))),
+      c("explain_selection"),
+      c("ask_selection"),
     ],
   },
   { id: "help", label: "Help", letter: "H", items: [c("shortcuts"), c("menu_search")] },
@@ -289,10 +306,15 @@ const EVERY_COMMAND: readonly MenuSearchResult[] = (() => {
 })();
 
 /**
- * Help > Search the menus (⌥/): every menu command whose label holds what's typed, case and accent
- * blind, in the menus' order; all of them when nothing is typed.
+ * Help > Search the menus (⌥/): every menu command whose label holds what's typed, then those in a submenu
+ * whose name does ("Numbered list", its samples), case and accent blind, in the menus' order; all of them
+ * when nothing is typed.
  */
 export function searchMenus(query: string): MenuSearchResult[] {
   const needle = fold(query.trim());
-  return EVERY_COMMAND.filter((r) => fold(r.label).includes(needle));
+  const holds = (label: string) => fold(label).includes(needle);
+  const named = EVERY_COMMAND.filter((r) => holds(r.label));
+  // Not by a menu's own name: "Format" would list all of it.
+  const inside = EVERY_COMMAND.filter((r) => !holds(r.label) && r.path.slice(1).some(holds));
+  return [...named, ...inside];
 }

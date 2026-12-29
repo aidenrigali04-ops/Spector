@@ -6,6 +6,7 @@ import { connection } from "next/server";
 import { Suspense } from "react";
 import { areasOf, FirmView } from "@/components/directory/firm-view";
 import { SitePage } from "@/components/directory/site-page";
+import { KeepsEarly } from "@/components/shell/keeps-early";
 import { Shell } from "@/components/site/heading";
 import { SITE_LINKS } from "@/components/site/links";
 import { NO_PAGE } from "@/components/site/site-pages";
@@ -58,7 +59,9 @@ export default function FirmPage({ params }: Props) {
         </Link>
       </Shell>
       <Suspense fallback={<Loading />}>
-        <Firm params={params} />
+        <KeepsEarly>
+          <Firm params={params} />
+        </KeepsEarly>
       </Suspense>
     </SitePage>
   );

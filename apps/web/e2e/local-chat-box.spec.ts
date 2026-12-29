@@ -1,9 +1,10 @@
 import { expect, test, type Browser, type Page } from "@playwright/test";
 import { AUTH_STATE, expectAccessible, SEEDED, type Person } from "./docs-support";
+import { expectMenuAccessible } from "./messages-support";
 
 /*
  * The chat box (docs/phases/m0-chat-box.md), on local mode's seeded firm: a sentence is written, the names in it become
- * chips, the slider and the button follow, an empty chip asks for what is missing, and Send does what the button says.
+ * chips, the tiles and the button follow, an empty chip asks for what is missing, and Send does what the button says.
  * All of it with the keyboard too, on a phone, and never with a name the person can't see.
  */
 
@@ -19,7 +20,10 @@ async function home(browser: Browser, who: Person = "dana", more: Parameters<Bro
   return { page, box: page.getByRole("combobox", { name: "Message Spector" }), chips: page.locator("[data-composer-dock] .smart-chip-label"), done: () => context.close() };
 }
 const send = (page: Page) => page.locator("[data-composer-dock] button[type=submit]");
-const verb = (page: Page, name: string) => page.getByRole("radio", { name, exact: true });
+const TILES = 'section[aria-label="What Spector can do"]';
+/** The heading the words are read under (Ask, Check, Write or Do): the page of tiles in front. */
+const front = (page: Page) => page.locator(`${TILES} ul:not([inert])`);
+const plus = (page: Page) => page.getByRole("button", { name: "Add to your message, or choose what Spector does" });
 /** What the next question is sent with. */
 async function asked(page: Page, ask: () => Promise<unknown>) {
   const [request] = await Promise.all([page.waitForRequest((r) => r.method() === "POST" && /\/api\/chats\/[0-9a-f-]{36}\/messages$/.test(r.url()), { timeout: 45_000 }), ask()]);
@@ -35,12 +39,12 @@ async function clear(page: Page) {
 test("names become chips as they're written, and the box says what Send will do", async ({ browser }) => {
   const { page, box, chips, done } = await home(browser);
   await expectAccessible(page);
-  await expect(verb(page, "Ask")).toBeChecked();
+  await expect(front(page)).toHaveAccessibleName("Ask");
 
   await box.click();
   await page.keyboard.type("Email Marcus Hale about the lease amendment ");
   await expect(chips).toHaveText(["Email", "Marcus Hale", SEEDED.lease.title]);
-  await expect(verb(page, "Write")).toBeChecked();
+  await expect(front(page)).toHaveAccessibleName("Write");
   await expect(send(page)).toHaveText("Write email");
   await expect(page.getByRole("button", { name: /^Message/, pressed: true })).toContainText("Ready");
   await expect(page.getByTestId("composer-status")).toContainText(SEEDED.lease.title);
@@ -57,7 +61,7 @@ test("names become chips as they're written, and the box says what Send will do"
   await clear(page);
   await page.keyboard.type("What is new in the Bellhaven contract dispute?");
   await expect(chips).toHaveText(["Bellhaven contract dispute"]);
-  await expect(verb(page, "Ask")).toBeChecked();
+  await expect(front(page)).toHaveAccessibleName("Ask");
   await expect(send(page)).toHaveText("Ask");
   await done();
 });
@@ -90,9 +94,11 @@ test("it finishes a name, asks when, offers times that suit everyone, and opens 
 
 test("Send opens the list for what it can't do without, and a chip's card changes it", async ({ browser }) => {
   const { page, box, chips, done } = await home(browser);
-  // A tile starts the sentence, and the button asks for the file.
-  await verb(page, "Check").click();
-  await page.getByRole("button", { name: /^File review/ }).click();
+  // What the plus lists starts the sentence, and the button asks for the file.
+  await plus(page).click();
+  await expectMenuAccessible(page);
+  await page.getByRole("group", { name: "Check" }).getByRole("menuitem", { name: /^File review/ }).click();
+  await expect(front(page)).toHaveAccessibleName("Check");
   await expect(box).toContainText("Review");
   await expect(send(page)).toHaveText("Choose a file");
   await send(page).click();
@@ -107,7 +113,7 @@ test("Send opens the list for what it can't do without, and a chip's card change
   const card = page.getByRole("dialog", { name: SEEDED.demand.title });
   await expect(card.getByRole("link", { name: /Open document/ })).toHaveAttribute("href", /^\/docs\/[0-9a-f-]{36}$/);
   await expect(card.getByRole("button", { name: /The whole document/ })).toHaveAttribute("aria-current", "true");
-  await expectAccessible(page);
+  await expectAccessible(page, TILES);
   await card.getByRole("button", { name: "Choose another file" }).click();
   await page.getByRole("option", { name: new RegExp(SEEDED.lease.title) }).click();
   await expect(chips).toHaveText([SEEDED.lease.title]);
@@ -123,7 +129,7 @@ test("Send opens the list for what it can't do without, and a chip's card change
   await expect(files).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(files).toHaveCount(0);
-  await expect(verb(page, "Ask")).toBeChecked();
+  await expect(front(page)).toHaveAccessibleName("Ask");
   await expect(send(page)).toHaveText("Ask");
   await done();
 });
@@ -298,15 +304,27 @@ test("a name someone can't see stays a word, and is never offered", async ({ bro
 test("the keyboard does all of it", async ({ browser }) => {
   const { page, box, chips, done } = await home(browser);
   await box.focus();
-  // The slider is one stop, and its arrows turn the page of tiles.
+  // The plus is the next stop. Typing finds a thing in its menu, and choosing it starts the sentence and turns the tiles.
   await page.keyboard.press("Tab");
-  await expect(verb(page, "Ask")).toBeFocused();
-  await page.keyboard.press("ArrowRight");
-  await expect(verb(page, "Check")).toBeFocused();
-  await expect(verb(page, "Check")).toBeChecked();
+  await expect(plus(page)).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("menu")).toBeVisible();
+  await page.keyboard.type("Conf");
+  await expect(page.getByRole("menuitem", { name: /^Conflicts/ })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(box).toBeFocused();
+  await expect(box).toContainText("Check for conflicts with");
+  await expect(front(page)).toHaveAccessibleName("Check");
   await expect(page.getByRole("button", { name: /^Conflicts/ })).toBeVisible();
 
-  await box.focus();
+  // Escape leaves the menu for where it was opened.
+  await plus(page).focus();
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("menu")).toHaveCount(0);
+  await expect(plus(page)).toBeFocused();
+
+  await clear(page);
   await page.keyboard.type("Review the demand letter ");
   await expect(chips).toHaveText([SEEDED.demand.title]);
   // Left onto the chip, Enter opens its card, Escape comes back to the words.

@@ -1,8 +1,13 @@
-import type { ChangeProposal } from "@spector/core";
+import { formatHours, type ChangeProposal } from "@spector/core";
+import { formatDay } from "./billing";
 
 /** The words of a change card (chat actions, slice 2). Browser-safe. */
 export const CHANGES_HEADING = "Confirm this change";
 export const CHANGE_NOTE = "Nothing changes until you confirm.";
+/** The reply, in place of a question back, when a card under it already offers the change asked for. */
+export const CHANGE_OFFERED_COPY = "The change is on the card below. Nothing changes until you confirm it.";
+/** Under a reply in a reopened chat, where its card was: cards are never stored. */
+export const CHANGE_CARD_GONE_COPY = "A card offered a change here. Cards are not kept when a chat is reopened. If you did not confirm it, ask again.";
 export const CONFIRM_CHANGE_COPY = "Confirm";
 export const DISMISS_CHANGE_COPY = "Dismiss";
 export const UNDO_CHANGE_COPY = "Undo";
@@ -32,6 +37,18 @@ export const OPEN_AGREEMENT_COPY = "Open the agreement";
 export const FIELD_CHANGED_COPY = "Changed.";
 export const FIELD_UNDONE_COPY = "Changed back.";
 export const OPEN_CLIENT_COPY = "Open the client";
+export const DRAFT_SAVED_COPY = "Saved as your draft.";
+export const DRAFT_REMOVED_COPY = "Draft removed.";
+export const OPEN_CHANNEL_COPY = "Open the channel to send it";
+export const DRAFT_NOTE = "It goes in as your unsent draft in the firm's channel. Nothing is posted until you send it.";
+/** What was made of each new thing, and where it opens. */
+export const MADE_COPY = {
+  add_task: { done: "Task made.", undone: "Task deleted.", open: "Open the tasks" },
+  add_event: { done: "On the calendar.", undone: "Taken off the calendar.", open: "Open the event" },
+  log_time: { done: "Time logged.", undone: "Time entry deleted.", open: "Open your time" },
+  start_agreement: { done: "Agreement started, as a draft.", undone: "Draft deleted.", open: "Open the agreement" },
+} as const;
+export const MADE_FAILED_COPY = "Spector couldn't tell whether that was made. Look there before you try again.";
 export const OPEN_MATTER_COPY = "Open the matter";
 export const EDIT_NOTE = "It goes in as a suggestion: nothing in the document changes until someone accepts it there.";
 
@@ -46,17 +63,42 @@ export function changeTitle(p: ChangeProposal): string {
   const name = p.title.trim();
   if (p.kind === "move_event") return `Move ${name || "this event"}`;
   if (p.kind === "edit_document") return `Suggest a change to ${name || "this document"}`;
+  if (p.kind === "draft_message") return `Draft a message in the ${name || "firm"} channel`;
   if (p.kind === "set_field") return `Change ${p.label.toLowerCase()} of ${name || `this ${p.object}`}`;
+  if (p.kind === "add_task") return `Make a task on ${p.on.name}`;
+  if (p.kind === "add_event") return `Put a ${p.type} on the calendar for ${p.on.name}`;
+  if (p.kind === "log_time") return `Log time on ${p.on.name}`;
+  if (p.kind === "start_agreement") return `Start an agreement for ${p.on.name}`;
   if (p.change.action === "rename") return `Rename ${name || "this agreement"}`;
   if (p.change.action === "set_variable") return `Change ${p.change.key} in ${name || "this agreement"}`;
   return `Add a passage to ${name || "this agreement"}`;
 }
 
-/** A card's before and after, as two labelled lines. */
+/** "Jan 8, 2027, 2:00 PM to 3:00 PM": the firm's clock, as it was said. */
+const clockTime = (time: string) => `${Number(time.slice(0, 2)) % 12 || 12}:${time.slice(3)} ${Number(time.slice(0, 2)) < 12 ? "AM" : "PM"}`;
+const onDay = (day: string | null, time: { from: string; to: string } | null = null) => (day ? `${formatDay(day)}${time ? `, ${clockTime(time.from)} to ${clockTime(time.to)}` : ""}` : "No date");
+
+/** What a card for something new still needs before it can be confirmed; null when it has it all. */
+export function changeWaits(p: ChangeProposal): string | null {
+  if ((p.kind === "add_task" || p.kind === "add_event" || p.kind === "start_agreement") && !p.title.trim()) return "Give it a title.";
+  if (p.kind === "add_event" && !p.day) return "Choose the day.";
+  if (p.kind === "add_event" && p.time?.from === "23:59") return "11:59 PM is the end of the day. Clear the start to put it on all day.";
+  if (p.kind === "add_event" && p.time && p.time.to <= p.time.from) return "It ends before it starts.";
+  if (p.kind === "log_time" && !p.minutes) return "Say how long it took.";
+  if (p.kind === "draft_message" && !p.text.trim()) return "Write the message.";
+  return null;
+}
+
+/** What a card changes, as labelled lines: its before and after, or what's new. */
 export function changeLines(p: ChangeProposal, timeZone?: string): { label: string; text: string }[] {
   if (p.kind === "move_event") return [{ label: "From", text: spanLine(p.from, timeZone) }, { label: "To", text: spanLine(p.to, timeZone) }];
+  if (p.kind === "draft_message") return [{ label: "Channel", text: quoted(p.title) }, { label: "Message", text: quoted(p.text, 1200) }];
   if (p.kind === "set_field") return [{ label: "Now", text: p.was ? quoted(p.was) : "(empty)" }, { label: "New", text: quoted(p.value) }];
   if (p.kind === "edit_document") return [{ label: "Now", text: quoted(p.find) }, { label: "Suggested", text: p.replace ? quoted(p.replace) : "(taken out)" }];
+  if (p.kind === "add_task") return [{ label: "Task", text: quoted(p.title) }, { label: "For", text: p.assignee.name }, { label: "Due", text: `${onDay(p.day)}${p.day && p.time ? `, ${clockTime(p.time)}` : ""}${p.day && p.remind ? ", with a reminder" : ""}` }];
+  if (p.kind === "add_event") return [{ label: "Title", text: quoted(p.title) }, { label: "When", text: onDay(p.day, p.time) }];
+  if (p.kind === "log_time") return [{ label: "Time", text: p.minutes ? `${formatHours(p.minutes)} h, ${onDay(p.day)}` : onDay(p.day) }, { label: "Work", text: p.title ? quoted(p.title, 600) : "(nothing written)" }];
+  if (p.kind === "start_agreement") return [{ label: "Title", text: quoted(p.title) }, { label: "From", text: p.template?.name ?? "Blank" }];
   const c = p.change;
   if (c.action === "rename") return [{ label: "Now", text: quoted(p.title) }, { label: "New", text: quoted(c.title) }];
   if (c.action === "set_variable") return [{ label: "Now", text: c.was ? quoted(c.was) : "(empty)" }, { label: "New", text: c.value ? quoted(c.value) : "(empty)" }];

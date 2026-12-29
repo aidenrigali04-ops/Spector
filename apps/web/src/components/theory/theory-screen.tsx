@@ -18,7 +18,9 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { theoryAction } from "@/app/(paper)/(app)/matters/[id]/theory/actions";
+import type { ViewOnly } from "@/server/crm/view-only";
 import type { Assumption, TheoryInput, TheoryPage, TheoryVersion } from "@/server/theory";
+import { ViewOnlyBanner } from "../crm/view-only-banner";
 import { useShell } from "../shell/shell-context";
 import { Badge, Button, Callout, Dialog, EmptyState, Field, Input, Select, Skeleton, Textarea, type BadgeTone } from "../ui";
 
@@ -57,7 +59,8 @@ function useStep(matterId: string) {
   return { busy, run };
 }
 
-export function TheoryScreen({ matter, theory, assumptions, reviews, people, timeZone }: TheoryPage & { timeZone: string }) {
+export function TheoryScreen({ matter, theory, assumptions, reviews, people, timeZone, viewOnly = null }: TheoryPage & { timeZone: string; viewOnly?: ViewOnly | null }) {
+  const readOnly = viewOnly !== null;
   const when = (iso: string) => new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeStyle: "short", timeZone }).format(new Date(iso));
   return (
     <div className="scroll-quiet min-h-0 flex-1 overflow-y-auto">
@@ -70,8 +73,9 @@ export function TheoryScreen({ matter, theory, assumptions, reviews, people, tim
           </Link>
           <h1 className="mt-2 text-xl font-semibold text-ink">Theory</h1>
         </div>
+        {viewOnly ? <ViewOnlyBanner object="matter" {...viewOnly} /> : null}
         {theory ? (
-          <CaseTheory matterId={matter.id} versions={theory.versions} review={theory.review} when={when} />
+          <CaseTheory matterId={matter.id} versions={theory.versions} review={theory.review} readOnly={readOnly} when={when} />
         ) : (
           <section aria-labelledby="theory-heading" className="flex flex-col gap-2">
             <h2 id="theory-heading" className="text-base font-semibold text-ink">
@@ -80,7 +84,7 @@ export function TheoryScreen({ matter, theory, assumptions, reviews, people, tim
             <p className="text-sm text-muted">Only the matter&apos;s lawyers see its case theory.</p>
           </section>
         )}
-        <IntakeAssumptions matterId={matter.id} assumptions={assumptions} reviews={reviews} people={people} when={when} />
+        <IntakeAssumptions matterId={matter.id} assumptions={assumptions} reviews={reviews} people={people} readOnly={readOnly} when={when} />
       </div>
     </div>
   );
@@ -90,11 +94,13 @@ function CaseTheory({
   matterId,
   versions,
   review,
+  readOnly,
   when,
 }: {
   matterId: string;
   versions: TheoryVersion[];
   review: NonNullable<TheoryPage["theory"]>["review"];
+  readOnly: boolean;
   when: (iso: string) => string;
 }) {
   const { busy, run } = useStep(matterId);
@@ -118,9 +124,11 @@ function CaseTheory({
               Compare versions
             </Button>
           ) : null}
-          <Button variant="primary" size="sm" onClick={() => setEditing(true)}>
-            {latest ? "Publish a new version" : "Write the case theory"}
-          </Button>
+          {readOnly ? null : (
+            <Button variant="primary" size="sm" onClick={() => setEditing(true)}>
+              {latest ? "Publish a new version" : "Write the case theory"}
+            </Button>
+          )}
         </div>
       </div>
 
@@ -134,7 +142,7 @@ function CaseTheory({
           <TheoryBody v={latest} />
         </article>
       ) : (
-        <EmptyState title="No case theory yet">Write the issues, the working assumptions and the evidence they rest on.</EmptyState>
+        <EmptyState title="No case theory yet">{readOnly ? "This matter has no case theory." : "Write the issues, the working assumptions and the evidence they rest on."}</EmptyState>
       )}
 
       {latest && versions.length > 1 ? (
@@ -152,6 +160,8 @@ function CaseTheory({
                 </span>
                 {item.source === "proposal" ? (
                   <Badge tone="blue">{REVIEW_VERDICT_LABELS.new_work}</Badge>
+                ) : readOnly ? (
+                  <Badge tone="neutral">{item.verdict ? REVIEW_VERDICT_LABELS[item.verdict] : "Not marked yet"}</Badge>
                 ) : (
                   <Select
                     aria-label={`Review of ${item.label}`}
@@ -166,18 +176,20 @@ function CaseTheory({
               </li>
             ))}
           </ul>
-          <form
-            className="flex gap-2"
-            onSubmit={(e) => {
-              e.preventDefault();
-              run({ op: "propose", version_id: latest.id, label: proposal }, "Proposed.", () => setProposal(""));
-            }}
-          >
-            <Input aria-label="Propose new work" placeholder="Propose new work" value={proposal} onChange={(e) => setProposal(e.target.value)} maxLength={300} />
-            <Button type="submit" disabled={!proposal.trim() || busy}>
-              Propose
-            </Button>
-          </form>
+          {readOnly ? null : (
+            <form
+              className="flex gap-2"
+              onSubmit={(e) => {
+                e.preventDefault();
+                run({ op: "propose", version_id: latest.id, label: proposal }, "Proposed.", () => setProposal(""));
+              }}
+            >
+              <Input aria-label="Propose new work" placeholder="Propose new work" value={proposal} onChange={(e) => setProposal(e.target.value)} maxLength={300} />
+              <Button type="submit" disabled={!proposal.trim() || busy}>
+                Propose
+              </Button>
+            </form>
+          )}
         </div>
       ) : null}
 
@@ -190,9 +202,11 @@ function CaseTheory({
                 <span className="text-ink-2">
                   Version {v.version} · {v.published_by_name ?? "A lawyer"}, {when(v.published_at)} · “{v.reason}”
                 </span>
-                <Button variant="ghost" size="xs" onClick={() => setRestoring(v)}>
-                  Restore
-                </Button>
+                {readOnly ? null : (
+                  <Button variant="ghost" size="xs" onClick={() => setRestoring(v)}>
+                    Restore
+                  </Button>
+                )}
               </li>
             ))}
           </ul>
@@ -446,12 +460,14 @@ function IntakeAssumptions({
   assumptions,
   reviews,
   people,
+  readOnly,
   when,
 }: {
   matterId: string;
   assumptions: Assumption[];
   reviews: TheoryPage["reviews"];
   people: TheoryPage["people"];
+  readOnly: boolean;
   when: (iso: string) => string;
 }) {
   const { busy, run } = useStep(matterId);
@@ -466,19 +482,21 @@ function IntakeAssumptions({
           </h2>
           <p className="text-sm text-muted">What the firm took for granted when it took the matter. Nothing here decides anything by itself.</p>
         </div>
-        <div className="flex gap-2">
-          {assumptions.length ? (
-            <Button size="sm" disabled={busy} onClick={() => setRevisiting(true)}>
-              Revisit at a milestone
+        {readOnly ? null : (
+          <div className="flex gap-2">
+            {assumptions.length ? (
+              <Button size="sm" disabled={busy} onClick={() => setRevisiting(true)}>
+                Revisit at a milestone
+              </Button>
+            ) : null}
+            <Button variant="primary" size="sm" onClick={() => setEditing("new")}>
+              Add an assumption
             </Button>
-          ) : null}
-          <Button variant="primary" size="sm" onClick={() => setEditing("new")}>
-            Add an assumption
-          </Button>
-        </div>
+          </div>
+        )}
       </div>
       {assumptions.length === 0 ? (
-        <EmptyState title="No assumptions yet">List what intake took for granted: coverage, limits, dates, who the parties are.</EmptyState>
+        <EmptyState title="No assumptions yet">{readOnly ? "Nobody has listed any." : "List what intake took for granted: coverage, limits, dates, who the parties are."}</EmptyState>
       ) : (
         <ul className="flex flex-col divide-y divide-line rounded-md border border-line bg-card">
           {assumptions.map((a) => {
@@ -503,9 +521,11 @@ function IntakeAssumptions({
                       .join(" · ")}
                   </p>
                 </div>
-                <Button variant="ghost" size="sm" onClick={() => setEditing(a)}>
-                  Update
-                </Button>
+                {readOnly ? null : (
+                  <Button variant="ghost" size="sm" onClick={() => setEditing(a)}>
+                    Update
+                  </Button>
+                )}
               </li>
             );
           })}

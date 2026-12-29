@@ -3,7 +3,7 @@ import { CASE_TEXT_SEARCH_SQL, PostgresCaseText, serverQueryable, type Queryable
 import { BEGIN_CITES_SQL, CITES_STAGE, FINISH_CITES_SQL, finishTextSql, MERGE_SLICE_SQL, RESTART_TEXT_SQL, sliceDoneSql, STAGE, STAGE_SQL } from "../scripts/case-text-lib";
 import { asAnon, asUser, createTestDb, createUser, type TestPg, testSpectorDb } from "./harness";
 
-/** Opinion text beside the case index (migration 20261228000410): public case law, the server's alone. */
+/** Opinion text beside the case index (migration 20261228001585): public case law, the server's alone. */
 
 const TABLES = ["case_index_opinions", "case_index_cites", "case_index_text_slices", "case_index_text_snapshots"] as const;
 const USER = "0000ee13-0000-4000-8000-000000000001";

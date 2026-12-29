@@ -13,6 +13,7 @@ export function ReasonDialog({
   optional,
   submit,
   onSubmit,
+  children,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -23,6 +24,8 @@ export function ReasonDialog({
   optional?: boolean;
   submit: string;
   onSubmit: (text: string) => Promise<boolean>;
+  /** What the answer is about, above the question. */
+  children?: React.ReactNode;
 }) {
   const [text, setText] = useState("");
   const formId = useId();
@@ -45,6 +48,7 @@ export function ReasonDialog({
         </>
       }
     >
+      {children}
       <form
         id={formId}
         onSubmit={async (e) => {

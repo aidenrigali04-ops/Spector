@@ -1,0 +1,14 @@
+[
+  {
+    "about": "Bellhaven contract dispute",
+    "task": "Ask Marcus Hale to sign the conflict waiver",
+    "reason": "The conflict waiver was sent to Marcus Hale and isn't signed yet, and the matter is still in New lead.",
+    "from": ["Conflict waiver", "In New lead"]
+  },
+  {
+    "about": "Quayside pier lease",
+    "task": "Set up the consultation for the pier lease",
+    "reason": "The matter is still in New lead, and the next stage is Consultation.",
+    "from": ["next stage is Consultation"]
+  }
+]

@@ -38,7 +38,7 @@ export function PinsPanel({ channelId, me, timeZone, now, onGo }: PanelProps & {
                   Go to message
                 </Link>
               </p>
-              <MessageBody body={m.body} me={me} />
+              <MessageBody body={m.body} me={me} records={m.records} />
               {m.files?.length ? <MessageFiles files={m.files} /> : null}
             </div>
           </li>

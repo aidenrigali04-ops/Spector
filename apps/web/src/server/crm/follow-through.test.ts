@@ -156,9 +156,30 @@ describe("client updates", () => {
     const id = u.ok ? u.id! : "";
     expect((await matterFollowThrough(contractDispute))?.status.reviewUpdates).toBeGreaterThanOrEqual(1);
     expect(await as(priya, () => actions.moveUpdate(id, "sent"))).toEqual({ ok: false, message: "Only an attorney can approve a held update." });
+    // Not by way of draft either, where anyone may change it.
+    expect(await as(priya, () => actions.moveUpdate(id, "draft"))).toEqual({ ok: true });
+    expect((await matterFollowThrough(contractDispute))?.updates.find((x) => x.id === id)).toMatchObject({ status: "draft", wasHeld: true });
+    expect(await as(priya, () => actions.moveUpdate(id, "sent"))).toEqual({ ok: false, message: "This update was held for review, so an attorney has to approve it." });
     expect(await as(sam, () => actions.moveUpdate(id, "sent"))).toEqual({ ok: true });
     expect(await actions.moveUpdate(id, "draft")).toEqual({ ok: false, message: "An update can't go from sent to draft." });
     expect(await actions.moveUpdate(id, "failed")).toEqual({ ok: false, message: "Say why it failed." });
+  });
+});
+
+describe("a matter's updates", () => {
+  it("are its newest 20, and however old it is, one that's held or didn't go through", async () => {
+    await db!.asServer(async (q) => {
+      const old = (status: string, day: string) =>
+        q.query("insert into public.client_updates (workspace_id, client_id, matter_id, channel, body, status, created_by, created_at) values ($1, $2, $3, 'email', $4, $5, $6, $7) returning id", [SEED.firmId, bellhaven, contractDispute, `Old and ${status}`, status, dana, day]);
+      await old("held", "2025-02-03");
+      await old("draft", "2025-02-02");
+      await q.query("insert into public.client_updates (workspace_id, client_id, matter_id, channel, body, status, created_by) select $1, $2, $3, 'email', 'Newer', 'sent', $4 from generate_series(1, 20)", [SEED.firmId, bellhaven, contractDispute, dana]);
+    });
+    const { updates } = (await matterFollowThrough(contractDispute))!;
+    expect(updates.filter((u) => u.body === "Newer")).toHaveLength(20);
+    expect(updates.map((u) => u.body)).not.toContain("Old and draft");
+    // Last, where its date puts it.
+    expect(updates.at(-1)).toMatchObject({ body: "Old and held", status: "held" });
   });
 });
 

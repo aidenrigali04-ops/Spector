@@ -3,18 +3,20 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { renderToBuffer } from "@react-pdf/renderer";
 import type { Queryable } from "@spector/db";
+import { CreditNoteDocument } from "@/components/billing/credit-note-document";
 import { InvoiceDocument } from "@/components/billing/invoice-document";
-import { docDataOf, type InvoiceDetail } from "@/lib/billing";
+import { docDataOf, type CreditNote, type InvoiceDetail } from "@/lib/billing";
 import { localDataDir, localDbOn } from "@/lib/local-db";
 import { supabaseAdmin } from "@/lib/supabase-auth";
 import { row } from "@/server/sql";
+import { drawnLogoBytes } from "./letterhead";
 
 /*
  * A finalized invoice's PDF (M5, slice 1). It is drawn once, by the same component the editor previews with,
  * stored at `<firm id>/<invoice id>.pdf`, and never rebuilt: the stored file is the record of what was issued.
  * Hosted, the files live in the private Storage bucket `invoices`; on this computer, under
  * `<SPECTOR_DATA_DIR>/invoices`. The server reads and writes them only after the database has shown the invoice to
- * the person asking.
+ * the person asking. A credit note's PDF (slice 4a) is kept the same way, under its own id.
  */
 
 type Env = Record<string, string | undefined>;
@@ -83,29 +85,58 @@ export async function readStoredInvoicePdf(path: string, env: Env = process.env)
   return files ? files.read(path) : null;
 }
 
+/** Draws a document with the firm's logo on it. A logo that can't be drawn never stops a bill: that one has the firm's name. */
+async function withLogo(q: Queryable, invoice: InvoiceDetail, draw: (logoSrc: string | null) => Promise<Buffer>): Promise<Buffer> {
+  const bytes = await drawnLogoBytes(q, invoice.firm.letterhead);
+  if (!bytes) return draw(null);
+  try {
+    return await draw(`data:image/png;base64,${bytes.toString("base64")}`);
+  } catch (error) {
+    console.error("[spector] A firm's logo could not be drawn on a billing PDF", error);
+    return draw(null);
+  }
+}
+
 /** The PDF of an invoice as it stands, drawn now. A draft says DRAFT across the page. */
-export function renderInvoicePdf(invoice: InvoiceDetail): Promise<Buffer> {
-  return renderToBuffer(InvoiceDocument({ data: docDataOf(invoice) }));
+export function renderInvoicePdf(q: Queryable, invoice: InvoiceDetail): Promise<Buffer> {
+  return withLogo(q, invoice, (logoSrc) => renderToBuffer(InvoiceDocument({ data: { ...docDataOf(invoice), logoSrc } })));
 }
 
 /**
- * The stored PDF of a finalized invoice, storing it first if it isn't stored yet. `q` runs as the member who asked
- * and has already read `invoice`. With no store set up the PDF is drawn and returned, and nothing is recorded.
+ * A document's stored PDF, drawing and storing it first if it isn't kept yet. `record` tells the database where it is,
+ * as the member who asked. With no store set up the PDF is drawn and returned, and nothing is recorded.
  */
+async function keptPdf(path: string, recorded: boolean, draw: () => Promise<Buffer>, record: () => Promise<unknown>, env: Env): Promise<Buffer> {
+  if (!PATH.test(path)) throw new Error("Not a billing document's path.");
+  const files = store(env);
+  if (!files) return draw();
+  const kept = await files.read(path);
+  if (kept) {
+    if (!recorded) await record();
+    return kept;
+  }
+  const bytes = await draw();
+  await files.write(path, bytes);
+  await record();
+  // Two requests can draw at once; both then return the one file that was kept.
+  return (await files.read(path)) ?? bytes;
+}
+
+/** The stored PDF of a finalized invoice. `q` runs as the member who asked and has already read `invoice`. */
 export async function storedInvoicePdf(q: Queryable, firmId: string, invoice: InvoiceDetail, env: Env = process.env): Promise<Buffer> {
   if (invoice.status === "draft") throw new Error("A draft has no stored PDF.");
   const path = invoicePdfPath(firmId, invoice.id);
-  if (!PATH.test(path)) throw new Error("Not an invoice path.");
-  const files = store(env);
-  if (!files) return renderInvoicePdf(invoice);
-  const kept = await files.read(path);
-  if (kept) {
-    if (!invoice.hasPdf) await row(q, "select 1 as one from public.invoice_set_pdf($1, $2)", [invoice.id, path]);
-    return kept;
-  }
-  const bytes = await renderInvoicePdf(invoice);
-  await files.write(path, bytes);
-  await row(q, "select 1 as one from public.invoice_set_pdf($1, $2)", [invoice.id, path]);
-  // Two requests can draw at once; both then return the one file that was kept.
-  return (await files.read(path)) ?? bytes;
+  return keptPdf(path, invoice.hasPdf, () => renderInvoicePdf(q, invoice), () => row(q, "select 1 as one from public.invoice_set_pdf($1, $2)", [invoice.id, path]), env);
+}
+
+/** The stored PDF of a credit note, beside its invoice's under its own id. */
+export async function storedCreditNotePdf(q: Queryable, firmId: string, invoice: InvoiceDetail, note: CreditNote, env: Env = process.env): Promise<Buffer> {
+  const path = invoicePdfPath(firmId, note.id);
+  return keptPdf(
+    path,
+    note.hasPdf,
+    () => withLogo(q, invoice, (logoSrc) => renderToBuffer(CreditNoteDocument({ data: { note, invoice, logoSrc } }))),
+    () => row(q, "select 1 as one from public.credit_note_set_pdf($1, $2)", [note.id, path]),
+    env,
+  );
 }

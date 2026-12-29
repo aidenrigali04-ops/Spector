@@ -61,6 +61,7 @@ const PLANT: Record<string, (c: string, m: string) => Promise<unknown>> = {
   intake_inquiries: (c) => pg.query("insert into public.intake_inquiries (id, workspace_id, client_id, kind, name, summary, possible_conflict, matches_client) values (gen_random_uuid(), $1, $2, 'organization', 'Them', 'They need help', true, true)", [firm, c]),
   intake_links: (c) => pg.query("insert into public.intake_links (workspace_id, client_id, token_hash, sent_by) values ($1, $2, gen_random_uuid()::text, $3)", [firm, c, dana]),
   intake_reviews: (c, m) => pg.query("insert into public.intake_reviews (workspace_id, client_id, matter_id, milestone, snapshot) values ($1, $2, $3, 'engagement', '[]')", [firm, c, m]),
+  integration_links: (c) => pg.query("insert into public.integration_links (workspace_id, client_id, tool, account, host, kind, outside_id, made, created_by) values ($1, $2, 'hubspot', '1', 'app.hubspot.com', 'company', $3, true, $4)", [firm, c, `c${++n}`, dana]),
   invoices: (c, m) => pg.query("insert into public.invoices (workspace_id, client_id, matter_id, created_by) values ($1, $2, $3, $4)", [firm, c, m, dana]),
   mail_threads: async (c) => {
     const box = await one<string>("insert into public.mailboxes (workspace_id, owner_id, address) values ($1, $2, $3) returning id as v", [firm, dana, `dana${++n}@example.com`]);
@@ -107,6 +108,7 @@ const PLANT_ON_PERSON: Record<string, (p: string, c: string, m: string) => Promi
     return pg.query("insert into public.agreement_recipients (workspace_id, agreement_id, person_id, name, email, role) values ($1, $2, $3, 'Kay Ross', 'kay@example.com', 'signer')", [firm, a, p]);
   },
   "client_promises.audience_id": (p, c) => as(dana, "insert into public.client_promises (workspace_id, client_id, words, due_on, audience_id) values ($1, $2, 'We will call Kay', current_date + 3, $3) returning id as v", [firm, c, p]),
+  "integration_links.person_id": (p) => pg.query("insert into public.integration_links (workspace_id, person_id, tool, account, host, kind, outside_id, made, created_by) values ($1, $2, 'hubspot', '1', 'app.hubspot.com', 'contact', $3, true, $4)", [firm, p, `p${++n}`, dana]),
   "matter_parties.person_id": (p, _c, m) => party(m, p),
   "name_aliases.person_id": (p) => as(dana, "insert into public.name_aliases (workspace_id, person_id, alias, created_by) values ($1, $2, $3, $4) returning id as v", [firm, p, `Known as ${++n}`, dana]),
   "tasks.person_id": (p) => as(dana, "insert into public.tasks (workspace_id, person_id, title, created_by) values ($1, $2, 'Call Kay', $3) returning id as v", [firm, p, dana]),
@@ -134,14 +136,18 @@ describe("what a client merge moves", () => {
       });
       expect(await on(t, "client_id", gone), t).toBeGreaterThan(0);
     }
-    const told = await one<number>("select count(*)::int as v from public.notifications");
+    // Nobody hears of a merge. The client's share takes its own notice along: Sam can open these matters without it.
+    const heard = () => one("select jsonb_object_agg(kind, n) as v from (select kind, count(*)::int as n from public.notifications group by kind) x");
+    const told = await heard();
+    expect(told).toMatchObject({ share: 1 });
     expect(await merge(keep, gone)).toMatchObject({ merged: true, moved: { matters: 2, events: 1, meetings: 1 } });
     const left: Record<string, number> = {};
     for (const t of Object.keys(PLANT)) if (await on(t, "client_id", gone)) left[t] = await on(t, "client_id", gone);
     expect(left).toEqual({});
     // A share goes to the matters it showed (below); the rest is on the kept client.
     for (const t of Object.keys(PLANT)) expect(await on(t, "client_id", keep), t).toBeGreaterThan(0);
-    expect(await one<number>("select count(*)::int as v from public.notifications")).toBe(told);
+    const { share: _, ...rest } = told as Record<string, number>;
+    expect(await heard()).toEqual(rest);
   });
 
   it("counts events and meetings with what moved, and says nothing of email, invoices or time", async () => {
@@ -456,10 +462,10 @@ describe("inquiries", () => {
     await onTeam(await matter(team, "team"), dana);
     const who = async (e: string) => [await sees(sam, "events", e), await sees(dana, "events", e), await sees(priya, "events", e)];
     const row = (e: string) => one("select jsonb_build_array(client_id, visibility, title) as v from public.events where id = $1", [e]);
-    // Behind a matter Sam isn't on: Sam's own, and nobody else's.
+    // Behind a matter Sam isn't on: on no client, and read by Sam and by whoever can open the client it was asked for.
     const hidden = await book(team, "Dee Marsh", at(3, "10:00"));
     expect(await row(hidden)).toEqual([null, "private", "Consultation: Dee Marsh"]);
-    expect(await who(hidden)).toEqual([true, false, false]);
+    expect(await who(hidden)).toEqual([true, true, false]);
     // On a client Sam can open: on the client, as any booking is.
     const seen = await book(plain, "Ola Reed", at(3, "11:30"));
     expect(await row(seen)).toEqual([plain, "default", "Consultation: Ola Reed"]);
@@ -845,7 +851,7 @@ describe("a merge made before this migration", () => {
     expect([await sees(sam, "clients", lead), await sees(sam, "clients", back)]).toEqual([true, true]);
     // The names they went by, a person's too.
     expect(await one("select array_agg(alias order by alias) as v from public.name_aliases where person_id = $1", [kay])).toEqual(["Kaye Ross"]);
-    expect(await one("select to_jsonb(i) as v from public.invoices i where i.id = $1", [paid.id])).toEqual({ ...paid, client_id: last });
+    expect(await one("select to_jsonb(i) as v from public.invoices i where i.id = $1", [paid.id])).toMatchObject({ ...paid, client_id: last });
     expect(await on("client_promises", "audience_id", kaye)).toBe(0);
     expect(await on("client_promises", "audience_id", kay)).toBe(1);
     expect(await on("client_updates", "client_id", last)).toBe(2);

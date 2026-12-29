@@ -12,6 +12,8 @@ import { TooltipProvider } from "@/components/ui";
 const loadImportSetup = vi.hoisted(() => vi.fn());
 const refresh = vi.hoisted(() => vi.fn());
 vi.mock("@/app/(paper)/(app)/clients/import-actions", () => ({ loadImportSetup, undoImport: vi.fn() }));
+const hubspotForImport = vi.hoisted(() => vi.fn(async (): Promise<{ waiting: string | null } | null> => null));
+vi.mock("@/lib/integrations/hubspot-actions", () => ({ hubspotForImport }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh, push: () => {}, replace: () => {} }) }));
 
 const { ImportButton } = await import("./import-sheet");
@@ -95,6 +97,32 @@ async function choose(csv: string, name = "clients.csv") {
 }
 
 describe("the Import sheet", () => {
+  it("offers HubSpot to someone who has connected it, with what's new there, and never mentions it otherwise", async () => {
+    for (const hubspot of [null, { waiting: null }, { waiting: "2 companies and 5 contacts" }]) {
+      const connected = hubspot !== null;
+      hubspotForImport.mockResolvedValueOnce(hubspot);
+      container = document.createElement("div");
+      document.body.append(container);
+      root = createRoot(container);
+      act(() =>
+        root.render(
+          <TooltipProvider>
+            <ImportButton object="client" />
+          </TooltipProvider>,
+        ),
+      );
+      await act(async () => button("Import")!.click());
+      await settle();
+      expect(text().includes("HubSpot")).toBe(connected);
+      expect(document.querySelector('a[href="/clients/imports/hubspot"]') !== null).toBe(connected);
+      expect(text().includes("New there since last time: 2 companies and 5 contacts.")).toBe(Boolean(hubspot?.waiting));
+      if (!hubspot?.waiting) {
+        act(() => root.unmount());
+        container.remove();
+      }
+    }
+  });
+
   it("goes from Upload to Map columns, Review and Done, naming a refused cell's column", async () => {
     container = document.createElement("div");
     document.body.append(container);

@@ -147,6 +147,9 @@ describe("update moves", () => {
     expect(updateMoves("sent", false).map((m) => m.to)).toEqual(["delivered", "failed"]);
     expect(updateMoves("failed", false).map((m) => m.to)).toEqual(["sent"]);
     expect(updateMoves("delivered", true)).toEqual([]);
+    // Held once and back in draft: it still waits for a reviewer.
+    expect(updateMoves("draft", false, "portal", true).map((m) => m.to)).toEqual(["held"]);
+    expect(updateMoves("draft", true, "portal", true).map((m) => m.label)).toEqual(["Hold for attorney review", "Approve and show in the portal"]);
   });
 });
 

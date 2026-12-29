@@ -13,11 +13,13 @@ import { useShell } from "../shell/shell-context";
 import { Button, Callout, Dialog, EmptyState, Field, Input, Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger, Select, Skeleton, buttonClass, pillClasses } from "../ui";
 import { AgreementBody } from "./agreement-body";
 import { PLACEHOLDERS } from "./parties";
+import { written } from "./clause-text";
 
 /*
  * The clause library, as PandaDoc's content library: passages the firm reuses (its own, then Spector's starters),
- * searched and sorted by what they cover. A draft's toolbar puts one in at the caret. A starter is duplicated to
- * change; the firm's are edited here, in the same editor as a draft.
+ * searched and sorted by what they cover. A draft's toolbar puts one in at the caret, and so does Insert > Clause in
+ * a document: it's one library for both. A starter is duplicated to change; the firm's are edited here, in the same
+ * editor as a draft, which takes away the formatting only a document has.
  */
 
 const ClauseEditor = dynamic(() => import("./agreement-editor"), { ssr: false, loading: () => <Skeleton className="h-40 w-full" /> });
@@ -132,7 +134,7 @@ export function ClausesPage({ clauses, timeZone }: { clauses: Clause[]; timeZone
           <div className="min-w-0">
             <h1 className="text-xl font-semibold text-ink">Clauses</h1>
             <p className="mt-0.5 max-w-[64ch] text-sm text-muted">
-              Passages the firm reuses. Put one into a draft from its toolbar&apos;s Clause button, or select text in a draft and save it here.
+              Passages the firm reuses, in agreements and documents. Put one into a draft from its toolbar&apos;s Clause button, or into a document with Insert &gt; Clause.
             </p>
           </div>
           <div className="flex items-center gap-2">
@@ -172,7 +174,7 @@ export function ClausesPage({ clauses, timeZone }: { clauses: Clause[]; timeZone
           ) : (
             <div className="mt-3">
               <EmptyState art={<Library aria-hidden className="size-6 text-icon" />} title="No clauses of the firm's own yet">
-                Write one, select text in a draft and save it as a clause, or duplicate one of Spector&apos;s below.
+                Write one, select text in a draft or a document and save it as a clause, or duplicate one of Spector&apos;s below.
               </EmptyState>
             </div>
           )}
@@ -205,7 +207,7 @@ function ClauseDialog({ clause, onClose }: { clause: Clause | null; onClose: () 
   const save = () =>
     start(async () => {
       setError(null);
-      const r = await saveClause({ clause_id: clause?.id, title, category, contentJson: JSON.stringify(doc) });
+      const r = await saveClause({ clause_id: clause?.id, title, category, contentJson: JSON.stringify(written(doc, clause?.content ?? doc)) });
       if (!r.ok) {
         setError(r.message);
         return;
@@ -222,7 +224,11 @@ function ClauseDialog({ clause, onClose }: { clause: Clause | null; onClose: () 
         if (!o && !busy) onClose();
       }}
       title={clause ? "Edit clause" : "New clause"}
-      description="Drafts it's already in keep their own text."
+      description={
+        clause?.from_docs
+          ? "Saved from a document. Changing the text here takes away its numbering, tables and colors in Docs. Drafts it's already in keep their own text."
+          : "Drafts it's already in keep their own text."
+      }
       footer={
         <>
           <Button variant="ghost" onClick={onClose} disabled={busy}>

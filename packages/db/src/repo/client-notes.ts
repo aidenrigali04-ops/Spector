@@ -1,6 +1,6 @@
 import type { Queryable, SpectorDb } from "../types";
 import { isUuid } from "./clients";
-import type { Actor } from "./errors";
+import { isViewOnly, type Actor } from "./errors";
 
 /**
  * Client notes added from a chat (20261223002100) and the client context chats receive. A note from a chat is an
@@ -28,7 +28,8 @@ export interface ClientNoteFromChat {
 /**
  * Adds a note to a client from an answer in a chat. When the chat is on one of that client's matters, the note is
  * filed on the matter too, so a walled matter's words stay behind its wall. `not_allowed` covers everything
- * refused: a client or chat the member can't see, a message from another chat, an empty or overlong note.
+ * refused: a client or chat the member can't see, a message from another chat, an empty or overlong note. A client or
+ * matter they can only look at is thrown, in the database's words.
  */
 export async function addClientNoteFromChat(db: SpectorDb, m: Actor, input: ClientNoteFromChat): Promise<"ok" | "not_allowed"> {
   const body = input.body.trim();
@@ -48,7 +49,8 @@ export async function addClientNoteFromChat(db: SpectorDb, m: Actor, input: Clie
       ),
     );
     return r.rows.length > 0 ? "ok" : "not_allowed";
-  } catch {
+  } catch (err) {
+    if (isViewOnly(err)) throw err;
     // RLS (42501), the source check (42501, 23514) and a key in another firm (23503) all read as not allowed.
     return "not_allowed";
   }

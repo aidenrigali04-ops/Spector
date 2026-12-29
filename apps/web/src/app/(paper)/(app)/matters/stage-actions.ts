@@ -45,6 +45,8 @@ export type StagesSaved =
   | { ok: false; reason: "needs_destination"; stages: { id: string; name: string; matters: number }[] }
   /** Open was picked for a removed stage's matters, and these many aren't ready to open. */
   | { ok: false; reason: "not_ready"; id: string; stage: string; matters: number }
+  /** Closed was picked, and these many were open before: a matter like that closes through its checklist. */
+  | { ok: false; reason: "was_open"; id: string; stage: string; matters: number }
   /** A stage's name or stall limit the database won't take: which stage, and why. */
   | { ok: false; reason: "invalid"; index: number; field: "name" | "stall"; message: string };
 
@@ -126,7 +128,7 @@ export async function saveStages(input: {
     | { saved: false; reason: "forbidden" }
     | { saved: false; reason: "changed"; by: string | null; at: string | null }
     | { saved: false; reason: "needs_destination"; stages: { id: string; name: string; matters: number }[] }
-    | { saved: false; reason: "not_ready"; id: string; stage: string; matters: number };
+    | { saved: false; reason: "not_ready" | "was_open"; id: string; stage: string; matters: number };
   const { data, error } = await tryAsViewer(async (q, viewer): Promise<StagesSaved | Answer> => {
     if (!administers(viewer.role)) return { ok: false, reason: "forbidden" };
     const ends = await rows<{ id: string }>(q, "select id from public.pipeline_stages where pipeline_id = $1 and kind <> 'active'", [v.pipelineId]);
@@ -151,6 +153,6 @@ export async function saveStages(input: {
   }
   if (answer.reason === "changed") return { ok: false, reason: "changed", by: answer.by, at: answer.at };
   if (answer.reason === "needs_destination") return { ok: false, reason: "needs_destination", stages: answer.stages };
-  if (answer.reason === "not_ready") return { ok: false, reason: "not_ready", id: answer.id, stage: answer.stage, matters: answer.matters };
+  if (answer.reason === "not_ready" || answer.reason === "was_open") return { ok: false, reason: answer.reason, id: answer.id, stage: answer.stage, matters: answer.matters };
   return { ok: false, reason: "forbidden" };
 }

@@ -5,6 +5,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui";
 import type { AgreementDetail, OutboxMessage } from "@/server/agreements/queries";
+import type { ViewOnly } from "@/server/crm/view-only";
 
 /*
  * A sent agreement's page as the firm reads it: what its header says it's filed under, what a step of its progress
@@ -17,7 +18,7 @@ vi.mock("@/app/(paper)/(app)/agreements/onboarding-actions", () => ({ takeEngage
 const router = vi.hoisted(() => ({ refresh: vi.fn(), push: vi.fn(), replace: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => router }));
 // What loads on its own: here, only Spector's panel is drawn, as what it was given.
-let panel: { hidden: boolean; modal: boolean; asked: number; toPassOn: number; todos: SendTodo[]; onFix: (t: SendTodo) => void; onClose: () => void } | null = null;
+let panel: { hidden: boolean; modal: boolean; asked: number; toPassOn: number; todos: SendTodo[]; onFix: (t: SendTodo) => void; onShowWords: (words: string) => void; onClose: () => void } | null = null;
 vi.mock("next/dynamic", () => ({
   default: () => (props: object) => {
     if ("onFix" in props) panel = props as typeof panel;
@@ -111,12 +112,12 @@ afterEach(() => {
   window.history.replaceState(null, "", "/agreements/a1");
 });
 
-const show = (a: AgreementDetail, openAi = false, filed: string | null = null) =>
+const show = (a: AgreementDetail, openAi = false, filed: string | null = null, viewOnly: ViewOnly | null = null) =>
   act(() =>
     root.render(
       <ShellContext.Provider value={{ notify: vi.fn() } as never}>
         <TooltipProvider>
-          <AgreementView agreement={a} filed={filed} reader={{ id: "u-dana" }} now={NOW} timeZone="America/New_York" openAi={openAi} />
+          <AgreementView agreement={a} filed={filed} viewOnly={viewOnly} reader={{ id: "u-dana" }} now={NOW} timeZone="America/New_York" openAi={openAi} />
         </TooltipProvider>
       </ShellContext.Provider>,
     ),
@@ -174,6 +175,50 @@ describe("an agreement's page", () => {
     await act(() => new Promise((r) => setTimeout(r, 20)));
     expect(document.querySelector("[role=dialog]")).toBeNull();
     expect(document.activeElement).toBe(step);
+  });
+});
+
+describe("one the reader can only look at", () => {
+  const looks = { ask: "Dana Okafor", request: { matterId: "m1", asked: false } };
+  const open = async () => {
+    await act(async () => void control("More actions")?.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key: "Enter" })));
+    return [...document.querySelectorAll("[role=menuitem]")].map((m) => m.textContent);
+  };
+  const control = (label: string) => document.querySelector<HTMLElement>(`button[aria-label="${label}"]`);
+  const request = { ...copy("marcus", "Marcus Hale", `/sign/${"a".repeat(64)}`), kind: "request" } as OutboxMessage;
+  const recipients = [person("marcus", "Marcus Hale", { turn: true }), person("lena", "Lena Ortiz", { signing_order: 2, status: "pending", color: 1 })];
+
+  it("says who to ask, and passes on, changes and undoes nothing on one that's out", async () => {
+    const out = agreement({ recipients, outbox: [request] });
+    show(out, false, null, looks);
+    expect(document.body.textContent).toContain("You can view this matter. Ask Dana Okafor if you need to work on it.");
+    for (const words of ["link to pass on", "Copy link", "Sign in person", "Access code"]) expect(document.body.textContent).not.toContain(words);
+    expect(control("Change Marcus Hale")).toBeNull();
+    expect(await open()).toEqual(["Copy and audit trail"]);
+    act(() => root.render(null));
+    // The same one, for whoever works on it.
+    show(out);
+    expect(document.body.textContent).not.toContain("You can view this");
+    expect(document.body.textContent).toContain("1 link to pass on");
+    expect(control("Change Marcus Hale")).not.toBeNull();
+  });
+
+  it("is still theirs to sign, when they're one of its signers", () => {
+    const me = { recipient_id: "marcus", role: "signer", status: "sent", turn: true, link_path: `/sign/${"b".repeat(64)}`, ahead: [], after: [], alongside: [] };
+    show(agreement({ recipients, me }), false, null, looks);
+    expect(document.querySelector(`a[href="/sign/${"b".repeat(64)}?from=spector"]`)?.textContent).toBe("Sign now");
+  });
+
+  it("a draft is read as its signers would: no editor, nothing left to do, no menu", async () => {
+    show(agreement({ status: "draft", sent_at: null, missing: ["Fee.Retainer"], usedVariables: ["Fee.Retainer"], recipients }), false, null, looks);
+    expect(document.querySelector("h1")?.textContent).toBe("Engagement letter");
+    expect([...document.querySelectorAll("[role=tab]")].map((t) => t.textContent)).toEqual(["Recipients2", "Variables1", "History"]);
+    for (const words of ["Add recipient", "Sign in order", "is empty", "Save", "Edit"]) expect(document.body.textContent).not.toContain(words);
+    expect([...document.querySelectorAll("button")].map((b) => b.textContent)).not.toContain("Send");
+    expect(control("Remove Marcus Hale")).toBeNull();
+    expect(control("More actions")).toBeNull();
+    await tab("Variables");
+    expect(document.querySelector<HTMLInputElement>("[data-variable]")?.disabled).toBe(true);
   });
 });
 
@@ -289,6 +334,22 @@ describe("Spector beside an agreement", () => {
     expect(panel!.hidden).toBe(true);
     expect(document.activeElement?.getAttribute("role")).toBe("tab");
     expect(document.activeElement?.textContent).toContain("Recipients");
+  });
+
+  it("selects the words an answer quotes where they are in the text, stepping aside on a narrow screen", async () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({ matches: false, media: query, addEventListener: () => {}, removeEventListener: () => {} }));
+    show(agreement({ content: markupToDoc("# Engagement letter\n\nWe bill monthly. Either of us may end this in writing.") }), true);
+    act(() => panel!.onShowWords("Either of us may end this in writing."));
+    await frame();
+    expect(window.getSelection()!.toString()).toBe("Either of us may end this in writing.");
+    expect(panel!.hidden).toBe(true);
+    // Edited since: Spector stays, and nothing is selected in its place.
+    window.getSelection()!.removeAllRanges();
+    act(() => ai().click());
+    act(() => panel!.onShowWords("Only we may end this."));
+    await frame();
+    expect(window.getSelection()!.toString()).toBe("");
+    expect(panel!.hidden).toBe(false);
   });
 
   it("stops offering the requests nobody passed on once it's over", () => {

@@ -14,6 +14,7 @@ import {
   type ReviewCell,
   type SourcePage,
 } from "@/server/review-tables/queries";
+import { viewOnlyWords } from "@/server/crm/view-only";
 import { row, rows, tryAsViewer, type DbError } from "@/server/sql";
 
 /*
@@ -37,6 +38,8 @@ const Question = z.object({
 
 /** A refusal as the person reads it. A walled or missing thing fails as 23503; one that doesn't fit, as 23514. */
 function refusal(error: DbError, what: string, fits?: string): { ok: false; message: string } {
+  const viewed = viewOnlyWords(error);
+  if (viewed) return { ok: false, message: viewed };
   if (error.code === "23503" || error.code === "42501") return { ok: false, message: GONE };
   if (error.code === "23514") return { ok: false, message: fits ?? error.message };
   console.error(`[spector] Could not ${what}`, error.code, error.message);

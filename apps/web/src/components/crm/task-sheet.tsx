@@ -5,7 +5,7 @@ import { clsx } from "clsx";
 import { Check, MoreHorizontal } from "lucide-react";
 import { Checkbox as RadixCheckbox, DropdownMenu } from "radix-ui";
 import { createContext, useContext, useId, useRef, useState } from "react";
-import { createTask, deleteTask, editTask, restoreTask, setTaskDone, type TaskField, type TaskInput } from "@/app/(paper)/(app)/clients/task-actions";
+import { createTask, deleteTask, editTask, restoreTask, setTaskDone, type TaskField, type TaskInput, type TaskResult } from "@/app/(paper)/(app)/clients/task-actions";
 import type { RecordRef } from "@/server/crm/timeline";
 import { useShell } from "../shell/shell-context";
 import { Button, Callout, DialogClose, Field, floating, Input, menuItem, menuItemDanger, menuSeparator, Select, Sheet, Textarea, Tip } from "../ui";
@@ -38,8 +38,16 @@ export interface EditableTask {
   matterId: string | null;
 }
 
+/** What a new task starts with, when something suggested it. */
+export interface TaskStart {
+  title: string;
+  notes: string;
+}
+
 interface TaskActions {
-  create: (context: TaskContext, from?: HTMLElement | null) => void;
+  create: (context: TaskContext, from?: HTMLElement | null, start?: TaskStart) => void;
+  /** Creates one at once: whoever asked has it, due when a new task is due by default. Says whether it's there. */
+  add: (context: TaskContext, start: TaskStart) => Promise<boolean>;
   edit: (task: EditableTask, context: TaskContext, from?: HTMLElement | null) => void;
   /** Checks a task off or reopens it. False when that failed, which was said. */
   toggle: (task: { id: string }, done: boolean) => Promise<boolean>;
@@ -72,7 +80,7 @@ export function TaskProvider({
   children: React.ReactNode;
 }) {
   const { notify } = useShell();
-  const [opened, setOpened] = useState<{ context: TaskContext; task?: EditableTask } | null>(null);
+  const [opened, setOpened] = useState<{ context: TaskContext; task?: EditableTask; start?: TaskStart } | null>(null);
   const [saving, setSaving] = useState(false);
   const [hidden, setHidden] = useState<ReadonlySet<string>>(new Set());
   /** What opened the sheet, so closing it puts the keyboard back there. */
@@ -89,9 +97,35 @@ export function TaskProvider({
   const focused = () => (document.activeElement instanceof HTMLElement ? document.activeElement : null);
 
   const actions: TaskActions = {
-    create: (context, from) => {
+    create: (context, from, start) => {
       opener.current = from ?? focused();
-      setOpened({ context });
+      setOpened({ context, start });
+    },
+    add: async (context, start) => {
+      const due = defaultDue(timeZone);
+      let result: TaskResult;
+      try {
+        result = await createTask({ title: start.title, dueAt: due, reminder: "none", assigneeId: viewerId, target: context.target, matterId: null, notes: start.notes });
+      } catch {
+        result = { ok: false, message: "Couldn't create the task. Try again." };
+      }
+      if (!result.ok) {
+        notify(result.message, { tone: "danger" });
+        return false;
+      }
+      const { id } = result;
+      onChanged();
+      notify(`Task created for you, due ${dueWhen(due, timeZone)}`, {
+        undo: {
+          run: async () => {
+            const gone = await deleteTask(id);
+            if (gone.ok) onChanged();
+            return gone.ok;
+          },
+          done: "Task deleted",
+        },
+      });
+      return true;
     },
     edit: (task, context, from) => {
       opener.current = from ?? focused();
@@ -174,6 +208,7 @@ export function TaskProvider({
             id={formId}
             context={opened.context}
             task={opened.task}
+            start={opened.start}
             members={members}
             viewerId={viewerId}
             timeZone={timeZone}
@@ -228,12 +263,14 @@ interface Values {
   notes: string;
 }
 
-function startingValues(task: EditableTask | undefined, viewerId: string, timeZone: string): Values {
+/** When a new task is due unless someone says otherwise. */
+const defaultDue = (timeZone: string): string => dueChoices(new Date(), timeZone).find((c) => c.key === DEFAULT_DUE)!.at!;
+
+function startingValues(task: EditableTask | undefined, start: TaskStart | undefined, viewerId: string, timeZone: string): Values {
   // Custom date starts where the default choice falls, or at the saved time.
-  const fallback = dueChoices(new Date(), timeZone).find((c) => c.key === DEFAULT_DUE)!.at!;
-  const when = zonedParts(new Date(task?.dueAt ?? fallback), timeZone);
+  const when = zonedParts(new Date(task?.dueAt ?? defaultDue(timeZone)), timeZone);
   return {
-    title: task?.title ?? "",
+    title: task?.title ?? start?.title ?? "",
     // A saved time opens as the date and time it is: "Tomorrow" would mean another day next week.
     due: task ? (task.dueAt ? "custom" : "none") : DEFAULT_DUE,
     date: when.date,
@@ -241,7 +278,7 @@ function startingValues(task: EditableTask | undefined, viewerId: string, timeZo
     reminder: task ? reminderFor(task.dueAt, task.remindAt, timeZone) : "none",
     assignee: task?.assigneeId ?? viewerId,
     about: task?.matterId ?? RECORD,
-    notes: task?.notes ?? "",
+    notes: task?.notes ?? start?.notes ?? "",
   };
 }
 
@@ -249,6 +286,7 @@ function TaskForm({
   id,
   context,
   task,
+  start,
   members,
   viewerId,
   timeZone,
@@ -258,6 +296,7 @@ function TaskForm({
   id: string;
   context: TaskContext;
   task?: EditableTask;
+  start?: TaskStart;
   members: { id: string; name: string }[];
   viewerId: string;
   timeZone: string;
@@ -266,7 +305,7 @@ function TaskForm({
 }) {
   // The choices are read once, as the sheet opens: Tomorrow doesn't move while it's open.
   const [choices] = useState(() => dueChoices(new Date(), timeZone));
-  const [values, setValues] = useState<Values>(() => startingValues(task, viewerId, timeZone));
+  const [values, setValues] = useState<Values>(() => startingValues(task, start, viewerId, timeZone));
   const [errors, setErrors] = useState<Partial<Record<TaskField, string>>>({});
   const [failed, setFailed] = useState<string | null>(null);
   const titleField = useRef<HTMLInputElement>(null);

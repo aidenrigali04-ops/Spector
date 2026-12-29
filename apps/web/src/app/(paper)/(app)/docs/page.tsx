@@ -21,6 +21,7 @@ import {
 } from "@/server/docs/queries";
 import { toSearchParams } from "@/lib/search-params";
 import { createClientOptions, type CreateClientOptions } from "@/server/crm/clients";
+import { aiFeatureOn } from "@/lib/ai-features";
 import { getViewer } from "@/server/viewer";
 
 export const metadata: Metadata = { title: "Docs" };
@@ -64,6 +65,7 @@ async function DocsHomeLoader({ searchParams }: Pick<PageProps<"/docs">, "search
           templates={templates}
           mayApprove={viewer.role === "owner" || viewer.role === "admin"}
           hasClients={hasClients}
+          drafts={aiFeatureOn(process.env, "docs-draft")}
         >
           <Suspense fallback={<RecentsSkeleton />}>
             <RecentsLoader query={query} />

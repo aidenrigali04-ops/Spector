@@ -6,6 +6,7 @@ import { Suspense } from "react";
 import { ProductLogo } from "@/components/brand/logos";
 import { CalendarView } from "@/components/calendar/calendar-page";
 import { CalendarPrefsProvider } from "@/components/calendar/prefs";
+import { aiFeatureOn } from "@/lib/ai-features";
 import { calendarPreferences } from "@/server/calendar/preferences";
 import { calendarWeek } from "@/server/calendar/week";
 import { isPhone } from "@/server/phone";
@@ -51,6 +52,9 @@ async function Calendar({ searchParams }: { searchParams: PageProps<"/calendar">
       now={now.toISOString()}
       openEvent={openEvent}
       openAt={openAt}
+      inWords={aiFeatureOn(process.env, "calendar-create")}
+      prep={aiFeatureOn(process.env, "calendar-prep")}
+      recap={aiFeatureOn(process.env, "meetings-recap")}
       week={calendarWeek(date, view, openEvent ? { id: openEvent, at: openAt } : null).catch(unread)}
     />
     </CalendarPrefsProvider>

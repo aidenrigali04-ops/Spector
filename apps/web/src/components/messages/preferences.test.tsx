@@ -203,10 +203,10 @@ describe("the rail", () => {
     useEffect(() => void (asked = now));
     return null;
   }
-  const rail = (ready = true) =>
+  const rail = () =>
     show(
       <AskProvider>
-        <MessagesRail me={{ id: "dana", name: "Dana Okafor" }} counts={{ threads: 0, activity: 0, more: false, due: 0, dms: 0 }} ready={ready} timeZone={ZONE} now="2026-12-25T15:00:00Z" />
+        <MessagesRail me={{ id: "dana", name: "Dana Okafor" }} counts={{ threads: 0, activity: 0, more: false, due: 0, dms: 0 }} timeZone={ZONE} now="2026-12-25T15:00:00Z" />
         <Asked />
       </AskProvider>,
     );
@@ -248,13 +248,5 @@ describe("the rail", () => {
     await click(item("Resume notifications"));
     expect(server.pauseNotifications).toHaveBeenLastCalledWith(null);
     expect(shell.notify).toHaveBeenCalledWith("You're offline. Nothing changed.", { tone: "danger" });
-  });
-
-  it("before the database is ready, has what it had", async () => {
-    await rail(false);
-    expect(button("More")).toBeUndefined();
-    expect(button("Create")).toBeUndefined();
-    await openMenu(/^You/);
-    expect(all('[role="menuitem"]').map(text)).toEqual(["Set a status", "Set yourself as away"]);
   });
 });

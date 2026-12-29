@@ -46,7 +46,7 @@ import { usePlatform } from "./platform";
  */
 
 /** Keys the whole page hears, not only the text. */
-const PAGE_KEYS = new Set<ShortcutId>(["menu_search", "shortcuts", "open"]);
+const PAGE_KEYS = new Set<ShortcutId>(["menu_search", "shortcuts", "open", "ask_spector"]);
 
 const ITEM = clsx(menuItem, "pr-3 aria-disabled:cursor-default aria-disabled:text-faint");
 
@@ -67,6 +67,8 @@ export function DocMenubar({ editor, ui, active, onReturn, end }: DocMenubarProp
   const [value, setValue] = useState("");
   const [keyboard, setKeyboard] = useState(false);
   const bar = useRef<HTMLDivElement>(null);
+  // The click that opened the open menu.
+  const openedBy = useRef<Event | null>(null);
   // For the window's key handler and the menus' focus handling, which outlive a render.
   const latest = useRef({ value, keyboard, editor, ui, active, platform });
   useEffect(() => {
@@ -135,6 +137,15 @@ export function DocMenubar({ editor, ui, active, onReturn, end }: DocMenubarProp
     });
   };
 
+  /**
+   * A menu closed as it was opening stays on the page until its animation ends, still listening. It's closed, so
+   * nothing outside it counts, and neither does the click that has just opened a menu.
+   */
+  const interactOutside = (menu: string, event: CustomEvent<{ originalEvent: Event }>) => {
+    if (latest.current.value !== menu || event.detail.originalEvent === openedBy.current)
+      event.preventDefault();
+  };
+
   const underline = keyboard && value !== "";
   return (
     <div className={MENUBAR}>
@@ -152,7 +163,10 @@ export function DocMenubar({ editor, ui, active, onReturn, end }: DocMenubarProp
               aria-keyshortcuts={
                 platform === "mac" ? `Control+Alt+${menu.letter}` : `Alt+${menu.letter}`
               }
-              onPointerDown={() => byKeyboard(false)}
+              onPointerDown={(e) => {
+                byKeyboard(false);
+                if (latest.current.value !== menu.id) openedBy.current = e.nativeEvent;
+              }}
               onKeyDown={(e) => {
                 if (e.key === "Enter" || e.key === " " || e.key === "ArrowDown") byKeyboard(true);
               }}
@@ -170,6 +184,7 @@ export function DocMenubar({ editor, ui, active, onReturn, end }: DocMenubarProp
                 sideOffset={2}
                 collisionPadding={8}
                 className={clsx(floating, "min-w-64")}
+                onInteractOutside={(e) => interactOutside(menu.id, e)}
                 onCloseAutoFocus={closeAutoFocus}
                 onKeyDown={(e) => {
                   // ← and → go to the next menu, which starts on its first item.
@@ -210,7 +225,11 @@ interface EntriesProps {
 }
 
 function Entries({ items, ...rest }: EntriesProps) {
-  const shown = items.filter((entry) => !("command" in entry) || isShown(entry.command, rest.ui));
+  // A submenu with nothing this person is offered isn't there either.
+  const offered = (entry: MenuEntry): boolean =>
+    "command" in entry ? isShown(entry.command, rest.ui) : "items" in entry ? entry.items.some((e) => !("separator" in e) && offered(e)) : true;
+  // Nor a line with nothing under it.
+  const shown = items.filter(offered).filter((entry, i, all) => !("separator" in entry) || i < all.length - 1);
   return shown.map((entry, i) =>
     "separator" in entry ? (
       <Menubar.Separator key={`separator-${i}`} className={menuSeparator} />

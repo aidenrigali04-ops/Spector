@@ -7,15 +7,18 @@ import {
   dueDate,
   formatHours,
   formatMoney,
+  formatTaxRate,
   invoiceTotals,
   isDay,
   lineAmountCents,
   parseMoney,
   parseTerms,
+  taxLabel,
   termsLabel,
   termsToText,
   type Discount,
   type LineKind,
+  type PrebillFinding,
   type Terms,
 } from "@spector/core";
 import { clsx } from "clsx";
@@ -24,11 +27,20 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { memo, useCallback, useEffect, useId, useMemo, useReducer, useRef, useState, useSyncExternalStore, type Dispatch } from "react";
-import { finalizeInvoice, moveInvoiceLine, repriceInvoice, requestInvoiceApproval, saveInvoiceDraft, splitInvoiceLine, type Done } from "@/app/(paper)/(app)/invoices/actions";
-import { Button, Callout, Dialog, Field, FOCUS_RING, IconButton, Input, Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger, Segmented, Select, Sheet, Textarea } from "@/components/ui";
+import { checkDraft, draftCredit, finalizeInvoice, moveInvoiceLine, repriceInvoice, requestInvoiceApproval, saveInvoiceDraft, splitInvoiceLine, type Done } from "@/app/(paper)/(app)/invoices/actions";
+import { Button, Callout, Dialog, Field, FOCUS_RING, IconButton, Input, Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrigger, Segmented, Select, Sheet, Textarea } from "@/components/ui";
 import { formatDay, formatInstantDay, type DraftInput, type InvoiceDetail, type InvoiceDocData, type InvoiceLine, type InvoiceRecipient } from "@/lib/billing";
+import type { FlatFee } from "@/lib/billing-lists";
+import { taxNotice, type InvoiceTax, type TaxRate } from "@/lib/billing-tax";
 import type { WorkItem } from "@/lib/billing-time";
+import type { MatterBudget } from "@/server/billing/budget";
 import type { Timekeeper } from "@/server/billing/invoice";
+import { ActivityOptions, TaskOptions } from "./code-options";
+import { BudgetNotice } from "./matter-budget";
+import { NativeSelect } from "./native-select";
+import { AgreementTerms } from "./agreement-terms";
+import { CheckDescriptions, focusLine } from "./check-descriptions";
+import { isFault, PrebillItems, PrebillNote } from "./prebill-findings";
 import { UnbilledWork } from "./unbilled-work";
 
 /*
@@ -48,6 +60,10 @@ const MAX_TEXT = 2000;
 const MAX_COUNT = 100_000;
 const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 const NO_TIMEKEEPER = "none";
+const NO_TAX = "none";
+const NO_RATES: TaxRate[] = [];
+/** A rate at a percentage: the draft may have one the firm has since changed. */
+const keyOf = (rateId: string, ppm: number) => `${rateId}:${ppm}`;
 const FAILED = "Something went wrong. Try again.";
 
 const KIND_LABELS: Record<LineKind, string> = { time: "Time", flat_fee: "Flat fee", expense: "Expense", adjustment: "Adjustment" };
@@ -87,6 +103,11 @@ interface LineState {
   writeDown: string;
   /** Why, for the firm's record. */
   adjustNote: string;
+  /** A time line's UTBMS codes; empty is none. */
+  taskCode: string;
+  activityCode: string;
+  /** Marked Not taxed. Kept while the draft has no rate, and only matters with one. */
+  untaxed: boolean;
 }
 
 type Adjust = "none" | "write_down" | "no_charge";
@@ -108,6 +129,8 @@ interface State {
   discountKind: DiscountKind;
   discountPercent: string;
   discountAmount: string;
+  /** The rate as the draft has it, which may not be what the firm charges by now. */
+  tax: InvoiceTax | null;
   /** "on_receipt", "net_30" or "date". */
   termsKind: string;
   dueOn: string;
@@ -120,11 +143,11 @@ type Action =
   | { type: "addRecipient" }
   | { type: "removeRecipient"; index: number }
   | { type: "line"; index: number; patch: Partial<Omit<LineState, "key" | "kind">> }
-  | { type: "addLine"; kind: LineKind; today: string; timekeeper: Timekeeper | null }
+  | { type: "addLine"; kind: LineKind; today: string; timekeeper: Timekeeper | null; fee?: FlatFee }
   | { type: "addWork"; items: WorkItem[] }
   | { type: "removeLine"; index: number }
   | { type: "terms"; kind: string; today: string }
-  | { type: "set"; patch: Partial<Pick<State, "discountKind" | "discountPercent" | "discountAmount" | "dueOn" | "memo" | "footer">> };
+  | { type: "set"; patch: Partial<Pick<State, "discountKind" | "discountPercent" | "discountAmount" | "tax" | "dueOn" | "memo" | "footer">> };
 
 /** Cents as the text in a money field: "1,980.50". */
 function moneyText(cents: number): string {
@@ -154,6 +177,9 @@ function initialState(invoice: InvoiceDetail): State {
       adjust: l.noCharge ? "no_charge" : l.listCents != null ? "write_down" : "none",
       writeDown: l.writeDownCents ? moneyText(l.writeDownCents) : "",
       adjustNote: l.adjustNote ?? "",
+      taskCode: l.taskCode ?? "",
+      activityCode: l.activityCode ?? "",
+      untaxed: l.taxed === false,
     }),
   );
   const recipients = invoice.recipients.map((r, i): RecipientState => ({ key: lines.length + i, ...r }));
@@ -165,6 +191,7 @@ function initialState(invoice: InvoiceDetail): State {
     discountKind: d ? d.kind : "none",
     discountPercent: d?.kind === "percent" ? String(d.basisPoints / 100) : "",
     discountAmount: d?.kind === "amount" ? moneyText(d.cents) : "",
+    tax: invoice.tax,
     termsKind: terms.kind === "date" ? "date" : termsToText(terms),
     dueOn: terms.kind === "date" ? terms.date : "",
     memo: invoice.memo ?? "",
@@ -197,15 +224,19 @@ function reducer(state: State, action: Action): State {
             // A time line starts as the work of whoever is typing it, when they keep time; they can change it.
             timekeeperId: action.kind === "time" ? (action.timekeeper?.id ?? null) : null,
             timekeeperName: action.kind === "time" ? (action.timekeeper?.name ?? null) : null,
-            description: "",
+            // One of the firm's flat fees fills the line in. From then on it is the line's own.
+            description: action.fee?.description ?? "",
             hours: "",
             quantity: "1",
-            rate: "",
+            rate: action.fee ? moneyText(action.fee.priceCents) : "",
             timeEntryId: null,
             expenseId: null,
             adjust: "none",
             writeDown: "",
             adjustNote: "",
+            taskCode: "",
+            activityCode: "",
+            untaxed: false,
           },
         ],
       };
@@ -229,6 +260,9 @@ function reducer(state: State, action: Action): State {
           adjust: w.billable === "no_charge" ? "no_charge" : "none",
           writeDown: "",
           adjustNote: "",
+          taskCode: w.taskCode ?? "",
+          activityCode: w.activityCode ?? "",
+          untaxed: false,
         }),
       );
       return { ...state, nextKey: state.nextKey + added.length, lines: [...state.lines, ...added] };
@@ -385,6 +419,9 @@ function draftOf(state: State, increment: number): DraftInput | null {
       noCharge: read.noCharge,
       writeDownCents: read.writeDownCents,
       adjustNote: read.noCharge || read.writeDownCents > 0 ? line.adjustNote.trim() : "",
+      taskCode: line.taskCode || null,
+      activityCode: line.activityCode || null,
+      taxed: !line.untaxed,
     });
   }
   return {
@@ -392,6 +429,7 @@ function draftOf(state: State, increment: number): DraftInput | null {
     memo: state.memo,
     footer: state.footer,
     discount,
+    tax: state.tax && { rateId: state.tax.rateId, ppm: state.tax.ppm },
     recipients: state.recipients.map((r) => ({ kind: r.kind, name: r.name.trim(), email: r.email.trim() })),
     lines,
   };
@@ -517,12 +555,18 @@ const LineRow = memo(function LineRow({
   index,
   increment,
   timekeeperOptions,
+  takesCodes,
+  hasTax,
   dispatch,
   onOp,
 }: {
   line: LineState;
   index: number;
   increment: number;
+  /** The matter's time is asked for a task and an activity code. */
+  takesCodes: boolean;
+  /** The draft has a tax rate, so a line can be left out of it. */
+  hasTax: boolean;
   timekeeperOptions: { value: string; label: string }[];
   dispatch: Dispatch<Action>;
   onOp: (op: LineOp, index: number) => void;
@@ -531,6 +575,9 @@ const LineRow = memo(function LineRow({
   const id = useId();
   const read = readLine(line, increment);
   const time = line.kind === "time";
+  // Once shown, they stay, so choosing None doesn't take the field away.
+  const [codesShown, setCodesShown] = useState(line.taskCode !== "" || line.activityCode !== "");
+  const codesOpen = time && (takesCodes || codesShown);
   const patch = (p: Partial<Omit<LineState, "key" | "kind">>) => dispatch({ type: "line", index, patch: p });
   const billed = time && read.minutes !== null ? billableMinutes(read.minutes, increment) : 0;
   const adjust: Adjust = line.kind === "adjustment" ? "none" : line.adjust;
@@ -544,9 +591,12 @@ const LineRow = memo(function LineRow({
   return (
     <li className="flex flex-col gap-3 rounded-md border border-line bg-paper p-3">
       <div className="flex items-center justify-between gap-2">
-        <span className="rounded-sm bg-surface px-1.5 py-0.5 text-xs font-medium text-ink-2">{KIND_LABELS[line.kind]}</span>
+        <span className="flex items-center gap-2">
+          <span className="rounded-sm bg-surface px-1.5 py-0.5 text-xs font-medium text-ink-2">{KIND_LABELS[line.kind]}</span>
+          {hasTax && line.untaxed ? <span className={CAPTION}>Not taxed</span> : null}
+        </span>
         <div className="flex items-center gap-1">
-          {line.kind === "adjustment" ? null : (
+          {line.kind === "adjustment" && !hasTax ? null : (
             <Menu>
               <MenuTrigger asChild>
                 <IconButton label={`Line ${n} actions`} size="sm">
@@ -554,9 +604,11 @@ const LineRow = memo(function LineRow({
                 </IconButton>
               </MenuTrigger>
               <MenuContent align="end">
-                {adjust === "write_down" ? null : <MenuItem onSelect={() => patch({ adjust: "write_down" })}>Write down</MenuItem>}
-                {adjust === "no_charge" ? null : <MenuItem onSelect={() => patch({ adjust: "no_charge", writeDown: "" })}>No charge</MenuItem>}
+                {line.kind === "adjustment" || adjust === "write_down" ? null : <MenuItem onSelect={() => patch({ adjust: "write_down" })}>Write down</MenuItem>}
+                {line.kind === "adjustment" || adjust === "no_charge" ? null : <MenuItem onSelect={() => patch({ adjust: "no_charge", writeDown: "" })}>No charge</MenuItem>}
                 {adjust === "none" ? null : <MenuItem onSelect={() => patch({ adjust: "none", writeDown: "", adjustNote: "" })}>Bill in full</MenuItem>}
+                {time && !codesOpen ? <MenuItem onSelect={() => setCodesShown(true)}>Add task code</MenuItem> : null}
+                {hasTax ? <MenuItem onSelect={() => patch({ untaxed: !line.untaxed })}>{line.untaxed ? "Tax this line" : "Don't tax this line"}</MenuItem> : null}
                 {(time && adjust === "none") || linked ? <MenuSeparator /> : null}
                 {time && adjust === "none" ? <MenuItem onSelect={() => onOp("split", index)}>Split in two…</MenuItem> : null}
                 {linked ? <MenuItem onSelect={() => onOp("move", index)}>Move to another matter…</MenuItem> : null}
@@ -649,6 +701,20 @@ const LineRow = memo(function LineRow({
           {time && read.minutes !== null && billed !== read.minutes ? <span className={CAPTION}>Billed as {formatHours(billed)} h</span> : null}
         </div>
       </div>
+      {codesOpen ? (
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <Cell caption="Task code">
+            <NativeSelect aria-label={`Line ${n} task code`} value={line.taskCode} onChange={(e) => patch({ taskCode: e.target.value })}>
+              <TaskOptions current={line.taskCode} />
+            </NativeSelect>
+          </Cell>
+          <Cell caption="Activity code">
+            <NativeSelect aria-label={`Line ${n} activity code`} value={line.activityCode} onChange={(e) => patch({ activityCode: e.target.value })}>
+              <ActivityOptions current={line.activityCode} />
+            </NativeSelect>
+          </Cell>
+        </div>
+      ) : null}
       {adjust === "none" ? null : (
         <div className="grid grid-cols-1 items-start gap-3 rounded-sm bg-surface p-2.5 sm:grid-cols-3">
           {adjust === "write_down" ? (
@@ -670,7 +736,7 @@ const LineRow = memo(function LineRow({
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <div className="flex items-baseline justify-between gap-4 text-sm">
-      <dt className="text-muted">{label}</dt>
+      <dt className="shrink-0 text-muted">{label}</dt>
       <dd className="min-w-0 text-right text-ink tabular-nums">{children}</dd>
     </div>
   );
@@ -690,8 +756,19 @@ export function InvoiceEditor({
   me,
   unbilled = [],
   matters = [],
+  creditCents: creditAtLoad = 0,
+  budget: budgetAtLoad = null,
+  flatFees = [],
+  taxRates = NO_RATES,
+  takesCodes = false,
   emailOn = false,
+  termsOn = false,
+  wordsOn = false,
 }: {
+  /** The matter has a signed agreement, and Spector may be asked to read its terms. */
+  termsOn?: boolean;
+  /** Whether Spector may be asked for better words for its time lines. */
+  wordsOn?: boolean;
   /** Whether Spector can send email here, so the review can offer "Finalize and send". */
   emailOn?: boolean;
   invoice: InvoiceDetail;
@@ -703,7 +780,19 @@ export function InvoiceEditor({
   unbilled?: WorkItem[];
   /** The matters the reader can bill on, for moving a line's work. */
   matters?: { id: string; label: string }[];
+  /** The client's credit this draft can use, as the page loaded. */
+  creditCents?: number;
+  /** The matter's fee budget, as the page loaded. */
+  budget?: MatterBudget | null;
+  /** The firm's flat fees, to add a line from. */
+  flatFees?: FlatFee[];
+  /** The firm's sales tax rates now. A firm with none is never asked about tax. */
+  taxRates?: TaxRate[];
+  /** This matter's time is asked for a task and an activity code. */
+  takesCodes?: boolean;
 }) {
+  // Read again with each save: this draft is part of what is used.
+  const [budget, setBudget] = useState(budgetAtLoad);
   const mine = timekeepers.find((t) => t.id === me) ?? null;
   const router = useRouter();
   const id = invoice.id;
@@ -736,18 +825,36 @@ export function InvoiceEditor({
         listCents: read.noCharge || read.writeDownCents > 0 ? read.listCents : null,
         writeDownCents: read.writeDownCents,
         noCharge: read.noCharge,
+        taxed: !line.untaxed,
       };
     });
   }, [state.lines, timekeepers, increment]);
 
   const { discountKind, discountPercent, discountAmount } = state;
   const discount = useMemo(() => discountOf({ discountKind, discountPercent, discountAmount }), [discountKind, discountPercent, discountAmount]);
-  const totals = useMemo(() => invoiceTotals(docLines, discount.discount), [docLines, discount]);
+  // A rate that was only renamed is by its new name, as the database has it once the draft is saved or finalized.
+  const tax = useMemo(() => state.tax && { ...state.tax, name: taxRates.find((r) => keyOf(r.id, r.ppm) === keyOf(state.tax!.rateId, state.tax!.ppm))?.name ?? state.tax.name }, [state.tax, taxRates]);
+  const totals = useMemo(() => invoiceTotals(docLines, discount.discount, tax?.ppm ?? null), [docLines, discount, tax]);
+  const [asksTax] = useState(taxRates.length > 0 || invoice.tax !== null);
+  const taxOptions = useMemo(() => {
+    const now = taxRates.map((r) => ({ value: keyOf(r.id, r.ppm), label: taxLabel(r.name, r.ppm) }));
+    const has = tax ? keyOf(tax.rateId, tax.ppm) : NO_TAX;
+    // What the draft has, while it has it: a rate since changed or removed can be left, not chosen.
+    return [{ value: NO_TAX, label: "None" }, ...now, ...(tax && !now.some((o) => o.value === has) ? [{ value: has, label: taxLabel(tax.name, tax.ppm) }] : [])];
+  }, [taxRates, tax]);
+  const chooseTax = (key: string) => {
+    const rate = taxRates.find((r) => keyOf(r.id, r.ppm) === key);
+    if (rate) dispatch({ type: "set", patch: { tax: { rateId: rate.id, name: rate.name, ppm: rate.ppm } } });
+    else if (key === NO_TAX) dispatch({ type: "set", patch: { tax: null } });
+  };
+  const changedTax = taxNotice(tax, taxRates);
   const terms = useMemo(() => termsOf(state.termsKind, state.dueOn), [state.termsKind, state.dueOn]);
   const docRecipients = useMemo(() => state.recipients.map((r): InvoiceRecipient => ({ kind: r.kind, name: r.name.trim(), email: r.email.trim() })), [state.recipients]);
 
+  const replacesNumber = invoice.revisionOf?.number ?? null;
   const docData = useMemo(
     (): InvoiceDocData => ({
+      replacesNumber,
       draft: true,
       number: null,
       issuedOn: null,
@@ -762,13 +869,14 @@ export function InvoiceEditor({
       discount: discount.discount,
       subtotalCents: totals.subtotalCents,
       discountCents: totals.discountCents,
-      taxCents: 0,
+      tax,
+      taxCents: totals.taxCents,
       totalCents: totals.totalCents,
       memo: state.memo.trim() || null,
       footer: state.footer.trim() || null,
       firm: invoice.firm,
     }),
-    [terms, invoice.terms, invoice.clientName, invoice.clientAddress, invoice.matterName, invoice.matterNumber, invoice.firm, docRecipients, docLines, discount, totals, state.memo, state.footer],
+    [replacesNumber, terms, invoice.terms, invoice.clientName, invoice.clientAddress, invoice.matterName, invoice.matterNumber, invoice.firm, docRecipients, docLines, discount, tax, totals, state.memo, state.footer],
   );
 
   /* Saving. The refs are the truth a save reads; the state beside them is what the header shows. */
@@ -806,6 +914,7 @@ export function InvoiceEditor({
         versionRef.current = result.version;
         savedRef.current = json;
         setSavedJson(json);
+        setBudget(result.budget);
         return true;
       }
       if (result.stale) {
@@ -873,27 +982,51 @@ export function InvoiceEditor({
   const status = saving ? "Saving…" : invalid || stale || (failure && failure.json === built.json) ? "Not saved" : dirty ? "Unsaved changes" : "Draft saved";
 
   /* The review sheet. Its key is made when it opens and kept while it is open. */
-  const [review, setReview] = useState<{ key: string } | null>(null);
+  const [review, setReview] = useState<{ key: string; version: number } | null>(null);
   const [finalizing, setFinalizing] = useState(false);
   const [finalizeError, setFinalizeError] = useState<string | null>(null);
   const reviewBusyRef = useRef(false);
   const finalizingRef = useRef(false);
 
+  // The client's credit it can use, read again for each review: another invoice may have used it since the page opened.
+  const [creditCents, setCreditCents] = useState(creditAtLoad);
+  // What it will pay, as the database works it out on finalizing.
+  const creditUsed = Math.max(0, Math.min(creditCents, totals.totalCents));
+  const readCredit = useCallback(async () => {
+    const read = await draftCredit(id).catch(() => null);
+    if (read?.ok) setCreditCents(read.cents);
+  }, [id]);
+  // What the draft was checked against as the review opened; null when that couldn't be done.
+  const [findings, setFindings] = useState<PrebillFinding[] | null>(null);
+  const readChecks = useCallback(async () => {
+    const read = await checkDraft(id).catch(() => null);
+    setFindings(read?.ok ? read.findings : null);
+  }, [id]);
+  /** The line a finding was pressed for: the review closes on it. */
+  const goToRef = useRef<number | null>(null);
+  const reviewButtonRef = useRef<HTMLButtonElement>(null);
+
   const openReview = useCallback(async () => {
     if (reviewBusyRef.current || deadRef.current) return;
     reviewBusyRef.current = true;
     if (await flush()) {
+      await Promise.all([readCredit(), readChecks()]);
       setFinalizeError(null);
-      setReview({ key: crypto.randomUUID() });
+      setReview({ key: crypto.randomUUID(), version: versionRef.current });
     } else {
       reviewBusyRef.current = false;
     }
-  }, [flush]);
+  }, [flush, readCredit, readChecks]);
 
   const closeReview = () => {
     if (finalizingRef.current) return;
     reviewBusyRef.current = false;
     setReview(null);
+  };
+
+  const goToLine = (n: number) => {
+    goToRef.current = n;
+    closeReview();
   };
 
   const finalize = async (thenSend = false) => {
@@ -903,7 +1036,7 @@ export function InvoiceEditor({
     setFinalizeError(null);
     let result: Awaited<ReturnType<typeof finalizeInvoice>>;
     try {
-      result = await finalizeInvoice(id, review.key, versionRef.current);
+      result = await finalizeInvoice(id, review.key, versionRef.current, creditUsed);
     } catch {
       result = { ok: false, message: FAILED };
     }
@@ -912,6 +1045,7 @@ export function InvoiceEditor({
       router.push(thenSend ? `/invoices/${id}?send=1` : `/invoices/${id}`);
       return;
     }
+    if (result.creditChanged) await readCredit();
     finalizingRef.current = false;
     setFinalizing(false);
     setFinalizeError(result.message);
@@ -925,6 +1059,14 @@ export function InvoiceEditor({
   const [splitHours, setSplitHours] = useState("");
   const [moveTo, setMoveTo] = useState("");
   const [moveNote, setMoveNote] = useState("");
+  /* A line added from the menu gets the keyboard once the menu has closed. */
+  const linesRef = useRef<HTMLOListElement>(null);
+  const lineAdded = useRef(false);
+  const addLine = (line: { kind: LineKind; timekeeper: Timekeeper | null; fee?: FlatFee }) => {
+    lineAdded.current = true;
+    dispatch({ type: "addLine", today, ...line });
+  };
+
   const openOp = useCallback((kind: LineOp | "reprice", index: number) => {
     setOpError(null);
     setOpNote(null);
@@ -1028,6 +1170,7 @@ export function InvoiceEditor({
     noWords ? count(noWords, "1 line has no description.", "N lines have no description.") : null,
     noAmount ? count(noAmount, "1 line is for $0.00.", "N lines are for $0.00.") : null,
     toAndCc.length === 0 ? "Nobody is named under Bill to." : null,
+    changedTax?.message ?? null,
   ].filter((n): n is string => n !== null);
 
   return (
@@ -1064,7 +1207,7 @@ export function InvoiceEditor({
           <Button disabled={Boolean(stale)} onClick={() => void flush()}>
             Save draft
           </Button>
-          <Button variant="primary" disabled={Boolean(stale)} onClick={() => void openReview()}>
+          <Button ref={reviewButtonRef} variant="primary" disabled={Boolean(stale)} onClick={() => void openReview()}>
             Review invoice
           </Button>
         </div>
@@ -1094,6 +1237,7 @@ export function InvoiceEditor({
           ) : invoice.approval === "approved" ? (
             <Callout title={`Approved${invoice.review.approvedByName ? ` by ${invoice.review.approvedByName}` : ""}`}>Any change to this draft means it needs approval again.</Callout>
           ) : null}
+          <BudgetNotice budget={budget} />
 
           <Section title="Bill to">
             <p className="text-sm text-ink">{invoice.clientName}</p>
@@ -1114,9 +1258,9 @@ export function InvoiceEditor({
 
           <Section title="Items">
             {state.lines.length ? (
-              <ol className="flex flex-col gap-3">
+              <ol ref={linesRef} className="flex flex-col gap-3">
                 {state.lines.map((line, i) => (
-                  <LineRow key={line.key} line={line} index={i} increment={increment} timekeeperOptions={timekeeperOptions} dispatch={dispatch} onOp={openOp} />
+                  <LineRow key={line.key} line={line} index={i} increment={increment} timekeeperOptions={timekeeperOptions} takesCodes={takesCodes} hasTax={tax !== null} dispatch={dispatch} onOp={openOp} />
                 ))}
               </ol>
             ) : (
@@ -1130,12 +1274,32 @@ export function InvoiceEditor({
                     Add item
                   </Button>
                 </MenuTrigger>
-                <MenuContent>
+                <MenuContent
+                  onCloseAutoFocus={(e) => {
+                    if (!lineAdded.current) return;
+                    lineAdded.current = false;
+                    // On to the new line, which is above the button.
+                    e.preventDefault();
+                    linesRef.current?.querySelector<HTMLElement>(":scope > li:last-child textarea")?.focus();
+                  }}
+                >
                   {LINE_KINDS.map((kind) => (
-                    <MenuItem key={kind} onSelect={() => dispatch({ type: "addLine", kind, today, timekeeper: mine })}>
+                    <MenuItem key={kind} onSelect={() => addLine({ kind, timekeeper: mine })}>
                       {KIND_LABELS[kind]}
                     </MenuItem>
                   ))}
+                  {flatFees.length > 0 ? (
+                    <>
+                      <MenuSeparator />
+                      <MenuLabel>Your flat fees</MenuLabel>
+                      {flatFees.map((fee) => (
+                        <MenuItem key={fee.id} onSelect={() => addLine({ kind: "flat_fee", timekeeper: null, fee })}>
+                          <span className="min-w-0 flex-1 truncate">{fee.name}</span>
+                          <span className="text-muted tabular-nums">{formatMoney(fee.priceCents)}</span>
+                        </MenuItem>
+                      ))}
+                    </>
+                  ) : null}
                 </MenuContent>
               </Menu>
               <UnbilledWork
@@ -1149,6 +1313,9 @@ export function InvoiceEditor({
                 <Button size="sm" variant="ghost" disabled={Boolean(stale)} onClick={() => openOp("reprice", 0)}>
                   Update to today&apos;s rates
                 </Button>
+              ) : null}
+              {wordsOn && state.lines.some((l) => l.kind === "time" && l.description.trim()) ? (
+                <CheckDescriptions me={me} invoiceId={id} lines={state.lines} disabled={Boolean(stale)} save={flush} onWords={(n, description) => dispatch({ type: "line", index: n - 1, patch: { description } })} />
               ) : null}
             </div>
             {opNote ? (
@@ -1193,11 +1360,33 @@ export function InvoiceEditor({
             )}
           </Section>
 
+          {asksTax ? (
+            <Section title="Tax">
+              <div className="max-w-sm">
+                <Select aria-label="Tax" value={tax ? keyOf(tax.rateId, tax.ppm) : NO_TAX} onValueChange={chooseTax} options={taxOptions} />
+              </div>
+              {changedTax ? (
+                <Callout
+                  tone="warn"
+                  action={
+                    changedTax.now ? (
+                      <Button size="sm" onClick={() => chooseTax(keyOf(changedTax.now!.id, changedTax.now!.ppm))}>
+                        Use {formatTaxRate(changedTax.now.ppm)}
+                      </Button>
+                    ) : undefined
+                  }
+                >
+                  {changedTax.message}
+                </Callout>
+              ) : null}
+            </Section>
+          ) : null}
+
           <Section title="Totals">
             <dl className="flex max-w-sm flex-col gap-1.5">
               <Row label="Subtotal">{formatMoney(totals.subtotalCents)}</Row>
               {totals.discountCents > 0 ? <Row label="Discount">{formatMoney(-totals.discountCents)}</Row> : null}
-              <Row label="Tax">None</Row>
+              {tax ? <Row label={taxLabel(tax.name, tax.ppm)}>{formatMoney(totals.taxCents)}</Row> : <Row label="Tax">None</Row>}
               <div className="flex items-baseline justify-between gap-4 border-t border-line pt-2 text-base font-semibold text-ink">
                 <dt>Total due</dt>
                 <dd data-testid="invoice-total" className="tabular-nums">
@@ -1265,10 +1454,18 @@ export function InvoiceEditor({
         onOpenChange={(open) => {
           if (!open) closeReview();
         }}
+        onCloseAutoFocus={(e) => {
+          const n = goToRef.current;
+          goToRef.current = null;
+          e.preventDefault();
+          if (n === null) reviewButtonRef.current?.focus();
+          else focusLine(n);
+        }}
         title="Review invoice"
         footer={
           <>
-            <Button variant="ghost" disabled={finalizing} onClick={closeReview}>
+            {/* On a phone the corner's × does this, and the two ways to finalize have the room. */}
+            <Button variant="ghost" className="max-sm:hidden" disabled={finalizing} onClick={closeReview}>
               Keep editing
             </Button>
             {invoice.canFinalize ? (
@@ -1312,19 +1509,34 @@ export function InvoiceEditor({
               )}
             </Row>
             <Row label="Lines">{state.lines.length}</Row>
-            <Row label="Total due">{formatMoney(totals.totalCents)}</Row>
+            {tax ? <Row label={taxLabel(tax.name, tax.ppm)}>{formatMoney(totals.taxCents)}</Row> : null}
+            {creditUsed > 0 ? (
+              <>
+                <Row label="Total">{formatMoney(totals.totalCents)}</Row>
+                <Row label="Client's credit">
+                  {formatMoney(-creditUsed)}
+                  <span className="block text-xs text-muted">
+                    {creditUsed < creditCents ? `They have ${formatMoney(creditCents)}. ` : ""}It is used when you finalize.
+                  </span>
+                </Row>
+              </>
+            ) : null}
+            <Row label="Total due">{formatMoney(totals.totalCents - creditUsed)}</Row>
             <Row label="Terms">{terms ? termsLabel(terms) : ""}</Row>
             <Row label="Due if finalized today">{dueIfToday ?? ""}</Row>
           </dl>
-          {reviewNotes.length ? (
+          {reviewNotes.length || findings?.some(isFault) ? (
             <Callout tone="warn" title="Before you finalize">
-              <ul className="list-disc pl-4">
+              <ul className="flex list-disc flex-col gap-1.5 pl-4">
                 {reviewNotes.map((n) => (
                   <li key={n}>{n}</li>
                 ))}
+                <PrebillItems findings={findings ?? []} lines={state.lines} onLine={goToLine} />
               </ul>
             </Callout>
           ) : null}
+          {state.lines.length ? <PrebillNote findings={findings} /> : null}
+          {termsOn && review && state.lines.length ? <AgreementTerms me={me} invoiceId={id} version={review.version} lines={state.lines} onLine={goToLine} /> : null}
           {finalizeError ? <Callout tone="danger">{finalizeError}</Callout> : null}
           {invoice.canFinalize ? (
             <>

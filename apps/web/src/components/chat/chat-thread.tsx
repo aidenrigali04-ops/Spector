@@ -14,6 +14,7 @@ import { ChatColumn } from "@/components/shell/chat-column";
 import { useAgreementStarter } from "@/components/agreements/start-agreement";
 import { AddToClient } from "./add-to-client";
 import { AnswerFeedback } from "./answer-feedback";
+import { CHANGE_CARD_GONE_COPY } from "@/lib/change-copy";
 import { ChangeProposals } from "./change-proposals";
 import { FactProposals } from "./fact-proposals";
 import { NextPrompts } from "./next-prompts";
@@ -24,6 +25,7 @@ import {
 } from "@/components/firm/selection-popover";
 import { QuoteDocument } from "./quote-document";
 import { SentWords } from "./sent-words";
+import { threadView } from "./thread-view";
 import type { NavFeatures } from "@/components/shell/nav";
 import { usePreviewState } from "@/components/shell/preview-state";
 import { Button, FOCUS_RING } from "@/components/ui";
@@ -40,13 +42,14 @@ import {
   SHOW_SUMMARY_COPY,
   SUMMARIZED_NOTICE,
 } from "@/lib/answer-settings-copy";
+import { aboutScope, useClientChoice } from "@/lib/use-client-choice";
 import { peekHandOff, removeChatDocument, startChat, StartChatError, takeHandOff, useChat } from "@/lib/use-chat";
-import { emptyRunView, type CitationView, type RecallSource, type RunView } from "@spector/core";
+import type { RecallSource } from "@spector/core";
 import { RotateCcw } from "lucide-react";
 import Link from "next/link";
 import { cn } from "@/lib/cn";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type Ref } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode, type Ref } from "react";
 
 export const NEW_CHAT_TITLE = "New chat";
 export const CHAT_PROMPT = "Ask about a document, a matter or case law.";
@@ -54,17 +57,18 @@ export { ANSWERING_COPY };
 export const CHECK_NEEDS_DOCUMENT_COPY =
   "Add a file or paste a brief, then send it to check its citations.";
 
-/** A chat started from Home, in place: its first question, and what to do once the chat exists. */
+/** A chat started in place, on Home or in Messages: its first question, and what to do once the chat exists. */
 export interface ChatStart {
-  ask: ChatAsk;
+  /** Left out where the chat's own composer asks it (Messages). */
+  ask?: ChatAsk;
   /** What the chat is made on (the question's client or matter chip, else unfiled). */
   scope: ChatScope;
-  /** The chat was made: Home moves the address to it. */
+  /** The chat was made: the page moves the address to it. */
   onCreated: (id: string) => void;
 }
 
 export interface ChatThreadProps {
-  /** Null for a chat started from Home (`start`): it is made while its first question is on its way. */
+  /** Null for a chat started in place (`start`): it is made while its first question is on its way. */
   chatId: string | null;
   start?: ChatStart;
   title: string | null;
@@ -79,6 +83,8 @@ export interface ChatThreadProps {
   client?: { id: string; name: string } | null;
   /** The chat is on its client alone, with no matter (D1): the client shows as its chip, and it isn't filed or shared yet. */
   clientChat?: boolean;
+  /** Its matter is the member's to look at only: they ask about it, and nothing said here is offered to be kept on it. */
+  viewOnly?: boolean;
   /** The agreement it was started beside: the way back to it. */
   agreement?: { id: string; title: string } | null;
   /** The chat's stored document (its name only), still attached after a reload until its chip is removed. */
@@ -91,23 +97,16 @@ export interface ChatThreadProps {
   summary?: string | null;
   /** The last summarized message's time (ISO). The summarized messages are the oldest, so the notice sits at the top. */
   summaryThrough?: string | null;
+  /** Under the composer until the first question. */
+  below?: ReactNode;
+  /** Where a new chat starts, and where deleting this one leads: Home unless it's given. */
+  home?: string;
   nav: NavFeatures;
   /**
    * The chat's menu (pin, rename, matter, share, archive, delete) and whose it is. Left out (a chat starting on
    * Home): the plain title. `owned` false: shared with the member, so read-only, with no composer.
    */
   menu?: { owned: boolean; sharedBy: string | null; pinned: boolean; archived: boolean };
-}
-
-/** Every citation the thread's answers checked, for the Sources tab. */
-function threadView(turns: Turn[]): RunView {
-  const citations: CitationView[] = [];
-  for (const t of turns) {
-    if (t.reply.kind !== "answer") continue;
-    for (const s of Object.values(t.reply.sources)) if (s.citation) citations.push(s.citation);
-    for (const m of t.reply.mentions) citations.push(m.citation);
-  }
-  return { ...emptyRunView(), status: "done", citations };
 }
 
 /** The firm's documents the chat's questions read, each once: the last few of them. */
@@ -151,12 +150,15 @@ export function ChatThread({
   matter,
   client = null,
   clientChat = false,
+  viewOnly = false,
   agreement: beside = null,
   storedDocument = null,
   pages,
   filedChecks,
   summary = null,
   summaryThrough = null,
+  below,
+  home,
   nav,
   menu,
 }: ChatThreadProps) {
@@ -193,13 +195,15 @@ export function ChatThread({
   const preview = usePreviewState("sources", null);
   const router = useRouter();
   const [attached, setAttached] = useState<{ name: string; text: string } | null>(() =>
-    start?.ask.document && "text" in start.ask.document ? { name: start.ask.document.name, text: start.ask.document.text } : null,
+    start?.ask?.document && "text" in start.ask.document ? { name: start.ask.document.name, text: start.ask.document.text } : null,
   );
   const opened = useReadDocuments(recentReads(chat.turns));
   const document = useMemo(() => joinDocuments([...(attached ? [attached] : []), ...opened]), [attached, opened]);
   // Read without taking it: StrictMode calls this twice, and the effect below takes it once.
   const [handed] = useState(() => (givenId ? peekHandOff(givenId) : null));
   const [notice, setNotice] = useState<string | null>(null);
+  // Said before anyone types: Spector can't answer here, since the client declined AI use.
+  const declined = useClientChoice(menu?.owned === false ? null : chatId ? { kind: "chat", id: chatId } : aboutScope(start?.scope ?? UNFILED));
   const [passage, setPassage] = useState<string | null>(null);
   const lastTurn = useRef<HTMLDivElement>(null);
   // A next prompt picked under the latest answer: the composer sends it exactly as if it were typed (`ComposerChat.prompt`).
@@ -263,7 +267,7 @@ export function ChatThread({
 
   return (
     <RecordPagesProvider value={pages}>
-    <ClientContextProvider matter={matter}>
+    <ClientContextProvider matter={viewOnly ? null : matter}>
       <AppFrame
         preview={preview}
         nav={nav}
@@ -290,6 +294,7 @@ export function ChatThread({
         {menu && chatId ? (
           <ChatBar
             agreement={beside}
+            home={home}
             chat={{
               id: chatId,
               title: called,
@@ -302,6 +307,7 @@ export function ChatThread({
         <ChatColumn
           empty={chat.turns.length === 0}
           prompt={CHAT_PROMPT}
+          below={below}
           composer={
             menu && !menu.owned ? (
               <p className="py-3 text-center text-sm text-muted">
@@ -324,12 +330,12 @@ export function ChatThread({
                 client: clientChat && client ? { ...client, locked: true } : null,
                 initialDocument:
                   handed?.document ??
-                  (start?.ask.document && "text" in start.ask.document ? start.ask.document : null) ??
+                  (start?.ask?.document && "text" in start.ask.document ? start.ask.document : null) ??
                   (handed?.ask?.document && "text" in handed.ask.document
                     ? handed.ask.document
                     : null),
                 storedDocument,
-                initialReads: start?.ask.reads ?? handed?.ask?.reads ?? initial.at(-1)?.reads,
+                initialReads: start?.ask?.reads ?? handed?.ask?.reads ?? initial.at(-1)?.reads,
                 onDocumentRemoved: () => {
                   if (chatId) void removeChatDocument(chatId);
                 },
@@ -347,7 +353,7 @@ export function ChatThread({
             </>
             )
           }
-          notice={notice}
+          notice={notice ?? declined}
         >
           {summary ? <SummaryNotice summary={summary} through={summaryThrough} /> : null}
           {chat.turns.map((turn) => (
@@ -364,10 +370,10 @@ export function ChatThread({
               onSwap={turn === last && !chat.busy && menu?.owned !== false ? (picked) => chat.swap(turn.id, picked) : undefined}
               onCheck={startCheck}
               onOpenQuote={document ? openQuote : undefined}
-              matterId={matter?.id ?? null}
+              matterId={viewOnly ? null : (matter?.id ?? null)}
               chatId={chatId}
               source={chatSource}
-              client={client}
+              client={viewOnly ? null : client}
             />
           ))}
         </ChatColumn>
@@ -446,7 +452,7 @@ export function ChatTurn({
   source: SelectionSource;
   /** The matter's client, the default for "Add to client". */
   client: { id: string; name: string } | null;
-  /** The chat's matter: its answers may propose facts for the matter's fact sheet. */
+  /** The chat's matter, when they work on it: its answers may propose facts for the matter's fact sheet. */
   matterId: string | null;
   onOpenQuote?: (quote: string) => void;
   turn: Turn;
@@ -529,7 +535,11 @@ export function ChatTurn({
       {matterId && reply.kind === "answer" && turn.factProposals?.length ? (
         <FactProposals matterId={matterId} proposals={turn.factProposals} />
       ) : null}
-      {turn.changeProposals?.length ? <ChangeProposals proposals={turn.changeProposals} /> : null}
+      {turn.changeProposals?.length ? (
+        <ChangeProposals proposals={turn.changeProposals} />
+      ) : turn.changeOffered ? (
+        <p className="text-xs text-muted">{CHANGE_CARD_GONE_COPY}</p>
+      ) : null}
       {turn.error ? (
         <div role="alert" className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
           <p>{turn.error}</p>

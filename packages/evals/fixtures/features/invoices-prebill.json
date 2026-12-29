@@ -1,0 +1,9 @@
+[
+  {
+    "when": "We bill for our time at our standard hourly rates",
+    "terms": [
+      { "kind": "rate", "words": "currently $450 per hour for Dana Okafor", "value": "$450 per hour", "who": "Dana Okafor", "lines": { "kind": "time", "who": "Dana Okafor" } },
+      { "kind": "frequency", "words": "We send invoices monthly", "value": "monthly", "lines": { "kind": "time" } }
+    ]
+  }
+]

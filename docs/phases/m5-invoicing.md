@@ -463,6 +463,543 @@ Migration `20261224010150_prebill_review.sql`. Screens in `invoicing-acceptance/
 - **Review (one round).** Access, the approval reset and the firm-only reason came back clean. Fixed: after a move the lines below kept their old places, so the next move or split acted on the wrong line; a split of a line whose hours had been edited rewrote the recorded time (now refused); a split off the billing increment could bill more than the line (now refused); a duplicate dropped write-downs and no-charge marks, so a reissued invoice billed in full; moved time kept the old matter's rate; the audit log called every new event "Stored the PDF". Parked: the two low findings on firm-setting changes.
 - **Not built, parked in OPEN-ITEMS:** UTBMS code pickers, write-downs in bulk, and a notification to the approver.
 
+## Slice 4: corrections
+
+Four PRs, each something a person can try: **4a** revising a sent invoice, and credit notes against what is still owed; **4b** refunds, and credit notes on paid invoices; **4c** a client's credit; **4d** simulated disputes. (4b and 4c were one PR in the first plan; two are easier to review.)
+
+### Calls made for this slice
+
+- **Every cent is paid, credited or due.** An invoice's total never changes. `amount_due = total − paid − credited − client credit used`, held by a check constraint, and an invoice is Paid exactly when nothing is due. This is stricter than Stripe, where a refund leaves an invoice marked paid though the money went back.
+- **A refund says what happens to the bill.** Either the client no longer owes it (a credit note goes with it) or they still do (the invoice reopens for that amount). Nothing is refunded without one of the two.
+- **Who may give money up.** Credit notes and refunds follow the approval rule: with approval on, the matter's lead attorney, an admin or the owner; with it off, anyone who sees billing. Revising is open to whoever can void, because the new draft needs approval anyway.
+- **A credit note is a document.** Its number comes from its invoice (`HO-2026-0412-CN-01`, no gaps), its PDF is stored once, and it never changes. It can be voided while it only took money off what was owed. The reason (billing error, courtesy, duplicate, other) is the firm's; the note is what the client reads. "Billing error" is never printed.
+- **Credit by line.** Pick lines and how much of each, or type another amount. A line's suggested credit is its share after the invoice's discount. Credited work stays billed: it isn't offered for billing again.
+- **Trust stays trust.** A refund comes from the account its payment went into. Money that came from trust goes back to trust. Only money in operating can become a client's credit, so nothing held in trust is spent by applying one, and nothing from trust waits in operating. The processor's fee on a refunded card stays the firm's, from operating.
+- **Revising** voids the invoice and opens a linked draft with the same lines, in one step, with a reason. It's offered while nothing is paid and no credit note stands. The recorded work moves to the new draft.
+- **A changed balance ends an unfinished card payment.** A card left at the bank's step was for the old amount, so it can't be completed after a credit note, a recorded payment or a void changes what's due.
+
+### 4a tasks
+
+- [x] **Core:** `CREDIT_REASONS` and labels, `creditNoteNumber`, `creditableByLine` (each line's share after the discount, adding up to the total), the `credited` display status (closed by credit, nothing paid). Tests first.
+- [x] **Database** (`credit_notes`, `credit_note_lines`, `invoices.credited_cents`): `credit_note_issue`, `credit_note_void`, `credit_note_set_pdf`, `credit_note_send`, `invoice_revise`; `invoice_duplicate` shares one copier with it; the pay page, the outbox, the list and the audit log learn both. RLS on both tables; tests in `packages/db/test/credit-notes.test.ts` first: the balance rule, the same key twice, too much credit, a bank transfer on its way, who may, walls, another firm, voiding, the lock against the service role, revising twice.
+- [x] **Server:** the reads (which work before the migration is live), the actions, the credit note's PDF and its email to the outbox.
+- [x] **Web:** Stripe's action row (Send, View PDF, More); Issue credit note; Credit notes on the invoice; Revise, with links both ways; credits on the pay page and in emails.
+- [x] **E2E:** `local-revise-invoice.spec.ts`, with axe. Hand-off and OPEN-ITEMS.
+
+### Slice 4a: built (2026-12-28)
+
+Migration `20261228001016_credit_notes.sql`. Browser spec `apps/web/e2e/local-revise-invoice.spec.ts` (3 tests).
+
+- **The invoice page's actions** follow Stripe's: Send invoice and View PDF stay out, and the rest is under **More** (Revise invoice, Issue credit note, Duplicate, Download PDF, Pause reminders, Mark uncollectible, Void invoice). An action that doesn't apply isn't listed. Revise and Void stay listed while a credit note stands, switched off, and say to void it first.
+- **Issue credit note** opens a sheet: tick lines and change how much of each, or type another amount and what it's for; the reason (the firm's only); a note the client reads; whether to email it; and what's owed before and after. Each line offers its share after the invoice's discount, less what was credited before. It can't pass what is owed, and a bank transfer on its way counts as covered.
+- **Credit notes** on the invoice lists each one with its PDF, reason and who issued it. Its menu downloads, emails or voids it. The totals gain a Credit notes row.
+- **Credited** is a status of its own: an invoice closed by credit with nothing received. The Paid tab adds up money received, and the money bar's last figure is now "Received, last 30 days": payments by the day they came in, opening Payments. Credit never counts as income.
+- **Revise invoice** takes a reason, voids the invoice and opens the linked draft in the editor. Both pages link to each other, the new PDF and email say which invoice it replaces, and the old one's payment page says a corrected invoice was issued once it has been.
+- **The client's side:** the payment page lists each credit note's number and amount; a credit note's email carries its PDF, what's now due and the pay link. The firm's reason appears in neither.
+- **Review (one round).** Fixed: a client could be charged a different amount from the one on the button, now that what is due can go up as well as down (the page sends the amount it showed, and any other is refused); a credit note and a card payment at the same moment could block each other (both now lock the invoice first); voiding an older credit note could reopen an invoice the firm had written off (it goes back to uncollectible); a transfer arriving ended a card payment that was still for the right amount; the payment page kept the old amount after a failed try; a credit note's email asked for money a transfer already covered; and closing an old part-paid invoice by credit counted its old payments as recent.
+- **Tests.** `packages/core/src/billing/corrections.test.ts`, `packages/db/test/credit-notes.test.ts` (21), `apps/web/src/server/billing/corrections.test.ts` (8), `apps/web/src/lib/billing-email.test.ts`.
+
+### 4b: how refunds work
+
+- **What a refund is.** Money going back from one payment, up to what is left of it (`payments.refunded_cents`). An invoice's amount paid is what it received less what went back, so every cent stays paid, credited or due.
+- **Two ways in.** *Refund* on a payment, for the client who still owes it (the invoice reopens) or no longer does (a credit note goes with it). *Issue credit note* on a paid invoice, where whatever passes the amount owed is refunded, newest payment first.
+- **Which account.** The one the payment went into. A transfer from trust goes back to trust. The card fee on a refunded card isn't returned; it stays the firm's, from operating.
+- **How it's sent.** A card or bank payment is refunded through the processor: a card at once, a bank transfer in three business days. A check, wire or cash is sent by the firm, which records its number. A refund that fails stays counted as owed to the client, and the invoice asks the firm to send it another way and record how.
+- **A refund is written before it is sent.** The database keeps it as pending under the invoice's lock; then the processor is asked. One left unsent is picked up by the next billing run.
+- **A credit note that refunded money can't be voided.** The money has gone.
+
+### 4b tasks
+
+- [x] **Core:** `allocateRefund` (newest payment first, or not enough), refund statuses and labels, the test card whose refund fails (4000 0000 0000 5126). Tests first.
+- [x] **Database** (`refunds`, `payments.refunded_cents`, `credit_notes.refunded_cents`): `refund_create`, `refund_apply_event`, `refund_record_sent`, `refunds_to_work`; `credit_note_issue` on a paid invoice; `credit_note_void` refuses one that refunded; the pay page, outbox and audit log learn refunds. RLS; tests first: never more than was paid, never twice, trust to trust, the same key twice, who may, walls, a failed refund, reopening a written-off invoice.
+- [x] **Server:** `refund` and `settleRefund` on `PaymentProvider`, the refund events, the billing run, the refund email.
+- [x] **Web:** Refund on a payment; the refund on a credit note; refunds under their payment on the invoice, the pay page and the Payments tab; what to do when one fails.
+- [x] **E2E:** `local-refunds.spec.ts`, with axe. Hand-off and OPEN-ITEMS.
+
+### Slice 4b: built (2026-12-28)
+
+Migration `20261228001019_refunds.sql`. Browser spec `apps/web/e2e/local-refunds.spec.ts` (4 tests).
+
+- **Refund** is a button on each payment that has something left to give back, for whoever may issue a credit note. Its sheet asks how much, then "Does the client still owe this amount?". *No, credit it* sends a credit note with the refund, so the invoice stays settled. *Yes, they still owe it* takes a reason and opens the invoice again. It says how the money goes back, that a payment into trust is refunded out of trust, and that the card fee isn't returned.
+- **Issue credit note** is now offered on a paid invoice. What it takes past the amount owed is listed under "Goes back to the client", payment by payment, newest first, with a field for the number of any check or wire the firm sends.
+- **Where refunds show.** Under their payment on the invoice, with their status (On its way, Refunded, Not sent); as a Refunded row in the invoice's totals; on the client's payment page; and on the Payments tab, which has a Refunded filter and the month's refunds under its figures. A payment reads "Partly refunded" or "Refunded". The money bar's "Received, last 30 days" is less what went back.
+- **When a refund fails**, the invoice says the client is still owed the money, with *Record how you sent it* (check, wire or cash, its number and day). The client's page keeps saying it is on its way. The Payments tab flags it too.
+- **The client is told** by email of a refund the processor makes: how much, where to, the credit note if there is one, and what is now due. The firm's reason is never in it. A check, wire or cash refund emails nobody.
+- **The billing run** (`/api/cron/billing`, and the test clock) sends any refund left unsent and settles bank refunds whose day has come.
+- **Differs from the outline:** the test card whose refund fails is Stripe's 4000 0000 0000 5126, on the payment page's own list.
+- **Review (one round).** Fixed: a refund with a credit note could end a card payment the client was partway through, because the amount due passed through a figure nobody owed (the refund and the credit now change the invoice in one step); a refund's email could ask for money on an invoice voided since; pressing Refund again with the other answer, after a lost reply, reported the first one as done (it is refused, and says to reload); and the client could be told of a refund the processor never took (the email waits for it).
+- **Tests.** `packages/core/src/billing/corrections.test.ts`, `packages/db/test/refunds.test.ts` (15), `apps/web/src/server/billing/refunds.test.ts` (8).
+
+### 4c tasks: a client's credit
+
+- [x] **Core:** `allocateReturn` (what of a payment is refunded, kept, or given back as credit). Tests first.
+- [x] **Database** (`client_credits`, `client_credit_uses`, `invoices.client_credit_cents`, `payments.kept_cents`): keep a credit note's excess as the client's credit (operating money only), apply it when their next invoice is finalized, return it when that invoice is voided, refund it. Tests first: never spent twice, two people at once, nothing from trust.
+- [x] **Server and web:** refund or keep on a credit note; the credit on the draft's review, the invoice, the PDF, the pay page and the Payments tab.
+- [x] **E2E** and docs.
+
+### Slice 4c: built (2026-12-28)
+
+Migration `20261228001020_client_credit.sql`. Browser spec `apps/web/e2e/local-refunds-credit.spec.ts` (4 tests).
+
+- **Keep it as their credit** sits beside *Refund it* on a credit note that takes back money already paid. Money in operating is kept, newest payment first. Money from trust is refunded, and only for what the rest can't cover. The credit note says how much was kept, and can't be voided.
+- **It pays the client's next invoice by itself**, oldest credit first, when that invoice is finalized. The review shows *Client's credit* and what is due after it, read again each time the review opens. If another invoice has used the credit since, finalizing stops and the review shows the new amount. An invoice the credit covers in full is paid; its email says so and asks for nothing.
+- **Which invoices.** The same client's. Credit from a matter whose access is limited is used on that matter only, so another matter's invoice never shows that it exists. New matters start with limited access, so this is the usual case. What the client reads says "toward a later invoice", which is true either way.
+- **Voiding or revising** an invoice gives back the credit it used. An invoice that credit paid in full can be voided too, as long as no money was received on it.
+- **Client credit** on the Payments tab lists what is left, by client, with where it came from and where it can be used. *Refund* sends it back the way it was paid, with a reason.
+- **Two clients merged** share their credit: it belongs to whoever the invoice's client is, so nothing has to move.
+- **Closing a matter** lists credit left on it under billing, until it is used, refunded, or left with a reason.
+- **Differs from the outline:** the credit is kept as pieces of real payments, not as one balance per client, so each cent can be refunded the way it came and nothing from trust can become credit.
+- **Review (one round).** Fixed: an invoice paid entirely by credit couldn't be voided or revised; the client was told the credit comes off their next invoice when it might not; *Keep* could refund a newer trust payment while an older check could be kept; the Payments tab's total left out credit past the first 200; a $0.00 invoice said the client's credit paid it; the review could show credit another invoice had used; and closing a matter didn't mention credit left on it.
+- **Tests.** `packages/core/src/billing/corrections.test.ts`, `packages/db/test/client-credit.test.ts` (17), `packages/db/test/closing.test.ts`, `apps/web/src/server/billing/client-credit.test.ts` (3).
+
+### 4d tasks: disputes
+
+- [x] **Core:** the dispute test card (4000 0000 0000 0259), dispute reasons and statuses.
+- [x] **Database** (`payment_disputes`, evidence files): opened, evidence sent, won or lost on the billing clock; a lost dispute takes the payment back and the invoice reopens; its fee is the firm's, from operating.
+- [x] **Server and web:** the dispute on the invoice and the Payments tab, the response with files, reminders held while one is open.
+- [x] **E2E** and docs.
+
+### Slice 4d: built (2026-12-28)
+
+Migration `20261228001037_disputes.sql`. Browser spec `apps/web/e2e/local-refunds-dispute.spec.ts` (4 tests).
+
+- **Paying with 4000 0000 0000 0259** succeeds, and the client's bank then disputes the payment. The invoice stays paid. It says why the client disputed it, how much the bank holds, and the last day to answer, 14 days on.
+- **Respond** opens an answer drafted from dates and amounts. It names no work, because a bank reads it. Files go with it: PDF, JPEG or PNG, up to 5 files and 4 MB in all. The invoice's own PDF goes only if someone ticks it, since its lines describe the work. The firm answers once, and *See the answer* shows what was sent.
+- **Accept dispute** lets the client keep the money, after saying what will be owed again. Whoever may issue a credit note may answer or accept.
+- **The bank decides** 7 days after the answer, on the billing clock. An answer that contains `losing_evidence` loses, as Stripe's test value does. Not answering in time loses too.
+- **Lost:** the payment is taken back, the invoice is owed again and the client's page says their bank returned the money. Credit kept from that payment goes too, from any invoice that used it. **Won:** nothing changed.
+- **The $15.00 fee** is the firm's, from operating, won or lost.
+- **While a dispute is open**, nothing more of the payment is refunded or kept, credit kept from it waits, and no reminder goes out. After a loss, reminders stay off until someone resumes them.
+- **Who hears:** the matter's lead and the firm's billing people, when a dispute opens and when the bank decides. Owners and admins hear when no lead does. An answer marks the first notice read for everyone.
+- **Payments** asks for the answer that is due soonest, has a Disputed filter, and counts dispute fees and money held by banks.
+- **Closing a matter** lists an open dispute under billing.
+- **Review (one round).** Fixed: credit could be used on an invoice finalized at the moment its payment was disputed; the notices gave the whole disputed amount as owed on the invoice when part of it had been kept as credit; an old payment's dispute was missing from the Payments tab in a firm with more than 500 newer payments; that tab showed the payment's amount, not the dispute's; the drafted answer could say the client opened the invoice when only the firm had; files close to 4.5 MB could be refused by the host with a message about the connection; and line breaks counted twice toward the answer's limit.
+- **Tests.** `packages/core/src/billing/disputes.test.ts` (9), `packages/db/test/disputes.test.ts` (20), `apps/web/src/server/billing/disputes.test.ts` (8), and one in each of the notifications and closing tests.
+
+## Slice 5: billing across the firm
+
+Four PRs, each something a person can try: **5a** billing runs; **5b** the Overview, exports, and billing on Clients' pages; **5c** matter budgets and retainer requests; **5d** the billing settings page.
+
+### Calls made for this slice
+
+- **A run is a batch of ordinary drafts.** One invoice per matter, each with that matter's unbilled work up to a day. After that every invoice is reviewed, approved, finalized, sent, voided or deleted as any other is, and the run's page only gathers them.
+- **Fee terms decide what a run bills.** Time goes on the draft for hourly and retainer matters, and for those with no fee terms set. On flat-fee, contingency and pro bono matters only expenses do: their time isn't billed by the hour. The row says so.
+- **Work up to a day.** The last day of last month, until someone picks another. Later work stays unbilled.
+- **A matter with a draft already** is listed and not ticked, so nobody gets two bills by accident.
+- **What doesn't fit stays unbilled.** An invoice holds 500 lines. A run takes the oldest work first and says what it left.
+- **Each invoice stands alone.** Approving or sending many goes one invoice at a time, from the page, and one that fails is named and doesn't stop the rest. What is done is done: the page shows each invoice's own state, so a run can be picked up later by anyone.
+- **Who runs it:** whoever sees billing, over the matters they can open. A run shows each reader only the invoices they can open, and its counts and totals are of those. Nothing says that there are others.
+- **Realization is billed ÷ worked value; collection is collected ÷ billed.** Worked value is hours at the rate recorded, before write-downs. What time was billed for is after write-downs, discounts, adjustments and credit notes. What was collected counts payments and the client's own credit. Both are by the invoice's issue date, so a month's figures settle once its invoices go out. Drafts and void invoices don't count; uncollectible ones do.
+- **"By attorney" is the matter's lead,** not who did the work: an invoice is paid as a whole, so what was collected can't be split among timekeepers without a rule the firm hasn't given.
+- **Collected by month is money into operating,** in the month it came, less what has gone back of it since by refund or dispute. Money put into trust isn't the firm's and isn't counted. The money bar on Invoices does count it, since that shows what clients have paid.
+- **No trust balance,** as before. A retainer request says what was asked and what came in, not what is left.
+
+### 5a tasks: billing runs
+
+- [x] **Core:** `lastDayOfLastMonth`, `runBillsTime` for which fee terms bill time, and `runStep` for what an invoice in a run waits for. Unit tests first.
+- [x] **Database:** `billing_runs` with row-level security; `invoices.billing_run_id`; `billing_run_candidates(through)`, each matter with unbilled work, its hours, amounts, oldest day and whether it has a draft; `billing_run_create(through, matters, key)`, once per key, every draft or none; `billing_run_left`. Tests: a walled matter is never listed or counted, the same work never lands on two invoices, a repeat makes nothing twice, fee terms, and the 500-line limit.
+- [x] **Server and web:** Bill clients, on Invoices: pick a day, filter by client, lead attorney, practice area and smallest amount, tick matters, create the drafts. The run's page: its invoices by what they wait for, with Ask for approval, Approve, and Finalize and send for those ticked. Past runs.
+- [x] **E2E** and docs.
+
+### Slice 5a: built
+
+Migration `20261228001550_billing_runs.sql`, live. Browser spec `apps/web/e2e/local-run-billing.spec.ts` (5 tests).
+
+- **Bill clients** (`/invoices/runs`) lists every matter with unbilled work up to a day. A matter that has a draft already, or nothing to charge, starts unticked. What a filter hides isn't billed, even if it is ticked.
+- **A run** (`/invoices/runs/<id>`) groups its invoices: to review, waiting for approval, approved, finalized, paid, void or uncollectible. Each person is offered only what they can do. An invoice's own page links back to its run.
+- **Finalize and send** goes one invoice at a time from the page. One that names nobody under Bill to, or comes to $0.00, is left as a draft, since finalizing can't be undone. What failed stays ticked, with the reason beside it. An email the mail server hasn't taken yet is said to be waiting, never sent.
+- **Leaving the page** stops the batch after the invoice in hand. Closing or reloading it asks first.
+- **One finalized but not sent** can be ticked again and is only sent.
+- **Runs in one firm go one at a time.** A second waits, then bills what the first left.
+- **Where email isn't set up,** the button says Finalize, and nothing claims to have been sent.
+- **Every draft that bills recorded time** now keeps who worked it after they leave the firm, and the task and activity codes it was recorded with, whether a run or the editor wrote it.
+- **Review (one round).** Seven findings, all fixed: a changed choice after a dropped connection opened the first run; a $0.00 invoice was finalized and then couldn't be sent; emails still waiting were called sent; the batch went on after someone left the page; someone who had left the firm lost their name on the lines; task and activity codes were dropped; and a run could bill an entry as it was before an edit that was still saving.
+- **Tests.** `packages/core/src/billing/runs.test.ts` (3), `packages/db/test/billing-runs.test.ts` (11), `apps/web/src/server/billing/runs.test.ts` (5) and `apps/web/src/components/billing/billing-runs.test.tsx` (7).
+
+### 5b tasks: the Overview, exports, and Clients
+
+- [x] **Core and server:** the ages, periods and rates in core; the figures read as the member from the tables, with no database functions of their own, so there is no migration.
+- [x] **Overview tab:** what is owed by age (not due yet, 1–30, 31–60, 61–90, over 90 days) with the clients behind each, collected this month and in the last twelve, unbilled work by age, and realization and collection by attorney and practice area.
+- [x] **Exports,** as its own PR:
+  - **Lists:** Export on Invoices (the list as filtered), and on Time, Expenses and Payments (between two days, mine or everyone's as the page shows), to CSV or Excel. Up to 10,000 rows. Each export is in the audit log, with how many rows and never what was in them. A person exports only what they can see.
+  - **LEDES 1998B** for one issued invoice, from its menu, checked against a fixture file. The first export asks for what Spector doesn't hold: the firm's tax ID (an owner or admin sets it once), the client's code and the client's own matter number (kept on the matter).
+  - **How an invoice maps to LEDES:** time is a fee line with its hours, rate and codes; an expense has the code for its type; a flat fee, an adjustment and a discount are invoice-level adjustments, as the format has it. The format has no field for tax, so tax is an expense line of its own. The lines always add up to the invoice's total. Payments and credit notes aren't in the file.
+  - **What the file can't say** is shown before it is downloaded, such as time lines with no task code, which many clients' systems refuse.
+- [x] **Clients** (M1's pages, agreed with its owner on Dec 28), as its own PR:
+  - **Billing card** beside `RecordAgreements` on the client and matter records. It loads its own data and only reads and links, so each file gains an import and a line.
+  - **Due column:** in `CLIENT_TABLE.columns` (`packages/core/src/crm/columns.ts`) and not in `CLIENT_DEFAULTS`, so people choose it in Edit columns. Someone who can't see billing isn't offered it, and the export (`server/crm/export.ts`) never gives it to them.
+  - **Needs attention:** the rule is in three places that have to agree: `NEEDS_ATTENTION` in `server/crm/clients.ts`, the `attention` filter in `packages/core/src/crm/filters.ts`, and the cell in `clients-index.tsx`. They read `public.client_index`, so overdue invoices are a count column at its end, 0 for anyone who can't see billing.
+  - **Speed:** the list and its count timed with a few hundred clients, the tables analyzed while nearly empty and then filled.
+
+### Slice 5b: the Overview, built
+
+No migration. Browser spec `apps/web/e2e/local-run-overview.spec.ts` (5 tests).
+
+- **Overview** (`/invoices/overview`) is the last of billing's tabs, for people who see billing. Every figure is of the matters the reader can open, and nothing says that there are others.
+- **Four figures at the top:** owed to the firm, past due, collected this month, and not billed yet. Each opens what is behind it.
+- **What is owed, by age,** as bars that open the invoice list narrowed to those due dates, then a row for each client. The 25 clients who owe most are listed, and the page says so when there are more.
+- **Collected** is a column a month for twelve months, with the amount in a tip on each. Table shows the same months as rows.
+- **Not billed yet** is by how long ago the work was done, under the rule a billing run uses, so the total is what Bill clients would bill through today. It is left out until billing runs are in the database.
+- **Realization and collection** by lead attorney or practice area, for the last 12 months, this year, or the last 90 days.
+- **Review (one round).** Three findings, all fixed: time recorded before its person had a rate made realization too high; the page said everything was billed when the work left had no rate yet; and on a phone each bar was drawn on its own width.
+- **Tests.** `packages/core/src/billing/overview.test.ts` (5), `apps/web/src/server/billing/overview.test.ts` (6) and `apps/web/src/components/billing/billing-overview.test.tsx` (7).
+
+### Slice 5b: exports, built
+
+Migration `20261228001557_billing_exports.sql`. Browser spec `apps/web/e2e/local-run-exports.spec.ts` (6 tests).
+
+- **Export** on Invoices takes the list as filtered, every page of it. On Time, Expenses and Payments it asks for two days; Time starts from the week shown, the others from this month. Time and expenses are mine or everyone's as the page shows.
+- **CSV or Excel.** Amounts are plain numbers with two decimals, days are dates, hours are decimal. Up to 10,000 rows; over that it says so and makes no file.
+- **An expense's amount** is what it cost, whether or not the client pays it; the Billable column says which.
+- **The audit log** says "Exported 12 invoices to Excel", and for LEDES names the invoice, on its matter.
+- **LEDES 1998B** is in an issued invoice's More menu. It asks for the firm's tax ID, the client's code and the client's matter number, keeps them, and starts the client's next matter from the same code. Before the download it says which time lines have no task code or timekeeper, and lists the timekeeper IDs the file uses, for the firm to register with the client.
+- **Someone who can only view the matter** exports with the codes as they are, and can't change them.
+- **An old page never undoes a newer code or tax ID.** If someone changed them since, the dialog shows what they are now and asks for another look. Only owners and admins send the tax ID; everyone else's file has the one that is kept.
+- **A LEDES file is never wrong about the total.** If the lines didn't add up to the invoice, no file would be made.
+- **For Clients, next:** migration `20261228001558_client_due.sql` puts a client's overdue invoices and what they owe at the end of `client_index`, so they are live before the Clients page reads them. Someone who can't see billing gets 0. `packages/db/test/client-due.test.ts` holds what the list may cost with 250 clients.
+- **Tests.** `packages/core/src/billing/ledes.test.ts` (14, against `ledes-1998b.txt`, written by hand from the LEDES field list), `packages/db/test/billing-exports.test.ts` (8), `apps/web/src/server/billing/exports.test.ts` (9) and `apps/web/src/components/billing/export-dialogs.test.tsx` (7).
+
+### Slice 5b: billing on Clients' pages, built
+
+The view's columns came with the exports (`20261228001558_client_due.sql`), so this has no migration. Browser spec `apps/web/e2e/local-run-clients.spec.ts` (6 tests).
+
+- **Billing,** a section of a client's and a matter's record under Agreements: what is due and how much of it is overdue, what isn't billed yet, the client's credit, and the five newest invoices. It only reads and links.
+- **Amount due** is a column people can add to the clients list. It says how many invoices are overdue beside the amount. The list adds it up only when a column shows it.
+- **Needs attention** includes clients with an overdue invoice. The tab, its count and the filter find the same clients.
+- **Who sees it:** people who see billing, over the matters they can open. Anyone else has no Billing section and isn't offered the column, a link that names it doesn't show it, an export leaves it out, and an overdue invoice never puts a client on their list.
+- **Speed.** Needs attention finds the firm's overdue invoices once and not for every client. With 254 clients and 1,000 invoices its count takes an owner 144 ms, against 163 before invoices were part of it.
+- **Tests.** `apps/web/src/server/billing/record.test.ts` (4), `apps/web/src/components/billing/record-billing.test.tsx` (4), and `packages/db/test/client-due.test.ts` (2).
+
+### 5c tasks: budgets and retainer requests
+
+Two PRs: **budgets**, then **retainer requests**.
+
+**Budgets: calls made**
+
+- **A budget is for fees,** as clients set them: time and flat fees, before tax. Expenses don't count, and the page says so.
+- **Used is billed plus not billed yet:** fees on issued invoices after discounts, adjustments and credit notes, fees on drafts, and unbilled time by the rule a billing run has. A void invoice doesn't count, and its work is unbilled again. On flat-fee, contingency and pro bono matters time isn't billed by the hour, so only what is invoiced counts.
+- **It warns and never blocks.** Nobody is stopped from recording time or sending an invoice.
+- **Who sets it:** anyone who sees billing for the matter and can do more than view it. The audit log keeps each change. Paralegals and staff don't see it, as they don't see billing.
+- **The lead is told once at 80% and once at 100%.** A new budget starts that over. If nobody leads the matter, its owners and admins are told. Whoever sets a budget that is already past a mark sees it there and isn't also told.
+- **No new table.** `matter_billing` (from exports) holds billing's own facts about a matter, with its access rules and the view-only guard. The budget is two columns on it: the amount, and the mark the lead was last told of.
+
+**Budgets: tasks**
+
+- [x] **Core:** `budgetState(used, budget)`: the share used, what is left or over, and whether that is under 80%, near or over. Unit tests first.
+- [x] **Database:** the columns; `private.matter_fees` (issued, on drafts, not billed yet); `matter_budget` to read, `matter_budget_set` to set, change or remove, refusing a stale page; the notice, worked out when a change is committed (an invoice's lines and totals are written in steps), from time entries, invoices and a matter's fee terms. Tests: the sum against each kind of invoice, a walled matter, a paralegal, a viewer, two marks told once each, a raised budget, a matter with no lead, and that a paralegal's own time entry still tells the lead.
+- [x] **On the matter:** in its Billing section, a bar with what is used of the budget, what is left or over, and Set budget or Change.
+- [x] **On its drafts:** one line from 80%, counting the draft.
+- [x] **The notice** in the inbox, opening the matter.
+- [x] **Seed:** one matter near its budget. **Browser spec:** set one, pass 80% by recording time, see it on the draft, and the lead's notice.
+
+**Budgets: built** (`20261228001561_matter_budgets.sql`)
+
+- `private.matter_fees(matter)` adds the fees up for the whole matter, whoever's work set it off, so members can't ask it. `matter_budget(matter)` gives the budget and what is used to those who see the matter's billing.
+- The lead is told by `private.tell_budget`, from triggers that run when a change is committed. A rejected change tells nobody.
+- A draft's line counts the draft as it was last saved.
+- Billing lines in the audit log are read by whoever sees billing (`audit_billing_select`): `billing.`, `invoice.` and `retainer.` actions.
+- On a matter the reader can only view, the Billing section leaves out Not billed yet, since they could bill none of it.
+- **Tests.** `packages/core/src/billing/budget.test.ts` (2), `packages/db/test/matter-budgets.test.ts` (20), `apps/web/src/server/billing/budget.test.ts` (4), `apps/web/src/components/billing/matter-budget.test.tsx` (6), and one each in the record's and the notifications' tests. Browser: `local-run-budgets`.
+
+**Retainer requests: calls made**
+
+- **A request is for one matter,** with an amount, an optional note to the client and a day to pay by. It isn't an invoice: nothing is earned, so it never counts as billed, collected or overdue in the Overview.
+- **The money goes into trust, whole.** A payment belongs to an invoice or to a request, never both, and one on a request can only go to trust. A card's fee is charged to operating, as for every payment, and the client pays exactly what was asked.
+- **The same payment page and processor** as an invoice, with its own link. It names the matter and the firm, and says the money is held in trust for the client until it's earned.
+- **Email** goes to the outbox. There is no mail provider yet, so nothing leaves until there is one; the link can be copied.
+- **Asked and paid, never a balance.** A Retainers page lists each request with what was asked, what came in and when. What is left in trust stays in the firm's trust accounting, and the page says so.
+- **Part payments** by check, wire or cash are recorded by hand, up to what was asked. Online, the client pays the rest at once.
+- **A request can be canceled** while nothing is on its way. What has already come in stays recorded.
+- **Not in it:** reminders for requests, evergreen retainers that ask by themselves when trust runs low (Spector doesn't know the balance), and refunds from trust.
+
+**Retainer requests: tasks**
+
+- [x] **Database:** `retainer_requests` with row-level security, the view-only guard and its audit lines; payments that belong to a request; its link and page; the events that settle it. Every reader of payments checked, since a payment may now have no invoice: its read policy, the Payments list, exports (`paymentSheetOn`), the Overview, the clock, refunds and disputes. The view-only guard on payments, their events and refunds finds the matter through the request too. Tests: trust only, card fee from operating, paid once under two clicks, a walled matter, who can read a payment on a request, and a viewer writing one.
+- [x] **Asking:** Request retainer from a matter's Billing section and from the Retainers page, with a preview of the email.
+- [x] **Paying:** the payment page, by card or bank transfer, and Record payment for the rest.
+- [x] **The list,** with status and search, and the request's own page with its timeline.
+- [x] **Seed and browser spec:** ask, pay as the client, see it in the list, and see that the card fee is the firm's.
+
+**Retainer requests: built** (`20261228001563_retainer_requests.sql`)
+
+- `retainer_ask`, `retainer_send`, `retainer_cancel` and `retainer_payment_record` are for whoever sees the matter's billing and can do more than view it. `retainer_page` and `retainer_payment_start` serve the payment page by its token, and only the server can call them with one.
+- A payment has an invoice or a request, never both, and one on a request must be to trust (a check on the table). An open request holds one unfinished online payment at a time.
+- `payment_apply_event`, `email_outbox_claim` and `email_outbox_finish` handle both kinds. What they did for invoices is unchanged.
+- **Asking** is in a matter's Billing section, where its open requests are listed, and on the Retainers tab. The email is previewed as it is written, and goes to the outbox.
+- **The payment page** is the invoice's, with the request's amount and a line saying the money is held in trust. It leaves out the firm's payment instructions, which are for invoices and may name its operating account.
+- A closed matter takes no new request.
+- **The Retainers tab** filters by All, Waiting, Paid and Canceled, and has a search. Each request has its own page with what is left to pay, its payments and its history. Both say that what is left in trust is in the firm's trust accounting.
+- Payments and its export name the request where an invoice's number would be, so that column is now called For.
+- Until the migration is applied, the tab leads back to Invoices and matters don't offer to ask.
+- **Tests.** `packages/db/test/retainer-requests.test.ts` (28), one in `seed-invoices.test.ts`, `apps/web/src/server/billing/retainers.test.ts` (11) and `apps/web/src/components/billing/retainers.test.tsx` (13). Browser: `local-run-retainers` (8).
+
+### 5d tasks: billing settings
+
+Four PRs: the **settings page**, the **firm's lists** (expense types and flat fees), **task and activity codes**, then **sales tax**.
+
+**The settings page: calls made**
+
+- **Settings, Invoicing,** beside the firm's other settings, with a link from Invoices' tabs. Owners and admins change it; whoever else sees billing reads it. Reminders move here from the Payments tab.
+- **One form, one Save,** as Settings, Firm. Only what changed is written, and each change is in the audit log with what it was and what it became. Payment instructions are where a fraudster would put their own account, so their old and new words are both kept.
+- **Numbers.** The prefix can change at any time; the count goes on. The first number can change only until an invoice has taken one. The page shows the next invoice's number.
+- **Payment instructions come in two:** for invoices (operating), and for retainers (trust). A retainer's page shows only the second.
+- **The time increment is kept on each invoice.** Today every reader works hours out from the firm's setting, so changing it would change the hours on bills already sent. An issued invoice keeps the increment it was billed by; drafts and unbilled time take the new one, and a draft whose amounts change needs approval again.
+- **Increments offered:** 6, 15 and 30 minutes, which are exact in hundredths of an hour, as LEDES files need.
+- **Approval.** Turning it on makes every draft wait for its attorney. Turning it off lets anyone who sees billing finalize, and the page says so first.
+
+**The settings page: tasks**
+
+- [x] **Database:** the trust instructions; the increment on each invoice, kept in step while it is a draft; `billing_settings_set` for owners and admins, with drafts locked before the settings change; the audit lines; the next number to show; `pay_page`, `retainer_page` and `work_items` reading the right increment and instructions. Tests: who may change it, each field's limits, a sent invoice's hours after a change, a draft's amounts and approval, a write-down larger than the new amount, the first number once one is taken, and approval on and off.
+- [x] **Page:** the form, its read-only view, and the link from Invoices. The invoice's page, PDF, payment page and LEDES file read the invoice's own increment.
+- [x] **Browser spec:** change the prefix and terms and see them on a new invoice; set trust instructions and see them on a retainer's page and not on an invoice's; Sam reads and can't change; Priya sees nothing.
+
+**The settings page: built** (`20261228001566_billing_settings.sql`)
+
+- Settings, Invoicing: invoice numbers, what invoices say, how clients pay, time and approval, payment reminders, and the tax ID for LEDES files. Settings at the end of Invoices' tabs opens it, for whoever sees billing. Reminders moved here from the Payments tab.
+- `billing_settings_set` takes only the settings that changed, so two admins changing different ones keep both. Owners and admins only; the table's own rule decides who reads them. Each change is an audit line (`billing.settings_changed`) with what it was and what it became.
+- `invoices.time_increment_minutes` is the increment an invoice was billed by. A trigger keeps it in step with the firm's while the invoice is a draft. The invoice's page, PDF, payment page, LEDES file, the Overview and the Time and Expenses lists read it, so a new rounding never changes the hours on an issued invoice.
+- A new rounding works every draft out again. A draft whose amounts change needs approval again, and its history says who changed the rounding. The other drafts keep their approval but take a new version, so an editor open on one is told to reload.
+- A write-down that would be more than a line's new amount is lowered to it, and the draft's history says so. Changing the rounding back doesn't raise it again; the page says that before saving.
+- Time nobody has billed counts toward its matter's budget at the new rounding, so the change can send a budget notice.
+- Turning approval off clears the approvals drafts have. Turning it on makes every draft wait.
+- Starting a draft holds the settings (`invoices_increment`), so one started during a change ends up with the new ones.
+- `trust_payment_instructions` shows on a retainer's payment page, and never on an invoice's.
+- It replaces `copy_to_draft` (from `20261228001016`), `work_items` (`20261228001554`), `pay_page` (`20261228001037`) and `retainer_page` (`20261228001563`).
+- Until the migration is applied, the page says it opens in a few minutes, and invoices read the firm's increment as before.
+- **Tests.** `packages/db/test/billing-settings.test.ts` (15), `apps/web/src/lib/billing-settings.test.ts` (4), `apps/web/src/server/billing/settings.test.ts` (5) and `apps/web/src/components/billing/billing-settings.test.tsx` (8). Browser: `local-run-settings` (8).
+
+**The firm's lists: calls made**
+
+- **Tabs in Settings, Invoicing:** General, Expense types, Flat fees. Owners and admins change the lists; the rest read them as they read the settings.
+- **An expense type** is a name and the LEDES code it goes out as. Every firm starts with the seven there are today, under the same keys, so nothing recorded changes. Other can be renamed but not removed: it is what an expense gets when it says nothing.
+- **Removing a type** deletes it when no expense has it, and otherwise keeps it on those expenses and out of the choices. Adding a type with a removed one's name brings that one back.
+- **A flat fee** is a name, a price and what the invoice says. Picking one in the editor fills the line in, and the line is then its own: changing the flat fee later changes no invoice, so removing one deletes it.
+- **Not in it:** prices for expense types (a rate per copy or per mile), and flat fees that apply to a matter by themselves.
+
+**The firm's lists: tasks**
+
+- [x] **Database:** `expense_types` and `billing_items` with row-level security, seeded for every firm and for each new one; `expenses.expense_type` a key into the first; saving and removing for owners and admins, with audit lines. Tests: who may change and read them, a type in use, a type brought back, two types with one name, a new expense with a removed type, a firm that is deleted, and a new firm's list.
+- [x] **Settings:** the tabs and the two lists, with a sheet to add or change one.
+- [x] **Expenses** choose from the firm's list. Exports use its names, and the LEDES file its codes.
+- [x] **The editor's Add item** offers the firm's flat fees.
+- [x] **Browser spec:** add a type and record an expense with it; remove it; add a flat fee and bill it.
+
+**The firm's lists: built** (`20261228001567_billing_lists.sql`)
+
+- `expense_types` holds each firm's types by a key that never changes, which is what `expenses.expense_type` holds. The seven every firm starts with keep the keys they had, so no recorded expense changed. Any member reads them: a paralegal records expenses too.
+- `billing_items` holds the flat fees. Whoever sees billing reads them.
+- `expense_type_save`, `expense_type_remove`, `billing_item_save` and `billing_item_remove` are owners' and admins'. Each change is an audit line (`billing.expense_type_*`, `billing.flat_fee_*`).
+- An expense that is new, or whose type changes, takes a type the firm has now (`expenses_type_offered`). One recorded with a type that was removed later keeps it, and its sheet shows it as removed.
+- Settings, Invoicing has three tabs, each its own page. Removing a type or a flat fee has Undo, which adds it again by its name.
+- The expense export uses the firm's names. The LEDES file uses its codes, and `invoice_lines.expense_code` keeps the one each expense was issued with (`invoices_expense_codes`), so changing a type's code later doesn't change the file of an invoice already sent. An expense line typed into an invoice has no type, so it goes out as E124, Other.
+- Add item in the editor lists the flat fees under "Your flat fees", with their prices.
+- Until the migration is applied, expenses choose from the seven, there are no flat fees, and the two pages say they open in a few minutes.
+- The local firm starts with three flat fees.
+- **Tests.** `packages/db/test/billing-lists.test.ts` (10), `apps/web/src/server/billing/lists.test.ts` (5) and `apps/web/src/components/billing/billing-lists.test.tsx` (8). Browser: `local-run-lists` (7).
+
+**Task and activity codes: calls made**
+
+- **The codes** are UTBMS's: the litigation, counseling, project and bankruptcy tasks, and activities A101 to A112. A phase that has tasks under it (L100, B200) isn't offered, since a client's system wants the task. A client's own codes and the e-discovery set aren't in it.
+- **Where they are:** on a time entry, and on an invoice's time lines. Both are optional. Expenses and flat fees have none here (a flat fee's line has no place for one in our file yet).
+- **When they show.** The two fields are open on a litigation matter (by its practice area), on any matter of a client that has a LEDES client code, and on an entry that has a code already. Anywhere else, Add task code opens them, so a firm can code its first matter before it has made a LEDES file.
+- **None is an answer.** Today an empty code on a draft's line is filled from its time entry whenever the draft is saved. A line that says what its codes are, none included, now keeps that. A line that says nothing (a billing run's) still takes its entry's.
+- **A line's codes are its own.** Changing them on a draft doesn't change the time entry, as with its words and hours.
+- **They show** beside an entry's words in the Time list and on a draft's line, never on the invoice the client reads. The LEDES file and the time export have them already.
+- **The meeting an entry came from.** `time_entries` also takes an optional `meeting_id`, so Meetings can say which time was logged from a meeting. Moving an entry to another matter clears it.
+
+**Task and activity codes: tasks**
+
+- [x] **Core:** the code sets with their labels, a lookup by code, and the check on one.
+- [x] **Database:** a draft's line keeps the codes it names, none included; whether a matter's fields are open; `time_entries.meeting_id`, taken by `time_entry_save`. Tests: a code changed and cleared on a draft, a run's lines, who may ask about a matter, a meeting on another matter or that the person can't open.
+- [x] **Time entries:** the two fields in the sheet, and the codes in the list.
+- [x] **The editor:** the two fields on a time line, and Add task code in its menu.
+- [x] **Public pages:** the seven that say Spector's LEDES files go out without task codes.
+- [x] **Browser spec:** code an entry, bill it, change one code and clear the other on the draft, and find them in the LEDES file.
+
+**Task and activity codes: built** (`20261228001570_time_codes.sql`)
+
+- Core's `TASK_SETS` and `ACTIVITY_CODES` (`packages/core/src/billing/codes.ts`) are the lists both screens offer. A code from elsewhere that isn't in them stays a choice where it is.
+- `write_invoice_lines` reads a line's `task_code` and `activity_code`. A line that has the keys keeps what they say, none included; a line without them (a billing run's, or a page opened before this went live) takes its entry's.
+- `private.matter_takes_codes` says whether a matter's time is asked for codes. Practice areas are the firm's own words, so it looks for "litigat" and "bankrupt" in them.
+- `time_entry_save` takes `task_code` and `activity_code` when they are sent, and `meeting_id` when an entry is made: a meeting on the same matter that the person can open. Once the entry or the meeting is on another matter, the link is cleared. Its signature is the one it had.
+- The LEDES dialog says where codes go when a file has lines without them.
+- Four of the local firm's entries on the Bellhaven dispute start with codes.
+- **Tests.** `packages/db/test/time-codes.test.ts`, `packages/core/src/billing/codes.test.ts`, `apps/web/src/server/billing/task-codes.test.ts` and `apps/web/src/components/billing/time-sheet.test.tsx`. Browser: `local-run-task-codes` (4).
+
+**Sales tax: calls made**
+
+- **Off until a firm adds a rate.** Most states don't tax legal services; Hawaii, New Mexico and South Dakota do. Spector never says what is taxable or at what rate: the firm does.
+- **A rate** has a name the client reads ("New Mexico gross receipts tax"), a percentage to four decimals (Hawaii passes on 4.712%), and a note on where it applies, for the firm. Owners and admins keep them in Settings, Invoicing, Sales tax. One can be added to new invoices by default.
+- **One rate on an invoice, or none,** in the editor's Tax row. A new draft starts with the default. A client in another state often owes none, so None is one click.
+- **Every line is taxed unless it's marked Not taxed,** from the line's menu. States differ on reimbursed expenses, so Spector doesn't guess.
+- **The sum:** the taxed lines, less their share of the discount, times the rate, rounded once to the cent. A firm that writes everything down to nothing owes no tax on it.
+- **An invoice keeps its own copy** of the rate's name and percentage. When the rate changes, a draft that has the old one says so and offers the new one, as hourly rates do. An issued invoice never changes.
+- **A removed rate** stays on the drafts and invoices that have it, and can't be chosen again. Removing has Undo.
+- **A credit note's amounts include tax,** so what is typed is what the client gets back. The note says how much of it is tax. Crediting an invoice in full credits its tax to the cent.
+- **Fees are before tax** on the Overview and in budgets, and a credit's tax doesn't count against them.
+- **The invoice export** gains the taxable amount, the tax, its name, and the tax credited, which is what a firm needs to file. A LEDES file has tax as an expense line, by its name, as it does today.
+
+**Sales tax: tasks**
+
+- [x] **Core:** a percentage read from what is typed and written back; totals with tax. Cases in `money-cases.json`, a half cent and a discount among them, which the database runs too.
+- [x] **Database:** `tax_rates` with its two functions, audit lines and RLS; the rate's copy, the taxable amount and each line's mark on an invoice; totals at saving and finalizing; copies, revisions and split lines keep it; a credit note's tax; fees before tax; the pay page.
+- [x] **Settings:** the Sales tax tab.
+- [x] **The editor:** the Tax row, the line's mark, and the notice when a rate has changed.
+- [x] **Where the client reads it:** the invoice page, its PDF, the payment page, and the credit note's page and PDF.
+- [x] **Exports:** the four columns, and the name in the LEDES file.
+- [x] **Browser spec:** add a rate, bill a draft with one line not taxed, change the rate, credit part of it, export, and remove the rate.
+
+**Sales tax: built** (`20261228001573_sales_tax.sql`)
+
+- `tax_rates` holds a firm's rates in millionths (`rate_ppm`: 76,250 is 7.625%), changed only by `tax_rate_save` and `tax_rate_remove`. A removed rate is kept as archived, and adding its name again brings it back.
+- An invoice has `tax_rate_id`, `tax_name`, `tax_ppm` and `taxable_cents`, and a line has `taxed`. **Read an invoice's tax from the invoice, never from the firm's rate.**
+- `private.invoice_sums` is the one sum in the database, and core's `invoiceTotals` the one on screen. Both run `money-cases.json`.
+- A save names the rate and the percentage the editor shows. A draft may keep the one it has after the firm changes or removes it. Any other that isn't the firm's now is refused, and the editor says to choose again.
+- A rate that is only renamed reaches a draft by its new name, at the latest as it is finalized.
+- `credit_note_issue` works out the tax inside each amount. A credit for the whole invoice, in one note or many, gives back exactly its tax. Core's `creditableByLine` says what the screen can offer on each line.
+- Fees leave out tax, and a credit's tax with it: `private.matter_fees` for budgets, and the Overview's query.
+- **Tests.** `packages/db/test/sales-tax.test.ts` (8), `packages/core/src/billing/tax.test.ts`, `apps/web/src/server/billing/tax.test.ts` and `apps/web/src/components/billing/tax-rates.test.tsx`. Browser: `local-run-sales-tax` (8).
+
+## Slice 6: AI in Invoicing
+
+Built by the M5 owner, and each part with a model in it is reviewed by the AI owner against [ai-slices.md](ai-slices.md). One pull request a part, in this order. The outline under "Slices 2 to 7, outlined" says what each part is, with the rules on top.
+
+**What an AI part reads, and where the right figure is:**
+
+- **Hours:** an invoice's own increment, `invoices.time_increment_minutes`. Never the firm's setting, which may have changed since.
+- **Tax:** from the invoice (`tax_name`, `tax_ppm`, `taxable_cents`, `tax_cents`). Never from the firm's rate.
+- **A line's facts:** `task_code`, `activity_code`, `no_charge`, `write_down_cents`, `list_cents` and `taxed`. `adjust_note` is the firm's own reason and never goes in what a client reads. The work behind a line is `time_entry_id` or `expense_id`. An expense line has no day of its own: read it from the expense.
+- **The rate on file:** `private.rate_for(firm, timekeeper, matter, day)`, for the day of the work.
+- **Fees so far on a matter, and its budget:** `private.matter_fees` and `matter_budget`, before tax. **Work not billed yet:** `public.matter_wip`.
+- **The meeting time was logged from:** `time_entries.meeting_id`.
+- **An expense type's name:** `readExpenseTypesOn` in `apps/web/src/server/billing/lists.ts`, not core's list.
+- **What was agreed:** the fee tables in a signed agreement's `sent_content` (`{ content, variables }`, the text as it went out), read with `feeRows` from core.
+- **What a client will read** (a line's words, a memo, a reminder): the firm's records come through `clientReads` in `firmRecords` (#386). It leaves out work not billed yet, so a part that rewords an entry passes that entry in itself.
+
+### 6a tasks: the pre-bill check, by code
+
+No model, no switch and no migration, so it also runs for a client who said no to AI.
+
+- [x] The rules in core (`billing/prebill.ts`), each finding naming its lines and what to open: the same work twice on the draft, or on another invoice of the matter; more than 24 hours in a day for one person; a rate that isn't the one on file for the day of the work; work dated after the matter closed, or after today; a hearing, deposition or consultation whose event was deleted; time logged from a canceled meeting.
+- [x] The signed agreement's fee table: a rate that isn't one of its rates, time by the hour where it has none, and flat fees past what it adds up to. The matter's own agreement comes before the client's. With none on file, one still out for signature, or one with no fee table, it says so: a draft is never called clean against terms nobody compared.
+- [x] The read (`server/billing/prebill.ts`), as the person asking, on the draft's matter alone. A void invoice, and a line credited in full, bill nothing.
+- [x] The review sheet lists what was found under "Before you finalize", and a line in it goes to that line. A draft with nothing to look at says what it was compared with. The draft's page shows the same to whoever approves it. A check that can't run says so.
+- [x] The budget isn't repeated: the draft already shows it from 80%.
+
+### 6b tasks: the agreement's written terms
+
+- [x] A button in the review, "Check against the agreement", when the matter (or its client, when the matter has none) has a signed agreement. Nothing is read by a model until it's pressed. Switch `invoices-prebill`, purpose `invoices_prebill`, route `/api/billing/invoices/[id]/terms`.
+- [x] The model (`packages/brain/src/features/invoices/terms.ts`) gets up to three signed agreements, the newest first, as numbered passages, and the draft's lines, numbered. It answers with terms: the passage, the words copied from it, the figure copied from it, what kind of term it is, whose rate it is, whether it's for everything or for part of the work, and the lines it may bear on. It never says whether the draft follows one, and nothing it wrote itself is shown.
+- [x] Code keeps a term only when its words are in the passage, reads the figure whole out of the agreement, and does the comparing (`packages/core/src/billing/terms.ts`). A rate is held against all of that person's lines, whichever lines the model named. A newer agreement's term comes before an older one's.
+- [x] What code can't compare is shown as one to compare yourself, with its lines, and never as a fault: a cap on a stage, a rate for some of the work, a client's own agreement's cap, an amount whose words and figure disagree, work that isn't billed, something that needs the client's yes.
+- [x] Each finding shows its clause and links to the agreement. Too long to read at once, no text to read, and a client who declined AI are said in words. The answer stays while the draft is unchanged, and an edit clears it.
+- [x] A recording for the demo firm's signed letter, 14 constructed cases (`invoices-prebill`), the scorer's test, the route's test with the wall, and a browser test (`local-run-terms`).
+
+### 6c tasks: time suggestions
+
+Two parts, so the first is of use to a client who said no to AI, and to a firm before the switch is on.
+
+**First part: time from your day, by code** (no model, no switch, migration `20261228001580_time_from_the_day.sql`).
+
+- [x] On Time, "From your day" lists what the person did on their matters on a day, matter by matter: meetings, events, calls and meetings they wrote up in Clients, documents they saved, agreements they prepared or sent, and tasks they finished. Only matters they can record time on, and only what they can open.
+- [x] The hours start from what was measured: a meeting's, an event's or a call's own length. Two things at once start empty, each saying what the other was, so two clients are never billed for one hour without somebody deciding so. A document says when it was open that day, and its hours are for the person to fill in.
+- [x] The words start from what was done ("Attended hearing", "Phone call with Mara Quinlan"). An event's, a meeting's or a task's own name is shown and never put in the words, since they can end up on the client's bill. A private event's words, and those of a meeting made from one, name nobody: more people read a matter's time than can open the event.
+- [x] What has hours is recorded, all of it or none, after one look. An entry keeps what it came from, so nothing is suggested twice, in two tabs either. Time already on the matter that day is shown beside it.
+- [x] Time logged from a meeting's own page says which meeting too.
+
+Where it is: the rules in `packages/core/src/billing/day.ts`, the reading in `apps/web/src/server/billing/day.ts` (as the person asking), recording in `invoices/time/day-actions.ts`, the sheet in `components/billing/day-sheet.tsx`. What proves it: `packages/db/test/time-from-the-day.test.ts`, `server/billing/day.test.ts`, `day-sheet.test.tsx` and the browser spec `local-run-day`.
+
+**Second part: the words** (switch `invoices-time`): Spector writes the descriptions of one matter's things, from what was done that day. It never fills in hours.
+
+- [x] On a matter in "From your day", one press has Spector write its descriptions, from the things themselves: what the person added or changed in a document that day, the shared notes of a meeting they were at, what they typed about a call, an event's title, a finished task, what they did with an agreement. One matter and one call a press (`POST /api/billing/time/words`), read again as the person asking.
+- [x] Never hours: the answer has no place for them. A description that names a length of time, an amount of money, or a figure, a day or a quotation its own source doesn't have is dropped, as is one that says something was filed, served or signed when the source doesn't, or that names another client. The first words stay in its place, and it's said.
+- [x] A client will read it, so it says what was worked on and not what was thought: no strategy, no view of the judge or the other side, no settlement position. Cases for each, and for a source with instructions in it.
+- [x] What's written goes only into fields the person hasn't typed in, says it was written by Spector until it's changed, and can be put back. Nothing is recorded until they press Record.
+- [x] A client who said no to AI is refused before anything is given to a model. A meeting where someone said no has its notes left out, and the person is told. So are private notes left out, and what was too long to read whole is said.
+- [x] Tests: what's kept and dropped, the route (walls, off, declined, nothing written), the sheet, a browser spec on recordings, and the cases.
+
+Where it is: the call and what's kept of its answer in `packages/brain/src/features/invoices/day-words.ts`, what each thing holds and the check for other clients' names in `apps/web/src/server/billing/day-words.ts`, the route, and `WriteWords` in `components/billing/day-sheet.tsx`. At most twelve things are written at once; the button then offers the rest.
+
+### 6d tasks: narrative cleanup
+
+Switch `invoices-narratives`, no migration. Two parts, in one pull request.
+
+**First part: a draft.**
+
+- [x] In the draft's editor, "Check descriptions" beside "Add item" saves the draft and shows each time line whose words could be better, as it is and as it would be. Use one or all, and undo any. One that leaves words out is used by itself. Nothing changes before that.
+- [x] Only the words can change. The model isn't given hours, dates, people or rates, and has no place to answer with one. The time entry behind a line keeps its own words.
+- [x] Three things are said and left to the person: more than one piece of work under one time (block billing), too little for a client to see what it was, and words that say what the firm thinks. For the last, the better words leave them out.
+- [x] Code holds the new words to the line's own: no work, name, figure, day, quotation, length of time or money that isn't in it, and no work, figure or day lost. What doesn't hold up isn't shown, and the line says so.
+- [x] `POST /api/billing/invoices/[id]/descriptions`, on the last save, as the person asking. Forty lines a call; the sheet says how many are left and offers the next.
+- [x] Tests: what's kept and dropped, the route (walls, off, declined, a finalized invoice), the sheet, a browser spec on recordings, and the cases.
+
+Where it is: the call in `packages/brain/src/features/invoices/narratives.ts`, whether two descriptions are the same work in `same-work.ts` beside it (every word that says something comes from the line, in its order, and none is lost), what both description features may never say in `checks.ts`, the reading in `apps/web/src/server/billing/narratives.ts`, and the sheet in `components/billing/check-descriptions.tsx`. What proves it: `narratives.test.ts`, `server/billing/narratives-route.test.ts`, `check-descriptions.test.tsx`, the cases in `invoices-narratives.jsonl` and the browser spec `local-run-descriptions`.
+
+**Second part: time that isn't on an invoice yet.**
+
+- [x] The same check on one time entry, from its own form, before it's saved: "Check narrative" under the narrative. A person checks only their own words, or those of an entry they may edit. What was said goes as soon as the narrative says something else.
+- [x] `POST /api/billing/time/check`, with the matter and the words as typed. Nothing on file is read but whose matter it is, so it works the same for a paralegal, who sees no rates.
+
+Where it is: `CheckNarrative` in `components/billing/check-descriptions.tsx`, used by the entry's form in `time-sheet.tsx`. What proves it: the same test files and browser spec as the first part.
+
+### 6e to 6g
+
+- [ ] 6e, an invoice from words (`invoices-draft`). 6f, collections drafts (`invoices-collections`). 6g, billing answers in the chat. Each gets its tasks here before it's built.
+
+## Slice 7: acceptance
+
+Every invoicing page was walked at 1440, 390 and 320 pixels beside Stripe's (2026-12-29), with axe and with what a screen reader is given. What came out of it is below, in three PRs. A pass with VoiceOver itself, by ear, still needs a person.
+
+### Beside Stripe, row by row
+
+| Surface | Holds up | Closed in this slice | Left as it is |
+| --- | --- | --- | --- |
+| Invoices list | Tabs with counts and totals, search, filters, sorting, export | Cards on a phone | No column chooser, no menu on a row |
+| Create invoice | Form beside the PDF, unbilled work, discount, tax, autosave | | The preview is the PDF; the email is previewed in Finalize and send |
+| Review | Everything an invoice says before it's final | Its buttons fit a phone | |
+| Invoice page | Amount, status, actions, lines, payments, credit notes, history | Lines read as a list on a phone | |
+| Payment page | Pay by card or bank transfer, download, receipt | The firm's logo, color and address; on a phone, paying comes before the details | |
+| Invoice PDF | Number, dates, bill to, matter, lines, totals, memo, footer | The firm's logo, color and address | |
+| Invoice email | Amount, due date, a pay button, the PDF attached | The firm's color and address, and its logo | |
+| Payments | Statuses, refunds, disputes, fees, trust or operating | Newest first by the day received | No filter by month |
+| Reminders, credit notes, voiding, revising, overview, test clock | As the plan has them | | |
+
+### 7a tasks: the firm's letterhead
+
+**Calls**
+
+- The published brand kit (Settings, Brand) is the letterhead: the logo for light backgrounds, the color, and the contact lines. Nothing new to set up, and a draft of the kit changes nothing a client sees.
+- A firm that has published no brand looks as it does today: its name, in black.
+- The PDF keeps the letterhead it was issued with, since it is never redrawn. The payment page and later emails have the firm's current one.
+- A PDF and an email take a PNG logo. With an SVG they show the firm's name in its color. The payment page takes both.
+- The brand's font is on the payment page. A PDF and an email have their own.
+- Where the color goes is what Settings, Brand already shows a firm: the rule under the table's headings and the one over the total due, and the email's button.
+- Emails come from the brand's sender name, and replies go to its reply-to address. Without one, they go to whoever sent the email, as before.
+- A logo that can't be drawn never stops a bill. That PDF has the firm's name.
+
+**Tasks**
+
+- [x] `letterheadOn(q, firmId)` in `apps/web/src/server/billing/letterhead.ts`: the published kit's color, contact lines and logo, or null.
+- [x] The invoice and the credit note PDF: the logo or name, the contact lines under it, and the two rules in the firm's color. The editor's preview has the same.
+- [x] Emails about invoices, credit notes, refunds and retainers: the logo or name on top, the button in the firm's color, the contact lines at the end.
+- [x] The payment page and the retainer's: the logo or name, the font, the color on its links and buttons, and the contact lines under From. The logo is served at `/pay/<token>/logo`.
+- [x] Tests: with a kit, without one, an SVG logo, a damaged logo, and a draft kit that shows nowhere. `apps/web/src/server/billing/letterhead.test.ts`, `apps/web/src/lib/billing-letterhead.test.ts`, and `local-send-letterhead` in the browser, which is named to run after the specs that expect emails with no logo.
+
+### 7b tasks: phones, and what the walk found
+
+- [x] Invoices, Payments and Retainers fit below 640 pixels as the client and matter lists do: a row keeps its amount, its status and its name, with the client and the day under the name, and the whole row opens it (`phone-row.tsx`).
+- [x] An invoice's lines keep their words and amount, with the day, the person, the hours and the rate under them, as on the payment page. The summary keeps its two columns.
+- [x] The payment page on a phone: the amount, then paying, then the details. A retainer request's page is the same.
+- [x] The buttons of Review invoice, and the reasons of a credit note, fit at 320 pixels. So do New entry on Time, the test clock and the status tiles.
+- [x] Payments are listed by the day they were received, newest first.
+- [x] The editor's box for a line's words: nothing to do. It already has a label of its own, which the walk's tool didn't see.
+
+`e2e/local-run-phones.spec.ts` opens each of these at 390 and 320 pixels and checks that nothing sticks out, with the accessibility check on each.
+
+### 7c tasks: the acceptance list
+
+- [x] Every row of Acceptance below names the test that proves it, and the ones that had none get one: `local-z-billing-acceptance` in the browser, `amounts.test.ts` for the shared money cases, `billing-paralegal.test.ts` for every table and function, and `invoice-number-race.sh` for ten invoices finalized at once.
+
 ## Slices 2 to 7, outlined
 
 **2. Time, expenses and rates.** Rates: a timekeeper's default with client and matter overrides from a date, on a Rates page under billing settings. The timer sits in the top bar (a few lines in the shell): start, pause and stop, switch matters, one running timer per person, and the elapsed time in the tab's title. The Time tab has a week grid and a list, both by matter. Quick entry, "1.5 smith v jones draft reply to motion", is parsed in core by `parseQuickEntry` into hours, matter and narrative. Each entry has a billable kind (billable, no charge, non-billable), UTBMS task and activity codes on litigation matters, and a status: submitted, then approved by the matter's attorney. The Expenses tab takes receipts by drag or paste into the `receipts` bucket, with expense types. A matter's unbilled work (`matter_wip`) shows on the draft as "+ Add unbilled work (6)"; added entries become linked lines, are billed and locked when the invoice is finalized, and are released if the line is removed or the invoice voided. Pre-bill review on the draft: write down by amount or percent, no charge, move to another matter with a note, split, and Reprice at today's rates. Approval: a billing coordinator asks, the lead attorney sees it under Needs attention and approves or sends it back with a note, and Finalize needs approval when the firm requires it. For paralegals and staff, the module opens on their Time. The seed adds the entries behind every seeded time line and the six unbilled entries on Office lease renewal.
@@ -473,33 +1010,51 @@ Migration `20261224010150_prebill_review.sql`. Screens in `invoicing-acceptance/
 
 **5. Billing across the firm.** Billing runs: pick matters with unbilled work (by client, lead attorney, practice area or minimum amount), make every draft at once, then work the review queue, approve in bulk and send in bulk. The Overview tab shows aging (current, 1–30, 31–60, 61–90, over 90 days), collected this month, unbilled work, realization (billed ÷ worked value) and collection rate (collected ÷ billed), by attorney and practice area. Export from the list to CSV or Excel with core's `toCsv` and `toXlsx`, and LEDES 1998B for one invoice, pinned by a fixture file. In Clients, a few lines each: a Due column on the client index, a Billing card on client and matter records, and overdue invoices under Needs attention. Matter budgets alert at 80% and 100%. Retainer requests ask for money into trust through the pay page and are listed with no trust balance shown. The billing settings page: prefix and starting number, terms, memo, footer, payment instructions, time increment, approval, reminder schedule, tax rates, flat-fee items and expense types.
 
-**6. AI in Invoicing.** The blueprint's AI table, each a gateway feature with structured output, a versioned prompt, sample fixtures for tests, and an eval set:
+**6. AI in Invoicing.** After Slice 5, following the AI owner's ai-slices.md. Each is a gateway feature with structured output, a versioned prompt, sample fixtures for tests and an eval set. The part that reads the firm's records is shared with the other AI slices; only the billing pieces are added here. Everything is read as the person asking.
 
-- Time suggestions from the day's calendar, email and document work, with drafted narratives, each one for the person to accept.
-- Narrative cleanup in the firm's style, flagging block billing and vague entries.
-- The pre-bill check: duplicates, budget overruns, rate mismatches, block billing, missing codes, and entries on closed matters.
-- Invoice from words: "Bill Acme for the lease work through Friday" makes a draft for a lawyer to review.
-- Collections drafts: reminders written for a lawyer to approve, never sent on their own.
-- Billing answers in the chat ("What does Acme owe?"), reading only what the asker may see.
+- [ ] **The pre-bill check, first.** A draft's lines against the signed engagement agreement and the matter's fee terms (rates, caps, flat fees, expense limits, how often to bill), the calendar and meetings (a hearing billed on a day it was canceled), closed matters and the budget. Code finds duplicates, rate mismatches and overruns; the model only reads terms and narratives. Each finding links to its clause or entry. With no agreement in Spector, "No agreement on file" is a finding of its own, never a clean result.
+- [ ] **Time suggestions.** The person's own day: events, meetings, documents and agreements they worked on and tasks they finished, less what is already logged. Hours come only from something measured (an event, a meeting, a timer). Otherwise they are left empty for the person to fill in.
+- [ ] **Narrative cleanup,** on drafts and unbilled entries only. It can't change hours, date or rate, or add work the entry doesn't mention. It flags block billing, vague entries, and strategy that shouldn't be on a bill.
+- [ ] **Invoice from words.** Finds the client and matter, and asks when more than one fits. Code then picks the unbilled work and applies the fee terms. The result is a draft.
+- [ ] **Collections drafts,** from the invoice, payments, credit, refunds, disputes, earlier reminders, the agreement's late-payment terms, and what the client promised in notes or meetings. No interest or late fee unless the agreement has it. None while a dispute is open, or after one is lost until someone resumes reminders.
+- [ ] **Billing answers in the chat,** from the queries the pages use.
 
-Without a live key, build the UI, the plumbing, the access checks and fixture replays; skip live prompt tuning and live eval runs.
+Rules on top of ai-slices.md:
+
+- Every amount, total, date and rate comes from the database or from code, never from the model.
+- It proposes and a person acts. It never finalizes, sends, records a payment, credits, refunds or touches trust money.
+- What a client will read never carries an internal note, another client's matter or legal strategy.
+- One matter per call, in a billing run too, so nothing crosses between clients.
+- Paralegals and staff get only their own time, with no rates or amounts.
+- A client's no to AI holds for all of it.
+- Live evals run once per feature, after the owner's yes. Until then: the screens, the plumbing, the access checks and fixture replays.
 
 **7. Acceptance.** The side-by-side review against Stripe for every row of the inventory. A VoiceOver pass: amounts read with their currency, status pills carry text, and the editor's preview is labeled. The phone layout, with the list as cards, the invoice page, and the pay page treated as first class because clients pay from their phones. Every keyboard shortcut. And the acceptance list below as Playwright tests.
 
 ## Acceptance
 
-M5 is done when each of these passes as a Playwright test on the seeded data, and the full gates are green.
+M5 is done when each of these passes on the seeded data, and the full gates are green. Under each is the test that proves it (Slice 7c): browser specs are in `apps/web/e2e`, database tests in `packages/db/test`, server tests in `apps/web/src/server/billing`.
 
-- [ ] A week of logged work on Office lease renewal becomes a draft that the attorney reviews and approves; it's sent, paid with 4242 4242 4242 4242 on the pay page, and shows as paid on Acme's record, with the invoice and the receipt in Mailpit.
-- [ ] The list's tabs, counts and totals match the seeded data and change as soon as an invoice changes state.
-- [ ] Every amount agrees to the cent in the editor, the PDF, the email, the pay page and the database, for every case in `money-cases.json`.
-- [ ] Numbers stay gap-free and unique when ten drafts are finalized at once, and a voided invoice keeps its number.
-- [ ] A finalized invoice can't change by any path; corrections go through credit notes or revision, and both show on the timeline.
-- [ ] A paralegal sees their own time and expenses and nothing else of billing, on every page, address and function.
-- [ ] The pay link shows one invoice to whoever holds it and nothing else; a void or paid invoice can't be paid; the amount always comes from the server.
-- [ ] The declined and authentication cards behave as they do in Stripe, and a retried payment charges once.
-- [ ] Reminders go out on the firm's schedule on the simulated clock, once each, and stop when the invoice is paid or voided.
-- [ ] Every page passes axe, works by keyboard alone, and holds up at 390 pixels wide.
+- [x] A week of logged work becomes a draft that the attorney reviews and approves; it's sent, paid with 4242 4242 4242 4242 on the pay page, and shows as paid on the client's record, with the invoice and the receipt emailed.
+  - `local-z-billing-acceptance` ("a week of work", "approved, sent and paid"). It bills Ridgeway's acquisition: Dana leads both that and the lease, but only on the acquisition does somebody else prepare the bill for Dana's approval. Local mode writes each email to a folder, and the test reads them there.
+- [x] The list's tabs, counts and totals match the seeded data and change as soon as an invoice changes state.
+  - `local-invoices` and `billing.test.ts` for the seeded counts and totals; `local-z-billing-acceptance` for the counts before and after sending and paying.
+- [x] Every amount agrees to the cent in the editor, the PDF, the email, the pay page and the database, for every case in `money-cases.json`.
+  - `amounts.test.ts`: each case is saved, finalized, read back from the PDF's own words, emailed and opened by its link. The editor adds up with the function that `packages/core/src/billing/money.test.ts` holds to the same cases, and the database's own sums are in `invoices.test.ts`.
+- [x] Numbers stay gap-free and unique when ten drafts are finalized at once, and a voided invoice keeps its number.
+  - `supabase/tests/invoice-number-race.sh`: ten connections at one moment on a real Postgres, on every pull request. A failed finalize uses no number: `invoices.test.ts`.
+- [x] A finalized invoice can't change by any path; corrections go through credit notes or revision, and both show on the timeline.
+  - `invoices.test.ts` ("a finalized invoice is locked"), `credit-notes.test.ts`, and in the browser `local-z-billing-acceptance`, `local-revise-invoice` and `local-refunds-credit`.
+- [x] A paralegal sees their own time and expenses and nothing else of billing, on every page, address and function.
+  - `billing-paralegal.test.ts` asks every table, view and function that touches billing, from the database's own lists, so one added later fails until it has an answer. `local-z-billing-acceptance` opens every page under Invoices and its settings the same way.
+- [x] The pay link shows one invoice to whoever holds it and nothing else; a void or paid invoice can't be paid; the amount always comes from the server.
+  - `payments.test.ts` in the database ("the pay link", "the processor") and on the server; `local-z-billing-acceptance` for a paid and a voided invoice's link.
+- [x] The declined and authentication cards behave as they do in Stripe, and a retried payment charges once.
+  - `payments.test.ts` in both places, `local-payments`, and a double press on Pay in `local-z-billing-acceptance`.
+- [x] Reminders go out on the firm's schedule on the simulated clock, once each, and stop when the invoice is paid or voided.
+  - `invoice-email.test.ts` ("reminders"), `email.test.ts` and `local-send-invoice`.
+- [x] Every page passes axe, works by keyboard alone, and holds up at 390 pixels wide.
+  - `local-z-billing-acceptance` opens every page for axe and at 390 pixels, and writes and finalizes an invoice without a mouse; `local-run-phones` goes down to 320 pixels. What a screen reader says has been checked by name and role, not yet by a person listening.
 
 ### Skipped until a live AI key
 

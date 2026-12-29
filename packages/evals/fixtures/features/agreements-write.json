@@ -1,0 +1,79 @@
+[
+  {
+    "when": "disagree about our fees",
+    "clause": "Fee disputes go to arbitration",
+    "exact": true
+  },
+  {
+    "when": "file for ten years",
+    "clause": "Keeping your file",
+    "blocks": [
+      {
+        "kind": "heading",
+        "text": "Your file"
+      },
+      {
+        "kind": "paragraph",
+        "text": "When the matter ends we return your original documents on request and keep our file for ten years. After that we may destroy it without further notice."
+      }
+    ]
+  },
+  {
+    "when": "file for ten years",
+    "blocks": [
+      {
+        "kind": "heading",
+        "text": "Your file"
+      },
+      {
+        "kind": "paragraph",
+        "text": "We keep our file on this matter for ten years after it ends. You may ask for your original documents at any time."
+      }
+    ]
+  },
+  {
+    "when": "late fee",
+    "change": "after 15 days",
+    "blocks": [
+      {
+        "kind": "heading",
+        "text": "Late payment"
+      },
+      {
+        "kind": "paragraph",
+        "text": "A bill that is unpaid 15 days after it is due carries a late charge of [NEEDED: the late charge's rate] of the unpaid amount each month."
+      }
+    ]
+  },
+  {
+    "when": "late fee",
+    "blocks": [
+      {
+        "kind": "heading",
+        "text": "Late payment"
+      },
+      {
+        "kind": "paragraph",
+        "text": "A bill that is unpaid [NEEDED: number of days] days after it is due carries a late charge of [NEEDED: the late charge's rate] of the unpaid amount each month."
+      }
+    ]
+  },
+  {
+    "when": "disagree about our fees",
+    "blocks": [
+      {
+        "kind": "heading",
+        "text": "Disagreements about fees"
+      },
+      {
+        "kind": "paragraph",
+        "text": "If you disagree with a bill, tell us in writing and we will talk it through with you first. If we can't settle it, either of us may ask the local bar's fee arbitration program to decide."
+      }
+    ]
+  },
+  {
+    "when": "signature block",
+    "can": false,
+    "why": "Signatures are placed from the Fields tab."
+  }
+]

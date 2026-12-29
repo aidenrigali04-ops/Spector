@@ -6,6 +6,10 @@
  * until a person marks it completed (or canceled).
  */
 import { zonedParts, zonedTime } from "../crm/time";
+import { searchQuery, wordsIn } from "../messages/search";
+
+export * from "./on-calendar";
+export * from "./spector";
 
 export const MEETING_STATES = ["scheduled", "completed", "canceled"] as const;
 export type MeetingState = (typeof MEETING_STATES)[number];
@@ -253,6 +257,11 @@ export function videoService(url: string): string {
   return VIDEO_HOSTS.find(([re]) => re.test(host))?.[1] ?? "Video call";
 }
 
+/** A call's link that came in as the place, as invitations read from a file have it. Only a service Spector knows: any other link may be a map. */
+export function callLinkIn(location: string | null): string | null {
+  return (location?.match(/https:\/\/[^\s<>"',;]+/gi) ?? []).find((url) => videoService(url) !== "Video call") ?? null;
+}
+
 /**
  * How a meeting happened, as Home says it: its own medium when someone said ("Phone", "In person", a video call
  * named by its link), else its calendar event's video link or place. Null when nothing says.
@@ -260,17 +269,39 @@ export function videoService(url: string): string {
 export function howItHappened(m: { medium: MeetingMedium | null; videoUrl: string | null; location: string | null }): string | null {
   if (m.medium === "phone") return "Phone";
   if (m.medium === "in_person") return "In person";
-  if (m.medium === "video" || m.videoUrl) return m.videoUrl ? videoService(m.videoUrl) : "Video call";
+  const link = m.videoUrl ?? callLinkIn(m.location);
+  if (m.medium === "video" || link) return link ? videoService(link) : "Video call";
   return m.location ? "In person" : null;
 }
 
+/** How many minutes a meeting's times are apart. */
+export const minutesLong = (startsAt: string, endsAt: string) => Math.max(0, Math.round((Date.parse(endsAt) - Date.parse(startsAt)) / 60_000));
+
 /** A meeting's length from its times: "45 min", "1 hr", "1 hr 30 min". */
 export function lengthLabel(startsAt: string, endsAt: string): string {
-  const minutes = Math.max(0, Math.round((Date.parse(endsAt) - Date.parse(startsAt)) / 60_000));
+  const minutes = minutesLong(startsAt, endsAt);
   const h = Math.floor(minutes / 60);
   const m = minutes % 60;
   if (h === 0) return `${m} min`;
   return m === 0 ? `${h} hr` : `${h} hr ${m} min`;
+}
+
+/** How many people the first words of a time entry name, before "and 2 others". */
+const NAMED_AT_MOST = 3;
+
+/**
+ * The first words of a time entry for a meeting, for the person to finish: how it happened and who else was there
+ * ("Phone call with Mara Quinlan"). Never its title or a note, since an entry can end up on the client's bill. Who
+ * attended, or whoever wasn't marked absent when nobody was marked as there.
+ */
+export function timeNarrative(how: string | null, people: readonly { userId: string | null; name: string; attendance: Attendance }[], viewerId: string): string {
+  const what = how === "Phone" ? "Phone call" : how === null || how === "In person" ? "Meeting" : "Video call";
+  const others = people.filter((p) => p.userId !== viewerId);
+  const came = people.some((p) => p.attendance === "attended") ? others.filter((p) => p.attendance === "attended") : others.filter((p) => p.attendance !== "absent");
+  const names = came.map((p) => p.name.trim()).filter(Boolean);
+  if (names.length === 0) return what;
+  const more = names.length - NAMED_AT_MOST;
+  return `${what} with ${new Intl.ListFormat("en").format(more > 0 ? [...names.slice(0, NAMED_AT_MOST), more === 1 ? "1 other" : `${more} others`] : names)}`;
 }
 
 /**
@@ -292,6 +323,18 @@ export function parseMeetingsAddress(params: Record<string, string | string[] | 
   const into = one(params.in);
   if (into === "shared" || into === "mine" || into === "unfiled") return { folder: { kind: into }, q };
   return { folder: { kind: "home" }, q };
+}
+
+/** The most words a search looks for; the rest are left out. */
+const MAX_TERMS = 12;
+
+/** What a search looks for, each word or "phrase in quotes" for Postgres' to_tsquery: a meeting has every one of them, in its title or its notes. */
+export function meetingTerms(q: string): string[] {
+  return [...q.slice(0, MAX_MEETING_SEARCH).matchAll(/"([^"]*)"|[^\s"]+/g)]
+    .map((m) => ({ key: null, value: m[1] ?? m[0], quoted: m[1] !== undefined, not: false }))
+    .filter((p) => wordsIn(p.value).length > 0)
+    .slice(0, MAX_TERMS)
+    .map((p) => searchQuery([p])!);
 }
 
 /** Home's address for a folder, keeping nothing else. */
@@ -389,7 +432,7 @@ const line = (label: string, value: string) => ({ type: "paragraph", content: [b
 const heading = (text: string) => ({ type: "heading", attrs: { level: 2 }, content: [{ type: "text", text }] });
 
 /** A note's blocks: what the notepad saved, else its words a line at a time; nothing when it's empty. */
-function noteBlocks(note: { doc: object | null; body: string }): object[] {
+export function noteBlocks(note: { doc: object | null; body: string }): object[] {
   const content = (note.doc as { content?: unknown } | null)?.content;
   if (Array.isArray(content) && note.body.trim()) return content as object[];
   return note.body.trim() ? textBlocks(note.body.trim()) : [];

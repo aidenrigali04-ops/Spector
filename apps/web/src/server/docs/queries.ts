@@ -182,6 +182,10 @@ export interface HomeDoc {
   title: string;
   filing: DocFiling;
   owner: { name: string; me: boolean };
+  /** The reader starred it. Nobody else sees that. */
+  starred: boolean;
+  /** They can read it and not change it: shared with them so, or on a matter they were given to look at. */
+  readOnly: boolean;
   /** The moment it's grouped, sorted and shown by: when I last opened it, or when it was last changed. */
   at: string;
   /** True when `at` is when it was last changed, though the list goes by when I last opened it (I never have). */
@@ -281,10 +285,11 @@ type IndexRow = {
   owner_name: string | null;
   updated_at: string;
   my_last_opened_at: string | null;
+  starred: boolean;
 };
 
 const INDEX_COLUMNS =
-  "i.id, i.title, i.client_id, i.client_name, i.matter_id, i.matter_number, i.matter_title, i.owner_id, i.owner_name, i.updated_at, i.my_last_opened_at";
+  "i.id, i.title, i.client_id, i.client_name, i.matter_id, i.matter_number, i.matter_title, i.owner_id, i.owner_name, i.updated_at, i.my_last_opened_at, i.starred";
 
 /** Where a document is filed, from its index row's client and matter columns. */
 export const filingOf = (
@@ -313,6 +318,27 @@ const RECENT_ORDER: Record<DocsHomeQuery["sort"], string> = {
 };
 
 /**
+ * Which of these documents the reader can't change. Most are theirs to edit, as nobody said otherwise, so a document's
+ * role is asked only where somebody could have.
+ */
+async function readOnlyAmong(q: Queryable, reader: string, ids: string[]): Promise<Set<string>> {
+  if (!ids.length) return new Set();
+  const found = await rows<{ id: string }>(
+    q,
+    `select d.id from public.documents d
+     where d.id = any($1::uuid[])
+       and case
+         when d.general_role = 'editor'
+           and not exists (select 1 from public.document_shares s where s.document_id = d.id and s.user_id = $2)
+           and not exists (select 1 from public.access_grants g where g.grantee_id = $2 and g.level = 'viewer' and g.revoked_at is null)
+           then false
+         else private.document_role_of($2, d.id) is distinct from 'editor' end`,
+    [ids, reader],
+  );
+  return new Set(found.map((r) => r.id));
+}
+
+/**
  * The home's recents for the reader: the firm's documents (none from the trash), filtered, searched and sorted as
  * the address says, each with its group and its time in the firm's zone. `more` says there are more than the list
  * shows.
@@ -330,6 +356,7 @@ export async function listRecentDocumentsOn(
   if (query.matter) where.and(`i.matter_id = ${where.p(query.matter)}`);
   if (query.owner === "me") where.and(`i.owner_id = ${where.p(reader.id)}`);
   else if (query.owner === "not-me") where.and(`i.owner_id <> ${where.p(reader.id)}`);
+  if (query.starred) where.and("i.starred");
   if (pattern) {
     const like = where.p(pattern);
     where.and(SEARCHED.map((column) => `${column} ilike ${like}`).join(" or "));
@@ -353,6 +380,8 @@ export async function listRecentDocumentsOn(
   const more = rowsOf.length > RECENT_LIMIT;
   rowsOf = rowsOf.slice(0, RECENT_LIMIT);
 
+  const locked = await readOnlyAmong(q, reader.id, rowsOf.map((r) => r.id));
+
   const now = new Date();
   const zone = reader.firm.timezone;
   const grouped = !query.q && query.sort !== "title";
@@ -364,6 +393,8 @@ export async function listRecentDocumentsOn(
       title: r.title ?? "",
       filing: filingOf(r),
       owner: { name: r.owner_name ?? "", me: r.owner_id === reader.id },
+      starred: r.starred,
+      readOnly: locked.has(r.id),
       at: at.toISOString(),
       modifiedInstead: query.sort === "opened" && !opened,
       group: grouped ? recentGroup(at, now, zone) : null,
@@ -524,7 +555,7 @@ export const TRASH_LIMIT = 500;
 export async function listTrashOn(q: Queryable, reader: DocsReader): Promise<TrashDoc[]> {
   const since = new Date(Date.now() - RESTORABLE_MS).toISOString();
   const found = await rows<
-    Omit<IndexRow, "owner_id" | "owner_name" | "updated_at" | "my_last_opened_at"> & {
+    Omit<IndexRow, "owner_id" | "owner_name" | "updated_at" | "my_last_opened_at" | "starred"> & {
       deleted_at: string;
       deleted_by_name: string | null;
     }

@@ -1,5 +1,6 @@
 import { clsx } from "clsx";
 import type { ReactNode } from "react";
+import { KeepsEarly } from "@/components/shell/keeps-early";
 import { Card } from "../blog/card";
 import { cardOf, openArticles } from "../blog/library";
 import { H2, SECTION_Y, Shell, Soft } from "../heading";
@@ -17,7 +18,7 @@ import "./ai.css";
 /** What every Legal AI page and tool shares: the bar, the footer and what search engines read. The rest is each page's own. */
 export function SitePage({ jsonLd, hero, children }: { jsonLd: string; hero: ReactNode; children: ReactNode }) {
   return (
-    <>
+    <KeepsEarly page>
       <SiteTheme />
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLd }} />
       <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[var(--z-overlay)] focus:rounded-md focus:bg-paper focus:px-3 focus:py-2 focus:shadow-raise">
@@ -29,7 +30,7 @@ export function SitePage({ jsonLd, hero, children }: { jsonLd: string; hero: Rea
         <div className="site-body">{children}</div>
       </main>
       <SiteFooter />
-    </>
+    </KeepsEarly>
   );
 }
 export const AiPage = ({ slug, questions, ...rest }: { slug: AiSlug; questions: PageQuestion[]; hero: ReactNode; children: ReactNode }) => <SitePage jsonLd={aiJsonLd(slug, questions)} {...rest} />;
@@ -43,7 +44,7 @@ export function BeforeYouAttach() {
     [
       "What isn’t ready",
       <>
-        A SOC 2 report, single sign-on, authenticator apps and passkeys, and your own retention rules. <TextLink href="/product/security#not-yet">The whole list</TextLink>
+        A SOC 2 report, single sign-on, authenticator apps and passkeys, and retention rules for anything but messages. <TextLink href="/product/security#not-yet">The whole list</TextLink>
       </>,
     ],
   ];

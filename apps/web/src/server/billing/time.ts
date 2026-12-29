@@ -13,11 +13,13 @@ const WORK_SELECT = `
   c.name as "clientName", w.person_id::text as "personId", w.person_name as "personName", w.day::text as day,
   w.minutes, w.quantity, w.rate_cents::float8 as "rateCents", w.amount_cents::float8 as "amountCents",
   w.description, w.billable, w.expense_type as "expenseType", (w.receipt_path is not null) as "hasReceipt",
+  te.task_code as "taskCode", te.activity_code as "activityCode",
   w.state, w.invoice_id::text as "invoiceId", w.invoice_number as "invoiceNumber", w.version`;
 const WORK_FROM = `
   from public.work_items w
   join public.matters m on m.id = w.matter_id
-  join public.clients c on c.id = w.client_id`;
+  join public.clients c on c.id = w.client_id
+  left join public.time_entries te on w.kind = 'time' and te.id = w.id`;
 
 /** Work between two days (inclusive), one person's or everyone's the reader can see, newest day first. */
 export function workItemsOn(
@@ -27,7 +29,7 @@ export function workItemsOn(
 ): Promise<WorkItem[]> {
   return rows<WorkItem>(
     q,
-    `select ${WORK_SELECT} ${WORK_FROM}
+    `select ${WORK_SELECT}, private.views_matter_only(w.matter_id) as "viewOnly" ${WORK_FROM}
      where w.workspace_id = $1 and w.day between $2::date and $3::date
        and ($4::uuid is null or w.person_id = $4::uuid) and ($5::text is null or w.kind = $5)
      order by w.day desc, w.created_at desc`,
@@ -46,16 +48,23 @@ export function unbilledOn(q: Queryable, firmId: string, matterId: string): Prom
   );
 }
 
-/** The matters the reader can record time on: the ones they can open that aren't closed. */
+/** The matters the reader can record time on: the ones they can work on that aren't closed. */
 export function timeMattersOn(q: Queryable, firmId: string): Promise<TimeMatter[]> {
   return rows<TimeMatter>(
     q,
     `select m.id::text as id, m.number, m.name, c.name as "clientName"
      from public.matters m join public.clients c on c.id = m.client_id
-     where m.workspace_id = $1 and m.deleted_at is null and m.status::text <> 'closed' and private.can_read_matter(m.id)
+     where m.workspace_id = $1 and m.deleted_at is null and m.status::text <> 'closed' and private.can_read_matter(m.id) and not private.views_matter_only(m.id)
      order by c.name, m.number nulls last, m.name`,
     [firmId],
   );
+}
+
+/** Which of these matters ask for task codes on their time: litigation, bankruptcy, and any of a client that is billed by LEDES file. */
+export async function takesCodesOn(q: Queryable, matterIds: string[]): Promise<string[]> {
+  // The live database learns this a few minutes after the code does.
+  if (matterIds.length === 0 || !(await row<{ on: boolean }>(q, `select to_regprocedure('private.matter_takes_codes(uuid)') is not null as "on"`))?.on) return [];
+  return (await rows<{ id: string }>(q, "select x::text as id from unnest($1::uuid[]) x where private.matter_takes_codes(x)", [matterIds])).map((r) => r.id);
 }
 
 /** Whether the reader records time at this firm (everyone but staff). */

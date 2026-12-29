@@ -16,6 +16,8 @@ export interface PortableCitation {
   quote: string;
   /** Which reading of the page's text the quote is from: 1 as first read, one more per correction. Null when unknown. */
   revision: number | null;
+  /** A person typed in the page's text, because nobody could read the page. */
+  typed?: boolean;
   /** An absolute link to the passage in the app. */
   link: string;
 }
@@ -27,6 +29,7 @@ export function portableCitation(span: RecordSpan, quote: string, origin: string
     page: span.page,
     quote,
     revision: span.revision ?? null,
+    ...(span.typed ? { typed: true } : {}),
     link: `${origin.replace(/\/+$/, "")}${recordSpanHref(span)}`,
   };
 }
@@ -34,11 +37,11 @@ export function portableCitation(span: RecordSpan, quote: string, origin: string
 /**
  * The citation on one line, for an email, a memo or a draft: `ER notes.pdf, p. 4: "the quote" https://…`. Line
  * breaks in the quote become spaces so the line stays one line; the words are untouched. A page whose text has
- * been corrected says which version the quote is from.
+ * been corrected says which version the quote is from, and one that a person typed in says that.
  */
 export function citationText(c: PortableCitation): string {
   const version = c.revision !== null && c.revision > 1 ? ` (text version ${c.revision})` : "";
-  return `${recordSpanLabel({ fileName: c.record, page: c.page })}${version}: "${c.quote.replace(/\s*[\r\n\u2028\u2029]+\s*/g, " ")}" ${c.link}`;
+  return `${recordSpanLabel({ fileName: c.record, page: c.page, typed: c.typed })}${version}: "${c.quote.replace(/\s*[\r\n\u2028\u2029]+\s*/g, " ")}" ${c.link}`;
 }
 
 /**
@@ -59,6 +62,6 @@ export const CITATION_CSV_COLUMNS = ["Record", "File page", "Quote", "Text versi
  * and formula-like cells guarded. One row per citation, under a header row.
  */
 export function citationsCsv(citations: readonly PortableCitation[]): string {
-  const rows = citations.map((c) => [c.record, String(c.page), c.quote, c.revision === null ? "" : String(c.revision), c.link]);
+  const rows = citations.map((c) => [c.record, String(c.page), c.quote, [c.revision === null ? "" : String(c.revision), c.typed ? "typed by a person" : ""].filter(Boolean).join(", "), c.link]);
   return [[...CITATION_CSV_COLUMNS], ...rows].map((r) => r.map(csvCell).join(",")).join("\r\n") + "\r\n";
 }

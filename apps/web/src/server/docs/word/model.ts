@@ -1,4 +1,5 @@
 import {
+  documentLanguage,
   fitImage,
   headerFooterSetOf,
   headingLevelOf,
@@ -15,6 +16,7 @@ import {
   type DocJSON,
   type DocStyle,
   type DocStyles,
+  type LanguageId,
   type NamedStyle,
   type NumberingScheme,
   type PageSetup,
@@ -50,6 +52,11 @@ export interface Look {
   highlight: string | null;
   /** A web, mail or phone link. */
   link: string | null;
+  /**
+   * A tracked change: text put in or taken out, by whom and when. Only a document made to carry its suggestions
+   * has one; a download rejects them first (asRejected), so its text never does.
+   */
+  revision?: { kind: "insert" | "delete"; author: string; date: string };
 }
 
 export type Piece =
@@ -131,6 +138,8 @@ export interface HeaderParagraph {
 
 export interface ExportModel {
   title: string;
+  /** The language it was translated into, for a word processor's own spell check; null for English. */
+  language: LanguageId | null;
   page: {
     /** Twips. */
     width: number;
@@ -280,6 +289,14 @@ function lookOf(ctx: Context, base: Look, marks: DocJSON["marks"]): Look {
         break;
       case "italic":
         look.italic = true;
+        break;
+      case "insertion":
+      case "deletion":
+        look.revision = {
+          kind: mark.type === "insertion" ? "insert" : "delete",
+          author: typeof a.author === "string" && a.author.trim() ? a.author.trim().slice(0, 80) : "Spector",
+          date: typeof a.date === "string" && !Number.isNaN(Date.parse(a.date)) ? new Date(a.date).toISOString() : new Date(0).toISOString(),
+        };
         break;
       case "underline":
         look.underline = true;
@@ -829,6 +846,7 @@ export function exportModel(input: {
   const paper = pageInches(pageSetup);
   return {
     title: input.title,
+    language: (documentLanguage(content)?.id as LanguageId | undefined) ?? null,
     page: {
       width: twips(paper.width),
       height: twips(paper.height),

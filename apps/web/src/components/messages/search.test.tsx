@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
+import type { FoundAnswer } from "@spector/core/messages";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui";
-import type { Found, FoundMessage } from "@/server/messages/search";
+import type { Found, FoundMessage, SearchNames } from "@/server/messages/search";
 
-const loaders = { loadSearchNames: vi.fn(), moreFound: vi.fn() };
+const loaders = { moreFound: vi.fn() };
 vi.mock("@/server/messages/search-actions", () => loaders);
 const colleagues = { openDirect: vi.fn() };
 vi.mock("@/server/messages/people-actions", () => colleagues);
@@ -16,6 +17,8 @@ vi.mock("next/link", () => ({ default: (p: React.ComponentProps<"a">) => <a {...
 vi.mock("@/components/viewer", () => ({ useViewerOrNull: () => ({ id: "dana" }) }));
 vi.mock("@/lib/scroll-within", () => ({ scrollWithin: vi.fn() }));
 vi.mock("./live", () => ({ useLive: () => ({ presence: {}, here: "active" }) }));
+const firm = { names: null as SearchNames | null, refresh: vi.fn() };
+vi.mock("./names", () => ({ useNames: () => firm }));
 
 const { SearchProvider, useSearch } = await import("./search-box");
 const { SearchScreen } = await import("./search-screen");
@@ -61,17 +64,17 @@ beforeEach(() => {
   history.replaceState(null, "", "/messages");
   online = true;
   vi.spyOn(navigator, "onLine", "get").mockImplementation(() => online);
-  loaders.loadSearchNames.mockResolvedValue({
+  firm.names = {
     channels: [
-      { id: "c1", name: "firm-general" },
-      { id: "c2", name: "vendor-nda" },
+      { id: "c1", name: "firm-general", archived: false },
+      { id: "c2", name: "vendor-nda", archived: false },
     ],
     people: [
       { id: "dana", name: "Dana Okafor" },
       { id: "rachel", name: "Rachel Torres" },
       { id: "sam", name: "Sam Reyes" },
     ],
-  });
+  };
   const host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
@@ -189,7 +192,7 @@ describe("the search box", () => {
   });
 
   it("offers a name two people have once", async () => {
-    loaders.loadSearchNames.mockResolvedValue({ channels: [], people: [{ id: "sam", name: "Sam Reyes" }, { id: "sam2", name: "Sam Reyes" }] });
+    firm.names = { channels: [], people: [{ id: "sam", name: "Sam Reyes" }, { id: "sam2", name: "Sam Reyes" }] };
     await show(<Field />);
     await press("g", { metaKey: true });
     await type("from:sam");
@@ -360,5 +363,71 @@ describe("what a search found", () => {
     await click(named("button", "Try again"));
     expect(rows()[0]!.textContent).toContain("The lease m9");
     expect(location.search).toBe("?q=lease&sort=newest");
+  });
+});
+
+describe("an answer from the messages found", () => {
+  const asked = vi.fn<(url: string, init: { body: string }) => Promise<Response>>();
+  const respond = (body: object, status = 200) => asked.mockResolvedValue(Response.json(body, { status }));
+  const answer = (over: Partial<FoundAnswer> = {}): FoundAnswer => ({ reading: { status: "not_said", since: null }, to: "2026-12-22T16:05:00.000Z", read: 2, of: 2, leftOut: { direct: 0, declined: 0 }, ...over });
+  const two = found({ counts: { messages: 2, files: 0, channels: 0, people: 0 }, messages: [message("m1"), message("m2")] });
+  // Each search is its own: an answer is held by its words for as long as the app is open.
+  let n = 0;
+  const words = () => `lease ${++n}`;
+  const searched = async (text: string, first = two, asker: string | null = "dana") =>
+    show(<SearchScreen text={text} tab="messages" sort="relevant" result={{ state: "found", found: first }} timeZone="America/New_York" now="2026-12-22T16:00:00.000Z" asker={asker} />);
+  const offer = () => named("button", "Answer from these messages");
+  const card = () => document.querySelector("section section")!;
+  beforeEach(() => {
+    asked.mockReset();
+    vi.stubGlobal("fetch", asked);
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("is offered where messages were found by words, to someone who can ask", async () => {
+    await searched(words());
+    expect(offer()).toBeTruthy();
+    await searched(words(), two, null);
+    expect(offer()).toBeUndefined();
+    await searched(words(), found());
+    expect(offer()).toBeUndefined();
+    await searched("from:sam");
+    expect(offer()).toBeUndefined();
+  });
+
+  it("asks what was typed, and each point says where it was said and leads there", async () => {
+    const text = words();
+    const link = { id: "m9", by: "Sam Reyes", at: "Tue, Dec 22, 10:00 AM", text: "The rent is $13,900.", channelId: "c7", where: "#lease-renewal" };
+    respond(answer({ reading: { status: "answered", points: [{ text: "The rent is $13,900.", from: [link], unsure: [] }], dropped: 1, since: null }, read: 48, of: 1240, leftOut: { direct: 1, declined: 2 } }));
+    await searched(text);
+    await click(offer());
+    await settled();
+    expect(asked.mock.calls[0]![0]).toBe("/api/messages/search-answer");
+    expect(JSON.parse(asked.mock.calls[0]![1].body)).toEqual({ text });
+    const to = card().querySelector("a")!;
+    expect(to.getAttribute("href")).toBe("/messages/c7?m=m9");
+    expect(to.textContent).toBe("Go to the message from Sam Reyes in #lease-renewal, Tue, Dec 22, 10:00 AM");
+    expect(card().textContent).toContain("Spector read 48 of the 1,240 messages found, the closest matches first.");
+    expect(card().textContent).toContain("One is in direct messages, which Spector reads only when it's asked in them.");
+    expect(card().textContent).toContain("2 were left out, because they're about a client who declined AI use.");
+    expect(card().textContent).toContain("One point was left out");
+    expect([...card().querySelectorAll("button")].map((b) => b.getAttribute("aria-label") ?? b.textContent)).toEqual(["Dismiss"]);
+    await click(named("button", "Dismiss"));
+    expect(card()).toBeNull();
+    expect(document.activeElement).toBe(offer());
+  });
+
+  it("says when they don't answer it, and asks again after it couldn't", async () => {
+    await searched(words());
+    respond({ error: "Spector is busy. Try again in a minute." }, 503);
+    await click(offer());
+    await settled();
+    expect(card().textContent).toContain("Spector is busy. Try again in a minute.");
+    respond(answer());
+    await click(named("button", "Try again"));
+    await settled();
+    expect(card().textContent).toContain("The messages Spector read don't answer that.");
+    expect(card().textContent).not.toContain("Spector read 2 of");
+    expect(named("button", "Try again")).toBeUndefined();
   });
 });

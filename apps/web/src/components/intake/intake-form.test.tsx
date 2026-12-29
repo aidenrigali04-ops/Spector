@@ -67,6 +67,8 @@ function type(el: HTMLInputElement | HTMLTextAreaElement, value: string) {
 
 const press = (name: string) => act(async () => [...host.querySelectorAll("button")].find((b) => (b.getAttribute("aria-label") ?? b.textContent) === name)!.click());
 const next = () => act(async () => host.querySelector<HTMLButtonElement>("button[type=submit]")!.click());
+/** The browser's next frame, when the form moves the focus to what's missing. */
+const frame = () => act(() => new Promise<void>((r) => requestAnimationFrame(() => r())));
 const title = () => host.querySelector("h1")?.textContent;
 const where = () => [...host.querySelectorAll("header p")].map((p) => p.textContent).find((x) => /^Step|^All done/.test(x ?? ""));
 /** To the last step, with what the first asks. */
@@ -263,6 +265,7 @@ describe("a firm's own forms", () => {
     expect([...host.querySelectorAll("fieldset label")].map((l) => l.querySelector("span")!.textContent)).toEqual(["Real estate", "Family law", "Something else"]);
     await next();
     expect(host.textContent).toContain("Pick the closest one");
+    await frame();
     expect(document.activeElement?.closest("fieldset")).toBeTruthy();
     await choose("What do you need", "Real estate");
     expect(host.querySelector("fieldset")!.getAttribute("aria-invalid")).toBeNull();
@@ -300,7 +303,7 @@ describe("a firm's own forms", () => {
     await next();
     expect(title()).toBe("Tell us what's going on");
     expect(host.textContent).toContain("Choose an answer");
-    await act(() => new Promise<void>((r) => requestAnimationFrame(() => r())));
+    await frame();
     expect(document.activeElement).toBe(choice("What is it about?", "Renting"));
     // Answering it opens the one that hangs on it, which is needed too.
     await choose("What is it about?", "Renting");

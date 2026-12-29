@@ -172,7 +172,7 @@ one data file so they can be corrected without touching the page.
   after the connector is switched off.
 - **"Connected" means a check ran.** An assistant connecting or listing the tools does not count.
 
-## Slice 2a as built: member links (2026-12-28)
+## Slice 2a as built: member links (2026-12-28, live)
 
 Slice 2 ships as three PRs: 2a member links, 2b `get_matter_context` and the sample matter, 2c record facts
 in `check_document`.
@@ -200,6 +200,75 @@ Deferred from the review (minor): a history save that fails still spends the day
 limit is counted then inserted, so two requests at once can pass it; with `SPECTOR_SITE_URL` unset the
 link shown in Settings is built from the request's host; a removed member's link says it was "turned off";
 no route-level or action-level tests.
+
+## Slice 2b as built: `get_matter_context` (2026-12-28)
+
+A third tool, read-only (`readOnlyHint`), with two optional inputs: `matter` (a name or number, as the lawyer
+said it) and `question` (what the task needs).
+
+- **Picking the matter.** No name lists the most recent matters (eight at most). A number or exact name wins;
+  otherwise every word asked for must be a whole word of the matter's name, number or client. Several matches answer a short
+  pick list and read nothing. One match is read.
+- **A member's link** reads their firm as that member (`listMatterNames`, `readScoped`, `listFacts`,
+  `searchRecordPages`), so row-level security and the matter walls decide what is there. It returns the matter's
+  details, the fact sheet (each fact with how it is classed and the words it came from), document and record
+  titles, agreements, dates in the next 62 days (timed ones in the event's own time zone, done deadlines left
+  out), notes, and, when a question is asked, up to five record pages
+  that match it.
+- **A demo link** opens the sample matter only (Bellhaven v. Coastline Freight, the one `/try` is built around),
+  whatever was asked for, and says first that it is made up. A question returns the paragraphs of the sample's
+  documents that share the most words with it. A note's private part (`only`) is never read.
+- **Honest gaps.** The answer ends with a "Not read" list: any reader that failed or was cut short, and what this
+  tool does not read yet for a member's matter (parties and opposing counsel, meeting notes, the text of
+  documents). It then tells the assistant to use only what is there, show both sides where sources disagree, and
+  never fill in the rest.
+- **Size.** Long text is cut at 600 characters with a mark; lists are 25 rows at most, the fact sheet 40 facts. No whole document is
+  returned.
+- **No model call, so no daily cap.** Calls are logged by tool name only (`connector_calls`), never the matter
+  or the question.
+
+Left for 2c: the pass that finds where the papers contradict each other, and the sample's amendment and
+contradicting meeting note that show it. Deferred: parties, meeting notes and document passages for a member's
+matter (the readers that exist do not give them to an actor yet); matter matching is by whole words over the 500 most recent matters, with no misspelling tolerance and no
+filler-word or non-Latin handling; a repeating event shows the day it starts; a note's mark and the pinned
+client note's role are not shown.
+
+## Slice 2c as built: `check_document` and the version id (2026-12-28)
+
+- **A report covers one version.** Every check started through the connector (`check_draft` too) is given the
+  first twelve hex characters of the text's SHA-256 as its version. It rides in the run's document name
+  ("Draft from your assistant (version 3f9a1c2b7d10)"), so it is in the saved report and the member's history
+  with no new table, and `get_check` still names it later. The answer ends: "This report covers version X of
+  the text, and only that version. After any change to the draft, check it again."
+- **`check_document({ text, matter? })`.** Without a matter it is `check_draft`. With one, the matter is opened
+  first (as `get_matter_context` does; a demo link gets the sample matter). A name that is not one matter
+  answers the pick list and starts nothing. Otherwise the citation check starts, under the same daily caps,
+  and beside it the draft's statements of fact are compared with the matter's sources.
+- **The comparison** (`checkMatterFacts`, `packages/brain/src/conversation/matter-facts.ts`, prompt
+  `2026-12-28.1`). The sources are the matter's details, summary, parties, fact sheet, agreement terms, dates,
+  notes and the record pages that share the draft's words, each labelled as a lawyer would name it. One
+  reviewer (`FIXED_ROLES.auditor`, purpose `matter_fact_check`) names each statement a source contradicts,
+  with the draft's words and the source's words copied exactly. Code finds both where they are said to be and
+  drops any conflict whose words are not there. It reads at most 60,000 characters of draft and 40,000 of
+  sources, and says when part was left out.
+- **What it says.** Each conflict shows both wordings and what differs, and tells the assistant to show the
+  lawyer and not pick a side. No conflict is "not proof the facts are right". A failure, a spend refusal, a
+  timeout (75 seconds) or fixture mode is "could not compare", never a clean result; the citations still come
+  back.
+- **Spend and privacy.** One model call per `check_document` with a matter, on Spector's server, metered by the
+  spend ledger and written to the AI work log as the member (ids and purpose only). A check that is refused
+  makes no call.
+- **Migration** `20261228000400_work_log_matter_fact_check.sql` lets the work log take the new purpose. Until
+  it is pushed the call still runs and is metered, and its log row is refused. The same migration allows
+  `propose_changes`, which the product has named since chat change cards but the database never allowed.
+- **The record search** uses the draft's first 4,000 characters, so a long draft's later pages do not pick
+  record passages.
+
+Not done, and said here so nobody assumes it: the comparison has **no eval set yet**, so no accuracy number
+may be published for it (the seeded wrong-fact cases are slice 5's). Its result is in the tool's answer only:
+it is not in the saved report, and `get_check` returns the citations alone. Flagged items are not sorted
+first. The sample matter still has no amendment or contradicting meeting note; cross-source contradictions
+(source against source, with no draft) are not looked for.
 
 ## Roadmap after slice 1 (2026-12-28)
 
@@ -309,3 +378,109 @@ tools; they are copy on `/connect` and in the tool descriptions, not new tools.
   connector requirements.
 - The bounded wait in `check_draft` and the per-link caps (start conservative; env-configurable).
 - Setup page layout, within the existing shell look.
+
+## Slice 3a as built (2026-12-28)
+
+`draft_document` and `get_draft`. `find_authorities` is not in this slice: it waits for our own copy of the
+opinions to be loaded (PR #278).
+
+- **What it does.** The assistant names a matter, a kind of document and what it should do. Spector opens the
+  matter as the person the link belongs to (the same read as `get_matter_context`), and one writer drafts from
+  that file alone (`draftFromMatter`, `packages/brain/src/conversation/matter-draft.ts`).
+- **What keeps it honest.** Each paragraph names the sources its facts came from, and code keeps only ids that
+  were given. A fact the file lacks is a marked blank (`[NEEDED: …]`), authority no source names is
+  `[AUTHORITY NEEDED: …]`, and both are listed for the lawyer. The writer adds no case law. The answer says
+  nothing in it has been verified and to run the final text through `check_document`.
+- **A job.** The draft is a second workflow (`apps/web/src/workflows/draft-document.ts`). The call waits the
+  connector's usual seconds and then answers an id for `get_draft`. A run is recorded in `connector_runs`, so
+  only its link reads it and the retention purge removes its data (the matter's sources in, the draft out).
+- **Caps.** A draft counts as one of the day's runs, under the same member and demo caps as a check.
+- **Where it cannot run.** In fixture mode, or where production's spend store is not ready, the tool says it
+  can't write a draft; it never returns a canned one.
+- **Demo links** draft from the sample matter only.
+
+Not done, and known:
+
+- No eval set, so no quality number may be published for drafts.
+- The draft is not saved as a Spector document, and there is no Word file (slice 4).
+- "In the firm's style" is not built: the writer sees the matter's file, not the firm's past documents.
+- It does not take authorities from `find_authorities` yet; a draft that needs law leaves a marked blank.
+- A draft's sources are cut at the same 40,000 characters as the fact comparison; the answer says when.
+
+From the review of this slice (2026-12-28), fixed: the writer's step is never retried and has a time limit, so a
+draft is paid for once; a draft is refused where checks are off and counts against the site's daily runs; only
+the sources one draft reads go into the run's input; `get_draft` on a check's id reads as not found; a matter
+with only its name, summary and parties is not drafted from. Left for later: `get_check` on a draft's id reads
+as a check that did not finish (the run's kind is not stored in `connector_runs`); the run's input still holds
+the matter's sources for the retention window, where re-reading them in the step would hold only ids.
+
+## Slice 4a as built (2026-12-28)
+
+`export_word`: a finished draft as a Word file. The review panel and tracked changes are not in this slice.
+
+- **What it does.** The assistant gives a finished draft's id and gets back a download link
+  (`/api/connector/drafts/<id>/word`), never the file: a connector cannot hand an assistant a file.
+- **Who can open the link.** The address holds no secret. The file is made only for the browser whose cookie
+  names the link that started the draft (a free link), or the signed-in member who owns that link. Anywhere
+  else it reads as not found. A free link's file is therefore reachable only from the browser that made the
+  link; a member's from any browser they are signed in on.
+- **What is in the file.** The draft's paragraphs as Spector wrote them, each blank highlighted, then a last
+  page of Spector's notes (not verified, the matter, the version, the open items, each paragraph's sources)
+  headed to be deleted before use. It is made on request from the draft's run, with the same Word writer as
+  File > Download, and is stored nowhere.
+- **No model call and no cap.** It reads a draft that was already paid for.
+
+Not done, and known:
+
+- It exports Spector's draft, not text the assistant changed afterwards; the answer says so.
+- No tracked changes: the checked draft with Spector's corrections as revisions is the next part of slice 4.
+- No PDF, and the firm's letterhead or styles are not applied.
+- After the retention purge removes the draft's run, the link reads as not found.
+
+From the review of this slice (2026-12-28), fixed: a member link's secret in the cookie opens nothing (a member's
+drafts open through their sign-in only, which ends with their membership); a store that can't be reached answers
+a failure to try again, not "not found"; a blank holding a bracket of its own, or never closed, is highlighted,
+and the notes count the blanks actually marked.
+
+## Slice 4b as built (2026-12-28)
+
+`export_word` for a checked document: the text a check covered, with the check's corrections as tracked changes.
+
+- **What the assistant sends.** The id of a finished check and the full text that check covered. The text's
+  version (its hash) must equal the check's, so a correction is never laid over words the check did not read.
+  Changed text is refused with "check it again".
+- **What is changed.** Only the check's own fixes: a misquote, corrected to the source's words. Each is placed
+  where its quote stands exactly once in the text (white space may differ), and only the words that differ are
+  struck and put in. A quote found nowhere, twice, or overlapping another correction is not guessed at: it is
+  listed on the last page to make by hand. Nothing else in the text is touched.
+- **The file.** Word's own revisions (`w:ins`, `w:del`, author "Spector"), to accept or reject in the Review tab.
+  A last page gives the check's summary, the version, the corrections not placed, every citation that is not
+  Verified with its reason, and that Spector is not a citator. The Word writer learned tracked changes from the
+  editor's own `insertion` and `deletion` marks; File > Download still rejects suggestions first, so it is
+  unchanged.
+- **Where the text waits.** In a run of its own (`apps/web/src/workflows/checked-word.ts`) that does no work,
+  recorded in `connector_runs`: only its link reads it, the same download address and browser rule as a draft's
+  file, and the retention purge removes it. It counts as one of the link's runs for the day; no model is called.
+
+Not done, and known:
+
+- The text goes out as plain paragraphs: headings, footnotes and formatting of the lawyer's own file are not
+  kept, because the assistant can only send text. Tracked changes into the lawyer's own .docx need the file
+  uploaded in Spector's workspace.
+- The fact comparison's findings are not in the file.
+- No comments in the margin: a citation that is not Verified is listed on the last page, not marked in place.
+- The review panel (an MCP App) is not built.
+- `get_check` on an export's id reads as a check that did not finish (the run's kind is still not stored).
+
+From the review of this slice (2026-12-28), fixed: a tracked change keeps to one line (the source's own line ends
+are dropped, and a change across the text's line end is left for the lawyer's hand); a long title no longer
+fails the call; an export that could not be recorded has its text removed, not only stopped; a link is given
+only once the file can be made; the same correction from two findings is made once, and a quote already right is
+not listed as work to do. Deferred: a draft's or export's id sent with text reads as a check that did not
+finish; each export counts as a run with no reuse for the same check; the text is held twice in the run (input
+and output).
+
+After the first real export on production (2026-12-28): the comparison is now word by word (the longest run of
+words the text and the source share stays; each other word is struck or put in), where it had struck everything
+between the first and last differing word. A source's capital letter at the start of a quoted sentence is still
+put in as the source has it; the lawyer rejects that change if the quote sits mid-sentence.

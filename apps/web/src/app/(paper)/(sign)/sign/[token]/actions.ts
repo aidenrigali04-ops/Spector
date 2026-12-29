@@ -2,8 +2,10 @@
 
 import { MAX_SIGNATURE_IMAGE, SIGNATURE_STYLES, type SignatureStyle, type SigningValues } from "@spector/core/agreements";
 import { headers } from "next/headers";
+import { after } from "next/server";
 import { readAccessKey, writeAccessKey } from "@/server/agreements/access-cookie";
 import { declineAgreement, signAgreement, signingOpened, unlockSigning, type SigningResult, type Visitor } from "@/server/agreements/signing";
+import { deliverDueEmail } from "@/server/billing/email";
 
 /*
  * The signing page's actions. Whoever holds the link is the signer; the database checks the link, the turn, the
@@ -57,7 +59,18 @@ function readValues(input: unknown): SigningValues | null {
 export async function finishSigning(token: string, values: unknown, consent: boolean): Promise<SigningResult<{ status: string; opened: number }>> {
   const read = readValues(values);
   if (!read) return { ok: false, error: "invalid", message: "Something you filled in can't be kept. Check it and try again." };
-  return signAgreement(String(token), read, consent === true, await visitor(), await readAccessKey(String(token)));
+  const r = await signAgreement(String(token), read, consent === true, await visitor(), await readAccessKey(String(token)));
+  // The last signature can queue the client's retainer request: it's sent once they have their answer.
+  if (r.ok && r.data.status === "completed") {
+    after(async () => {
+      try {
+        await deliverDueEmail(null);
+      } catch (err) {
+        console.error("[spector] A signed agreement's retainer request was queued but not sent yet", err);
+      }
+    });
+  }
+  return r;
 }
 
 export async function declineSigning(token: string, reason: string): Promise<SigningResult<null>> {

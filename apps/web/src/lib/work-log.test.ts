@@ -174,6 +174,72 @@ describe("a chat turn that asks for a change", () => {
     expect(failed.some((e) => e.type === "final")).toBe(true);
     expect(failed.some((e) => e.type === "changes" || e.type === "error")).toBe(false);
   });
+
+  it("points to the card, in place of a question back, when a card offers the change; the question stands when none does", async () => {
+    const proposal = { kind: "draft_message" as const, channelId: "66666666-6666-4666-8666-666666666666", title: "Bellhaven", text: "The lease is signed." };
+    const asked = async (changes: () => Promise<(typeof proposal)[]>) => {
+      const id = await chat(sam, SEED.matters.ridgewayAcquisition);
+      const ctx = (await turnContext(db, sam, id))!;
+      const out: ChatEvent[] = [];
+      // A document that is gone is answered with a question back, with no model call.
+      for await (const e of runTurn({
+        db,
+        member: sam,
+        conversationId: id,
+        turn: { text: "Tell the Bellhaven team the lease is signed", mode: "quick", slash: null, document: null, keepDocument: false, retry: false },
+        ctx,
+        documentGone: true,
+        model: new FixtureChatModel(),
+        changes,
+        check: fixtureCheckDeps(),
+        onDone: () => undefined,
+      })) out.push(e);
+      const stored = (await getConversation(db, sam, id))!.messages.at(-1)!.content;
+      return Object.assign(out, { stored });
+    };
+    const withCard = await asked(async () => [proposal]);
+    // The stored reply is marked, so a reopened chat can say a card was here.
+    expect(withCard.stored).toMatchObject({ kind: "clarify", changeOffered: true });
+    expect((await asked(async () => [])).stored).not.toHaveProperty("changeOffered");
+    const clarify = withCard.find((e) => e.type === "clarify");
+    expect(clarify).toMatchObject({ question: "The change is on the card below. Nothing changes until you confirm it." });
+    expect(withCard.some((e) => e.type === "changes")).toBe(true);
+    const without = (await asked(async () => [])).find((e) => e.type === "clarify");
+    expect(without && "question" in without ? without.question : "").not.toContain("card below");
+  });
+});
+
+describe("what the answer is told about a change card", () => {
+  it("is told a card is there when one was found, that none is when none was, and nothing when no change is asked", async () => {
+    const proposal = { kind: "draft_message" as const, channelId: "66666666-6666-4666-8666-666666666666", title: "Bellhaven", text: "The lease is signed." };
+    /** Everything the turn's model calls were sent, as text. */
+    const sent = async (changes: (() => Promise<(typeof proposal)[]>) | undefined, note: boolean) => {
+      const id = await chat(sam, SEED.matters.ridgewayAcquisition);
+      const ctx = (await turnContext(db, sam, id))!;
+      const requests: string[] = [];
+      const inner = new FixtureChatModel();
+      const model: StructuredModel = { generate: (req) => (requests.push(JSON.stringify(req)), inner.generate(req)) };
+      for await (const _ of runTurn({
+        db,
+        member: sam,
+        conversationId: id,
+        // A question the fixtures answer in full; what the turn is told does not depend on its words here.
+        turn: { text: "Is a grantor who keeps control of a short-term trust taxed on its income?", mode: "quick", slash: null, document: null, keepDocument: false, retry: false },
+        ctx,
+        model,
+        ...(changes ? { changes } : {}),
+        ...(note ? { changeNote: (offered: boolean | null) => ({ name: "Changes in Spector", is: `offered=${String(offered)}` }) } : {}),
+        check: fixtureCheckDeps(),
+        onDone: () => undefined,
+      })) void _;
+      return requests.join("\n");
+    };
+    expect(await sent(async () => [proposal], true)).toContain("offered=true");
+    expect(await sent(async () => [], true)).toContain("offered=false");
+    // No card search: the careful wording, which promises nothing.
+    expect(await sent(undefined, true)).toContain("offered=null");
+    expect(await sent(async () => [proposal], false)).not.toContain("offered=");
+  });
 });
 
 describe("a chat turn that takes too long", () => {

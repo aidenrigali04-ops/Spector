@@ -3,7 +3,7 @@ import type { ChannelKind, MessageRow, Typed } from "@spector/core/messages";
 import type { Queryable } from "@spector/db";
 import { asViewer, row, rows } from "@/server/sql";
 import { authorsOf, clock, type Author } from "./history";
-import { whereOf } from "./names";
+import { CAN_POST, ONLY_VIEWED, whereOf, type OnlyViewed } from "./names";
 import { MESSAGE_COLUMNS } from "./rows";
 import { isId } from "./write";
 
@@ -106,8 +106,11 @@ export interface FollowedThread extends Omit<ThreadPage, "messages" | "authors">
   kind: ChannelKind;
   memberCount: number;
   canPost: boolean;
+  /** Its matter or client is the viewer's to look at only. */
+  onlyView: OnlyViewed;
   /** Its matter is on legal hold: nothing in it can be deleted. */
   onHold: boolean;
+  matterId: string | null;
   lastReplyAt: string;
 }
 
@@ -128,7 +131,7 @@ export async function followedThreads(before: string | null = null): Promise<Fol
     const found = await rows<FollowedThread & { unread: number; total: number }>(
       q,
       `select r.id as "rootId", r.channel_id as "channelId", true as following, f.last_read_at as "readAt", r.last_reply_at as "lastReplyAt",
-              ${whereOf("$1")} as where, c.kind, private.can_post(c.id) as "canPost", private.channel_held(c.id) as "onHold",
+              ${whereOf("$1")} as where, c.kind, ${CAN_POST} as "canPost", ${ONLY_VIEWED} as "onlyView", private.channel_held(c.id) as "onHold", c.matter_id as "matterId",
               (select count(*)::int from public.channel_members n where n.channel_id = c.id) as "memberCount",
               (select json_build_object('text', d.text, 'mentions', d.mentions) from public.message_drafts d where d.user_id = $1 and d.thread_parent_id = r.id) as draft,
               (select count(*)::int from public.channel_messages x where x.thread_parent_id = r.id) as total,
@@ -147,7 +150,9 @@ export async function followedThreads(before: string | null = null): Promise<Fol
       ? await rows<MessageRow>(
           q,
           `select ${MESSAGE_COLUMNS} from public.channel_messages m
-           where m.id = any ($1::uuid[]) or m.id in (
+           where m.id in (
+             select unnest($1::uuid[])
+             union all
              select x.id from (
                select r.id, r.thread_parent_id, row_number() over (partition by r.thread_parent_id order by r.created_at desc, r.id desc) as n
                from public.channel_messages r where r.thread_parent_id = any ($1::uuid[])
@@ -157,8 +162,8 @@ export async function followedThreads(before: string | null = null): Promise<Fol
         )
       : [];
     return {
-      threads: threads.map(({ rootId, channelId, where, kind, memberCount, canPost, onHold, lastReplyAt, following, readAt, draft, total }, i) => ({
-        ...{ rootId, channelId, where, kind, memberCount, canPost, onHold, lastReplyAt, following, readAt, draft },
+      threads: threads.map(({ rootId, channelId, where, kind, memberCount, canPost, onlyView, onHold, matterId, lastReplyAt, following, readAt, draft, total }, i) => ({
+        ...{ rootId, channelId, where, kind, memberCount, canPost, onlyView, onHold, matterId, lastReplyAt, following, readAt, draft },
         hasOlder: total > keep[i]!,
       })),
       messages,

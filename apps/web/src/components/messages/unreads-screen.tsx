@@ -5,11 +5,12 @@ import { CheckCheck } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { SpectorMark } from "@/components/brand/logos";
 import { useShell } from "@/components/shell/shell-context";
 import { Button, EmptyState } from "@/components/ui";
-import type { ComposerData } from "@/server/messages/panels";
 import { readConversation, unreadEverything } from "@/server/messages/sidebar-actions";
 import type { UnreadConversations, UnreadPlace } from "@/server/messages/unreads";
+import { CatchUpCard, useCatchUp } from "./catch-up";
 import { useGo } from "./connection";
 import { useLeftAt } from "./left";
 import { useLive } from "./live";
@@ -20,12 +21,12 @@ import { offline, useMessages, type Place } from "./use-messages";
 import { ViewFrame } from "./view-frame";
 
 export interface UnreadsScreenProps extends UnreadConversations {
-  /** The channels a #name links to. */
-  channels: ComposerData["channels"];
   me: { id: string; name: string };
   canModerate: boolean;
   timeZone: string;
   now: string;
+  /** Whether Spector can catch them up on it. */
+  catchUp?: boolean;
 }
 
 /** What's new in each of your conversations, on one page, to read and mark as read. A fresh visit starts over. */
@@ -70,7 +71,7 @@ function Screen(props: UnreadsScreenProps) {
     setRead(props.places);
     setShown((held) => shownFrom(held, props));
   }
-  const places = useMemo(() => shown.map(({ place: p }): Place => ({ id: p.id, kind: p.kind, title: p.where, canPost: p.canPost, onHold: p.onHold })), [shown]);
+  const places = useMemo(() => shown.map(({ place: p }): Place => ({ id: p.id, kind: p.kind, title: p.where, canPost: p.canPost, onlyView: p.onlyView, onHold: p.onHold, matterId: p.matterId })), [shown]);
   return (
     <MessagesProvider
       {...props}
@@ -83,7 +84,7 @@ function Screen(props: UnreadsScreenProps) {
   );
 }
 
-function List({ places, messages, authors, asOf, more, shown, onMark }: UnreadsScreenProps & { shown: Shown[]; onMark: (id: string, to: Shown["read"]) => void }) {
+function List({ places, messages, authors, asOf, more, shown, onMark, catchUp }: UnreadsScreenProps & { shown: Shown[]; onMark: (id: string, to: Shown["read"]) => void }) {
   const { rows, learn } = useMessages();
   const { reload } = useLive();
   const readAll = useReadAll();
@@ -111,6 +112,7 @@ function List({ places, messages, authors, asOf, more, shown, onMark }: UnreadsS
       }
     >
       <div {...scroll} className="min-h-0 flex-1 overflow-y-auto">
+        {catchUp ? <CatchMeUp offered={places.length > 0} /> : null}
         {shown.length ? (
           <ul className="mx-auto flex max-w-4xl flex-col gap-5 p-5">
             {shown.map((s) => (
@@ -126,14 +128,35 @@ function List({ places, messages, authors, asOf, more, shown, onMark }: UnreadsS
   );
 }
 
+/** Asks Spector what's in all of it. What it said stays until it's dismissed, read or not. */
+function CatchMeUp({ offered }: { offered: boolean }) {
+  const { me, rows, timeZone } = useMessages();
+  const catchUp = useCatchUp(me.id, null);
+  const ask = useRef<HTMLButtonElement>(null);
+  if (!offered && !catchUp.asked) return null;
+  return (
+    <div className="mx-auto flex max-w-4xl flex-col gap-3 px-5 pt-5">
+      <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted">
+        <Button ref={ask} size="sm" onClick={() => void catchUp.ask(null)}>
+          <SpectorMark size={14} />
+          Catch me up
+        </Button>
+        What was asked of you, decided and changed. Nothing is marked as read.
+      </p>
+      <CatchUpCard catchUp={catchUp} rows={rows} timeZone={timeZone} onDone={() => ask.current?.focus()} />
+    </div>
+  );
+}
+
 /** One conversation: what's new in it, and a way to mark it read. */
 function Conversation({ shown: { place: p, first, last, read }, onMark }: { shown: Shown; onMark: (to: Shown["read"]) => void }) {
   const { me, rows, timeZone, now } = useMessages();
   const { notify } = useShell();
   const { reload } = useLive();
-  // What comes while you're here joins the end, unless some of what came before it isn't here.
+  // What comes while you're here joins the end, unless some of what came before it isn't here. The first may be a message
+  // of your own, that you marked it unread from.
   const news = useMemo(
-    () => rows.filter((r) => r.channelId === p.id && inConversation(r) && isNewsTo(me.id)(r) && compareMessages(r, first) >= 0 && (!p.hasMore || compareMessages(r, last) <= 0)),
+    () => rows.filter((r) => r.channelId === p.id && inConversation(r) && (isNewsTo(me.id)(r) || r.id === first.id) && compareMessages(r, first) >= 0 && (!p.hasMore || compareMessages(r, last) <= 0)),
     [rows, p, me.id, first, last],
   );
   const days = useMemo(() => groupMessages(news, { timeZone, now }), [news, timeZone, now]);

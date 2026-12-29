@@ -8,7 +8,13 @@ vi.mock("@/app/(paper)/(app)/calendar/actions", () => ({ moveEvent: (...a: unkno
 const confirmDocumentEdit = vi.fn();
 const confirmAgreementChange = vi.fn();
 const confirmFieldChange = vi.fn();
+const confirmMessageDraft = vi.fn();
+const confirmNew = vi.fn();
+const undoNew = vi.fn();
 vi.mock("@/server/chat/change-actions", () => ({
+  confirmNew: (...a: unknown[]) => confirmNew(...a),
+  undoNew: (...a: unknown[]) => undoNew(...a),
+  confirmMessageDraft: (...a: unknown[]) => confirmMessageDraft(...a),
   confirmFieldChange: (...a: unknown[]) => confirmFieldChange(...a),
   confirmDocumentEdit: (...a: unknown[]) => confirmDocumentEdit(...a),
   confirmAgreementChange: (...a: unknown[]) => confirmAgreementChange(...a),
@@ -45,6 +51,9 @@ afterEach(() => {
   confirmDocumentEdit.mockReset();
   confirmAgreementChange.mockReset();
   confirmFieldChange.mockReset();
+  confirmMessageDraft.mockReset();
+  confirmNew.mockReset();
+  undoNew.mockReset();
 });
 
 const edit = { kind: "edit_document" as const, documentId: "22222222-2222-4222-8222-222222222222", title: "Bellhaven letter", find: "within 30 days", replace: "within 45 days" };
@@ -168,5 +177,85 @@ describe("a client's field to confirm", () => {
     expect(confirmFieldChange).toHaveBeenLastCalledWith(field, true);
     expect(says("Changed back.")).toBe(true);
     expect(parseChatLine(JSON.stringify({ type: "changes", proposals: [field] }))).toMatchObject({ type: "changes", proposals: [{ kind: "set_field" }] });
+  });
+});
+
+describe("a message draft to confirm", () => {
+  const message = { kind: "draft_message" as const, channelId: "66666666-6666-4666-8666-666666666666", title: "Bellhaven Marine", text: "The lease is signed." };
+
+  it("shows the channel and the message, saves it as a draft on Confirm, links to the channel, and Undo removes it", async () => {
+    confirmMessageDraft.mockResolvedValue({ ok: true, href: `/messages/${message.channelId}` });
+    render(<ChangeProposals proposals={[message]} />);
+    expect(says("Draft a message in the Bellhaven Marine channel")).toBe(true);
+    expect(says("The lease is signed.")).toBe(true);
+    expect(says("Nothing is posted until you send it.")).toBe(true);
+    expect(confirmMessageDraft).not.toHaveBeenCalled();
+
+    await press("Confirm");
+    expect(confirmMessageDraft).toHaveBeenLastCalledWith(message, false);
+    expect(says("Saved as your draft.")).toBe(true);
+    expect(document.querySelector(`a[href="/messages/${message.channelId}"]`)).not.toBeNull();
+
+    await press("Undo");
+    expect(confirmMessageDraft).toHaveBeenLastCalledWith(message, true);
+    expect(says("Draft removed.")).toBe(true);
+    expect(parseChatLine(JSON.stringify({ type: "changes", proposals: [message] }))).toMatchObject({ type: "changes", proposals: [{ kind: "draft_message" }] });
+  });
+});
+
+describe("a card for something new", () => {
+  const on = { clientId: "44444444-4444-4444-8444-444444444444", matterId: "55555555-5555-4555-8555-555555555555", name: "Harbor lease" };
+  const task = { kind: "add_task" as const, title: "Send the receipts", on, assignee: { id: "88888888-8888-4888-8888-888888888888", name: "Sam Reyes" }, day: "2027-03-03", time: null, remind: false, notes: "" };
+  const event = { kind: "add_event" as const, title: "Closing", on, type: "meeting" as const, day: "2027-03-03", time: { from: "14:00", to: "15:30" }, notes: "" };
+  const made = { id: "77777777-7777-4777-8777-777777777777", as: "2027-03-01 09:00:00+00" };
+
+  it("says what it makes, for whom and when, makes it on Confirm, and Undo takes back that one", async () => {
+    confirmNew.mockResolvedValue({ ok: true, href: `/matters/${on.matterId}`, made });
+    undoNew.mockResolvedValue({ ok: true });
+    render(<ChangeProposals proposals={[task, event]} />);
+    for (const t of ["Make a task on Harbor lease", "Send the receipts", "Sam Reyes", "Mar 3, 2027", "Put a meeting on the calendar", "2:00 PM to 3:30 PM"]) expect(says(t), t).toBe(true);
+    await press("Confirm");
+    expect(confirmNew).toHaveBeenCalledTimes(1);
+    expect(confirmNew).toHaveBeenLastCalledWith(task);
+    expect(says("Task made.")).toBe(true);
+    expect(document.querySelector(`a[href="/matters/${on.matterId}"]`)!.textContent).toBe("Open the tasks");
+    await press("Undo");
+    expect(undoNew).toHaveBeenLastCalledWith("add_task", made);
+    expect(says("Task deleted.")).toBe(true);
+    // The other card is as it was.
+    expect(button("Confirm")).toBeDefined();
+  });
+
+  it("keeps what it made when the undo is refused, so it can be tried again, and names each card's buttons apart", async () => {
+    confirmNew.mockResolvedValue({ ok: true, href: "/calendar", made });
+    undoNew.mockResolvedValueOnce({ ok: false, message: "Try again." }).mockResolvedValueOnce({ ok: true });
+    render(<ChangeProposals proposals={[event]} />);
+    expect(button("Confirm")!.getAttribute("aria-label")).toBe("Confirm: Put a meeting on the calendar for Harbor lease, Closing");
+    await press("Confirm");
+    await press("Undo");
+    expect(document.querySelector("[role=alert]")!.textContent).toBe("Try again.");
+    await press("Undo");
+    expect(undoNew).toHaveBeenLastCalledWith("add_event", made);
+    expect(says("Taken off the calendar.")).toBe(true);
+  });
+
+  it("can't be confirmed until it has what it needs", () => {
+    const cases = [
+      [{ ...task, title: "" }, "Give it a title."],
+      [{ ...event, day: null }, "Choose the day."],
+      [{ ...event, time: { from: "15:00", to: "14:00" } }, "It ends before it starts."],
+      [{ kind: "log_time" as const, title: "", on, day: "2026-12-29", minutes: null }, "Say how long it took."],
+    ] as const;
+    render(<ChangeProposals proposals={cases.map(([p]) => p)} />);
+    const confirms = [...document.querySelectorAll("button")].filter((b) => b.textContent === "Confirm");
+    expect(confirms.map((b) => b.disabled)).toEqual([true, true, true, true]);
+    for (const [, why] of cases) expect(says(why), why).toBe(true);
+  });
+
+  it("doesn't claim nothing was made when the answer never came", async () => {
+    confirmNew.mockRejectedValue(new Error("offline"));
+    render(<ChangeProposals proposals={[task]} />);
+    await press("Confirm");
+    expect(document.querySelector("[role=alert]")!.textContent).toBe("Spector couldn't tell whether that was made. Look there before you try again.");
   });
 });

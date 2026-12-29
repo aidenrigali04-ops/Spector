@@ -1,6 +1,7 @@
 import "server-only";
 import type { ReaderName, ReadRow, ReadScope, ScopedRead } from "@spector/core";
 import { noteConversationReads, readScoped, type Actor, type SpectorDb } from "@spector/db";
+import { recordsOfClientsWhoDeclinedAi } from "@/server/ai/consent";
 import { composerNamesOn } from "@/server/composer/names";
 
 /*
@@ -149,9 +150,13 @@ export function namesWritten(question: string): string[] {
   }
   return [...found].sort((a, b) => b.length - a.length).slice(0, 4);
 }
-const STARTERS = new Set(
+/** Words that start a sentence and aren't a name. */
+export const STARTERS: ReadonlySet<string> = new Set(
   "the a an and but for what when where who why how which can could would should will did does do is are was were please tell show give find get make draft write send email schedule reschedule move change update check review summarize explain list remind bill i my our we you it this that these those monday tuesday wednesday thursday friday saturday sunday january february march april may june july august september october november december today tomorrow".split(" "),
 );
+
+/** What the answer is told of a name whose records it isn't given. */
+export const DECLINED_IS = "may be a client who declined AI use, or a matter or a contact of theirs, so none of the firm's records on them are here. If the question is about them, say that Spector doesn't read their records";
 
 export interface FirmAsk {
   /** The chat's own matter, if it is filed on one. */
@@ -172,6 +177,7 @@ export interface FirmAsk {
 export async function firmContext(db: SpectorDb, member: Actor, ask: FirmAsk, now: () => Date = () => new Date()): Promise<FirmContext> {
   const zone = ask.timezone ?? "UTC";
   const scopes = new Map<string, { scope: ReadScope; label: string | null }>();
+  /** `label`: the name written out that it was found by. */
   const add = (kind: "client" | "matter", id: string, label: string | null) => {
     if (scopes.size >= SCOPES_MAX || scopes.has(id)) return;
     scopes.set(id, { scope: kind === "matter" ? { matterId: id } : { clientId: id }, label });
@@ -187,9 +193,9 @@ export async function firmContext(db: SpectorDb, member: Actor, ask: FirmAsk, no
         if (scopes.size >= SCOPES_MAX) break;
         const { entries } = await db.asMember(member.userId, (q) => composerNamesOn(q, viewer, name));
         for (const e of entries) {
-          if (e.kind === "matter") add("matter", e.id, null);
-          else if (e.kind === "client") add("client", e.id, null);
-          else if (e.kind === "person" && !e.member && e.clientId) add("client", e.clientId, null);
+          if (e.kind === "matter") add("matter", e.id, name);
+          else if (e.kind === "client") add("client", e.id, name);
+          else if (e.kind === "person" && !e.member && e.clientId) add("client", e.clientId, name);
         }
       }
     } catch (err) {
@@ -201,6 +207,20 @@ export async function firmContext(db: SpectorDb, member: Actor, ask: FirmAsk, no
   const clients = new Set<string>();
   const matters = new Set<string>();
   const done = (): FirmContext => ({ lines: out, read: { clients: [...clients], matters: [...matters] } });
+  // A client who declined AI use: nothing of theirs is read, and the answer is told so, by the words of the question only.
+  let declined: Set<string>;
+  try {
+    declined = await recordsOfClientsWhoDeclinedAi(db, member.firmId, [...scopes.keys()]);
+  } catch (err) {
+    // Not knowing isn't a yes: nothing is read.
+    console.error("A chat couldn't read the clients' choices on AI use", err instanceof Error ? err.message : "unknown");
+    return done();
+  }
+  for (const id of declined) {
+    const label = scopes.get(id)?.label;
+    if (label && !out.some((l) => l.name === label)) out.push({ name: label, is: DECLINED_IS });
+    scopes.delete(id);
+  }
   let size = 0;
   for (const { scope } of scopes.values()) {
     let read: ScopedRead;

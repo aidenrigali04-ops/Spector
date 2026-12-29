@@ -133,6 +133,29 @@ describe("client updates", () => {
     });
   });
 
+  it("once held, only an attorney sends one, back in draft too, and nobody can write that it wasn't", async () => {
+    await asUser(db, PRIYA, async (tx) => {
+      const held = (u: string) => one<{ held: boolean; approved_by: string | null }>("select held_at is not null as held, approved_by from public.client_updates where id = $1", [u], tx);
+      for (const u of [await update(tx, { matter: acmeMatter }, "held"), await update(tx, { matter: acmeMatter })]) {
+        await move(tx, u, "held");
+        await move(tx, u, "draft");
+        await tx.query("update public.client_updates set body = 'Reworded.', held_at = null where id = $1", [u]);
+        expect(await held(u)).toEqual({ held: true, approved_by: null });
+        expect(await refused(tx, () => move(tx, u, "sent"))).toBe("42501");
+        expect(await refused(tx, () => move(tx, u, "sent", ", held_at = null"))).toBe("42501");
+        await actAs(tx, SAM);
+        await move(tx, u, "sent");
+        expect(await held(u)).toEqual({ held: true, approved_by: SAM });
+        await actAs(tx, PRIYA);
+      }
+      // One nobody held goes as before, and isn't marked by whoever writes it.
+      const plain = await update(tx, { matter: acmeMatter });
+      await tx.query("update public.client_updates set held_at = now() where id = $1", [plain]);
+      await move(tx, plain, "sent");
+      expect(await held(plain)).toEqual({ held: false, approved_by: null });
+    });
+  });
+
   it("a delivery is never dated before it was sent or in the future", async () => {
     await asUser(db, SAM, async (tx) => {
       const u = await update(tx, { matter: acmeMatter }, "sent");

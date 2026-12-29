@@ -1,10 +1,14 @@
-import type { Discount, DisplayStatus, InvoiceStatus, LineKind } from "@spector/core";
+import type { CreditReason, Discount, DisplayStatus, InvoiceStatus, LineKind } from "@spector/core";
+import type { Letterhead } from "./billing-letterhead";
+import type { InvoiceTax } from "./billing-tax";
 
 /*
  * Invoices as the screens and the PDF read them (M5, slice 1). Browser-safe: types and small formatters only.
  */
 
 export interface InvoiceLine {
+  /** Set on a stored line; a line just typed in the editor has none yet. */
+  id?: string;
   kind: LineKind;
   /** The day the work was done (time lines), YYYY-MM-DD. */
   entryDate: string | null;
@@ -28,6 +32,11 @@ export interface InvoiceLine {
   noCharge?: boolean;
   /** Why, for the firm: never printed on the invoice. */
   adjustNote?: string | null;
+  /** A time line's UTBMS codes, for a LEDES file: never printed on the invoice either. */
+  taskCode?: string | null;
+  activityCode?: string | null;
+  /** False on a line marked Not taxed. Only matters on an invoice with a tax rate. */
+  taxed?: boolean;
 }
 
 /** What a written-down or no-charge line says under its description, on the page and on the PDF. Null for a line as recorded. */
@@ -35,6 +44,11 @@ export function adjustmentText(line: Pick<InvoiceLine, "listCents" | "writeDownC
   if (line.listCents === null || line.listCents === undefined) return null;
   if (line.noCharge) return `No charge (value ${money(line.listCents)})`;
   return `Courtesy discount of ${money(line.writeDownCents ?? 0)} from ${money(line.listCents)}`;
+}
+
+/** What stands under a line's words on the page and the PDF: what was taken off, and that an invoice's tax isn't on it. */
+export function lineNote(line: Pick<InvoiceLine, "listCents" | "writeDownCents" | "noCharge" | "taxed">, hasTax: boolean, money: (cents: number) => string): string | null {
+  return [adjustmentText(line, money), hasTax && line.taxed === false ? "Not taxed" : null].filter(Boolean).join(" · ") || null;
 }
 
 /** How much the lines' write-downs and no-charge lines took off the bill, in cents. */
@@ -84,7 +98,24 @@ export type InvoiceEventType =
   | "payment_recorded"
   | "payment_processing"
   | "payment_succeeded"
-  | "payment_failed";
+  | "payment_failed"
+  | "revised"
+  | "credit_note_issued"
+  | "credit_note_voided"
+  | "credit_note_sent"
+  | "refunded"
+  | "refund_succeeded"
+  | "refund_failed"
+  | "refund_recorded"
+  | "refund_sent"
+  | "client_credit_applied"
+  | "client_credit_returned"
+  | "client_credit_taken_back"
+  | "dispute_opened"
+  | "dispute_responded"
+  | "dispute_accepted"
+  | "dispute_won"
+  | "dispute_lost";
 
 export interface InvoiceEvent {
   type: InvoiceEventType;
@@ -120,15 +151,33 @@ export interface InvoiceDetail {
   discount: Discount | null;
   subtotalCents: number;
   discountCents: number;
+  /** Its own copy of the firm's rate, or null for none. */
+  tax: InvoiceTax | null;
+  /** What the tax is on: the taxed lines, less their share of the discount. */
+  taxableCents: number;
   taxCents: number;
   totalCents: number;
   amountPaidCents: number;
+  /** What credit notes took off what was owed. The total and the lines stay as issued. */
+  creditedCents: number;
+  /** What the client's own credit, from an earlier invoice, paid of this one. */
+  clientCreditCents: number;
+  /** Whether the database keeps clients' credit yet. */
+  keepsCredit: boolean;
+  /** Credit kept from this invoice is used on its matter only, because not everyone at the firm sees that matter. */
+  creditMatterOnly: boolean;
   amountDueCents: number;
   hasPdf: boolean;
   voidReason: string | null;
   createdAt: string;
   createdByName: string | null;
   duplicateOfNumber: string | null;
+  /** The invoice this one replaces, voided when it was revised. */
+  revisionOf: { id: string; number: string } | null;
+  /** The billing run it was made in. */
+  billingRunId: string | null;
+  /** The invoice that replaces this one: a draft (no number yet) or issued. */
+  revisedAs: { id: string; number: string | null } | null;
   lines: InvoiceLine[];
   recipients: InvoiceRecipient[];
   events: InvoiceEvent[];
@@ -136,8 +185,37 @@ export interface InvoiceDetail {
   canFinalize: boolean;
   /** Whether the reader is one of the people who approve it. */
   canApprove: boolean;
+  /** Whether the reader may give money up on it: whoever approves it, or anyone who sees it where approval is off. */
+  canCredit: boolean;
   review: InvoiceReview;
   firm: InvoiceFirm;
+}
+
+/** A credit note on an invoice (Slice 4a). */
+export interface CreditNote {
+  id: string;
+  /** "HO-2026-0412-CN-01". */
+  number: string;
+  status: "issued" | "void";
+  /** The firm's own record: never shown to the client. */
+  reason: CreditReason;
+  /** What the client reads. */
+  note: string | null;
+  totalCents: number;
+  /** How much of that is tax. */
+  taxCents: number;
+  /**
+   * What it gave back of money already received: refunded, kept as the client's credit for their next invoice, or credit
+   * of theirs this invoice had used. One that did any of these can't be voided.
+   */
+  refundedCents: number;
+  keptCents: number;
+  creditBackCents: number;
+  issuedOn: string;
+  issuedByName: string | null;
+  voidReason: string | null;
+  hasPdf: boolean;
+  lines: { invoiceLineId: string | null; description: string; amountCents: number }[];
 }
 
 export interface InvoiceFirm {
@@ -146,6 +224,8 @@ export interface InvoiceFirm {
   /** Time is billed in steps of this many minutes, rounded up. */
   timeIncrementMinutes: number;
   paymentInstructions: string | null;
+  /** The brand the firm has published, or null. */
+  letterhead?: Letterhead | null;
 }
 
 /** What the PDF is drawn from: the same for the editor's preview and the stored file. */
@@ -153,6 +233,8 @@ export interface InvoiceDocData {
   draft: boolean;
   /** Void invoices keep their PDF; the page says VOID across it only when rendered after voiding. */
   number: string | null;
+  /** The invoice this one replaces, printed under its number. */
+  replacesNumber: string | null;
   issuedOn: string | null;
   dueOn: string | null;
   terms: string;
@@ -165,17 +247,23 @@ export interface InvoiceDocData {
   discount: Discount | null;
   subtotalCents: number;
   discountCents: number;
+  tax: InvoiceTax | null;
   taxCents: number;
   totalCents: number;
+  /** What the client's credit paid as it was issued. Credit given back later is on its credit note, not here. */
+  clientCreditCents?: number;
   memo: string | null;
   footer: string | null;
   firm: InvoiceFirm;
+  /** The letterhead's logo to draw, as a data URL. */
+  logoSrc?: string | null;
 }
 
 export function docDataOf(inv: InvoiceDetail): InvoiceDocData {
   return {
     draft: inv.status === "draft",
     number: inv.number,
+    replacesNumber: inv.revisionOf?.number ?? null,
     issuedOn: inv.issuedOn,
     dueOn: inv.dueOn,
     terms: inv.terms,
@@ -188,8 +276,10 @@ export function docDataOf(inv: InvoiceDetail): InvoiceDocData {
     discount: inv.discount,
     subtotalCents: inv.subtotalCents,
     discountCents: inv.discountCents,
+    tax: inv.tax,
     taxCents: inv.taxCents,
     totalCents: inv.totalCents,
+    clientCreditCents: Number(inv.events.find((e) => e.type === "client_credit_applied")?.details.amount_cents ?? 0),
     memo: inv.memo,
     footer: inv.footer,
     firm: inv.firm,
@@ -203,6 +293,7 @@ export const STATUS_TONES: Record<DisplayStatus, "neutral" | "blue" | "ok" | "wa
   past_due: "danger",
   partially_paid: "warn",
   paid: "ok",
+  credited: "neutral",
   void: "neutral",
   uncollectible: "neutral",
 };
@@ -230,6 +321,8 @@ export interface DraftInput {
   memo: string;
   footer: string;
   discount: Discount | null;
+  /** The rate and the percentage as the editor shows them, or null for none. Left out, the draft keeps what it has. */
+  tax?: { rateId: string; ppm: number } | null;
   recipients: InvoiceRecipient[];
   lines: {
     kind: LineKind;
@@ -246,5 +339,10 @@ export interface DraftInput {
     noCharge?: boolean;
     writeDownCents?: number;
     adjustNote?: string;
+    /** A time line's UTBMS codes; null is none, whatever its time entry has. Left out, it takes its entry's. */
+    taskCode?: string | null;
+    activityCode?: string | null;
+    /** False: no tax on it. Left out, it's taxed. */
+    taxed?: boolean;
   }[];
 }
