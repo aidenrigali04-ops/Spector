@@ -153,7 +153,7 @@ describe("what it found", () => {
     act(() => void editor.commands.deleteRange({ from: at("Either"), to: at("Either") + 11 }));
     expect(panel()).toContain("These words have changed.");
     expect(button("Fix “Either”")).toBeUndefined();
-    await click("Go to “receipt”");
+    await click("Show “receipt” in the text");
     expect(onShow).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ from: at("receipt"), to: at("receipt") + 7 }));
     expect(onClose).not.toHaveBeenCalled();
   });
@@ -163,7 +163,7 @@ describe("what it found", () => {
     expect(panel()).toContain("Dana is editing.");
     expect(button("Fix all 2")!.disabled).toBe(true);
     expect(button("Fix “reciept”")!.disabled).toBe(true);
-    await click("Go to “reciept”");
+    await click("Show “reciept” in the text");
     expect(onClose).toHaveBeenCalledOnce();
   });
 });

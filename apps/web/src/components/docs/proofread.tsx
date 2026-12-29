@@ -5,7 +5,7 @@ import type { Editor } from "@tiptap/core";
 import type { Transaction } from "@tiptap/pm/state";
 import { clsx } from "clsx";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Button, FOCUS_RING } from "../ui";
+import { Button } from "../ui";
 import { carryFixes, makeFixes, placeAgain, placeFixes, type PlacedFix } from "./proof-fixes";
 import type { Spot } from "./rewrite-selection";
 
@@ -89,36 +89,33 @@ export function Proofed({ proof: { fixes, next, skipped }, host: { editor, why, 
     const open = state === "open";
     return (
       <li key={i} className="flex flex-col gap-1.5">
-        <button
-          type="button"
-          disabled={state === "gone"}
-          aria-label={`Go to “${state === "fixed" ? f.now : f.was}”`}
-          onClick={() => onShow(placed.current[i]!)}
-          className={clsx("rounded-sm text-left [overflow-wrap:anywhere] enabled:hover:text-cta-ink", !open || left.has(i) ? "text-muted" : "text-ink", FOCUS_RING)}
-        >
+        <p className={clsx("[overflow-wrap:anywhere]", !open || left.has(i) ? "text-muted" : "text-ink")}>
           {f.before.length > 24 ? "…" : ""}
           {f.before.slice(-24)}
           <del className="bg-danger-soft text-danger line-through">{f.was}</del> <ins className="bg-ok-soft text-ok underline decoration-ok-mark">{f.now}</ins>
           {f.after.slice(0, 24)}
           {f.after.length > 24 ? "…" : ""}
-        </button>
+        </p>
         {f.look && open ? <p className="text-xs text-chip-warn-ink">{LOOK[f.look]}</p> : null}
-        {open ? (
-          <div className="flex items-center gap-1.5">
+        <div className="flex min-h-7 flex-wrap items-center gap-1.5">
+          {open ? (
             <Button size="sm" data-fix={i} disabled={why !== null} aria-label={`Fix “${f.was}”`} onClick={() => fix([i])}>
               Fix
             </Button>
-            {left.has(i) ? (
-              <span className="text-xs text-muted">Left as it is</span>
-            ) : (
-              <Button size="sm" variant="ghost" aria-label={`Leave “${f.was}”`} onClick={() => leave(i)}>
-                Leave
-              </Button>
-            )}
-          </div>
-        ) : (
-          <p className="text-xs text-muted">{state === "fixed" ? "Fixed" : "These words have changed."}</p>
-        )}
+          ) : null}
+          {open && !left.has(i) ? (
+            <Button size="sm" variant="ghost" aria-label={`Leave “${f.was}”`} onClick={() => leave(i)}>
+              Leave
+            </Button>
+          ) : (
+            <span className="text-xs text-muted">{open ? "Left as it is" : state === "fixed" ? "Fixed" : "These words have changed."}</span>
+          )}
+          {state === "gone" ? null : (
+            <Button size="sm" variant="ghost" aria-label={`Show “${state === "fixed" ? f.now : f.was}” in the text`} onClick={() => onShow(placed.current[i]!)}>
+              Show
+            </Button>
+          )}
+        </div>
       </li>
     );
   };

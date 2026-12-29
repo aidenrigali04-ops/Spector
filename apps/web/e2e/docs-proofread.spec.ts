@@ -60,7 +60,7 @@ test.describe("Proofreading a document", () => {
     await expect(first.getByRole("button", { name: "Fix “Either”" })).toBeFocused();
 
     // Shown where it is, near the end of the document.
-    await first.getByRole("button", { name: "Go to “Either”" }).click();
+    await first.getByRole("button", { name: "Show “Either” in the text" }).click();
     await expect(body(page).getByText("Either you nor")).toBeInViewport();
     expect(await page.evaluate(() => window.getSelection()?.toString())).toBe("Either");
     await first.getByRole("button", { name: "Fix “Either”" }).click();
@@ -85,7 +85,7 @@ test.describe("Proofreading a document", () => {
     const question = page.getByRole("textbox", { name: "Ask Spector about this document" });
     await question.fill("Can you fix the typos?");
     await question.press("Enter");
-    await panel(page).getByRole("button", { name: "Fix “reciept.”" }).or(panel(page).getByRole("button", { name: "Fix “reciept”" })).click();
+    await panel(page).getByRole("button", { name: "Fix “reciept”" }).click();
     await expect(body(page).locator("del")).toContainText("reciept");
     await expect(body(page).locator("ins")).toContainText("receipt");
     await expect(panel(page)).toContainText("1 fixed.");
@@ -107,7 +107,7 @@ test.describe("on a phone", () => {
     await shot(page, "docs-proofread-phone");
     await over.getByRole("button", { name: "Fix “the the”" }).tap();
     await expect(over).toContainText("1 fixed.");
-    await over.getByRole("button", { name: "Go to “Either”" }).tap();
+    await over.getByRole("button", { name: "Show “Either” in the text" }).tap();
     await expect(over).toBeHidden();
     await expect(body(page).getByText("Either you nor")).toBeInViewport();
     await expect(body(page)).toContainText("represents you in the lease dispute.");
