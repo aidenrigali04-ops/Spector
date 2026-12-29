@@ -14,6 +14,8 @@ import {
 } from "@/lib/check-viewer";
 import { schedulePurge } from "@/lib/check-retention";
 import { checkSettings, countAndStart } from "@/lib/check-start";
+import { clientInDraftWhoDeclinedAi } from "@/server/ai/consent";
+import { firmDbFromEnv } from "@/lib/db";
 import { verifyClientFromEnv } from "@/lib/checks-deps";
 import {
   checksEnabled,
@@ -28,6 +30,7 @@ import { productionLiveRefusal } from "@/lib/shared-stores";
 import { startVisitor } from "@/lib/visitor";
 
 const error = (status: number, message: string) => Response.json({ error: message }, { status });
+const checkDeclinedCopy = (client: string) => `This names ${client}, a client who declined AI use. Checking citations uses AI, so Spector didn't check it.`;
 
 /**
  * Starts a cite check. JSON `{ text, mode? }` or a form upload `{ file, mode? }` (`mode`: "quick" or "thorough"; the old `spectorModel` is still read) (up to
@@ -62,6 +65,17 @@ export async function POST(request: Request) {
     extractText: (file, name) => verifyClientFromEnv(process.env).documentText(file, name),
   });
   if (!parsed.ok) return error(parsed.status, parsed.message);
+
+  // A member's draft for a client who declined AI use isn't checked: the check gives a model its sentences.
+  if (access.kind === "member") {
+    try {
+      const db = await firmDbFromEnv(process.env);
+      const declined = db ? await clientInDraftWhoDeclinedAi(db, access.member, parsed.text) : null;
+      if (declined) return error(403, checkDeclinedCopy(declined));
+    } catch {
+      return error(503, CHECKS_UNAVAILABLE_COPY);
+    }
+  }
 
   // A visitor's first check sets their visitor cookie. The id goes to the store only, never into the run.
   let ownerId: string | null;

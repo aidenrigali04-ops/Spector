@@ -210,12 +210,12 @@ function world(status = "running") {
   }));
 }
 
-const post = () =>
+const post = (text = "See 347 U.S. 483. A sentence that is never stored.") =>
   POST(
     new Request("http://localhost/api/checks", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ text: "See 347 U.S. 483. A sentence that is never stored." }),
+      body: JSON.stringify({ text }),
     }),
   );
 const list = () => LIST(new Request("http://localhost/api/checks"));
@@ -250,6 +250,36 @@ describe("a start that can't be recorded is undone", () => {
     const body = await res.text();
     expect(body).not.toContain("Ridgeway");
     expect(cancelled).toEqual(["wrun_unrecorded"]);
+  });
+});
+
+describe("a draft for a client who declined AI use", () => {
+  const DRAFT = "Bellhaven Marine Supply Inc. moves to dismiss. See 347 U.S. 483.";
+  const choose = (consent: boolean | null) => db.asServer((q) => q.query("update public.clients set ai_consent = $2 where id = $1", [SEED.clients.bellhaven, consent]));
+  afterEach(() => choose(null));
+
+  it("isn't checked, and says why; one for anybody else is", async () => {
+    world();
+    start.mockResolvedValue({ runId: "wrun_theirs" });
+    member = dana;
+    await choose(false);
+    const res = await post(DRAFT);
+    expect(res.status).toBe(403);
+    expect(await res.json()).toEqual({ error: "This names Bellhaven Marine Supply Inc., a client who declined AI use. Checking citations uses AI, so Spector didn't check it." });
+    expect(start).not.toHaveBeenCalled();
+    // A case with their name in it is a case.
+    expect((await post("See Bellhaven Marine Supply, Inc. v. Ortiz, 512 F.3d 88 (2d Cir. 2008).")).status).toBe(200);
+    for (const consent of [true, null]) {
+      await choose(consent);
+      expect((await post(DRAFT)).status).toBe(200);
+    }
+  });
+
+  it("is checked for a visitor, who has no clients here", async () => {
+    world();
+    start.mockResolvedValue({ runId: "wrun_visitors_draft" });
+    await choose(false);
+    expect((await post(DRAFT)).status).toBe(200);
   });
 });
 
