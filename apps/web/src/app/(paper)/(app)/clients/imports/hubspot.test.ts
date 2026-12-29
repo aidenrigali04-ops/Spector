@@ -17,6 +17,8 @@ let db: SpectorDb | null = null;
 const { dana, sam, priya } = SEED.people;
 const ROLES: Record<string, string> = { [dana]: "owner", [sam]: "attorney", [priya]: "paralegal" };
 let signedIn: string = dana;
+/** Each test reads a HubSpot account of its own, so no id in one is an id in another. */
+const account = { id: "0", host: "app.hubspot.com" };
 
 // A few at a time, so the test of what waits needs only a few.
 const { atOnce } = vi.hoisted(() => ({ atOnce: vi.fn<(names: number) => number>(() => 4) }));
@@ -57,12 +59,12 @@ const part = (p: Partial<HubspotImportPart> & { cells: string[][] }): HubspotImp
   };
 };
 const bring = async (parts: HubspotImportPart[], extra: Partial<HubspotImportRequest> = {}) => {
-  const done = await importFromHubspot({ parts, onMatch: "fill", dry: false, ...extra }, { userId: signedIn, firmId: SEED.firmId });
+  const done = await importFromHubspot({ account, parts, onMatch: "fill", dry: false, ...extra }, { userId: signedIn, firmId: SEED.firmId });
   if (!done.ok) throw new Error(`${done.status} ${done.message}`);
   return done.result.parts;
 };
 const refused = (parts: HubspotImportPart[], extra: Partial<HubspotImportRequest> = {}) =>
-  importFromHubspot({ parts, onMatch: "fill", dry: false, ...extra }, { userId: signedIn, firmId: SEED.firmId });
+  importFromHubspot({ account, parts, onMatch: "fill", dry: false, ...extra }, { userId: signedIn, firmId: SEED.firmId });
 const clientNamed = async (name: string) =>
   (await q<{ id: string; phone: string | null; industry: string | null; status: string; properties: Record<string, unknown> }>(
     "select id, phone, industry, status, properties from public.clients where workspace_id = $1 and name = $2 and deleted_at is null",
@@ -85,6 +87,7 @@ afterAll(async () => {
 });
 beforeEach(() => {
   signedIn = dana;
+  account.id = String(Number(account.id) + 1);
 });
 
 describe("companies and their contacts", () => {
@@ -327,7 +330,7 @@ describe("the route", () => {
       new NextRequest("http://localhost/api/crm/imports/hubspot", {
         method: "POST",
         headers: { "content-type": "application/json", host: "localhost", origin: "http://localhost" },
-        body: JSON.stringify({ parts: [part({ cells: [["Route Freight"]] })], onMatch: "fill", dry: true }),
+        body: JSON.stringify({ account, parts: [part({ cells: [["Route Freight"]] })], onMatch: "fill", dry: true }),
       }),
     );
   it("is closed until HubSpot is turned on", async () => {
@@ -344,6 +347,8 @@ describe("the route", () => {
     const people = part({ from: "contacts", headers: ["First name"], mapping: { "First name": "first_name" }, cells: [["Wren"]] });
     expect(await refused([people, part({ cells: [["A"]] })])).toMatchObject({ ok: false, status: 400 });
     expect(await refused([{ ...part({ cells: [["A"]] }), ids: [] }])).toMatchObject({ ok: false, status: 400 });
+    expect(await refused([{ ...part({ cells: [["A"], ["B"]] }), ids: ["7", "7"] }])).toMatchObject({ ok: false, status: 400 });
+    expect(await refused([part({ cells: [["A"]] })], { account: { id: "1", host: "hubspot.example" } })).toMatchObject({ ok: false, status: 400 });
     expect(await refused([{ ...part({ cells: [["A"]] }), object: "person" }])).toMatchObject({ ok: false, status: 400 });
   });
 });
@@ -429,3 +434,107 @@ it("brings in new clients some at a time, each with their people, and makes a pr
   expect((await clientNamed("Fir Joinery"))!.properties).toEqual({ timber: "Fir" });
   expect(await one("select c.name as v from public.people p join public.clients c on c.id = p.client_id where p.first_name = 'Timber-F'")).toBe("Fir Joinery");
 }, 60_000);
+
+describe("a record that came in before", () => {
+  const linksOf = (object: "client" | "person", id: string) =>
+    q<{ kind: string; outside_id: string; made: boolean }>(`select kind, outside_id, made from public.integration_links where ${object}_id = $1 and account = $2 order by kind, outside_id`, [id, account.id]);
+  const company = (...cells: string[]) => part({ headers: ["Company name", "Phone"], mapping: { "Company name": "name", Phone: "phone" }, ids: ["71"], cells: [cells] });
+  const contact = (...cells: string[]) =>
+    part({ from: "contacts", headers: ["First name", "Last name", "Email"], mapping: { "First name": "first_name", "Last name": "last_name", Email: "email" }, ids: ["501"], companies: ["71"], cells: [cells] });
+
+  it("is known by its id, whatever it's called now on either side", async () => {
+    await bring([company("Osprey Rail", ""), contact("Ada", "Osprey", "ada@osprey.example")]);
+    const [client, person] = [(await clientNamed("Osprey Rail"))!.id, await one<string>("select id as v from public.people where email = 'ada@osprey.example'")];
+    expect([await linksOf("client", client), await linksOf("person", person)]).toEqual([[{ kind: "company", outside_id: "71", made: true }], [{ kind: "contact", outside_id: "501", made: true }]]);
+
+    // Renamed here, and there; and she has married and changed her address.
+    await q("update public.clients set name = 'Osprey Transit' where id = $1", [client]);
+    const again = [company("Osprey Group", "555-0133"), contact("Ada", "Finch", "ada@finch.example")];
+    const checked = await bring(again, { dry: true });
+    expect(checked.map((p) => p.counts)).toEqual([{ created: 0, updated: 1, skipped: 0, refused: 0 }, { created: 0, updated: 0, skipped: 1, refused: 0 }]);
+    expect(checked[0]!.differing).toEqual([{ n: 2, record: "Osprey Transit", header: "Name", spector: "Osprey Transit", hubspot: "Osprey Group" }]);
+    expect(checked[1]!.differing.map((d) => [d.header, d.spector, d.hubspot])).toEqual([["Name", "Ada Osprey", "Ada Finch"], ["Email", "ada@osprey.example", "ada@finch.example"]]);
+    await bring(again);
+    expect(await clientNamed("Osprey Transit")).toMatchObject({ id: client, phone: "555-0133" });
+    expect(await clientNamed("Osprey Group")).toBeUndefined();
+    expect(await one("select count(*)::int as v from public.people where client_id = $1", [client])).toBe(1);
+    expect(await linksOf("client", client)).toHaveLength(1);
+  }, 60_000);
+
+  it("is there twice when HubSpot has them twice, the one it was made from first", async () => {
+    const twice = part({ headers: ["Company name", "Domain"], mapping: { "Company name": "name", Domain: "domain" }, ids: ["82", "81"], cells: [["Avocet Rail", "avocet.example"], ["Avocet Rail Co", "avocet.example"]] });
+    expect((await bring([twice]))[0]!.counts).toMatchObject({ created: 1, skipped: 1 });
+    expect(await linksOf("client", (await clientNamed("Avocet Rail"))!.id)).toEqual([{ kind: "company", outside_id: "81", made: false }, { kind: "company", outside_id: "82", made: true }]);
+    expect((await bring([twice]))[0]!.counts).toMatchObject({ created: 0, skipped: 2 });
+  }, 60_000);
+
+  it("isn't taken for another account's of the same id", async () => {
+    await bring([company("Merlin Rail", "")]);
+    account.id = String(Number(account.id) + 1);
+    expect((await bring([company("Kestrel Rail", "")]))[0]!.counts).toMatchObject({ created: 1 });
+  }, 60_000);
+
+  it("says a client Spector had is theirs too, and brings contacts to it later", async () => {
+    await bring([company("Bellhaven Marine Supply Inc.", "")]);
+    expect(await linksOf("client", SEED.clients.bellhaven)).toEqual([{ kind: "company", outside_id: "71", made: false }]);
+    // No companies this time.
+    const [late] = await bring([contact("Late", "Comer", "late@bellhaven.example")]);
+    expect(late!.joined).toBe(1);
+    expect(await one("select client_id as v from public.people where email = 'late@bellhaven.example'")).toBe(SEED.clients.bellhaven);
+  }, 60_000);
+
+  it("is brought in again once it's deleted, and is the new one from then on", async () => {
+    await bring([company("Plover Rail", "")]);
+    await undoImport((await importHistory())[0]!.id);
+    // Under another name: a deleted client keeps its own, as it does from anyone adding one by hand.
+    expect((await bring([company("Plover Lines", "")]))[0]!.counts).toMatchObject({ created: 1 });
+    const second = (await clientNamed("Plover Lines"))!.id;
+    expect((await bring([company("Plover Group", "555-0101")]))[0]!.counts).toMatchObject({ created: 0, updated: 1 });
+    expect(await clientNamed("Plover Lines")).toMatchObject({ id: second, phone: "555-0101" });
+  }, 60_000);
+
+  it("behind a wall is brought in as if it had never been, and nothing says why", async () => {
+    await bring([company("Heron Defence", "")]);
+    const walled = (await clientNamed("Heron Defence"))!.id;
+    await q("insert into public.matters (workspace_id, client_id, name, access, lead_id, created_by) values ($1, $2, 'Heron inquiry', 'walled', $3, $3)", [SEED.firmId, walled, dana]);
+    signedIn = sam;
+    const checked = await bring([company("Heron Holdings", "")], { dry: true });
+    expect(checked[0]).toMatchObject({ counts: { created: 1, updated: 0, skipped: 0, refused: 0 }, notes: [], differing: [] });
+    expect(JSON.stringify(checked)).not.toMatch(/Heron Defence|inquiry/);
+    await bring([company("Heron Holdings", "")]);
+    const his = (await clientNamed("Heron Holdings"))!.id;
+    // His is linked like any other, so he finds it again.
+    expect(await linksOf("client", his)).toEqual([{ kind: "company", outside_id: "71", made: true }]);
+    expect((await bring([company("Heron Partners", "")]))[0]!.counts).toMatchObject({ created: 0, skipped: 1 });
+    const seen = await db!.asMember(sam, async (x) => (await x.query("select client_id from public.integration_links where account = $1", [account.id])).rows);
+    expect(seen).toEqual([{ client_id: his }]);
+  }, 60_000);
+
+  it("isn't written on a client they may only look at", async () => {
+    const id = await one<string>("insert into public.clients (workspace_id, kind, name, phone, status, created_by) values ($1, 'organization', 'Tern Ferries', '555-0100', 'client', $2) returning id as v", [SEED.firmId, dana]);
+    await q("insert into public.matters (workspace_id, client_id, name, access, lead_id, created_by) values ($1, $2, 'Tern lease', 'team', $3, $3)", [SEED.firmId, id, dana]);
+    await q("insert into public.access_grants (workspace_id, grantee_id, client_id, level, granted_by) values ($1, $2, $3, 'viewer', $4)", [SEED.firmId, sam, id, dana]);
+    signedIn = sam;
+    // Nothing to fill in, so nothing is refused: the link alone would have been.
+    const [done] = await bring([{ ...company("Tern Ferries", "555-0100"), ids: ["71", "72"], rows: [{ n: 2, cells: ["Tern Ferries", "555-0100"] }, { n: 3, cells: ["Skua Ferries", ""] }] }]);
+    expect(done!.counts).toEqual({ created: 1, updated: 0, skipped: 1, refused: 0 });
+    expect(await linksOf("client", id)).toEqual([]);
+    expect(await linksOf("client", (await clientNamed("Skua Ferries"))!.id)).toHaveLength(1);
+  }, 60_000);
+
+  it("can be both the client and the person", async () => {
+    const as = (object: "client" | "person") =>
+      object === "client"
+        ? part({ from: "contacts", object, headers: ["Full name", "Type"], mapping: { "Full name": "name", Type: "kind" }, ids: ["501"], cells: [["Ivo Dunlin", "Person"]] })
+        : part({ from: "contacts", headers: ["First name", "Last name"], mapping: { "First name": "first_name", "Last name": "last_name" }, ids: ["501"], cells: [["Ivo", "Dunlin"]] });
+    expect((await bring([as("person")]))[0]!.counts).toMatchObject({ created: 1 });
+    expect((await bring([as("client")]))[0]!.counts).toMatchObject({ created: 1 });
+    expect((await bring([as("client")]))[0]!.counts).toMatchObject({ created: 0, skipped: 1 });
+  }, 60_000);
+
+  it("comes in without a link when HubSpot won't say whose it is", async () => {
+    const [done] = await bring([company("Dunlin Rail", "")], { account: null });
+    expect(done!.counts).toMatchObject({ created: 1 });
+    expect(await one("select count(*)::int as v from public.integration_links where client_id = $1", [(await clientNamed("Dunlin Rail"))!.id])).toBe(0);
+  }, 60_000);
+});

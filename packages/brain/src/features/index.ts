@@ -28,3 +28,5 @@ export * from "./clients/brief";
 export * from "./clients/log";
 export * from "./clients/paste";
 export * from "./clients/recorded";
+export * from "./agreements/recorded";
+export * from "./agreements/reword";

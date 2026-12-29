@@ -268,7 +268,8 @@ function dropField(view: EditorView, kind: FieldKind, role: string, pos: number)
 /** Whether someone is already typing somewhere else: the page is loaded late, and never takes their place. */
 const typingElsewhere = () => document.activeElement?.closest("input, textarea, [contenteditable='true'], [role='dialog']") != null;
 
-const EXTENSIONS = [
+/** What an agreement's text may hold: its editor's schema. */
+export const AGREEMENT_EXTENSIONS = [
   AgreementDocument,
   StarterKit.configure({
     document: false,
@@ -315,7 +316,7 @@ export interface AgreementEditorProps {
 export default function AgreementEditor({ doc, facts, onChange, onReady, startsBlank = false, rearranges = false, onField }: AgreementEditorProps) {
   const root = useRef<HTMLDivElement>(null);
   const editor = useEditor({
-    extensions: startsBlank ? [...EXTENSIONS, StartsHere] : EXTENSIONS,
+    extensions: startsBlank ? [...AGREEMENT_EXTENSIONS, StartsHere] : AGREEMENT_EXTENSIONS,
     content: doc,
     onCreate: ({ editor: e }) => {
       if (startsBlank && !hasWords(doc) && !typingElsewhere()) e.commands.focus("start");
