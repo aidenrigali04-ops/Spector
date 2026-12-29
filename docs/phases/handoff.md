@@ -407,7 +407,7 @@ Restarted on Dec 23. Slice 1 comes first, then Slice 2 is rebased on it.
   - ✅ Smart fill: a document's blanks filled from the client's page and the firm's records, each beside where it's from, and never a signature (no migration, switch `docs-fill`).
   - ✅ Task 41: Translate document. A new document beside this one in one of 18 languages, each paragraph marked until somebody has read it, with the figures that don't match the original's (no migration, switch `docs-translate`).
   - ✅ Task 44: work handed on from a document. Tasks, dates, time, a message to the team or an agreement, asked for in the panel, each on a card that can be changed, confirmed and undone (no migration, switch `docs-hand-on`).
-  - ⬜ Next: a side-by-side with Gemini (45).
+  - ✅ Task 45: side by side with Gemini in Google Docs. What was missing is built or listed ([m4-docs.md](m4-docs.md), "Task 45"). Built: Spector on comments. A reply drafted into the box, the change a comment asks for as a suggestion, and "What's still open in the comments?" in the panel (no migration, switch `docs-comments`).
 - The owner has a short private list of other Docs follow-ups. Ask for it.
 
 ### M5. Invoicing
