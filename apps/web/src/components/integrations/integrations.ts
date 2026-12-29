@@ -31,6 +31,8 @@ export interface Integration {
   usedFor: string;
   about: string;
   initials: string;
+  /** Spector has the code to connect it. Whether it's turned on here is the server's to say. */
+  built?: true;
 }
 
 export const COMING_SOON = "Coming soon";
@@ -84,13 +86,14 @@ export const INTEGRATIONS: readonly Integration[] = [
     category: "crm",
     type: "CRM",
     site: "hubspot.com",
-    summary: "Contacts, deals and notes beside each client.",
+    summary: "Your companies and contacts, brought into Clients.",
     access: "Read-only",
-    syncs: "Contacts, companies, deals",
-    usedFor: "Intake, client context",
+    syncs: "Companies, contacts",
+    usedFor: "Clients",
     about:
-      "You'll be able to bring a prospect's history into intake, and keep Spector's client records in step with the CRM your team already uses.",
+      "You'll be able to bring your HubSpot companies and contacts into Clients, and choose which details come with them. Spector only reads HubSpot. It never changes anything there.",
     initials: "Hs",
+    built: true,
   },
   {
     id: "stripe",

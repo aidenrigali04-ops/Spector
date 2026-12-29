@@ -2,7 +2,7 @@
 
 import { findTime } from "@/app/(paper)/(app)/calendar/actions";
 import { useMember } from "@/components/shell/member";
-import { connectTool, disconnectTool, toolStatus } from "@/lib/integrations/actions";
+import { connectTool, disconnectTool, toolStatuses } from "@/lib/integrations/actions";
 import type { ToolConnections } from "@/lib/integrations/tools";
 import type { PersonDay } from "@/lib/smart/day";
 import { loadDocument, loadNames, searchNames, type ComposerDocument, type ComposerNames } from "@/lib/smart/load";
@@ -76,7 +76,7 @@ async function readDay(date: string, members: readonly string[]): Promise<readon
   return read?.ok ? read.people : null;
 }
 
-const TOOLS: ToolConnections = { status: toolStatus, connect: connectTool, disconnect: disconnectTool };
+const TOOLS: ToolConnections = { statuses: toolStatuses, connect: connectTool, disconnect: disconnectTool };
 
 /** `on` false (a visitor, or chat off): nothing is asked, and the box has none of it. */
 export function useSmartServices(on: boolean): SmartServices | undefined {

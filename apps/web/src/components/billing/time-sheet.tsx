@@ -367,7 +367,8 @@ function EntrySheet({
   const { notify } = useShell();
   const e = state.entry;
   const locked = e !== null && e.state !== "unbilled";
-  const mine = e === null || e.personId === viewer.id || administers;
+  const viewed = e?.viewOnly === true;
+  const mine = !viewed && (e === null || e.personId === viewer.id || administers);
   const [matterId, setMatterId] = useState(state.matterId);
   const [day, setDay] = useState(state.day);
   const [hours, setHours] = useState(e?.minutes ? formatHours(e.minutes) : "");
@@ -474,7 +475,11 @@ function EntrySheet({
             ) : null}
           </Callout>
         ) : null}
-        {!mine && !locked ? <Callout tone="info" title={`${e!.personName}'s entry`}>Only they or an admin can change it.</Callout> : null}
+        {!mine && !locked ? (
+          <Callout tone="info" title={viewed ? "You can view this matter" : `${e!.personName}'s entry`}>
+            {viewed ? "Its time is changed by somebody who works on it." : "Only they or an admin can change it."}
+          </Callout>
+        ) : null}
         <fieldset disabled={locked || !mine || pending} className="flex flex-col gap-4">
           <Field label="Matter">
             {({ id }) => (

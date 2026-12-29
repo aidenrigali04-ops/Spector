@@ -488,7 +488,7 @@ describe("asking for access", () => {
     expect(await inbox({ unread: true })).toEqual([
       expect.objectContaining({
         kind: "access_request", actorName: "Sam Reyes", recordName: "Bellhaven lease renewal", href: "/settings/access", read: false,
-        access: { answer: null, why: "Covering the Pier 4 closing", until: null },
+        access: { answer: null, why: "Covering the Pier 4 closing", until: null, toWork: false, toView: false },
       }),
     ]);
     await answer(leaseRenewal, true, "2030-01-15T04:59:59Z");
@@ -496,7 +496,7 @@ describe("asking for access", () => {
     expect(await inbox({ unread: true })).toEqual([]);
     expect(await inbox({ unread: false })).toEqual([expect.objectContaining({ kind: "access_request", read: true })]);
     expect(await as(sam, () => inbox({ unread: true }))).toEqual([
-      expect.objectContaining({ kind: "access_answer", actorName: "Dana Okafor", recordName: "Bellhaven lease renewal", href: `/matters/${leaseRenewal}`, access: { answer: "approved", why: "Covering the Pier 4 closing", until: "2030-01-14" } }),
+      expect.objectContaining({ kind: "access_answer", actorName: "Dana Okafor", recordName: "Bellhaven lease renewal", href: `/matters/${leaseRenewal}`, access: { answer: "approved", why: "Covering the Pier 4 closing", until: "2030-01-14", toWork: false, toView: false } }),
     ]);
   });
 
