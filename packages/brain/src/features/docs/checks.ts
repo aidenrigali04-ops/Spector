@@ -50,6 +50,9 @@ function datesIn(text: string, each?: (dates: WrittenDate[], written: string) =>
   return { dates, rest };
 }
 
+/** The days a text names, each as "6-5" for June 5, whatever its year and however it's written. */
+export const monthDays = (text: string): string[] => datesIn(text).dates.map((d) => d.key);
+
 const says = /\b(?:suggest|propos|redlin|tracked|would (?:be|become|change|add|raise|lower|replace))/i;
 const flat = (s: string) => s.replace(/\s+/g, " ").trim().toLowerCase();
 

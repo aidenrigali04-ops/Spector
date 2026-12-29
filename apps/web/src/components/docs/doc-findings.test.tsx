@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import type { DocChange, DocFindings, PassageLink } from "@spector/core/docs";
+import type { DocChange, DocFindings, DocRecordCheck, PassageLink, RecordPair } from "@spector/core/docs";
 import { act, type ComponentProps } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -43,7 +43,7 @@ const show = async (over: Partial<Props> = {}) =>
       </TooltipProvider>,
     ),
   );
-const comes = (findings: DocFindings) => fetched.mockResolvedValueOnce(Response.json({ findings, revision: 3 }));
+const comes = (findings: DocFindings | DocRecordCheck, notRead?: string[]) => fetched.mockResolvedValueOnce(Response.json({ findings, revision: 3, ...(notRead ? { notRead } : {}) }));
 const button = (name: string) => [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => (b.getAttribute("aria-label") ?? b.textContent) === name);
 const click = (name: string) => act(async () => (button(name) ?? expect.fail(`no button “${name}”`)).click());
 const panel = () => document.querySelector("aside")!.textContent!;
@@ -110,6 +110,44 @@ describe("what Spector finds in a document", () => {
     expect(words).toContain("What changed since Sent to client?");
     expect(words).toContain("The rent goes from $900 to $950.");
     expect(words.slice(words.indexOf("Also changed"))).toContain("Taken out: Pets are allowed.");
+  });
+
+  it("is the document against the records: what differs with both places, and what's the same behind a line", async () => {
+    const pair = (n: number, over: Partial<RecordPair> = {}): RecordPair => ({
+      kind: "amount",
+      about: "The monthly rent",
+      words: "$14,800",
+      says: "$15,200.00",
+      from: at(n, "Rent is $14,800 a month."),
+      record: { kind: "agreement", title: "Letter of intent", of: "Matter 1 Dock lease", href: "/agreements/a1" },
+      ...over,
+    });
+    const invoice = { kind: "invoice" as const, title: "Invoice 7", of: "Matter 1 Dock lease", href: "/invoices/i7" };
+    await show();
+    comes({ status: "compared", differ: [{ ...pair(1), same: [invoice] }], agree: [pair(2, { about: "The deposit", words: "$18,000", says: "$18,000.00", record: invoice })] }, ["The calendar couldn't be read right now."]);
+    await click("Check the records");
+    expect(sent()).toEqual([["/api/docs/d1/findings", { kind: "records" }]]);
+    expect(panel()).toContain("Check against the records");
+    expect(panel()).toContain("Here: “$14,800”");
+    expect(panel()).toContain("On file: “$15,200.00”");
+    expect(panel()).toContain("The same as here in");
+    expect(panel()).toContain("The calendar couldn't be read right now.");
+    expect(document.querySelector("details")!.open).toBe(false);
+    expect(document.querySelector("summary")!.textContent).toBe("1 the same");
+    const links = [...document.querySelectorAll("aside a")].map((a) => [a.getAttribute("href"), a.getAttribute("target")]);
+    expect(links).toEqual([["/agreements/a1", "_blank"], ["/invoices/i7", "_blank"], ["/invoices/i7", "_blank"]]);
+    await click("Go to Rent is $14,800 a month.");
+    expect(onGoTo).toHaveBeenCalledWith(pair(1).from);
+
+    comes({ status: "compared", differ: [], agree: [pair(1)] });
+    await click("Check the records");
+    expect(panel()).toContain("Everything Spector could compare is the same in the records.");
+    comes({ status: "unmatched" }, ["Agreements couldn't be read right now."]);
+    await click("Check the records");
+    expect(panel()).toContain("Spector found no amount, date or name in the document that the records you can open state too.Agreements couldn't be read right now.");
+    comes({ status: "no_records" });
+    await click("Check the records");
+    expect(panel()).toContain("There's nothing on file that you can open to check it against.");
   });
 
   it("says so when there's nothing of the kind, and asks again for the same thing after it failed", async () => {

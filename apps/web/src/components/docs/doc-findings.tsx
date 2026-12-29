@@ -1,21 +1,24 @@
 "use client";
 
 import { addDays, zonedParts } from "@spector/core";
-import { versionTime, type ChangeFinding, type DateFinding, type DocChange, type DocFindings, type FindingKind, type PassageLink } from "@spector/core/docs";
+import { versionTime, type ChangeFinding, type DateFinding, type DocChange, type DocFindings, type DocRecordCheck, type FindingKind, type PassageLink, type RecordPair } from "@spector/core/docs";
+import { clsx } from "clsx";
 import { useRef, useState, type ReactNode } from "react";
-import { Button, Menu, MenuContent, MenuItem, MenuLabel, MenuTrigger } from "../ui";
+import { NotRead, RecordLinks } from "../ai/record-links";
+import { Button, FOCUS_RING, Menu, MenuContent, MenuItem, MenuLabel, MenuTrigger } from "../ui";
 import { PassageButton } from "./passage-button";
 import { askVersions, VERSION_MESSAGES, type VersionView } from "./versions-data";
 
 /*
  * What Spector finds in a document (Slice 8, Task 38), in its panel: the defined terms, with what's wrong with them
  * first; the dates, each of which can be put on the calendar; and what changed since a version. Every line links to
- * the text. A date goes to the calendar's own new-event page, where the person looks at it and saves it.
+ * the text. A date goes to the calendar's own new-event page, where the person looks at it and saves it. And its amounts,
+ * dates and names against the firm's records, each linked to both places.
  */
 
 /** What to look for. `said` is how the panel shows it was asked. */
 export interface FindingAsk {
-  kind: FindingKind;
+  kind: FindingKind | "records";
   said: string;
   /** The version to compare with. */
   version?: string;
@@ -23,17 +26,19 @@ export interface FindingAsk {
 
 const TERMS: FindingAsk = { kind: "terms", said: "Defined terms" };
 const DATES: FindingAsk = { kind: "dates", said: "Dates and deadlines" };
+const RECORDS: FindingAsk = { kind: "records", said: "Check against the records" };
 export const WHAT_CHANGED = "What changed";
 /** Versions listed in the menu: the latest, and those with a name. */
 const VERSIONS_SHOWN = 15;
 
-export const NONE_FOUND: Record<FindingKind, string> = {
+export const NONE_FOUND: Record<FindingAsk["kind"], string> = {
   terms: "The document doesn't define any terms.",
   dates: "There are no dates or deadlines in the document.",
   changes: "The text is the same as it was then.",
+  records: "Spector found no amount, date or name in the document that the records you can open state too.",
 };
 
-/** The three things to look for, above the question box. */
+/** The things to look for, above the question box. */
 export function FindingButtons({ docId, timeZone, disabled, onFind }: { docId: string; timeZone: string; disabled: boolean; onFind: (ask: FindingAsk) => void }) {
   return (
     <div role="group" aria-label="Find in this document" className="mb-2 flex flex-wrap gap-1.5">
@@ -43,6 +48,9 @@ export function FindingButtons({ docId, timeZone, disabled, onFind }: { docId: s
         </Button>
       ))}
       <SinceMenu docId={docId} timeZone={timeZone} disabled={disabled} onFind={onFind} />
+      <Button size="sm" disabled={disabled} onClick={() => onFind(RECORDS)}>
+        Check the records
+      </Button>
     </div>
   );
 }
@@ -138,6 +146,67 @@ export function Findings({ findings, onGoTo, doc }: FindingsProps) {
     </div>
   );
 }
+
+/** The document against the firm's records: what differs, with both places, and what's the same behind a line. */
+export function RecordCheck({ check: { differ, agree }, notRead, onGoTo }: { check: Extract<DocRecordCheck, { status: "compared" }>; notRead: readonly string[]; onGoTo: (link: PassageLink) => void }) {
+  return (
+    <div className="flex flex-col gap-3">
+      {differ.length ? (
+        <section className="flex flex-col gap-2">
+          <h3 className="text-xs font-semibold text-ink">Different in the records</h3>
+          <ul className="flex flex-col gap-3">
+            {differ.map((pair, i) => (
+              <li key={i} className="flex flex-col gap-1">
+                <p className="font-semibold">{pair.about}</p>
+                <Side says={`Here: “${pair.words}”`}>
+                  <PassageButton link={pair.from} onGoTo={onGoTo} />
+                </Side>
+                <Side says={`On file: “${pair.says}”`}>
+                  <RecordLinks records={[pair.record]} />
+                </Side>
+                {pair.same.length ? (
+                  <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
+                    The same as here in
+                    <RecordLinks records={pair.same} />
+                  </p>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : (
+        <p>Everything Spector could compare is the same in the records.</p>
+      )}
+      {agree.length ? (
+        <details>
+          <summary className={clsx("cursor-pointer rounded-sm text-xs font-semibold text-ink", FOCUS_RING)}>{agree.length} the same</summary>
+          <ul className="mt-2 flex flex-col gap-3">
+            {agree.map((pair: RecordPair, i) => (
+              <li key={i} className="flex flex-col gap-1">
+                <p>
+                  {pair.about}: “{pair.words}”
+                </p>
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                  <PassageButton link={pair.from} onGoTo={onGoTo} />
+                  <RecordLinks records={[pair.record]} />
+                </div>
+              </li>
+            ))}
+          </ul>
+        </details>
+      ) : null}
+      <p className="text-xs text-muted">Only what Spector found in both was compared. What&apos;s in one and not the other isn&apos;t listed.</p>
+      <NotRead notRead={notRead} />
+    </div>
+  );
+}
+
+const Side = ({ says, children }: { says: string; children: ReactNode }) => (
+  <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5">
+    <span>{says}</span>
+    {children}
+  </div>
+);
 
 const times = (n: number) => (n === 1 ? "once" : n === 2 ? "twice" : `${n} times`);
 

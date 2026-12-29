@@ -30,6 +30,7 @@ const PURPOSES: Record<string, string> = {
   docs_terms: "Listing a document's defined terms",
   docs_dates: "Listing a document's dates",
   docs_changes: "Saying what changed in a document",
+  docs_records: "Checking a document against the records",
   unspecified: "Other",
 };
 

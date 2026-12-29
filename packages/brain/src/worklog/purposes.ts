@@ -71,6 +71,8 @@ export const WORK_PURPOSES = [
   "docs_dates",
   /** Saying what changed in an open document since an earlier version. */
   "docs_changes",
+  /** Checking an open document's amounts, dates, times and names against the firm's records. */
+  "docs_records",
   /** A call whose caller named no purpose. */
   "unspecified",
 ] as const;

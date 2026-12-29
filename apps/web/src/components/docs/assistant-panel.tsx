@@ -1,6 +1,6 @@
 "use client";
 
-import { asksToProofread, DOC_ABOUT_MAX, DOC_EARLIER_ANSWER_MAX, DOC_EARLIER_MAX, DOC_EARLIER_UNSURE_MAX, DOC_QUESTION_MAX, DOC_UNSURE_CHARS, firstPart, keysFor, matchShortcut, type DocAnswer, type DocEarlier, type DocFindings, type DocPoint, type DocProof, type DocReading, type DocToDo, type PassageLink, type RewriteTarget } from "@spector/core/docs";
+import { asksToProofread, DOC_ABOUT_MAX, DOC_EARLIER_ANSWER_MAX, DOC_EARLIER_MAX, DOC_EARLIER_UNSURE_MAX, DOC_QUESTION_MAX, DOC_UNSURE_CHARS, firstPart, keysFor, matchShortcut, type DocAnswer, type DocEarlier, type DocFindings, type DocRecordCheck, type DocPoint, type DocProof, type DocReading, type DocToDo, type PassageLink, type RewriteTarget } from "@spector/core/docs";
 import { ArrowUp, Square, SquarePen, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { scrollWithin } from "@/lib/scroll-within";
@@ -9,7 +9,7 @@ import { NotRead, RecordLinks } from "../ai/record-links";
 import { NextPrompts } from "../chat/next-prompts";
 import { Button, IconButton } from "../ui";
 import { useBringIn } from "./ask-fields";
-import { FindingButtons, Findings, NONE_FOUND, type FindingAsk } from "./doc-findings";
+import { FindingButtons, Findings, NONE_FOUND, RecordCheck, type FindingAsk } from "./doc-findings";
 import { PassageButton } from "./passage-button";
 import { detectPlatform } from "./platform";
 import { Proofed, PROOFREAD, PROOFREAD_REST, type ProofHost } from "./proofread";
@@ -20,7 +20,7 @@ import { SpectorPanel } from "./spector-panel";
  * file for its client and matter, and from what's brought in with @. Each point of an answer links to the passages and
  * the records it rests on. Asked for new text or a change, it opens that in the document, in the cards that write there
  * (Task 39). It proofreads the document too (Task 43, proofread.tsx), and lists its defined terms, its dates and what
- * changed since a version (Task 38, doc-findings.tsx). It reads the document as last saved, so the editor saves first,
+ * changed since a version, and checks it against the records (Task 38, doc-findings.tsx). It reads the document as last saved, so the editor saves first,
  * and it changes nothing itself. The conversation is this visit's: it isn't kept.
  */
 
@@ -61,7 +61,7 @@ const TO_DO: Record<DocToDo["todo"], { opened: string; waits: string; at: string
 /** Something to be done in the document: whether it was opened there, or why it couldn't be. */
 type ToDo = DocToDo & { opened: boolean; cant: string | null };
 /** `notRead`: what of the firm's records the answer went without. */
-type Reply = { status: "asking" } | { status: "stopped" } | { status: "failed"; message: string } | (DocReading & { notRead?: readonly string[] }) | ToDo | DocProof | DocFindings;
+type Reply = { status: "asking" } | { status: "stopped" } | { status: "failed"; message: string } | (DocReading & { notRead?: readonly string[] }) | ToDo | DocProof | DocFindings | (DocRecordCheck & { notRead?: readonly string[] });
 interface Turn {
   id: number;
   question: string;
@@ -210,11 +210,11 @@ export function AssistantPanel({ docId, settle, onRead, onGoTo, writes = false, 
       if (unsaved) return reply(id, { status: "failed", message: unsaved });
       if (controller.signal.aborted) return reply(id, { status: "stopped" });
       const response = await fetch(`/api/docs/${docId}/${route}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(asking), signal: controller.signal });
-      const body = (await response.json().catch(() => null)) as { reading?: DocAnswer; proof?: DocProof; findings?: DocFindings; revision?: number; notRead?: string[]; error?: string } | null;
+      const body = (await response.json().catch(() => null)) as { reading?: DocAnswer; proof?: DocProof; findings?: DocFindings | DocRecordCheck; revision?: number; notRead?: string[]; error?: string } | null;
       if (controller.signal.aborted) return reply(id, { status: "stopped" });
       if (response.ok && body?.revision) onRead(body.revision);
       const got = response.ok ? (body?.reading ?? body?.proof ?? body?.findings) : undefined;
-      if (got?.status !== "to_do") return reply(id, got ? (got === body?.reading ? { ...(got as DocReading), notRead: body?.notRead } : got) : { status: "failed", message: body?.error ?? OFFLINE_COPY });
+      if (got?.status !== "to_do") return reply(id, got ? (body?.notRead ? { ...(got as DocReading), notRead: body.notRead } : got) : { status: "failed", message: body?.error ?? OFFLINE_COPY });
       // Only while they wait for it: someone who went on in the text, or began on the next question, isn't taken from it.
       const waits = panel.current?.contains(document.activeElement) && !input.current?.value && !now.current.about;
       // Where nothing can write, that's said at once: it takes nobody anywhere.
@@ -349,6 +349,8 @@ export function AssistantPanel({ docId, settle, onRead, onGoTo, writes = false, 
                 proof ? <Proofed proof={turn.reply} host={{ ...proof, onShow: (spot) => showFix(spot) }} onRest={busy ? null : (from) => proofread(PROOFREAD_REST, from)} /> : null
               ) : turn.reply.status === "terms" || turn.reply.status === "dates" || turn.reply.status === "changes" ? (
                 findIn ? <Findings findings={turn.reply} onGoTo={goTo} doc={findIn} /> : null
+              ) : turn.reply.status === "compared" ? (
+                <RecordCheck check={turn.reply} notRead={turn.reply.notRead ?? []} onGoTo={goTo} />
               ) : (
                 <Answer
                   reply={turn.reply}
@@ -433,7 +435,7 @@ export function AssistantPanel({ docId, settle, onRead, onGoTo, writes = false, 
   );
 }
 
-function Answer({ reply, proofread, find, onGoTo, onAgain, onOpen }: { reply: Exclude<Reply, { status: "checked" | "terms" | "dates" | "changes" }>; proofread: boolean; find?: FindingAsk; onGoTo: (link: PassageLink) => void; onAgain?: () => void; onOpen?: (todo: DocToDo) => void }) {
+function Answer({ reply, proofread, find, onGoTo, onAgain, onOpen }: { reply: Exclude<Reply, { status: "checked" | "terms" | "dates" | "changes" | "compared" }>; proofread: boolean; find?: FindingAsk; onGoTo: (link: PassageLink) => void; onAgain?: () => void; onOpen?: (todo: DocToDo) => void }) {
   if (reply.status === "asking") return <p className="text-muted">Reading the document…</p>;
   if (reply.status === "to_do") {
     const { opened, waits, at, open } = TO_DO[reply.todo];
@@ -483,7 +485,7 @@ function Answer({ reply, proofread, find, onGoTo, onAgain, onOpen }: { reply: Ex
     );
   return (
     <div className="flex flex-col items-start gap-2">
-      <p className="text-ink-2">{reply.status === "failed" ? reply.message : reply.status === "stopped" ? "Stopped." : proofread && reply.status === "refused" ? "Spector couldn't proofread this document. Its spelling is still underlined in the text." : reply.status === "none" ? (find ? NONE_FOUND[find.kind] : "") : SAYS[reply.status]}</p>
+      <p className="text-ink-2">{reply.status === "failed" ? reply.message : reply.status === "stopped" ? "Stopped." : proofread && reply.status === "refused" ? "Spector couldn't proofread this document. Its spelling is still underlined in the text." : reply.status === "no_records" ? "There's nothing on file that you can open to check it against." : reply.status === "none" || reply.status === "unmatched" ? (find ? NONE_FOUND[find.kind] : "") : SAYS[reply.status]}</p>
       <NotRead notRead={("notRead" in reply && reply.notRead) || []} />
       {onAgain && (reply.status === "failed" || reply.status === "stopped" || reply.status === "unbacked") ? (
         <Button size="sm" onClick={onAgain}>

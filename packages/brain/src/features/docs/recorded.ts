@@ -1,9 +1,10 @@
-import { WRITTEN_KINDS } from "@spector/core/docs";
+import { RECORD_VALUES, WRITTEN_KINDS } from "@spector/core/docs";
 import { z } from "zod";
 import { FixtureFeatureModel, readRecording, type RecordedReply } from "../fixture";
 import type { RawChange } from "./change";
 import type { RawOutline } from "./draft";
 import type { RawChanges, RawDates, RawTerms } from "./findings";
+import type { RawPairs } from "./record-check";
 import type { RawProof } from "./proofread";
 import type { RawDocAnswer } from "./read";
 import type { RawRewrite } from "./rewrite";
@@ -299,6 +300,32 @@ export function recordedFindings(recordings: readonly RecordedFindings[]): Recor
   };
 }
 
+/**
+ * Recorded checks against the records (`packages/evals/fixtures/features/docs-records.json`), for a document that has
+ * the words in `when`: each pair by the words of both, in the first passage and the first record that have them. Another
+ * document gets the dollar amounts that stand in one of its records too.
+ */
+const RecordedCheck = z.object({
+  when: z.string(),
+  pairs: z.array(z.object({ kind: z.enum(RECORD_VALUES), about: z.string(), words: z.string(), says: z.string() })),
+});
+export type RecordedCheck = z.infer<typeof RecordedCheck>;
+
+export function recordedChecks(recordings: readonly RecordedCheck[]): RecordedReply {
+  return (user): RawPairs => {
+    const [passages, records] = [passagesIn(user), recordsIn(user)];
+    const holds = <T extends { text: string }>(all: readonly T[], words: string) => all.filter((x) => plain(x.text).includes(plain(words))).slice(0, 1);
+    const r = recordings.find((x) => holds(passages, x.when).length);
+    if (r) return { pairs: r.pairs.flatMap((pair) => holds(passages, pair.words).flatMap((p) => holds(records, pair.says).map((on) => ({ ...pair, passage: p.n, record: on.n })))) };
+    return {
+      pairs: passages.flatMap((p) =>
+        (p.text.match(/\$\d[\d,]*(?:\.\d{2})?/g) ?? []).flatMap((words) => holds(records, words).map((on) => ({ kind: "amount" as const, about: "An amount", passage: p.n, words, record: on.n, says: words }))),
+      ),
+    };
+  };
+}
+
+export const loadRecordedChecks = (): RecordedCheck[] => z.array(RecordedCheck).parse(readRecording("docs-records"));
 export const loadRecordedFindings = (): RecordedFindings[] => z.array(RecordedFindings).parse(readRecording("docs-findings"));
 export const loadRecordedReadings = (): RecordedReading[] => z.array(RecordedReading).parse(readRecording("docs-read"));
 export const loadRecordedRewrites = (): RecordedRewrite[] => z.array(RecordedRewrite).parse(readRecording("docs-rewrite"));
@@ -316,6 +343,7 @@ export function docsFixtureModel(): FixtureFeatureModel {
   let drafts: ReturnType<typeof recordedDrafts> | undefined;
   let proofs: RecordedReply | undefined;
   let findings: ReturnType<typeof recordedFindings> | undefined;
+  let checks: RecordedReply | undefined;
   const find = () => (findings ??= recordedFindings(loadRecordedFindings()));
   const draft = () => (drafts ??= recordedDrafts(loadRecordedDrafts()));
   const read = () => (readings ??= recordedReadings(loadRecordedReadings()));
@@ -330,6 +358,7 @@ export function docsFixtureModel(): FixtureFeatureModel {
     docs_terms: (user) => find().docs_terms(user),
     docs_dates: (user) => find().docs_dates(user),
     docs_changes: (user) => find().docs_changes(user),
+    docs_records: (user) => (checks ??= recordedChecks(loadRecordedChecks()))(user),
     docs_proofread: (user) => (proofs ??= recordedProofs(loadRecordedProofs()))(user),
   });
 }

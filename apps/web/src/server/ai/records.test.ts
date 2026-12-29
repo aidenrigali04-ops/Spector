@@ -2,6 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { confirmClientInstruction, logOfferEvent, openLocalDb, openNegotiation, recordCounselNote, SEED, seedLocalFirm, type LocalDb } from "@spector/db";
+import { CHECKED_RECORDS } from "@spector/core/docs";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { firmRecords, RECORDS_MAX, type FirmRecords, type RecordsAsk } from "./records";
 
@@ -30,6 +31,24 @@ beforeAll(async () => {
 afterAll(async () => {
   await db?.close();
   rmSync(dir, { recursive: true, force: true });
+});
+
+describe("what a document is checked against", () => {
+  const checked = (ask: Partial<RecordsAsk> = {}) => read(dana, { words: "", bearOn: "hourly rate 450 retainer", kinds: CHECKED_RECORDS, ...ask });
+
+  it("is the kinds of record asked for and no others, with nothing said of the ones left out", async () => {
+    const got = await checked();
+    const read = [...kinds(got)];
+    expect(read).toEqual(expect.arrayContaining(["matter", "client", "contacts", "agreement", "invoice", "event"]));
+    expect(read.filter((kind) => !CHECKED_RECORDS.includes(kind))).toEqual([]);
+    expect(got.notRead.join(" ")).not.toMatch(/note|meeting|document/i);
+    expect(kinds(await checked({ kinds: ["unbilled"] }))).toEqual(new Set(["unbilled"]));
+  });
+
+  it("looks up nobody the document's figures come with", async () => {
+    const got = await checked({ bearOn: "Ridgeway 2026-0003 pays 450" });
+    expect(all(got)).not.toMatch(/ridgeway/i);
+  });
 });
 
 describe("what's read for a document filed to a matter", () => {
