@@ -186,7 +186,7 @@ The owner said yes to the parts that need no AI, transcription or Zoom. Those th
 
 ## AI from the typed notes
 
-The owner opened live AI on 2026-12-28. There is still no recording and no transcript, so this reads what people typed. It's built on the pattern in [ai-slices.md](ai-slices.md), on recordings, with every switch off on the live site until the owner turns it on. No paid run for now (owner, 2026-12-29).
+The owner opened live AI on 2026-12-28. There is still no recording and no transcript, so this reads what people typed. It's built on the pattern in [ai-slices.md](ai-slices.md), on recordings, and on for the live site since 2026-12-29, on the owner's word. No paid run for now (owner, 2026-12-29).
 
 ### Calls made for this slice
 
