@@ -9,6 +9,7 @@ import { DropdownMenu } from "radix-ui";
 import { useRef, useState } from "react";
 import { saveProperty } from "@/app/(paper)/(app)/clients/property-actions";
 import { deleteRecord, restoreRecord, setFollowing, type Done } from "@/app/(paper)/(app)/clients/record-actions";
+import { VIEW_ONLY } from "@/lib/view-only";
 import type { DeletedState } from "@/server/crm/client-record";
 import type { RecordRef } from "@/server/crm/timeline";
 import { useShell } from "../shell/shell-context";
@@ -139,8 +140,8 @@ export function RecordActionsMenu({
       return;
     }
     if (!result.ok) {
-      if (result.reason !== "failed") return setKept({ reason: result.reason, count: result.count, deleted: result.deleted, deletedUntil: result.deletedUntil });
-      notify(`Couldn't delete ${name}. Try again.`, { tone: "danger" });
+      if (result.reason !== "failed" && result.reason !== "view_only") return setKept({ reason: result.reason, count: result.count, deleted: result.deleted, deletedUntil: result.deletedUntil });
+      notify(result.reason === "view_only" && target.object !== "person" ? VIEW_ONLY[target.object] : `Couldn't delete ${name}. Try again.`, { tone: "danger" });
       trigger.current?.focus();
       return;
     }

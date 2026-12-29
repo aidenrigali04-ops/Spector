@@ -1269,7 +1269,7 @@ Fixed in the same change: a "case: point" list is checked point by point; a Rese
 
 ### From M1, Slice 4 (shares and access requests; 2026-12-24)
 
-- **No view-only share.** The only level is member, which reads and works on a matter as its team does. A Viewer level needs write rules on every module's tables (Slice 4b).
+- **A share to view can't be given yet.** The rule and its guard on the matter, its client and what belongs to them are in (Slice 4b, V1). Documents, dates, money and messages come next, a pull request each, and the last one offers the level.
 - **A request can outlive its reason.** When whoever asked gets in another way (they're added to the team, or the matter opens to the firm), or the matter is deleted, the request stays waiting until somebody answers it.
 
 ### From M6, Slice 27 (after an engagement is signed; 2026-12-25)
@@ -1454,3 +1454,10 @@ Built: `case_index_*` tables, the loader (`pnpm --filter @spector/db case-index`
 - **Nobody hears that a share or a cover has ended.** The notice said until when. One that's ended early says nothing either. A share that has run out keeps its notice, unread, for somebody who can open the matter or client some other way.
 - **After a merge, somebody who hadn't read of a client's share hears of each matter that moved and is kept to its team:** one notice a matter, however many there are.
 - **Shares and covers that stood before tell nobody.**
+
+### From M1, the Viewer level, first part (2026-12-28)
+
+- **A viewer's Actions menu still offers Open channel.** Reading it is theirs. Posting is guarded with Messages (V5).
+- **A change to many that meets a share narrowed that same moment is refused whole,** with "Couldn't change them. Try again." The next try leaves that record out.
+- **An import that would change a client somebody only views refuses that row** and does the rest, as for any other refused row.
+- **On the matters board a viewer can still pick up a card.** It goes back, and says they can view the matter, not change it.

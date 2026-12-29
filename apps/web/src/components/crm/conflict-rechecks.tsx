@@ -4,6 +4,7 @@ import { exactTime } from "@spector/core";
 import { Lock, PauseCircle } from "lucide-react";
 import { useState, useTransition } from "react";
 import { decideRecheck, type RecheckResult } from "@/app/(paper)/(app)/matters/actions";
+import { VIEW_ONLY } from "@/lib/view-only";
 import type { ConflictRecheck, MatterDetail } from "@/server/crm/matter-record";
 import { Button, Textarea } from "../ui";
 import { useAnnounce } from "./properties";
@@ -33,6 +34,7 @@ const FAILED: Record<Exclude<RecheckResult, { ok: true }>["reason"], string> = {
   reason: "Say why before you decide.",
   walled: "A party on this matter is behind a wall you're not on. Someone who can see every party answers this.",
   invalid: "Keep the reason under 2,000 characters.",
+  view_only: VIEW_ONLY.matter,
   failed: "Couldn't save. Try again.",
 };
 

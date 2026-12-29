@@ -22,6 +22,7 @@ export interface Named {
 }
 
 const FAILED: Record<Exclude<AliasResult, { ok: true }>["reason"], string> = {
+  view_only: "You can view this, not change it.",
   invalid: "Type a name of up to 200 characters.",
   missing: "This was removed, or you no longer have access to it.",
   taken: "That's already one of its names.",

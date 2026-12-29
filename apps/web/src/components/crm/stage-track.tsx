@@ -8,6 +8,7 @@ import { useRouter } from "next/navigation";
 import { useOptimistic, useRef, useState, useTransition } from "react";
 import { moveMatter, type MoveResult } from "@/app/(paper)/(app)/matters/actions";
 import { closesOrReopens, closingHref } from "@/lib/closing";
+import { VIEW_ONLY } from "@/lib/view-only";
 import type { MatterDetail, Pipeline, Stage } from "@/server/crm/matter-record";
 import { Badge, Button, IconButton, Spinner, Tip } from "../ui";
 import { useAnnounce, type PropertyChoices } from "./properties";
@@ -29,7 +30,7 @@ export type Refusal =
   | { reason: "not_ready"; blockers: Blocker[] }
   | { reason: "changed"; stage: string | null; by: string | null; at: string | null; seen: string }
   | { reason: "taken"; property: RequirableProperty; by: string | null; at: string | null; seen: string }
-  | { reason: "stale" | "missing" | "failed" | "closing" | "reopening" };
+  | { reason: "stale" | "missing" | "failed" | "closing" | "reopening" | "view_only" };
 
 const LABEL = Object.fromEntries(REQUIRABLE_PROPERTIES.map((p) => [p.value, p.label.toLowerCase()])) as Record<RequirableProperty, string>;
 
@@ -417,6 +418,9 @@ function RefusalNote({
           </Link>
         </p>
       );
+      break;
+    case "view_only":
+      body = <p className="text-ink">{VIEW_ONLY.matter}</p>;
       break;
     case "missing":
       tone = "danger";

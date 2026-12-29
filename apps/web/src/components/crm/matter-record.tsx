@@ -43,6 +43,8 @@ import { AddButton, Highlight, QuickAction, Quiet, RecentActivity, RecordCrumbs,
 import { StageTrack, type Blocker } from "./stage-track";
 import { TaskProvider, useTaskActions, type TaskContext } from "./task-sheet";
 import { TimelineSubject } from "./timeline";
+import type { ViewOnly } from "@/server/crm/view-only";
+import { ViewOnlyBanner } from "./view-only-banner";
 
 /*
  * A matter's record, as HubSpot's deal record: what the matter is and its properties on the left, with
@@ -66,6 +68,7 @@ export function MatterRecordView({
   logChoices,
   followThrough,
   leadCan = null,
+  viewOnly = null,
   viewer,
   now,
   timeZone,
@@ -77,6 +80,8 @@ export function MatterRecordView({
   followThrough: MatterFollowThrough | null;
   /** The lead attorney can't open the matter: what the viewer can do about it. */
   leadCan?: LeadShutOut;
+  /** The matter was shared with the person reading it to view: nothing on it is theirs to change. */
+  viewOnly?: ViewOnly | null;
   viewer: { id: string; canReview: boolean };
   /** The firm's own properties of matters, and this matter's values of them. */
   custom: RecordCustom;
@@ -96,7 +101,7 @@ export function MatterRecordView({
   const router = useRouter();
   const { matter, client } = record;
   const reread = () => router.refresh();
-  const readOnly = matter.deleted !== null;
+  const readOnly = matter.deleted !== null || viewOnly !== null;
   const parties = usePartyChanges({ id: matter.id, name: matter.name }, record.parties);
   const [addingParty, setAddingParty] = useState(false);
   const opener = useRef<HTMLElement | null>(null);
@@ -132,13 +137,16 @@ export function MatterRecordView({
         banner={
           matter.deleted ? (
             <DeletedBanner target={target} name={`${matter.name} (${matter.number})`} deleted={matter.deleted} now={now} timeZone={timeZone} onRestored={reread} />
+          ) : viewOnly ? (
+            <ViewOnlyBanner object="matter" ask={viewOnly.ask} />
           ) : null
         }
         identity={
           <Identity
             record={record}
             taskContext={taskContext}
-            readOnly={readOnly}
+            deleted={matter.deleted !== null}
+            viewing={viewOnly !== null}
             bills={BILLS.has(members.find((m) => m.id === logChoices.viewerId)?.role ?? "")}
             onChanged={reread}
           />
@@ -258,7 +266,7 @@ export function MatterRecordView({
     </TimelineSubject>
   );
 
-  // A deleted matter's record has nothing to log, assign or add to: no sheets, and no menus.
+  // A deleted matter's record has nothing to log, assign or add to, and neither has one they only view: no sheets, and no menus.
   if (readOnly) return <RecordAnnouncer>{layout}</RecordAnnouncer>;
   return (
     <RecordAnnouncer>
@@ -291,14 +299,17 @@ export function MatterRecordView({
 function Identity({
   record,
   taskContext,
-  readOnly,
+  deleted,
+  viewing,
   bills,
   onChanged,
 }: {
   record: MatterRecord;
   taskContext: TaskContext;
-  /** A deleted matter's: its actions are put away until it's restored. */
-  readOnly: boolean;
+  /** Its actions are put away until it's restored. */
+  deleted: boolean;
+  /** The reader can only look: what's left is what they open, and what's their own (Follow, a chat). */
+  viewing: boolean;
   /** The reader sees the firm's money: Create invoice is offered. */
   bills: boolean;
   onChanged: () => void;
@@ -317,7 +328,7 @@ function Identity({
       <RecordCrumbs root="matters" current={title} />
 
       {/* As HubSpot's record: Follow, Copy link and Delete, above what the matter is. */}
-      {readOnly ? null : (
+      {deleted ? null : (
         <div className="-mt-1.5 mb-1.5 flex flex-wrap items-center justify-end gap-x-2 gap-y-1">
           {/* The matter file (checks, team, access) is the record's second page. */}
           <Button asChild variant="ghost" size="sm">
@@ -335,8 +346,11 @@ function Identity({
             following={record.following}
             kept={null}
             leaveTo={listHref}
+            deletable={!viewing}
             closing={
-              closesOrReopens(matter, "closed")
+              viewing
+                ? undefined
+                : closesOrReopens(matter, "closed")
                 ? { label: "Close matter…", href: closingHref(matter.id) }
                 : closesOrReopens(matter, "open")
                   ? { label: "Reopen matter…", href: closingHref(matter.id) }
@@ -375,15 +389,19 @@ function Identity({
 
       {/* As HubSpot's deal: log what happened on it, give it a task, or ask about it. Email waits for
           Messages, which files mail to matters. */}
-      {readOnly ? null : (
+      {deleted ? null : (
         <div role="group" aria-label="Quick actions" className="mt-4 grid auto-cols-fr grid-flow-col gap-1">
-          <QuickAction Icon={NotebookPen} label="Note" onClick={(el) => log?.("note", el)} />
-          <QuickAction Icon={Phone} label="Call" onClick={(el) => log?.("call", el)} />
-          <QuickAction Icon={ListTodo} label="Task" onClick={(el) => tasks?.create(taskContext, el)} />
-          <QuickAction Icon={CalendarDays} label="Meeting" onClick={(el) => log?.("meeting", el)} />
+          {viewing ? null : (
+            <>
+              <QuickAction Icon={NotebookPen} label="Note" onClick={(el) => log?.("note", el)} />
+              <QuickAction Icon={Phone} label="Call" onClick={(el) => log?.("call", el)} />
+              <QuickAction Icon={ListTodo} label="Task" onClick={(el) => tasks?.create(taskContext, el)} />
+              <QuickAction Icon={CalendarDays} label="Meeting" onClick={(el) => log?.("meeting", el)} />
+            </>
+          )}
           <QuickAction Icon={MessageSquarePlus} label="Chat" onClick={() => startChat("", [{ kind: "matter", id: matter.id, label: matter.name, clientId: client.id }])} />
           {/* M5: start an invoice on this matter, for whoever sees the firm's money. */}
-          {bills ? <QuickAction Icon={ReceiptText} label="Invoice" href={`/invoices/new?matter=${matter.id}`} /> : null}
+          {bills && !viewing ? <QuickAction Icon={ReceiptText} label="Invoice" href={`/invoices/new?matter=${matter.id}`} /> : null}
         </div>
       )}
     </header>
@@ -619,8 +637,8 @@ function Connected({
         )}
       </Section>
 
-      <RecordDocuments kind="matter" id={matterId} />
-      <RecordAgreements kind="matter" id={matterId} choices={choices} />
+      <RecordDocuments kind="matter" id={matterId} readOnly={!onAdd} />
+      <RecordAgreements kind="matter" id={matterId} choices={choices} readOnly={!onAdd} />
     </>
   );
 }

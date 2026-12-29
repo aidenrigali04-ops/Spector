@@ -52,9 +52,12 @@ export function RecordAgreements({
   kind,
   id,
   choices,
+  readOnly = false,
 }: {
   kind: "client" | "matter";
   id: string;
+  /** The record is deleted, or only theirs to view: nothing new is filed under it. */
+  readOnly?: boolean;
   /** On a matter's record: what its checklist offers when opening the matter needs something filled in. Without them,
    * nothing is confirmed or opened from here. */
   choices?: PropertyChoices;
@@ -119,10 +122,12 @@ export function RecordAgreements({
         title="Agreements"
         count={loaded?.signedCount}
         action={
-          <Button variant="ghost" size="xs" disabled={!loaded?.client || opening} onClick={start} className="shrink-0">
-            <Plus aria-hidden />
-            New agreement
-          </Button>
+          readOnly ? null : (
+            <Button variant="ghost" size="xs" disabled={!loaded?.client || opening} onClick={start} className="shrink-0">
+              <Plus aria-hidden />
+              New agreement
+            </Button>
+          )
         }
       >
         {result === null ? (

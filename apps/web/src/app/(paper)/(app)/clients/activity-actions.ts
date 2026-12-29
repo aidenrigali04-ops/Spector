@@ -4,7 +4,8 @@ import { mentionsIn, type Mentionable } from "@spector/core";
 import { z } from "zod";
 import { firmMembers } from "@/server/crm/members";
 import type { CallOutcome, RecordRef } from "@/server/crm/timeline";
-import { rows, tryAsViewer } from "@/server/sql";
+import { viewOnlyWords } from "@/server/crm/view-only";
+import { rows, tryAsViewer, type DbError } from "@/server/sql";
 
 /*
  * Notes, calls and meetings, logged on a client, a person or a matter as the signed-in person (one
@@ -99,7 +100,9 @@ function written(v: z.output<typeof Input>) {
   };
 }
 
-function refusal(error: { code?: string; message?: string }, kind: ActivityKind): string {
+function refusal(error: DbError, kind: ActivityKind): string {
+  const words = viewOnlyWords(error);
+  if (words) return words;
   if (error.code === "23503") return "A matter, person or colleague on this was removed. Check it and try again.";
   if (error.code === "42501") return `Only the colleague who logged this ${NOUN[kind]} can change it.`;
   // A marked note's own rules (it's about a matter, stays there and keeps its mark), in the database's words.
@@ -217,6 +220,8 @@ async function setDeleted(id: string, deleted: boolean): Promise<Done> {
     return r.affectedRows ?? 0;
   });
   if (error) {
+    const words = viewOnlyWords(error);
+    if (words) return { ok: false, message: words };
     if (error.code === "42501") return { ok: false, message: `Only the colleague who logged it can ${deleted ? "delete" : "restore"} it.` };
     console.error("[spector] Could not delete or restore an activity", error);
     return { ok: false, message: deleted ? "Couldn't delete it. Try again." : "Couldn't restore it. Try again." };
@@ -238,6 +243,8 @@ export async function pinNote(target: RecordRef, activityId: string): Promise<Do
     ),
   );
   if (error) {
+    const words = viewOnlyWords(error);
+    if (words) return { ok: false, message: words };
     if (error.code === "23514") return { ok: false, message: `Only a note about this ${object} can be pinned here.` };
     console.error("[spector] Could not pin a note", error);
     return { ok: false, message: "Couldn't pin the note. Try again." };
@@ -252,6 +259,8 @@ export async function unpinNote(target: RecordRef): Promise<Done> {
   const { object, id } = parsed.data;
   const { error } = await tryAsViewer((q) => q.query("delete from public.record_pins where object = $1 and record_id = $2", [object, id]));
   if (error) {
+    const words = viewOnlyWords(error);
+    if (words) return { ok: false, message: words };
     console.error("[spector] Could not unpin a note", error);
     return { ok: false, message: "Couldn't unpin the note. Try again." };
   }

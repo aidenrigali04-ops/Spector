@@ -28,6 +28,7 @@ import { opensElsewhere, useIndexState } from "./record-index";
 import { dateOnly } from "./record-parts";
 import { RequiredDialog, type RequiredAsk } from "./required-dialog";
 import { closesOrReopens, closingHref } from "@/lib/closing";
+import { VIEW_ONLY } from "@/lib/view-only";
 import { toRefusal, useOpenBlockers, type Refusal } from "./stage-track";
 
 /*
@@ -758,6 +759,9 @@ function CardNote({ what, card, timeZone, onDismiss }: { what: Refusal; card: Ca
           </Link>
         </>
       );
+      break;
+    case "view_only":
+      body = <p className="text-ink">{VIEW_ONLY.matter}</p>;
       break;
     case "missing":
       tone = "danger";

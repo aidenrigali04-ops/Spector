@@ -261,11 +261,13 @@ type Mode = "edit" | "label" | "retire" | null;
 function FactItem({
   matterId,
   fact,
+  readOnly,
   announce,
   onRemoved,
 }: {
   matterId: string;
   fact: FactSheetRow;
+  readOnly: boolean;
   announce: (text: string) => void;
   onRemoved: (id: string) => void;
 }) {
@@ -328,7 +330,7 @@ function FactItem({
             ) : null}
             <FactHistory fact={fact} />
           </div>
-          <div className="flex shrink-0 flex-wrap gap-1 sm:-mr-2">
+          {readOnly ? null : <div className="flex shrink-0 flex-wrap gap-1 sm:-mr-2">
             <Button
               ref={editButton}
               data-fact-edit={fact.id}
@@ -355,7 +357,7 @@ function FactItem({
             >
               {RETIRE_FACT_COPY}
             </Button>
-          </div>
+          </div>}
         </div>
       )}
       {mode === "label" ? (
@@ -393,10 +395,12 @@ function FactItem({
 function RetiredItem({
   matterId,
   fact,
+  readOnly,
   announce,
 }: {
   matterId: string;
   fact: FactSheetRow;
+  readOnly: boolean;
   announce: (text: string) => void;
 }) {
   const [restoring, setRestoring] = useState(false);
@@ -414,7 +418,7 @@ function RetiredItem({
           </span>
           <FactHistory fact={fact} />
         </div>
-        {restoring ? null : (
+        {restoring || readOnly ? null : (
           <Button
             variant="ghost"
             size="sm"
@@ -458,15 +462,18 @@ function RetiredItem({
 /**
  * The matter's fact sheet (C5), the matter page's first section: what the team has agreed about the matter
  * (parties, court, key dates), each added by a person and labelled for what kind of statement it is. Anyone who can
- * read the matter may add, correct, label or retire a fact; the database decides, and keeps every version.
+ * work on the matter may add, correct, label or retire a fact; the database decides, and keeps every version. Read-only
+ * for whoever it was shared with to view.
  */
 export function FactSheet({
   matterId,
   facts,
   retired = [],
+  readOnly = false,
 }: {
   matterId: string;
   facts: readonly FactSheetRow[];
+  readOnly?: boolean;
   /** Facts taken off the sheet, kept with their history. */
   retired?: readonly FactSheetRow[];
 }) {
@@ -509,13 +516,14 @@ export function FactSheet({
               key={f.id}
               matterId={matterId}
               fact={f}
+              readOnly={readOnly}
               announce={setAnnouncement}
               onRemoved={removed}
             />
           ))}
         </RowCard>
       )}
-      <form onSubmit={add.onSubmit} aria-label={ADD_FACT_COPY} className="flex flex-col gap-4 pt-2">
+      {readOnly ? null : <form onSubmit={add.onSubmit} aria-label={ADD_FACT_COPY} className="flex flex-col gap-4 pt-2">
         <input type="hidden" name="matterId" value={matterId} />
         <FactFields state={add.state} idPrefix={idPrefix} />
         <LabelPicker
@@ -538,7 +546,7 @@ export function FactSheet({
             {ADD_FACT_COPY}
           </Button>
         </div>
-      </form>
+      </form>}
       {retired.length > 0 ? (
         <details className="flex flex-col gap-3">
           <summary className="cursor-pointer text-sm">
@@ -547,7 +555,7 @@ export function FactSheet({
           <p className="py-2 text-sm text-muted">{RETIRED_FACTS_NOTE}</p>
           <RowCard>
             {retired.map((f) => (
-              <RetiredItem key={f.id} matterId={matterId} fact={f} announce={setAnnouncement} />
+              <RetiredItem key={f.id} matterId={matterId} fact={f} readOnly={readOnly} announce={setAnnouncement} />
             ))}
           </RowCard>
         </details>
