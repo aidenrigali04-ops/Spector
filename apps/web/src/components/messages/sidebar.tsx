@@ -8,7 +8,6 @@ import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { useShell } from "@/components/shell/shell-context";
 import { Button, IconButton, Menu, MenuContent, MenuItem, MenuTrigger } from "@/components/ui";
 import { cn } from "@/lib/cn";
-import { HOME_PATH } from "@/lib/site-routing";
 import type { Person } from "@/server/messages/panels";
 import type { MessagePrefs } from "@/server/messages/prefs";
 import type { Sidebar as SidebarData, SidebarRow } from "@/server/messages/sidebar";
@@ -25,7 +24,7 @@ import { NewMessage } from "./new-message";
 import { useOfferPlaces } from "./find-places";
 import { waitingNow } from "./notices";
 import { useOutbox } from "./outbox";
-import { HOME } from "./places";
+import { HOME, SPECTOR } from "./places";
 import { useReadAll } from "./read-all";
 import { useSearch } from "./search-box";
 import { FirmMenu, PointMenu, RowItems, SectionItems, type MenuOf } from "./sidebar-menus";
@@ -73,6 +72,7 @@ export function MessagesSidebar({ firmName, data, prefs, unreadThreads, due, peo
   const { open: openSearch } = useSearch();
   const open = params.channel ?? null;
   const home = pathname === HOME;
+  const withSpector = pathname === SPECTOR || pathname.startsWith(`${SPECTOR}/`);
   const Title = home ? "h1" : "h2";
   const { unsent } = useOutbox(me);
   const unsentIn = new Set(unsent.flatMap((u) => (u.error ? [u.row.channelId] : [])));
@@ -233,10 +233,9 @@ export function MessagesSidebar({ firmName, data, prefs, unreadThreads, due, peo
         ))}
         {unreadsOnly && parts.length === 0 ? <p className="px-2 pb-3 text-sm text-muted">You’re up to date.</p> : null}
         <Section id="spector" title="Spector" shut={shut.includes("spector")} onToggle={() => sidebar.toggle("spector")}>
-          {/* Until Slice 6 the Spector conversation is the main chat. */}
           {shut.includes("spector") ? null : (
             <li>
-              <Link href={HOME_PATH} className={rowClass(false)}>
+              <Link href={SPECTOR} aria-current={withSpector ? "page" : undefined} className={rowClass(withSpector)}>
                 <Sparkles aria-hidden className="size-4 shrink-0 text-muted" />
                 <span className="truncate">Spector</span>
               </Link>

@@ -5,7 +5,7 @@ import { AUTH_STATE, expectAccessible, expectHydrated, shot } from "./docs-suppo
  * Asking Spector in a conversation (M3 Slice 6): Dana asks with @Spector in the seeded contract dispute's channel, follows
  * the answer to the message it rests on, and shares it; Sam, in the same channel, sees nothing until then. A thread is
  * summed up on a phone. What's new to her is told from All unreads, and in a channel from its New line. A search is
- * answered from the messages it finds. What's still to be done in a channel is found, and one of it made a task. The answers are recordings (packages/evals/fixtures/features/messages-*.json), so
+ * answered from the messages it finds. What's still to be done in a channel is found, and one of it made a task. And the main chat opens inside Messages. The answers are recordings (packages/evals/fixtures/features/messages-*.json), so
  * this is the page and its links, not what a model would say. It runs with the records specs: Messages' own project
  * serves a production build, which refuses recordings.
  */
@@ -188,4 +188,45 @@ test("what's still to be done in a channel is found, and Dana makes a task of on
   await shot(page, "messages-action-items-phone");
   await card(page).getByRole("button", { name: "Dismiss" }).click();
   await expect(card(page)).toHaveCount(0);
+});
+
+test("the main chat opens inside Messages: a question gets its own address there, and it's still there after a reload", async ({ page }) => {
+  await opened(page);
+  const sidebar = page.getByRole("complementary", { name: "Conversations" });
+  await sidebar.getByRole("link", { name: "Spector", exact: true }).click();
+  await expect(page).toHaveURL(/\/messages\/spector$/);
+  await expect(sidebar.getByRole("link", { name: "Spector", exact: true })).toHaveAttribute("aria-current", "page");
+  // The typing field the page starts with is replaced by the full one once it has loaded.
+  await expect(page.locator("[data-composer-dock] .ProseMirror")).toBeVisible({ timeout: 60_000 });
+  const asks = `What is an estoppel certificate for? (${Date.now().toString(36)})`;
+  await page.getByRole("combobox", { name: "Message Spector" }).click();
+  await page.keyboard.type(asks);
+  // An answer is kept once it's all there: a page that goes before that takes the question with it.
+  const answered = page.waitForEvent("requestfinished", { predicate: (r) => /\/api\/chats\/[^/]+\/messages$/.test(r.url()), timeout: 90_000 });
+  await page.locator("[data-composer-dock] button[type=submit]").click();
+  await expect(page).toHaveURL(/\/messages\/spector\/[0-9a-f-]{36}$/, { timeout: 60_000 });
+  const chat = page.url();
+  const turn = page.getByTestId("chat-turn");
+  await expect(turn).toContainText(asks);
+  await answered;
+  await expect(sidebar).toBeVisible();
+  await expectAccessible(page);
+  await shot(page, "messages-spector-chat");
+
+  await page.reload();
+  await expect(turn).toContainText(asks);
+  // A new one starts empty, and this one is among those to go back to.
+  await page.getByRole("link", { name: "New chat", exact: true }).click();
+  await expect(page).toHaveURL(/\/messages\/spector$/);
+  await expect(turn).toHaveCount(0);
+  await page.getByRole("region", { name: "Recent chats" }).getByRole("link", { name: asks }).click();
+  await expect(page).toHaveURL(chat);
+  await expect(turn).toContainText(asks);
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await expectAccessible(page);
+  await shot(page, "messages-spector-chat-phone");
+  await page.getByRole("link", { name: "Back" }).click();
+  await expect(page).toHaveURL(/\/messages\//);
 });
