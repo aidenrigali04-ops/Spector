@@ -1,13 +1,14 @@
 import { expect as baseExpect, test, type Locator, type Page } from "@playwright/test";
 import { LETTER, LETTER_ID, openAgreement } from "./agreements-support";
-import { AUTH_STATE, expectAccessible, expectHydrated } from "./docs-support";
+import { AUTH_STATE, CONTRACT, expectAccessible, expectHydrated } from "./docs-support";
 
 /*
  * Spector on a draft agreement (AI in Agreements), on local mode's seeded firm with recorded answers. Part 1 rewords
  * what's selected, from the button beside the words and from the toolbar. Part 2 finds or writes a clause, from the
- * toolbar and from the clause library. Part 3 proofreads the draft, in Spector's panel beside it, and part 4 finds its
- * loose ends there. Each is read first, then goes in as the lawyer's own edit and is saved, on its own copy of the seeded letter: other specs count on the
- * letter itself.
+ * toolbar and from the clause library. Part 3 proofreads the draft, in Spector's panel beside it, part 4 finds its
+ * loose ends there, and part 5 fills in its blanks. Each is read first, then goes in as the lawyer's own edit and is
+ * saved, on its own copy of the seeded letter (part 5 on a new one, with its values still empty): other specs count on
+ * the letter itself.
  */
 
 const expect = baseExpect.configure({ timeout: 45_000 });
@@ -315,4 +316,72 @@ test("a draft's loose ends are found beside its text, each with a change to make
   await expect(sheet).toBeHidden();
   await expect(page.getByRole("dialog", { name: "Write a clause" })).toBeVisible();
   await page.keyboard.press("Escape");
+});
+
+const BELLHAVEN_ID = "5eed0000-0000-4000-8000-0000000c11e1";
+const SCOPE = "the breach-of-contract claim against Northwind Freight, through trial if needed";
+
+test("a new draft's blanks are filled from the client's records, each to fill, undo or leave, and never a place to sign", async ({ page }) => {
+  await page.goto(`/clients/${BELLHAVEN_ID}`);
+  const start = page.getByRole("button", { name: "New agreement" }).filter({ visible: true });
+  await expectHydrated(start);
+  await start.click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("button", { name: /^Engagement letter/ }).first().click();
+  await dialog.getByRole("radio", { name: new RegExp(CONTRACT.name) }).check();
+  await dialog.getByRole("textbox", { name: "Name" }).fill("Engagement letter · Bellhaven filled in");
+  await dialog.getByRole("button", { name: /^Create/ }).click();
+  await expect(page).toHaveURL(/\/agreements\/[0-9a-f-]{36}/);
+  const url = page.url();
+
+  // Beside its empty variables, two blanks are typed in the text: one the records answer, and one they don't.
+  await select(page, COMPLETE);
+  await page.keyboard.type("Each invoice is paid within ____ days.");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("Work starts on [NEEDED: the start date].");
+  await toolbar(page).click();
+  await page.getByRole("menuitem", { name: "Fill in the blanks" }).click();
+  const found = page.getByRole("complementary", { name: /^Spector/ }).getByRole("region", { name: "Fill in the blanks" });
+  await expect(found).toContainText("6 blanks found, and the records have something for 5.");
+  await expect(found).toContainText("6 fields are left for whoever signs.");
+  await expect(found.getByRole("region", { name: "No clear answer on file" })).toContainText("the start date");
+  await expect(found.getByRole("link", { name: /Bellhaven contract dispute/ }).first()).toHaveAttribute("href", /^\/agreements\//);
+  // Nothing goes in until it's pressed.
+  await expect(text(page)).toContainText("Our work covers [Scope of work].");
+  await expectAccessible(page);
+  await shot(page, "fill");
+
+  await found.getByRole("button", { name: "Fill all 4" }).click();
+  for (const filled of ["410 Harbor Road, Portland, ME 04101", `Our work covers ${SCOPE}.`, "a retainer of $5,000,", "is paid within 30 days."]) await expect(text(page)).toContainText(filled);
+  await expect(found).toContainText("4 filled.");
+  // Whose rate is meant is the lawyer's to say.
+  await expect(found.getByRole("region", { name: "Look at these first" })).toContainText("Sam Reyes’s rate");
+  await found.getByRole("button", { name: "Fill: Hourly rate" }).click();
+  await expect(text(page)).toContainText("currently $475 per hour for");
+  await expect(found).toContainText("5 filled.");
+  await found.getByRole("button", { name: "Undo: Retainer" }).click();
+  await expect(text(page)).toContainText("a retainer of [Retainer],");
+  await expect(found).toContainText("4 filled.");
+  await expect(found.getByRole("button", { name: "Fill: Retainer" })).toBeFocused();
+  await expectAccessible(page);
+  await shot(page, "filled");
+  await saved(page);
+  await page.goto(url);
+  for (const kept of [`Our work covers ${SCOPE}.`, "is paid within 30 days.", "a retainer of [Retainer],", "Work starts on [NEEDED: the start date]."]) await expect(text(page)).toContainText(kept);
+
+  // On a phone, asked for in words: only what's still blank is looked for.
+  await page.setViewportSize({ width: 390, height: 844 });
+  const sheet = page.getByRole("dialog", { name: /^Spector/ });
+  if (!(await sheet.isVisible())) {
+    const ai = page.getByRole("button", { name: "AI: ask Spector about this agreement" });
+    await expectHydrated(ai);
+    await ai.click();
+  }
+  await sheet.getByRole("textbox", { name: "Ask Spector about this agreement" }).fill("Fill in what's missing");
+  await page.keyboard.press("Enter");
+  const again = sheet.getByRole("region", { name: "Fill in the blanks" });
+  await expect(again).toContainText("2 blanks found, and the records have something for 1.");
+  await fitsPhone(page, sheet);
+  await expectAccessible(page);
+  await shot(page, "fill-phone");
 });
