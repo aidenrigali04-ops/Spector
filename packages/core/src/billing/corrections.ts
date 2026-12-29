@@ -20,9 +20,14 @@ export function creditNoteNumber(invoiceNumber: string, sequence: number): strin
 /**
  * What the client was charged for each line once the invoice's discount and any negative adjustment are spread over
  * the lines that charge something: what crediting that line in full gives back. The shares always add up to the
- * invoice's total, to the cent, so crediting every line credits the invoice exactly.
+ * invoice's total, to the cent, so crediting every line credits the invoice exactly. The invoice's tax is spread over
+ * its taxed lines alone.
  */
-export function creditableByLine(lineAmounts: readonly number[], totalCents: number): number[] {
+export function creditableByLine(lineAmounts: readonly number[], totalCents: number, tax?: { taxCents: number; taxed: readonly boolean[] }): number[] {
+  if (tax && tax.taxCents > 0) {
+    const taxes = creditableByLine(lineAmounts.map((a, i) => (tax.taxed[i] === false ? 0 : a)), tax.taxCents);
+    return creditableByLine(lineAmounts, totalCents - tax.taxCents).map((cents, i) => cents + taxes[i]!);
+  }
   const charged = lineAmounts.reduce((sum, a) => sum + Math.max(a, 0), 0);
   if (charged <= 0 || totalCents <= 0) return lineAmounts.map(() => 0);
   // The running total's share, rounded down, less the last one's. Two amounts multiplied can pass what a number holds.

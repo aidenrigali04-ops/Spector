@@ -61,7 +61,7 @@ export async function invoiceSheetOn(q: Queryable, firmId: string, timeZone: str
   return {
     title: "Invoices",
     of: INVOICE_TAB_LABELS[query.tab],
-    header: ["Number", "Status", "Client", "Matter number", "Matter", "Issued", "Due", "Total", "Paid", "Credited", "Client credit used", "Amount due", "Created"],
+    header: ["Number", "Status", "Client", "Matter number", "Matter", "Issued", "Due", "Taxable amount", "Tax", "Tax name", "Total", "Paid", "Credited", "Tax credited", "Client credit used", "Amount due", "Created"],
     rows: list.map((i) => [
       i.number,
       DISPLAY_STATUS_LABELS[i.status],
@@ -70,9 +70,13 @@ export async function invoiceSheetOn(q: Queryable, firmId: string, timeZone: str
       i.matterName,
       day(i.issuedOn),
       day(i.dueOn),
+      money(i.taxableCents),
+      money(i.taxCents),
+      i.taxName,
       money(i.totalCents),
       money(i.paidCents),
       money(i.creditedCents),
+      money(i.taxCreditedCents),
       money(i.clientCreditCents),
       money(i.dueCents),
       day(i.createdOn),
@@ -272,7 +276,7 @@ export async function ledesSetupOn(q: Queryable, invoiceId: string): Promise<Led
 export async function ledesFileOn(q: Queryable, invoiceId: string): Promise<{ number: string; text: string } | null> {
   const found = await row<Omit<LedesInvoice, "lines" | "description"> & { matterName: string }>(
     q,
-    `select i.number, i.issued_on::text as "issuedOn", i.total_cents::float8 as "totalCents", i.discount_cents::float8 as "discountCents", i.tax_cents::float8 as "taxCents",
+    `select i.number, i.issued_on::text as "issuedOn", i.total_cents::float8 as "totalCents", i.discount_cents::float8 as "discountCents", i.tax_cents::float8 as "taxCents", to_jsonb(i) ->> 'tax_name' as "taxName",
             coalesce((to_jsonb(i) ->> 'time_increment_minutes')::integer, s.time_increment_minutes) as "incrementMinutes", s.tax_id as "firmTaxId", b.ledes_client_code as "clientCode", b.ledes_matter_code as "clientMatterCode",
             m.number as "matterNumber", m.name as "matterName"
      from public.invoices i
