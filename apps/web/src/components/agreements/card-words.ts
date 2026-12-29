@@ -7,3 +7,5 @@ export const GONE = "Those words aren't in the agreement's text now.";
 export const PROOFREAD_IT = "Proofread it";
 /** Asks for its loose ends: terms, values, references, and what its template has. */
 export const IMPROVE_IT = "Improve it";
+/** Asks what goes in its empty variables and the blanks in its text. */
+export const FILL_IT_IN = "Fill in the blanks";

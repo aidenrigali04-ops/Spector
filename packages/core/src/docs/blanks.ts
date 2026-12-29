@@ -12,8 +12,13 @@ import { NEEDED } from "./write";
  * Smart fill (Slice 8): the blanks a document has left, and what the firm's records have for them. A blank is a merge
  * field nothing filled, "[NEEDED: ...]", a placeholder in brackets ("[Date]", "[INSERT ADDRESS]") or a line to write on
  * ("$______"). One for somebody to sign, initial or date by hand is theirs, and is never filled. Agreements' blanks are
- * filled by the same rule (packages/brain/src/features/blanks.ts).
+ * filled by the same rule (packages/brain/src/features/blanks.ts), and found here too: a variable with no value is one,
+ * and a signer's field never is (agreements/blanks.ts).
  */
+
+/** An agreement's own, each carrying what it reads as (agreements/readable.ts): a variable reads as its name while it's empty. */
+const VARIABLE = "agreementVariable";
+const SIGNERS_FIELD = "agreementField";
 
 export interface BlankPlace {
   /** Its paragraph's place among the document's text blocks, and where in it: a character is one position. */
@@ -34,8 +39,10 @@ export interface BlankPlace {
 export interface DocBlank {
   /** What it asks for, in its own words: "Hourly rate". Empty for a line: only the words around it say. */
   asks: string;
-  /** A merge field's key. */
+  /** A merge field's key, or an agreement's variable's. */
   key?: string;
+  /** An agreement's variable for the day it's signed, or the like: the firm fills it by hand, and nothing is looked up for it. */
+  byHand?: true;
   /** Everywhere the same thing is asked for: one answer fills them all. */
   places: BlankPlace[];
 }
@@ -102,6 +109,9 @@ const NOTARY = /\b(?:before me|personally appeared|personally known to me|(?:sub
 /** Where people sign begins here, and goes on for as long as its lines are short. */
 const SIGNING = /\b(?:in witness whereof|(?:agreed|accepted|acknowledged)(?: to)? (?:and|&) (?:agreed|accepted|acknowledged))\b|^\s*signatures?(?: page| block)?\s*$/i;
 
+/** A signer's field typed out as it reads: "[Text, for Jordan Pike to fill in]". */
+const SIGNERS_OWN = /, for \S.* to fill in$/;
+
 const labelled = (words: string) => flat(words).replace(/^[\s,;.)]+/, "").replace(/\s*:$/, "");
 const wordsIn = (s: string) => (s.match(/[\p{L}\p{N}]+/gu) ?? []).length;
 /** A line with its blanks taken out. */
@@ -111,11 +121,11 @@ const signedLine = (line: string) => SIGNED_LABEL.test(labelled(/^[^:_[]*/.exec(
 const SHORT_LINE = 10;
 
 /** For each paragraph, whether it's where people sign: from a line that's signed to the next one of any length. */
-function signingAmong(paragraphs: readonly { text: string; heading: boolean; row: string }[]): boolean[] {
+function signingAmong(paragraphs: readonly { text: string; heading: boolean; row: string; signed: boolean }[]): boolean[] {
   let here = false;
-  return paragraphs.map(({ text, heading, row }) => {
+  return paragraphs.map(({ text, heading, row, signed }) => {
     const lines = text.split("\n");
-    if (SIGNING.test(text) || lines.some(signedLine) || (row ? SIGNED_LABEL.test(labelled(row)) : lines.some((l) => /^\s*_{8,}\s*$/.test(l)))) here = true;
+    if (signed || SIGNING.test(text) || lines.some(signedLine) || (row ? SIGNED_LABEL.test(labelled(row)) : lines.some((l) => /^\s*_{8,}\s*$/.test(l)))) here = true;
     else if (heading || lines.some((l) => wordsIn(without(l)) > SHORT_LINE)) here = false;
     return here;
   });
@@ -136,7 +146,7 @@ interface Beside {
 
 /** Whether it's for somebody to sign, initial, date or write by hand. A line is, unless what's by it says otherwise. */
 function isSigners({ asks, named, before, after, signing, row }: Beside): boolean {
-  if (named && SIGNS.test(asks)) return true;
+  if (named && (SIGNS.test(asks) || SIGNERS_OWN.test(asks))) return true;
   const line = before.slice(before.lastIndexOf("\n") + 1) + "____" + after.split("\n")[0]!;
   const left = before.slice(before.lastIndexOf("\n") + 1);
   const right = after.split("\n")[0]!;
@@ -193,6 +203,11 @@ const saysWhich = (asks: string) => (asks.toLowerCase().match(/[\p{L}\p{N}]+/gu)
 /** The most places one answer goes in: each is shown to whoever gives it. */
 const PLACES_MAX = 6;
 
+/** A field that's signed: the lines around it are where people sign. Initials may stand by any clause, and say nothing of the next one. */
+const isSigned = (n: DocJSON) => n.type === SIGNERS_FIELD && n.attrs?.kind === "signature";
+/** What a node with a value of its own reads as; null for anything else. */
+const says = (n: DocJSON): string | null => (n.type === MERGE_FIELD ? mergeFieldText(String(n.attrs?.key ?? "")) : n.type === VARIABLE || n.type === SIGNERS_FIELD ? inlineText(n) : null);
+
 /** What each cell of the document's tables says of the blanks in its row: the cell before it, and its column's heading. */
 function rowsOf(content: DocJSON): Map<number, string> {
   const passages = passagesOf(content);
@@ -219,7 +234,7 @@ export function blanksIn(content: DocJSON): DocBlanks {
   for (const n of numberDocument(content)) labels.set(n.at, n.label);
   const rows = rowsOf(content);
   const blocks = textBlocks(content);
-  const signingAt = signingAmong(blocks.map(({ block }, i) => ({ row: rows.get(i) ?? "", text: (block.content ?? []).map((c) => (c.type === FOOTNOTE ? "" : inlineText(c))).join(""), heading: block.type === "heading" })));
+  const signingAt = signingAmong(blocks.map(({ block }, i) => ({ row: rows.get(i) ?? "", text: (block.content ?? []).map((c) => (c.type === FOOTNOTE ? "" : inlineText(c))).join(""), heading: block.type === "heading", signed: (block.content ?? []).some(isSigned) })));
   const found: DocBlank[] = [];
   const skipped = new Set<BlankSkipped>();
   let signing = 0;
@@ -235,28 +250,34 @@ export function blanksIn(content: DocJSON): DocBlanks {
     // A character for each position. What's suggested is one no blank has, and a merge field reads by its name beside it.
     let line = "";
     let reads = "";
-    const fields: { start: number; key: string; at: number }[] = [];
+    const fields: { start: number; key: string; variable: boolean }[] = [];
+    const read: { start: number; as: string }[] = [];
     for (const child of children) {
       const size = sizeOf(child);
       const kept = suggested(child) || change !== undefined || marked(child, "code");
-      if (child.type === MERGE_FIELD && !kept) fields.push({ start: line.length, key: String(child.attrs?.key ?? ""), at: reads.length });
+      const [key, as] = [String(child.attrs?.key ?? ""), says(child)];
+      if (as !== null && !kept) read.push({ start: line.length, as });
+      if (as !== null && !kept && child.type !== SIGNERS_FIELD && as === mergeFieldText(key)) fields.push({ start: line.length, key, variable: child.type === VARIABLE });
+      if (child.type === SIGNERS_FIELD) signing++;
       if (kept && (child.type === MERGE_FIELD || new RegExp(FOUND.source).test(child.text ?? "")) && !marked(child, "code")) skipped.add("suggested");
       line += typeof child.text === "string" && !kept ? child.text : standsFor(child, size);
-      reads += child.type === MERGE_FIELD ? mergeFieldText(String(child.attrs?.key ?? "")) : typeof child.text === "string" ? (change === "added" || marked(child, "insertion") ? "" : child.text) : "";
+      reads += as !== null ? as : typeof child.text === "string" ? (change === "added" || marked(child, "insertion") ? "" : child.text) : "";
     }
     if (block.type === "heading") under = flat([labels.get(block), reads].filter(Boolean).join(" ")) || under;
     const row = rows.get(index);
     const where = { block: index, ...(under && block.type !== "heading" ? { under } : {}), ...(row ? { row } : {}) };
-    const add = (asks: string, place: Omit<BlankPlace, "block">, key?: string) => {
-      const same = key || saysWhich(asks) ? found.find((b) => b.places.length < PLACES_MAX && (key ? b.key === key : !b.key && b.asks.toLowerCase() === asks.toLowerCase())) : undefined;
+    const add = (asks: string, place: Omit<BlankPlace, "block">, { key, variable = false, byHand = false }: { key?: string; variable?: boolean; byHand?: boolean } = {}) => {
+      // A variable has one value wherever it is.
+      const same = key || saysWhich(asks) ? found.find((b) => (variable || b.places.length < PLACES_MAX) && (key ? b.key === key : !b.key && b.asks.toLowerCase() === asks.toLowerCase())) : undefined;
       if (same) same.places.push({ ...where, ...place });
       else found.push({ asks, ...(key ? { key } : {}), places: [{ ...where, ...place }] });
+      if (byHand) (same ?? found.at(-1)!).byHand = true;
     };
-    /** The words on each side of a place, with its line's merge fields by their names. */
+    /** The words on each side of a place, with its line's merge fields by their names, and its variables as they read. */
     const sides = (start: number, end: number) => {
       const named = (from: number, to: number) => {
         let [text, at] = ["", from];
-        for (const f of fields) if (f.start >= from && f.start < to) [text, at] = [text + line.slice(at, f.start) + mergeFieldText(f.key), f.start + 1];
+        for (const n of read) if (n.start >= from && n.start < to) [text, at] = [text + line.slice(at, n.start) + n.as, n.start + 1];
         return text + line.slice(at, to);
       };
       return { before: named(0, start), after: named(end, line.length) };
@@ -264,11 +285,14 @@ export function blanksIn(content: DocJSON): DocBlanks {
     const signs = (asks: string, named: boolean, around: { before: string; after: string }) => isSigners({ asks, named, ...around, signing: signingAt[index]!, row: row ?? "" });
     const near = ({ before, after }: { before: string; after: string }) => ({ before: before.slice(-BLANK_AROUND), after: after.slice(0, BLANK_AROUND) });
     const here: { start: number; put: () => void }[] = [];
-    for (const { start, key } of fields) {
+    for (const { start, key, variable } of fields) {
       const around = sides(start, start + 1);
       const asks = mergeFieldLabel(key);
-      if (/sign|initial/i.test(key) || signs(asks, true, around)) signing++;
-      else here.push({ start, put: () => add(asks, { start, size: 1, shows: mergeFieldText(key), ...near(around) }, key) });
+      const place = { start, size: 1, shows: mergeFieldText(key), ...near(around) };
+      // No signer fills in a variable: the name printed under a signature is the firm's to give, and only the day they sign isn't.
+      if (variable) here.push({ start, put: () => add(asks, place, { key, variable, byHand: SIGNS.test(`${key.replace(/\.|(?=[A-Z])/g, " ")} ${asks}`) || (/\bdate\b/i.test(asks) && signs(asks, true, around)) }) });
+      else if (/sign|initial/i.test(key) || signs(asks, true, around)) signing++;
+      else here.push({ start, put: () => add(asks, place, { key }) });
     }
     for (const m of line.matchAll(FOUND)) {
       const [start, end] = [m.index, m.index + m[0].length];
@@ -361,6 +385,12 @@ export function valueAt(value: string, { before, after }: Pick<BlankPlace, "befo
   }
   // A full stop that's there already.
   return /^\s*\./.test(after) && !/\b(?:inc|ltd|co|corp|jr|sr|[ap]\.m)\.$/i.test(text) ? text.replace(/\.$/, "") : text;
+}
+
+/** A value as it goes in at every one of these places, for a blank with the same words at each (an agreement's variable). Null where they'd differ. */
+export function valueEverywhere(value: string, places: readonly Pick<BlankPlace, "before" | "after">[]): string | null {
+  const all = new Set(places.map((place) => valueAt(value, place)));
+  return all.size === 1 ? [...all][0]! : null;
 }
 
 const FILLS = /^(?:(?:can|could|would) you |please |spector,? )*(?:smart fill|(?:fill|complete)(?: (?:in|out|up))?\b.*\b(?:blanks?|fields?|placeholders?|merge fields?|brackets?)\b.*)$/i;

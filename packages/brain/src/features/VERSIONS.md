@@ -102,6 +102,10 @@ One line a version. A new version needs a live eval before it is on ([docs/phase
 
 - `2026-12-29.1`: first version. One call on the quick profile's composer, on an agreement that's still a draft. It's given the draft as numbered passages, the references code found that lead nowhere, and the sections of its template that code found nothing like, each by a number. It says which terms with capitals nobody defined, which two passages give one amount, date or time two ways, and which of the listed references and sections matter. Every word it names is looked up in the passage, a pair that agrees is dropped, and a number that wasn't listed is nothing. What to change is code's, and a section that goes in is the template's own. Not run live yet.
 
+## Agreements: filling in a draft (`agreements/fill.ts`, `AGREEMENT_FILL_PROMPT_VERSION`)
+
+- `2026-12-29.1`: first version. One call on the quick profile's composer, on an agreement that's still a draft. It's given the blanks and empty variables that the client's page, the matter's, the draft's recipients and the firm's rates didn't answer, with the words around each, and the client's records as the client may be told them. How to answer, and what code keeps of it, are Docs' Smart fill's (`blanks.ts`): the model names the record and code copies the value out of it, and two records that differ are both given. One rule is its own: what another agreement or an invoice charged for other work isn't what this one charges. A signer's field is never a blank, and isn't sent. Not run live yet.
+
 ## Invoicing: the agreement's terms (`invoices/terms.ts`, `INVOICE_TERMS_PROMPT_VERSION`)
 
 - `2026-12-29.2`: a limit on one kind of expense (travel, experts, copies) isn't a limit on any expense, so `whole` is false for it. Not run live yet.
