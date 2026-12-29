@@ -1715,7 +1715,7 @@ Built: `case_index_*` tables, the loader (`pnpm --filter @spector/db case-index`
 - A page whose text was corrected has no marks on its image: the places are in the text it had.
 - A mark darkens what's under it, so on white letters in a black box, such as a table's heading, it can't be seen.
 - A word that a line breaks in two keeps a soft hyphen in the page's text, which a screen shows only at a line's end. So a claim number printed "CLM-" and "00123" on two lines reads "CLM00123" in the page's text, and in a quote or a citation taken from it. Beside a digit it was always a printed hyphen and could be shown as one; between two letters nothing says whether the word has a hyphen of its own.
-- A quote without the hyphen isn't found where a line breaks its word after one or two letters, or after a prefix such as "pre" or "under" ("de-" and "fendant" on two lines): the hyphen may be the word's own, and "resigned" isn't "re-signed". Its citation is dropped, as before. A list of English words would tell most of them apart.
+- A quote without the hyphen isn't found where a line breaks its word after one or two letters, or after a prefix such as "pre" or "under" ("de-" and "fendant" on two lines): the hyphen may be the word's own. Broken after "re", a word isn't found with the hyphen either, since "resigned" isn't "re-signed". The citation is dropped, as before. A list of English words would tell most of them apart.
 
 ### From Case Review, what's kept and a second reading (2026-12-29)
 

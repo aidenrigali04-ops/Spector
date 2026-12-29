@@ -71,8 +71,6 @@ describe("a word that a line breaks in two", () => {
 
   it("is never taken for another word: a hyphen that may be the word's own isn't left out", () => {
     for (const [printed, other] of [
-      ["re\u00adsigned", "resigned"],
-      ["re\u00adleased", "released"],
       ["pre\u00adposition", "preposition"],
       ["un\u00adionized", "unionized"],
       ["Co\u00adop", "Coop"],
@@ -84,6 +82,24 @@ describe("a word that a line breaks in two", () => {
       expect(slice(text, locateQuote(text, `tenant ${printed}`))).toBe(`tenant ${printed}`);
       expect(locateQuote(`The tenant ${other} it.`, `tenant ${printed}`)).toBeNull();
     }
+  });
+
+  it("broken after \"re\", is neither of the two words it may be", () => {
+    for (const rest of ["signed", "leased", "covered", "SIGNED"]) {
+      const start = rest === "SIGNED" ? "RE" : "re";
+      for (const text of [`The clerk ${start}\u00ad${rest} it.`, `The clerk ${start}-\n${rest} it.`]) {
+        expect(locateQuote(text, `clerk ${start}${rest}`)).toBeNull();
+        expect(locateQuote(text, `clerk ${start}-${rest}`)).toBeNull();
+      }
+      const broken = `The clerk ${start}\u00ad${rest} it.`;
+      expect(slice(broken, locateQuote(broken, `clerk ${start}\u00ad${rest}`))).toBe(`clerk ${start}\u00ad${rest}`);
+      // In one piece on the page, each is found as itself only.
+      expect(locateQuote(`The clerk ${start}-${rest} it.`, `clerk ${start}\u00ad${rest}`)).toBeNull();
+      expect(slice(`The clerk ${start}-${rest} it.`, locateQuote(`The clerk ${start}-${rest} it.`, `clerk ${start}-${rest}`))).toBe(`clerk ${start}-${rest}`);
+    }
+    // Only where the word starts so.
+    expect(slice("before\u00adhand", locateQuote("before\u00adhand", "beforehand"))).toBe("before\u00adhand");
+    expect(locateQuote("a non-re\u00adsigned lease", "non-re-signed")).toBeNull();
   });
 
   it("keeps a hyphen printed in a word that no line breaks, and one beside a digit", () => {

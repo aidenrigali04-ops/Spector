@@ -19,11 +19,15 @@ const isLetter = (c: string | undefined) => c !== undefined && /[\p{L}\p{M}]/u.t
  */
 const MAY_KEEP_HYPHEN = /(?:^|[^\p{L}\p{M}])(?:\p{L}{1,2}|pre|pro|non|mis|dis|sub|out|off|over|under|post|inter|anti|multi|extra|self|counter)$/iu;
 
+/** After "re" the two words are common and unlike ("resigned", "re-signed"), so a break there stands only for itself. */
+const RE = /(?:^|[^\p{L}\p{M}])re$/iu;
+
 /**
  * A word of the quote, as a pattern. A word broken at the end of a line stands on the page with a soft hyphen (U+00AD)
  * for the hyphen that was printed there, and nothing says whether the word has one of its own: "medica\u00adtion",
- * "follow\u00adup". So a hyphen in the quote matches it, and a quote without one matches only where that can't make
- * another word: between two letters, and not after a start such as "re". A page's printed hyphen is never left out.
+ * "follow\u00adup". So a hyphen in the quote matches it, except after "re", and a quote without one matches only where
+ * that can't make another word: between two letters, and not after a start such as "un". A page's printed hyphen is never
+ * left out.
  * Beside a digit it's always the word's own (B12 isn't B-12), and between two digits the page keeps it, with the
  * line's end after it.
  */
@@ -33,6 +37,7 @@ function word(w: string): string {
     .map((c, i) => {
       const next = chars[i + 1];
       const mayDrop = (before: string | undefined, upTo: number) => isLetter(before) && isLetter(next) && !MAY_KEEP_HYPHEN.test(chars.slice(0, upTo).join(""));
+      if ((c === "\u00ad" || c === "-") && isLetter(next) && RE.test(chars.slice(0, i).join(""))) return c;
       if (c === "\u00ad") return mayDrop(chars[i - 1], i) ? "[-\u00ad]?" : "[-\u00ad]";
       if (c === "-") return next === undefined ? "[-\u00ad]" : "[-\u00ad](?:\\n\\s*)?";
       return escapeRegExp(c) + (mayDrop(c, i + 1) ? "\u00ad?" : "");
