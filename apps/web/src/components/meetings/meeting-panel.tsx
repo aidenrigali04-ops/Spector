@@ -60,7 +60,7 @@ export function MeetingPanel({
           <h2 className={cn(HEADING, "mt-4")}>Share and move</h2>
           {sharing ? <ShareWithClient meeting={m} sharing={sharing} drafts={ai.recap} settle={notes.settle} now={now} actionClass={ACTION} subClass={SUB} /> : null}
           <OpenInDocs meeting={m} />
-          <PostToChannel meeting={m} actionClass={ACTION} subClass={SUB} />
+          <PostToChannel meeting={m} viewerId={viewerId} actionClass={ACTION} subClass={SUB} />
           <FollowUp meeting={m} />
         </>
       )}

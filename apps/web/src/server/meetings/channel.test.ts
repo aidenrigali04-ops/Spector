@@ -32,12 +32,26 @@ const as = (who: keyof typeof people) => {
 const server = <T>(sql: string, params: unknown[] = []) => db.asServer(async (q) => (await q.query<T & Record<string, unknown>>(sql, params)).rows as T[]);
 const said = (id: string) => server<{ text: string; by: string; channel: string }>("select body_text as text, author_id as by, channel_id as channel from public.channel_messages where strpos(body_text, $1) > 0 order by created_at", [id]);
 const link = (id: string) => `https://spector.example/meetings/${id}`;
-const post = (id: string, words = "", send = randomUUID(), at = link(id)) => postMeeting(id, { words, link: at, send });
+/** As the dialog sends it: from who opened it, to the channel it showed them. */
+const post = async (id: string, words = "", send = randomUUID(), at = link(id), over: { from?: string; channel?: string } = {}) => {
+  const shown = await meetingChannel(id);
+  return postMeeting(id, { from: member!.userId, channel: shown.ok ? shown.channel.id : randomUUID(), words, link: at, send, ...over });
+};
 const channelOf = async (id: string) => {
   const r = await meetingChannel(id);
   if (!r.ok) throw new Error(r.message);
   return r.channel;
 };
+
+const meeting = async (client: string | null, matter: string | null, from: string | null = null) =>
+  (
+    await server<{ id: string }>(
+      `insert into public.meeting_sessions (workspace_id, title, client_id, matter_id, starts_at, ends_at, time_zone, organizer_id, created_by, event_id)
+       values ($1, $2, $3, $4, '2026-12-10T15:00:00Z', '2026-12-10T16:00:00Z', 'America/New_York', $5, $5, $6) returning id`,
+      [SEED.firmId, TITLE, client, matter, dana, from],
+    )
+  )[0]!.id;
+const clientOf = async (matter: string) => (await server<{ id: string }>("select client_id as id from public.matters where id = $1", [matter]))[0]!.id;
 
 beforeAll(async () => {
   dir = mkdtempSync(join(tmpdir(), "spector-meetings-channel-"));
@@ -49,15 +63,6 @@ beforeAll(async () => {
     `insert into public.events (workspace_id, title, starts_at, ends_at, time_zone, visibility, organizer_id, created_by) values ($1, 'Call', '2026-12-10T15:00:00Z', '2026-12-10T16:00:00Z', 'America/New_York', 'private', $2, $2) returning id`,
     [SEED.firmId, dana],
   );
-  const meeting = async (client: string | null, matter: string | null, from: string | null = null) =>
-    (
-      await server<{ id: string }>(
-        `insert into public.meeting_sessions (workspace_id, title, client_id, matter_id, starts_at, ends_at, time_zone, organizer_id, created_by, event_id)
-         values ($1, $2, $3, $4, '2026-12-10T15:00:00Z', '2026-12-10T16:00:00Z', 'America/New_York', $5, $5, $6) returning id`,
-        [SEED.firmId, TITLE, client, matter, dana, from],
-      )
-    )[0]!.id;
-  const clientOf = async (matter: string) => (await server<{ id: string }>("select client_id as id from public.matters where id = $1", [matter]))[0]!.id;
   const { contractDispute, ridgewayAcquisition } = SEED.matters;
   meetings = {
     dispute: await meeting(await clientOf(contractDispute), contractDispute),
@@ -77,7 +82,7 @@ beforeEach(() => as("dana"));
 describe("posting a meeting to its channel", () => {
   it("goes to its matter's, as the person's own message: their words and its link, and not its title or a note", async () => {
     const channel = await channelOf(meetings.dispute);
-    expect(channel).toMatchObject({ archived: false, canPost: true, onlyItsPeople: false, posted: null });
+    expect(channel).toMatchObject({ archived: false, canPost: true, notForAll: false, posted: null });
     expect(await server("select matter_id as matter from public.channels where id = $1", [channel.id])).toEqual([{ matter: SEED.matters.contractDispute }]);
     expect(await post(meetings.dispute, "  Notes are up.\nRead the last part.  ")).toEqual({ ok: true, channel: { id: channel.id, name: channel.name } });
     expect(await said(meetings.dispute)).toEqual([{ text: `Notes are up.\nRead the last part.\nOpen the meeting (${link(meetings.dispute)})`, by: dana, channel: channel.id }]);
@@ -111,6 +116,49 @@ describe("posting a meeting to its channel", () => {
     expect([await meetingChannel(meetings.ridgeway), await post(meetings.ridgeway), await meetingChannel(randomUUID()), await meetingChannel("x")]).toEqual([none, none, none, none]);
   });
 
+  it("goes only where they were told, and only as who wrote it", async () => {
+    const count = async () => (await said(meetings.dispute)).length;
+    const before = await count();
+    // Moved to another matter while the dialog was open.
+    const { id: elsewhere } = await channelOf(meetings.ridgeway);
+    const { name } = await channelOf(meetings.dispute);
+    expect(await post(meetings.dispute, "For the other team", undefined, undefined, { channel: elsewhere })).toEqual({ ok: false, message: `This meeting was moved, and would go to #${name} now. Close this and open it again.` });
+    // Someone else signed in, in another tab.
+    expect(await post(meetings.dispute, "From Dana", undefined, undefined, { from: sam })).toEqual({ ok: false, message: "You're signed in as someone else now. Reload the page to post." });
+    expect(await count()).toBe(before);
+  });
+
+  it("keeps its link a link, whatever is written: after code nobody closed, it comes first", async () => {
+    const written = async (words: string) => {
+      const send = randomUUID();
+      expect(await post(meetings.dispute, words, send)).toMatchObject({ ok: true });
+      const [row] = await server<{ text: string; links: boolean }>("select body_text as text, jsonb_path_exists(body, '$.** ? (@.type == \"link\")') as links from public.channel_messages where strpos(body_text, $1) > 0 order by created_at desc limit 1", [meetings.dispute]);
+      return row!;
+    };
+    const open = `Open the meeting (${link(meetings.dispute)})`;
+    const code = await written("```\nsum(a, b)");
+    expect(code.links).toBe(true);
+    expect(code.text.startsWith(open)).toBe(true);
+    expect(code.text).toContain("sum(a, b)");
+    // Code that's closed is no trouble, and an address keeps its @.
+    expect(await written("```\nsum\n```\nhttps://video.example/@channel/live")).toMatchObject({ links: true, text: expect.stringMatching(/https:\/\/video\.example\/@channel\/live\nOpen the meeting \(/) });
+  });
+
+  it("says when it comes from another matter's event, which not everyone in the channel may open", async () => {
+    const event = async (matter: string | null, client: string | null) =>
+      (
+        await server<{ id: string }>(
+          `insert into public.events (workspace_id, title, starts_at, ends_at, time_zone, matter_id, client_id, organizer_id, created_by) values ($1, 'Call', '2026-12-11T15:00:00Z', '2026-12-11T16:00:00Z', 'America/New_York', $2, $3, $4, $4) returning id`,
+          [SEED.firmId, matter, client, dana],
+        )
+      )[0]!.id;
+    const { contractDispute, ridgewayAcquisition } = SEED.matters;
+    const from = async (e: string) => (await channelOf(await meeting(SEED.clients.bellhaven, contractDispute, e))).notForAll;
+    const ridgeway = await clientOf(ridgewayAcquisition);
+    expect([await from(await event(contractDispute, SEED.clients.bellhaven)), await from(await event(null, null)), await from(await event(null, SEED.clients.bellhaven))]).toEqual([false, false, false]);
+    expect([await from(await event(ridgewayAcquisition, ridgeway)), await from(await event(null, ridgeway))]).toEqual([true, true]);
+  });
+
   it("posts no other link than the meeting's own", async () => {
     const count = async () => (await said("/meetings/")).length;
     const before = await count();
@@ -121,7 +169,7 @@ describe("posting a meeting to its channel", () => {
 
   it("says so when its event is private, or the channel is archived, where it's refused", async () => {
     const channel = await channelOf(meetings.private);
-    expect(channel).toMatchObject({ canPost: true, onlyItsPeople: true });
+    expect(channel).toMatchObject({ canPost: true, notForAll: true });
     await server("update public.channels set archived_at = now() where id = $1", [channel.id]);
     try {
       expect(await channelOf(meetings.private)).toMatchObject({ archived: true, canPost: false });

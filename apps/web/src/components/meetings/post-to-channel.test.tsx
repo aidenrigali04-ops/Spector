@@ -16,12 +16,13 @@ const { PostToChannel } = await import("./post-to-channel");
 
 const MATTER = { id: "x1", name: "Bellhaven contract dispute" };
 const CLIENT = { id: "c1", name: "Bellhaven Marine" };
-const CHANNEL: MeetingChannel = { id: "ch1", name: "bellhaven-contract-dispute", archived: false, canPost: true, onlyItsPeople: false, posted: null };
+const CHANNEL: MeetingChannel = { id: "ch1", name: "bellhaven-contract-dispute", archived: false, canPost: true, notForAll: false, posted: null };
 let root: Root;
-const show = (filed: object = { matter: MATTER, client: CLIENT }) => act(() => root.render(<PostToChannel meeting={{ id: "m1", timeZone: "America/New_York", matter: null, client: null, ...filed } as unknown as MeetingDetail} actionClass="a" subClass="s" />));
+const show = (filed: object = { matter: MATTER, client: CLIENT }) => act(() => root.render(<PostToChannel meeting={{ id: "m1", timeZone: "America/New_York", matter: null, client: null, ...filed } as unknown as MeetingDetail} viewerId="u1" actionClass="a" subClass="s" />));
 const row = () => document.querySelector<HTMLButtonElement>("button.a")!;
 const dialog = () => document.querySelector<HTMLElement>("[role=dialog]");
 const button = (name: string) => [...document.querySelectorAll<HTMLButtonElement>("[role=dialog] button")].find((b) => b.textContent === name);
+const alert = () => dialog()!.querySelector("[role=alert]")!.textContent;
 const click = (el: HTMLElement) => act(async () => el.click());
 const open = async (channel: Partial<MeetingChannel> = {}) => {
   actions.meetingChannel.mockResolvedValue({ ok: true, channel: { ...CHANNEL, ...channel } });
@@ -65,7 +66,7 @@ describe("Post to the matter's channel", () => {
     await type("Notes are up.");
     actions.postMeeting.mockResolvedValue({ ok: true, channel: { id: "ch1", name: CHANNEL.name } });
     await click(button("Post")!);
-    expect(actions.postMeeting).toHaveBeenCalledExactlyOnceWith("m1", { words: "Notes are up.", link: `${location.origin}/meetings/m1`, send: expect.stringMatching(/^[0-9a-f-]{36}$/) });
+    expect(actions.postMeeting).toHaveBeenCalledExactlyOnceWith("m1", { from: "u1", channel: "ch1", words: "Notes are up.", link: `${location.origin}/meetings/m1`, send: expect.stringMatching(/^[0-9a-f-]{36}$/) });
     expect(dialog()).toBeNull();
     expect(notify).toHaveBeenCalledWith("Posted to #bellhaven-contract-dispute");
   });
@@ -75,23 +76,37 @@ describe("Post to the matter's channel", () => {
     await type("Notes are up.");
     actions.postMeeting.mockRejectedValueOnce(new Error("offline"));
     await click(button("Post")!);
-    expect(dialog()!.querySelector("[role=alert]")!.textContent).toBe("You're offline. It wasn't posted.");
-    expect(document.querySelector("textarea")!.value).toBe("Notes are up.");
+    // It may be there, so what's sent again is the same, words and all.
+    expect(alert()).toBe("We couldn't tell whether it was posted. Try again: it won't be posted twice.");
+    expect(document.querySelector("textarea")!).toMatchObject({ value: "Notes are up.", readOnly: true });
+    actions.postMeeting.mockResolvedValueOnce({ ok: false, message: "Couldn't save.", unsure: true });
+    await click(button("Try again")!);
+    expect(alert()).toContain("We couldn't tell");
     actions.postMeeting.mockResolvedValue({ ok: true, channel: { id: "ch1", name: CHANNEL.name } });
-    await click(button("Post")!);
-    const [first, second] = actions.postMeeting.mock.calls.map(([, sent]) => sent as { send: string });
-    expect(second).toEqual(first);
+    await click(button("Try again")!);
+    const [first, second, third] = actions.postMeeting.mock.calls.map(([, sent]) => sent as { send: string });
+    expect([second, third]).toEqual([first, first]);
     // The next one is another message.
     await click(row());
     await click(button("Post")!);
-    expect((actions.postMeeting.mock.calls[2]![1] as { send: string }).send).not.toBe(first!.send);
+    expect((actions.postMeeting.mock.calls[3]![1] as { send: string }).send).not.toBe(first!.send);
   });
 
-  it("says when it's there already, and whom a private event's link opens for", async () => {
-    await open({ onlyItsPeople: true, posted: { by: "Sam Reyes", at: "2026-12-28T15:00:00Z", messageId: "msg1" } });
+  it("says why it was refused, with the words still there to change", async () => {
+    await open();
+    await type("Notes are up.");
+    actions.postMeeting.mockResolvedValue({ ok: false, message: "This meeting was moved." });
+    await click(button("Post")!);
+    expect(alert()).toBe("This meeting was moved.");
+    expect(document.querySelector("textarea")!).toMatchObject({ value: "Notes are up.", readOnly: false });
+    expect(button("Post")).toBeDefined();
+  });
+
+  it("says when it's there already, and that not everyone there can open it", async () => {
+    await open({ notForAll: true, posted: { by: "Sam Reyes", at: "2026-12-28T15:00:00Z", messageId: "msg1" } });
     expect(dialog()!.textContent).toContain("Sam Reyes posted it there on");
     expect(dialog()!.querySelector("a")!.getAttribute("href")).toBe("/messages/ch1?m=msg1");
-    expect(dialog()!.textContent).toContain("the link opens only for the people on it");
+    expect(dialog()!.textContent).toContain("The link opens only for those who can.");
     expect(button("Post again")).toBeDefined();
   });
 

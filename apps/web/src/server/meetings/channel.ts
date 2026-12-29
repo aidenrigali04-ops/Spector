@@ -8,8 +8,11 @@ export interface MeetingChannel {
   name: string;
   archived: boolean;
   canPost: boolean;
-  /** The meeting comes from a private event: its link opens for the people on that, not for everyone in the channel. */
-  onlyItsPeople: boolean;
+  /**
+   * The meeting comes from an event that's private, or for another matter or client: its link opens for whoever can open
+   * that too, and not for everyone in the channel.
+   */
+  notForAll: boolean;
   /** The last time its link was posted there. */
   posted: { by: string; at: string; messageId: string } | null;
 }
@@ -19,7 +22,8 @@ export async function channelOfMeeting(id: string): Promise<MeetingChannel | nul
   return asViewer(async (q, viewer) => {
     const c = await row<Omit<MeetingChannel, "posted">>(
       q,
-      `select c.id, c.name, c.archived_at is not null as archived, ${CAN_POST} as "canPost", coalesce(ev.visibility = 'private', false) as "onlyItsPeople"
+      `select c.id, c.name, c.archived_at is not null as archived, ${CAN_POST} as "canPost", coalesce(ev.visibility = 'private' or (ev.matter_id is not null and ev.matter_id is distinct from s.matter_id)
+                or (ev.matter_id is null and ev.client_id is not null and ev.client_id is distinct from s.client_id), false) as "notForAll"
        from public.meeting_sessions s
        join public.channels c on c.workspace_id = s.workspace_id
          and case when s.matter_id is not null then c.matter_id = s.matter_id else c.client_id = s.client_id end

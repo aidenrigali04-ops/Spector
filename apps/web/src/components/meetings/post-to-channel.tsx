@@ -11,14 +11,17 @@ import { cn } from "@/lib/cn";
 import type { MeetingChannel } from "@/server/meetings/channel";
 import type { MeetingDetail } from "@/server/meetings/queries";
 
-const OFFLINE = "You're offline. It wasn't posted.";
+/** No answer came, and the message may be there. Sent again as it is, it can't be there twice. */
+const UNSURE = "We couldn't tell whether it was posted. Try again: it won't be posted twice.";
 
 /** Posts the meeting's link to its matter's channel, or its client's, with a few words of the person's own. Never a note. */
-export function PostToChannel({ meeting: m, actionClass, subClass }: { meeting: MeetingDetail; actionClass: string; subClass: string }) {
+export function PostToChannel({ meeting: m, viewerId, actionClass, subClass }: { meeting: MeetingDetail; viewerId: string; actionClass: string; subClass: string }) {
   const { notify } = useShell();
   const [channel, setChannel] = useState<MeetingChannel | null>(null);
   const [words, setWords] = useState("");
   const [error, setError] = useState<string | null>(null);
+  /** It may have gone as it is, so its words stay as they are until that's known. */
+  const [unsure, setUnsure] = useState(false);
   const [opening, open] = useTransition();
   const [posting, post] = useTransition();
   /** The message's own id: the same one when it's tried again, so it can't be posted twice. */
@@ -31,13 +34,20 @@ export function PostToChannel({ meeting: m, actionClass, subClass }: { meeting: 
       if (!r.ok) return notify(r.message, { tone: "danger" });
       send.current = crypto.randomUUID();
       setError(null);
+      setUnsure(false);
       setChannel(r.channel);
     });
   const submit = () =>
     post(async () => {
+      if (!channel) return;
       setError(null);
-      const r = await postMeeting(m.id, { words, link: `${location.origin}/meetings/${m.id}`, send: send.current }).catch(() => ({ ok: false as const, message: OFFLINE }));
-      if (!r.ok) return setError(r.message);
+      const sent = { from: viewerId, channel: channel.id, words, link: `${location.origin}/meetings/${m.id}`, send: send.current };
+      const r = await postMeeting(m.id, sent).catch(() => ({ ok: false as const, message: UNSURE, unsure: true as const }));
+      if (!r.ok) {
+        // Refused after a try that may have gone: that one is still open.
+        if (r.unsure) setUnsure(true);
+        return setError(r.unsure ? UNSURE : r.message);
+      }
       setChannel(null);
       setWords("");
       notify(`Posted to #${r.channel.name}`);
@@ -78,10 +88,10 @@ export function PostToChannel({ meeting: m, actionClass, subClass }: { meeting: 
             ) : null}
             {channel.canPost ? (
               <>
-                {channel.onlyItsPeople ? <p className="text-sm text-ink-2">This meeting&rsquo;s event is private, so the link opens only for the people on it.</p> : null}
+                {channel.notForAll ? <p className="text-sm text-ink-2">This meeting comes from an event that not everyone here can open. The link opens only for those who can.</p> : null}
                 <label className="flex flex-col gap-1 text-sm font-medium text-ink">
                   Message (optional)
-                  <Textarea rows={3} value={words} maxLength={4_000} placeholder="What should they know?" onChange={(e) => setWords(e.currentTarget.value)} />
+                  <Textarea rows={3} value={words} readOnly={unsure} maxLength={4_000} placeholder="What should they know?" onChange={(e) => setWords(e.currentTarget.value)} />
                 </label>
               </>
             ) : (
@@ -98,7 +108,7 @@ export function PostToChannel({ meeting: m, actionClass, subClass }: { meeting: 
               </Button>
               {channel.canPost ? (
                 <Button type="submit" variant="primary" loading={posting}>
-                  {channel.posted ? "Post again" : "Post"}
+                  {unsure ? "Try again" : channel.posted ? "Post again" : "Post"}
                 </Button>
               ) : null}
             </div>

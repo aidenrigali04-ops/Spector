@@ -51,6 +51,7 @@ test("a meeting's link goes to its matter's channel, where a colleague opens it,
   const sam = await sams.newPage();
   await sam.goto("/messages/channels", { waitUntil: "commit" });
   await sam.getByRole("link", { name: new RegExp(`^${CHANNEL} channel`) }).first().click();
+  await expect(sam).toHaveURL(/\/messages\/[0-9a-f-]{36}$/, { timeout: 60_000 });
   const said = sam.getByRole("log").first().getByRole("article").filter({ hasText: words });
   await expect(said).toBeVisible();
   await expect(said).toContainText("Dana Okafor");

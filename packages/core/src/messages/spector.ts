@@ -1,6 +1,6 @@
 import type { RecordLink } from "../ai-records";
 import { linkMarkup } from "./links";
-import { pickedAt } from "./markup";
+import { noCall, pickedAt } from "./markup";
 import { zonedParts } from "../crm/time";
 import type { MessageRow, Typed } from "./types";
 import { findWhen } from "./when";
@@ -111,9 +111,7 @@ export function askedOf({ text, mentions }: Typed): string | null {
 const PARTS: readonly PointPart[] = ["asked", "decided", "open", "changed", "said"];
 export const PART_TITLES: Record<PointPart, string> = { asked: "Asked of you", decided: "Decided", open: "Still open", changed: "What changed", said: "Also said" };
 
-/** Words that notify no one: "@channel" in them is somebody's word for it, and not a call. */
-export const noCall = (s: string) => s.replace(/@(?=(here|channel)\b)/g, "@\u2060");
-/** The same, on one line. */
+/** Words on one line, that notify no one: "@channel" in an answer is somebody's word for it, and not a call. */
 const quiet = (s: string) => noCall(s.replace(/\s+/g, " ").trim());
 
 /** Before the figures and quotations of a point that aren't in what it rests on. */
