@@ -40,6 +40,7 @@ describe("words said to be about who signs", () => {
     expect(signing("Both sign, and the late fee is 5%")).toEqual({ shown: ["Both sign"], placed: ["Both sign"] });
     expect(signing("Both sign, and disputes go to arbitration").shown).toEqual(["Both sign"]);
     expect(signing("No arbitration, and both sign").shown).toEqual(["both sign"]);
+    expect(signing("A signing bonus for the paralegal")).toEqual({ shown: [], placed: [] });
     expect(signing("the late fee is 5%")).toEqual({ shown: [], placed: [] });
   });
 

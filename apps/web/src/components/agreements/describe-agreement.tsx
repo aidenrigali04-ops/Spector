@@ -229,7 +229,7 @@ const quoted = (words: readonly string[]) => words.map((w) => `“${w}”`).join
 /** Where one part stands beside the template. */
 function standing({ kind, words, section }: PlanPart, { template, partly }: AgreementPlan): string {
   const under = section ? ` under “${section}”` : section === "" ? " at the start" : "";
-  if (kind === "there") return section === null ? "The template has none of it." : `The template says it${under}.`;
+  if (kind === "there") return section === null ? "Spector didn’t find it in the template." : `The template says it${under}.`;
   if (kind === "change") return `The template says otherwise${under}. To change.`;
   if (!words.length) return "Spector suggests it. To add.";
   return partly ? "Not in the part Spector read. Look for it in the rest before you add it." : template ? "Not in the template. To add." : "To add.";

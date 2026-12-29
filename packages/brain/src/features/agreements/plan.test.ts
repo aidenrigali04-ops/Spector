@@ -148,6 +148,21 @@ describe("a plan that came back", () => {
     expect(got.parts.map((p) => [p.name, p.covers])).toEqual([["Governing law", ""], ["Venue", ""], ["Services", "What the Consultant does for the Client, and when."]]);
   });
 
+  it("suggests no length that the lawyer didn't give, said as a year or as one", () => {
+    const covers = (says: string, request = "A consulting agreement") => planned(raw({ template: 0, called: "Consulting agreement", kind: ["A consulting agreement"], values: [], signing: [], parts: [part({ name: "Section", covers: says })] }), input({ request })).parts[0]!.covers;
+    const none = ["The consultant won't compete with the client for a year.", "Each invoice is due within a month of its date.", "Notice is given a business day before.", "The consultant works 10 hours a week."];
+    for (const says of none) expect(covers(says)).toBe("");
+    expect(covers("The consultant sends an invoice each month.")).toBe("The consultant sends an invoice each month.");
+    expect(covers(none[0]!, "A consulting agreement, no competing for a year")).toBe(none[0]);
+    expect(covers(none[0]!, "A consulting agreement, no competing for one year")).toBe(none[0]);
+    expect(covers(none[3]!, "A consulting agreement at 10 hours per week")).toBe(none[3]);
+    // What they pay by the month is no month to pay in.
+    expect(covers(none[1]!, "A consulting agreement at $6,000 a month")).toBe("");
+    // Nor does a row's own name have one.
+    const row = planned(raw({ template: 0, called: "Consulting agreement", kind: ["A consulting agreement"], values: [], signing: [], parts: [part({ name: "Services", covers: "What the consultant does." }), part({ name: "No competing for a year", covers: "What the consultant won't do." })] }), input({ request: "A consulting agreement" }));
+    expect(row.parts.map((p) => p.name)).toEqual(["Services"]);
+  });
+
   it("takes of who signs only that, and lists a term said with it", () => {
     const got = planned(raw({ kind: ["Engagement letter"], parts: [], values: [], signing: ["Both sign, and the late fee is 5%"] }), input({ request: "Engagement letter. Both sign, and the late fee is 5%" }));
     expect(got).toMatchObject({ signing: ["Both sign"], unplaced: ["the late fee is 5%"] });

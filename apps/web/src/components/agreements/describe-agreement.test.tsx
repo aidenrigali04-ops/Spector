@@ -162,6 +162,13 @@ describe("a new agreement in the lawyer's words", () => {
     expect(push).toHaveBeenCalledWith("/agreements/a-9?ai=1");
   });
 
+  it("says of what they want left out only that it wasn't found, which is all that was looked at", async () => {
+    await open();
+    plans({ status: "planned", plan: { ...PLAN, parts: [{ kind: "there", name: "Fee shifting", words: ["no fee shifting"], covers: "", section: null }] } });
+    await describeIt();
+    expect(says()).toContain("“no fee shifting”Spector didn’t find it in the template.");
+  });
+
   it("says a template is the one they picked, once they did", async () => {
     await open();
     plans({ status: "planned", plan: PLAN });

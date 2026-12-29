@@ -170,7 +170,7 @@ const OWN_TAG = new RegExp(`</?(?:${TAGS.join("|")})\\b[^>]*>`, "i");
 const line = (raw: string, max: number): string => (OWN_TAG.test(raw) ? "" : scrubIdentityLeaks(raw.replace(/\s+/g, " ").trim(), "auto").slice(0, max).trim());
 /** A number typed in front of a name: the agreement has its own. */
 const NUMBER = /^(?:(?:section|article)\s+)?(?:\d{1,2}(?:\.\d{1,2})*|[ivxlc]+)[.):]\s+(?=\S)/i;
-const UNIT = /^\)?[-\s]*(?:\([^)]{1,12}\)\s*)?(?:(?:(business)|calendar|consecutive|full|additional|more)[-\s]+)*(%|per\s?cent|dollars?|hours?|hrs?|days?|weeks?|months?|years?|yrs?)(?!\p{L})/iu;
+const UNIT = /^\)?[-\s]*(?:\([^)]{1,12}\)\s*)?(?:(?:(business)|calendar|consecutive|full|additional|more)[-\s]+)*(%|per\s?cent|dollars?|hours?|hrs?|days?|weeks?|months?|quarters?|years?|yrs?)(?!\p{L})/iu;
 /** What a number counts, as it's written: "$30", "30%", "30 days". Null when it doesn't say. */
 function unitOf({ end, written }: WrittenNumber, text: string): string | null {
   if (/[$€£¥]\s?$/.test(text.slice(0, end - written.length))) return "money";
@@ -190,6 +190,21 @@ function figuresNotIn(a: string, b: string): string[] {
   return [...notIn(a, b), ...others.map((n) => n.written)];
 }
 
+const ONE = /(?:(?<!\p{L})(an?|per)\s+|(\/)\s?)(?:(?:full|whole|single|further|additional|calendar)\s+)?((?:business\s+)?(?:hour|hr|day|week|month|quarter|year|yr))(?!\p{L})/giu;
+/** Lengths said without a number: "for a year". `rate`: what something else is counted by, as in "$350 an hour" and "10 hours a week". */
+const onesIn = (text: string): { rate: boolean; unit: string; written: string }[] =>
+  [...text.matchAll(ONE)].map((m) => ({
+    rate: m[1]?.toLowerCase() === "per" || m[2] !== undefined || /(?:\d|%|(?<!\p{L})(?:dollars?|percent|hours?|days?|times|once|twice))\s*$/iu.test(text.slice(0, m.index)),
+    unit: m[3]!.toLowerCase().replace(/\s+/g, " ").replace(/hr$/, "hour").replace(/yr$/, "year"),
+    written: m[0].trim(),
+  }));
+/** As `figuresNotIn`, of words of ours, where "a year" is one year. A rate they gave is no length: "$6,000 a month" isn't "within a month". */
+function termsNotIn(a: string, b: string): string[] {
+  const has = onesIn(b);
+  const single = new Set(writtenNumbers(b).filter((n) => n.value === 1).map((n) => unitOf(n, b)));
+  return [...figuresNotIn(a, b), ...onesIn(a).filter((o) => !has.some((h) => h.rate === o.rate && h.unit === o.unit) && (o.rate || !single.has(o.unit))).map((o) => o.written)];
+}
+
 /** What holds up of the plan that came back. */
 export function checkAgreementPlan(raw: RawAgreementPlan, input: AgreementPlanInput): AgreementPlanning {
   if (!raw.can) return { status: "declined", why: whyNot(raw.why) };
@@ -203,8 +218,8 @@ export function checkAgreementPlan(raw: RawAgreementPlan, input: AgreementPlanIn
 
   const lacks = (said: string, places: readonly Span[], text: string) => figuresNotIn(said, text).length > 0 || places.some((s) => namesNotIn(request, s, text, names).length > 0);
   // Words of ours: a figure, a law or a place in them that the lawyer didn't give is one nobody gave.
-  const given = (title: string) => !figuresNotIn(title, request).length && !placesInTitle(title, request, names).length;
-  const backed = (sentence: string) => !figuresNotIn(sentence, request).length && !namesNotIn(sentence, { from: 0, to: sentence.length }, request, names).length;
+  const given = (title: string) => !termsNotIn(title, request).length && !placesInTitle(title, request, names).length;
+  const backed = (sentence: string) => !termsNotIn(sentence, request).length && !namesNotIn(sentence, { from: 0, to: sentence.length }, request, names).length;
 
   const values = new Map<string, PlanValue & { place: Span }>();
   for (const { blank, words } of raw.values) {

@@ -50,7 +50,7 @@ export function kindPlaces(request: string, span: Span, called: readonly string[
 
 /* ───────────────────────────── who signs ───────────────────────────── */
 
-const SIGNS = /(?<![\p{L}\p{N}])(?:(?:counter|co-?|e-?)?sign(?:s|ed|ing|ers?|ator(?:y|ies)|atures?)?|initial(?:s|ed|l?ing)?|dated|witness(?:es|ed)?|notari[sz]e[sd]?|notary|execut(?:es?|ed|ing))(?![\p{L}\p{N}])/iu;
+const SIGNS = /(?<![\p{L}\p{N}])(?:(?:counter|co-?|e-?)?sign(?:s|ed|ing(?!\s+bonus)|ers?|ator(?:y|ies)|atures?)?|initial(?:s|ed|l?ing)?|dated|witness(?:es|ed)?|notari[sz]e[sd]?|notary|execut(?:es?|ed|ing))(?![\p{L}\p{N}])/iu;
 const PEOPLE = new Set("wife husband spouse partner partners parent parents mother father son daughter brother sister guardian trustee trustees owner owners ceo cfo president director directors manager member members people person".split(" "));
 /** A figure sets a term, whatever else is said beside it: "both sign within 5 days". */
 const FIGURE = /\d|(?<!\p{L})(?:one|two|three|four|five|six|seven|eight|nine|ten|twelve|fifteen|twenty|thirty|forty|fifty|sixty|ninety|hundred)[-\s]+(?:(?:business|calendar)\s+)?(?:hours?|days?|weeks?|months?|years?|percent|dollars?)(?!\p{L})/iu;
