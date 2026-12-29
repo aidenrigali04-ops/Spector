@@ -10,7 +10,7 @@ import {
   type LocalDb,
   type MemberRow,
 } from "@spector/db";
-import { bodyText, DOC_SCHEMA, mergeFieldsIn, parseStyles, type DocJSON } from "@spector/core/docs";
+import { bodyText, DOC_SCHEMA, DRAFTED, mergeFieldsIn, parseStyles, TEMPLATE_CATEGORIES, type DocJSON } from "@spector/core/docs";
 import { NextRequest } from "next/server";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
@@ -172,6 +172,20 @@ describe("starting a document", () => {
     expect((made as { missing: string[] }).missing).not.toContain("Matter.Name");
     const blank = await actions.createDocument({ clientId: bellhaven, matterId: contractDispute, templateId: null });
     expect(blank).toEqual({ id: expect.any(String), missing: [] });
+  });
+
+  it("saves no template from a draft nobody has read", async () => {
+    as("dana");
+    const { id } = (await actions.createDocument({ clientId: bellhaven, matterId: null, templateId: null })) as { id: string };
+    const save = async (mark: string[] | null) => {
+      const content = { type: "doc", content: [{ type: "paragraph", attrs: { [DRAFTED]: mark }, content: [{ type: "text", text: "Fees are $4,200." }] }] };
+      await server("update public.documents set content = $2, body_text = 'Fees are $4,200.' where id = $1", [id, JSON.stringify(content)]);
+      return actions.saveAsTemplate(id, { name: "Fee letter", category: TEMPLATE_CATEGORIES[0], description: "" });
+    };
+    expect(await save(["$4,200"])).toEqual({ error: "unread" });
+    expect(await save([])).toEqual({ error: "unread" });
+    expect(await server("select 1 from public.document_templates where name = 'Fee letter'")).toEqual([]);
+    expect(await save(null)).toEqual({ id: expect.any(String), approved: true });
   });
 
   it("is refused as invalid where the person can't file: behind a wall, another client's matter, a malformed id", async () => {

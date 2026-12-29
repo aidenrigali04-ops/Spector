@@ -63,6 +63,7 @@ function open(content: DocJSON) {
     rewriteSelection: null,
     askSelection: null,
     helpMeWrite: null,
+    draftWithAi: null,
     clipboardRefused: () => undefined,
   } as unknown as DocUi;
   desk.configure({ ui, zoom: 1 });

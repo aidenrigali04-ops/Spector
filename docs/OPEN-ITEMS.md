@@ -1446,7 +1446,7 @@ Built: `case_index_*` tables, the loader (`pnpm --filter @spector/db case-index`
 
 ### From the Docs assistant (M4 Slice 8, 2026-12-28)
 
-- **On for the live site since 2026-12-29, without a live eval (owner).** `docs-read`, `docs-rewrite` and `docs-write` have only run on recorded replies. If an answer turns out poor there, `pnpm --filter @spector/evals evals:features <name>` measures that feature (44, 29 and 18 cases), with the owner's yes. To turn one off, take its name out of `SPECTOR_AI_FEATURES` in Vercel and deploy again.
+- **On for the live site since 2026-12-29, without a live eval (owner).** `docs-read`, `docs-rewrite`, `docs-write` and `docs-draft` have only run on recorded replies. If an answer turns out poor there, `pnpm --filter @spector/evals evals:features <name>` measures that feature (44, 29, 18 and 16 cases), with the owner's yes. To turn one off, take its name out of `SPECTOR_AI_FEATURES` in Vercel and deploy again.
 - A client or matter is found by its name only when it's written with capitals ("What does Ridgeway owe?"). In small letters it isn't, and the answer is about the document's own client. Choosing one with @ settles it.
 - The records are up to 28,000 characters: the latest of each kind, and the parts of long texts that bear on the question. What was left out is said. A search over all of a matter's documents is the chat's.
 - What's read of the calendar runs to about two months ahead.
@@ -1466,6 +1466,12 @@ Built: `case_index_*` tables, the loader (`pnpm --filter @spector/db case-index`
 - What's asked for in the panel takes the place of a Help me write request that was typed and closed.
 - Words selected and moved since are found again by the server at the nearest paragraph that has them (`selectedRuns`). A single common word can be found in the wrong one.
 - **Open it again** in the panel asks for the text again. It doesn't bring back the draft that was closed.
+- **Draft with AI** keeps what's on its way (the request, the outline, how far it got) in the tab. Closed before it's finished, the document stays with what was written, and the outline is gone.
+- Draft with AI doesn't write tables, bold or italic, as Help me write doesn't. A fee schedule comes as a list.
+- A section is written from the outline and the sections before it, so a later one that changes a defined term doesn't go back and change the earlier ones.
+- One whole paragraph Spector wrote, copied and pasted on an empty line, comes in without its mark, as a line's words do in any paste. Several paragraphs keep theirs.
+- That a draft isn't finished is known in the tab it was started in. Somebody else sees which paragraphs nobody has read, and not that more were to come.
+- The word before a document goes out can't hold the browser's own File > Print, and doesn't count a blank in a header or a footer.
 - Ask Spector (⌘J) is in Docs' own list of shortcuts (⌘/), not in the app's (?), which can't tell where a feature is off. Add it there once the switch is on everywhere.
 
 ### From M1, whoever something waits on is told (2026-12-25)

@@ -50,7 +50,7 @@ export function Consent({ value }: { value: boolean | null }) {
       ? ["Allowed", "text-ok", "Spector may read this client's files."]
       : value === false
         ? ["Declined", "text-warn", "Spector won't read this client's files."]
-        : ["Not on file", "text-warn", "Spector won't read this client's files until consent is on file."];
+        : ["Not on file", "text-warn", "Spector may read this client's files. Choose Declined to stop it."];
   // One block, so a row that lays its value out in a line can't set the word beside its meaning.
   return (
     <span className="block min-w-0">

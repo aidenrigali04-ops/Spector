@@ -497,6 +497,8 @@ test.describe("the menus, as Dana Okafor", () => {
     await expect(ruler).toHaveCount(0);
     await page.reload();
     await expectHydrated(trigger(page, "View"));
+    // View's toggles work once the document can be edited.
+    await expectLeaseSettled(page);
     await expect(ruler).toHaveCount(0);
     await trigger(page, "View").click();
     await expect(item(page, "Show ruler")).toHaveAttribute("aria-checked", "false");
