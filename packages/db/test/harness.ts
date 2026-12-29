@@ -133,6 +133,18 @@ async function prepareSchema(pg: RealPg): Promise<void> {
 }
 
 /**
+ * The migrations' scheduled jobs (pg_cron, which only the Supabase image has) stand still under test. The one that sends
+ * scheduled messages runs every minute: on the minute, it took the row a test was about to sweep itself. They are kept,
+ * switched off, so a test can see that they were there.
+ */
+const STOP_JOBS_SQL = `do $$
+begin
+  if to_regclass('cron.job') is not null then
+    perform cron.alter_job(job_id := jobid, active := false) from cron.job where active;
+  end if;
+end $$`;
+
+/**
  * Empties every table the migrations made (schemas public and private) and every user, so each test file starts as
  * a fresh database would. The append-only tables refuse TRUNCATE by trigger; the reset turns those triggers off for
  * its own transaction only.
@@ -204,7 +216,7 @@ export async function createTestDb(): Promise<TestPg> {
   if (REAL_URL) {
     assertDisposableTestDatabase(REAL_URL);
     const pg = realPg(hostedSql(REAL_URL, { max: 1 }));
-    schemaReady ??= prepareSchema(pg);
+    schemaReady ??= prepareSchema(pg).then(async () => void (await pg.exec(STOP_JOBS_SQL)));
     await schemaReady;
     await pg.transaction((tx) => tx.exec(KEEP_SEED_SQL));
     await pg.transaction((tx) => tx.exec(RESET_SQL));
