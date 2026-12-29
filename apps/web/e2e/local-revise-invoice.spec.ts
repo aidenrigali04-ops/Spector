@@ -87,6 +87,7 @@ test.describe("Dana corrects an invoice", () => {
     await expect(page.getByRole("menuitem", { name: "Revise invoice" })).toBeFocused();
     await shot(page, "correct-0-more");
     await page.keyboard.press("ArrowDown");
+    await expect(page.getByRole("menuitem", { name: "Issue credit note" })).toBeFocused();
     await page.keyboard.press("Enter");
     const sheet = page.getByRole("dialog", { name: "Issue credit note" });
     await expect(sheet).toContainText("$1,200.00 owed");
@@ -112,7 +113,7 @@ test.describe("Dana corrects an invoice", () => {
     await expect(page.getByRole("status").filter({ hasText: `${number}-CN-01 issued and emailed` })).toBeVisible();
 
     await expect(creditNotes(page)).toContainText(`${number}-CN-01`);
-    await expect(total(page, "Credit notes")).toHaveText("-$200.00");
+    await expect(total(page, "Credit notes")).toHaveText("−$200.00");
     await expect(total(page, "Amount due")).toHaveText("$1,000.00");
     await expect(page.getByText(`issued credit note ${number}-CN-01 for $200.00`)).toBeVisible();
     await expect(page.getByText(`sent credit note ${number}-CN-01 by email to ${CLIENT}`)).toBeVisible();
