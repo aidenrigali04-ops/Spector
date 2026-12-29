@@ -68,7 +68,7 @@ const payment = async (id: string) =>
 const types = async (id: string) => (await pg.query<{ type: string }>("select type from public.invoice_events where invoice_id = $1 order by id", [id])).rows.map((r) => r.type);
 
 const tokenFor = (id: string) => `tok-${id}-${"z".repeat(20)}`;
-async function draft(cents: number, matter = dispute): Promise<{ id: string; version: number }> {
+async function draft(cents: number, matter: string = dispute): Promise<{ id: string; version: number }> {
   const d = await one<{ id: string; version: number }>(dana, "select id::text, version from public.invoice_create_draft($1)", [matter]);
   const saved = await one<{ version: number }>(dana, "select version from public.invoice_save_draft($1, $2, $3::jsonb, $4::jsonb)", [
     d.id,
@@ -79,7 +79,7 @@ async function draft(cents: number, matter = dispute): Promise<{ id: string; ver
   return { id: d.id, version: saved.version };
 }
 const finalize = (d: { id: string; version: number }) => run(dana, "select public.invoice_finalize($1, $2, $3)", [d.id, key(), d.version]);
-async function open(cents = 100000, matter = dispute): Promise<string> {
+async function open(cents = 100000, matter: string = dispute): Promise<string> {
   const d = await draft(cents, matter);
   await finalize(d);
   await run(dana, "select public.invoice_pay_link_register($1, $2)", [d.id, createHash("sha256").update(tokenFor(d.id)).digest()]);
@@ -87,15 +87,15 @@ async function open(cents = 100000, matter = dispute): Promise<string> {
 }
 const record = async (id: string, cents: number, method = "check", destination = "operating") =>
   (await one<{ id: string }>(dana, "select id::text from public.payment_record($1, $2, $3::jsonb)", [id, key(), JSON.stringify({ method, amount_cents: cents, destination })])).id;
-const credit = (id: string, cents: number, fields: Fields, k = key(), who = dana) =>
+const credit = (id: string, cents: number, fields: Fields, k = key(), who: string = dana) =>
   one<{ id: string; number: string; kept: number; back: number; refunded: number }>(
     who,
     `select id::text, number, kept_cents::int as kept, credit_back_cents::int as back, refunded_cents::int as refunded
      from public.credit_note_issue($1, $2, $3::jsonb)`,
     [id, k, JSON.stringify({ reason: "billing_error", lines: [{ description: "Too much", amount_cents: cents }], ...fields })],
   );
-const available = async (id: string, who = dana) => (await one<{ cents: number }>(who, "select public.client_credit_available($1)::int as cents", [id])).cents;
-const giveBack = (lot: string, cents: number, k = key(), who = dana, reference?: string) =>
+const available = async (id: string, who: string = dana) => (await one<{ cents: number }>(who, "select public.client_credit_available($1)::int as cents", [id])).cents;
+const giveBack = (lot: string, cents: number, k = key(), who: string = dana, reference?: string) =>
   one<{ id: string; amount: number; status: string; note: string }>(
     who,
     "select id::text, amount_cents::int as amount, status, credit_note_id::text as note from public.client_credit_refund($1, $2, $3::jsonb)",
@@ -103,7 +103,7 @@ const giveBack = (lot: string, cents: number, k = key(), who = dana, reference?:
   );
 
 /** An invoice paid by one check. Finalized before anything is kept, or it would use the credit itself. */
-async function paid(matter = dispute): Promise<{ id: string; p: string }> {
+async function paid(matter: string = dispute): Promise<{ id: string; p: string }> {
   const id = await open(100000, matter);
   return { id, p: await record(id, 100000) };
 }
@@ -112,7 +112,7 @@ async function keep(from: { id: string; p: string }, cents: number): Promise<{ i
   await credit(from.id, cents, { keeps: [{ payment_id: from.p, amount_cents: cents }] });
   return { id: from.id, lot: (await lots(from.id))[0]! };
 }
-const kept = async (cents: number, matter = dispute) => keep(await paid(matter), cents);
+const kept = async (cents: number, matter: string = dispute) => keep(await paid(matter), cents);
 /** Uses up whatever credit the client has, so each test starts from nothing. */
 async function spend() {
   await pg.exec("update public.client_credits set left_cents = 0");
