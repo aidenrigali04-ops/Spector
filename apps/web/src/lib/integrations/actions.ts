@@ -4,6 +4,7 @@ import { cookies, headers } from "next/headers";
 import { unstable_rethrow } from "next/navigation";
 import { authCookieOptions } from "@/lib/auth-cookies";
 import { originOf } from "@/lib/connector/settings";
+import { setUpdates, updatesMember } from "@/server/crm/hubspot-updates";
 import { getViewer } from "@/server/viewer";
 import { newVerifier, PENDING_COOKIE, PENDING_SECONDS, writePending } from "./pending";
 import { endConnection, pipesFromEnv, readConnection, startConnection, type Member } from "./pipes";
@@ -65,7 +66,10 @@ export async function disconnectTool(id: string): Promise<{ ok: boolean }> {
   const tool = connectableTool(id, process.env);
   if (!tool) return { ok: false };
   try {
-    await endConnection(pipesFromEnv(), await me(), tool);
+    const viewer = await getViewer();
+    await endConnection(pipesFromEnv(), { userId: viewer.id, firmId: viewer.firm.id }, tool);
+    // What came in stays, and nothing more does. If this fails, the next look finds the connection gone.
+    await setUpdates(updatesMember(viewer), false);
     return { ok: true };
   } catch (err) {
     unstable_rethrow(err);

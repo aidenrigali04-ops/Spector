@@ -375,6 +375,8 @@ export interface HubspotFile {
   restore: string[];
   /** Each row's record in HubSpot, in the rows' order. */
   ids: string[];
+  /** Each column's HubSpot property, in the headers' order, to find it again whatever it's labelled by then (columnSource). */
+  sources: string[];
   misfits: Misfit[];
 }
 
@@ -430,9 +432,13 @@ export function hubspotFile(
     make: columns.flatMap((c) => (c.make ? [{ header: c.column.header, ...c.make }] : [])),
     restore: columns.flatMap((c) => (c.key !== null && archived.has(c.key) ? [c.field.custom!.key] : [])),
     ids: records.map((r) => r.id),
+    sources: columns.map((c) => columnSource(c.column)),
     misfits,
   };
 }
+
+/** The property a column is known by: the first it's read from, which no two columns of a kind share. "" for one read from none. */
+export const columnSource = (column: Pick<HubspotColumn, "from">): string => column.from[0] ?? "";
 
 /** A property that isn't made yet, as Import reads cells against one. */
 function fieldOf(object: ImportObject, make: NewProperty): ImportField {

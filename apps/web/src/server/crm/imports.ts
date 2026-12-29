@@ -17,6 +17,8 @@ export const MAX_IMPORT_COLUMNS = 200;
 
 /** What a HubSpot import is called in Import history. */
 export const HUBSPOT_FILE = { companies: "HubSpot companies", contacts: "HubSpot contacts" } as const;
+/** And one that keeps them up to date. */
+export const HUBSPOT_CHANGES_FILE = { companies: "HubSpot company changes", contacts: "HubSpot contact changes" } as const;
 
 const Mapping = z.record(z.string().max(200), z.string().max(60).nullable());
 
@@ -156,7 +158,7 @@ export async function importSetup(object: ImportObject): Promise<{ defs: CustomP
         `select r.mapping from public.import_runs r
          where r.workspace_id = $1 and r.object = $2 and r.created_by = $3 and r.file_name <> all ($4::text[])
          order by r.created_at desc limit 1`,
-        [viewer.firm.id, object, viewer.id, [...Object.values(HUBSPOT_FILE), PASTED_FILE]],
+        [viewer.firm.id, object, viewer.id, [...Object.values(HUBSPOT_FILE), ...Object.values(HUBSPOT_CHANGES_FILE), PASTED_FILE]],
       ),
     ]);
     return { defs, remembered: last?.mapping ?? null, paste: canPaste() };
