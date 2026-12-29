@@ -167,8 +167,8 @@ describe("what a record says", () => {
   it("is a file's page with how it was read, when it wasn't read well", async () => {
     const [file] = (
       await server(
-        `insert into public.evidence_files (matter_id, name, sha256, bytes, content_type, storage_path, uploaded_by)
-         values ($1, 'Harbor log.pdf', encode(sha256('harbor log'::bytea), 'hex'), 1000, 'application/pdf', '', $2) returning id`,
+        `insert into public.evidence_files (matter_id, name, sha256, bytes, content_type, storage_path, uploaded_by, status)
+         values ($1, 'Harbor log.pdf', encode(sha256('harbor log'::bytea), 'hex'), 1000, 'application/pdf', '', $2, 'ready') returning id`,
         [contractDispute, dana],
       )
     ).rows;
