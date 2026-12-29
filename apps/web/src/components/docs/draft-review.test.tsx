@@ -22,7 +22,7 @@ function show(language: string | null) {
   editor = new Editor({
     element: document.body.appendChild(document.createElement("div")),
     extensions: DOC_EXTENSIONS,
-    content: { type: "doc", attrs: { [LANGUAGE]: language }, content: [line("Renta", []), line("El depósito es de $500.", ["$500", "$5,000"]), line("Nobody may sublet.", ["“Nobody may sublet.”"])] },
+    content: { type: "doc", attrs: { [LANGUAGE]: language }, content: [line("Renta", []), line("El depósito es de $500.", ["$500", "$5,000"]), line("Nobody may sublet.", ["“Nobody may sublet.”"]), line("Vence en 30 días.", ["“Notes are due in 30 days.”", "30"])] },
   });
   root = createRoot(document.body.appendChild(document.createElement("div")));
   act(() => root.render(<DraftReview editor={editor} canWrite onGoTo={() => undefined} progress={null} onOpenDraft={() => undefined} />));
@@ -40,16 +40,18 @@ const at = (n: number) =>
 
 it("speaks of a translation, and of what stayed as it was in the original", async () => {
   show("es");
-  expect(said()).toBe("Spector translated 3 paragraphs here that nobody has read yet. 2 have something to check.");
+  expect(said()).toBe("Spector translated 4 paragraphs here that nobody has read yet. 3 have something to check.");
   await at(1);
   expect(said()).toBe("Check $500, $5,000 against the original. Spector translated this, and the two don't match there.");
   await at(2);
-  expect(said()).toBe("This is as it was in the original, or part of it is: Spector couldn't translate it.");
+  expect(said()).toBe("This is as it was in the original, or part of it is. See whether it needs translating.");
+  await at(3);
+  expect(said()).toContain("See whether it needs translating. Check 30 against the original too.");
 });
 
 it("speaks of a draft in any other document", async () => {
   show(null);
-  expect(said()).toContain("Spector put 3 paragraphs here that nobody has read yet.");
+  expect(said()).toContain("Spector put 4 paragraphs here that nobody has read yet.");
   await at(1);
   expect(said()).toContain("Spector wrote it, and nothing it was given says so.");
 });

@@ -44,7 +44,7 @@ One line a version. A new version needs a live eval before it is on ([docs/phase
 
 ## Docs: translating (`docs/translate.ts`, `DOC_TRANSLATE_PROMPT_VERSION`)
 
-- `2026-12-29.1`: first version. One call on the quick profile's composer for each part of a document, up to 8,000 characters or 60 passages. The part's passages, with what isn't words and what looks different in tags, and how earlier parts put their terms; out, each passage once and the terms new in it. Code puts back everything that isn't words. It leaves a passage in its own language when something it holds is gone, and lists each figure, date and citation that isn't the original's. The eval cases don't judge how well it reads. Not run live yet.
+- `2026-12-29.1`: first version. One call on the quick profile's composer for each part of a document, up to 8,000 characters or 60 passages. The part's passages, with what isn't words and what looks different in tags, and how earlier parts put their terms; out, each passage once and the terms new in it. Code puts back everything that isn't words. It leaves a passage in its own language when something it holds is gone, and lists each figure, month and citation that isn't the original's, and words that lost their look. The eval cases don't judge how well it reads. Not run live yet.
 
 ## Messages: reading a conversation (`messages/read.ts`, `CONVERSATION_PROMPT_VERSION`)
 

@@ -47,7 +47,7 @@ async function newDoc(content: DocJSON = LEASE, { matter = SEED.matters.contract
   );
   return made!.id;
 }
-type Reply = { translating?: DocTranslating; of?: number; revision?: number; id?: string; error?: string; again?: true };
+type Reply = { translating?: DocTranslating; of?: number; revision?: number; id?: string; error?: string; again?: true; left?: { lines: number; margins: number } };
 const post = async (id: string, body: unknown = { step: "part", language: "es", at: 0 }, headers: Record<string, string> = { origin: ORIGIN }) => {
   const res = await POST(new Request(`${ORIGIN}/api/docs/${id}/translate`, { method: "POST", headers: { host: "localhost:3000", ...headers }, body: JSON.stringify(body) }), { params: Promise.resolve({ id }) } as never);
   return { status: res.status, cache: res.headers.get("cache-control"), body: (await res.json()) as Reply };
@@ -90,7 +90,7 @@ describe("translating a document", () => {
     expect(await docs()).toBe(had);
 
     const made = await post(id, { step: "make", language: "es", title: "Dock lease (Spanish)", revision: 0, pieces });
-    expect(made.status).toBe(200);
+    expect(made).toMatchObject({ status: 200, body: { left: { lines: 0, margins: 0 } } });
     const fresh = await stored(made.body.id!);
     expect(fresh).toMatchObject({ title: "Dock lease (Spanish)", matter_id: SEED.matters.contractDispute, owner_id: dana });
     expect(fresh.content.attrs).toMatchObject({ language: "es", headingNumbering: "legal" });
@@ -116,6 +116,16 @@ describe("translating a document", () => {
     for (const body of [{ step: "part", language: "es", at: 1, revision: 0 }, { step: "make", language: "es", title: "T", revision: 0, pieces: done(first).pieces }])
       expect(await post(id, body)).toMatchObject({ status: 409, body: { again: true, error: expect.stringContaining("changed while") } });
     expect([await docs(), (await logged()).length]).toEqual([had, calls]);
+  });
+
+  it("marks and counts what nothing came back for, and what a body says it keeps that it doesn't", async () => {
+    const id = await newDoc({ ...LEASE, attrs: { footer: { type: "doc", content: [p("Dock lease of 2027")] } } });
+    const [rent, first] = done(await post(id)).pieces;
+    const made = await post(id, { step: "make", language: "es", title: "T", revision: 0, pieces: [rent, { ...first, bits: [...first!.bits, { keep: 0 }, { keep: 0 }] }] });
+    expect(made.body.left).toEqual({ lines: 2, margins: 1 });
+    const { content } = await stored(made.body.id!);
+    expect(bodyText(content).split("\n").slice(0, 3)).toEqual(["Renta", "Tenant shall pay Landlord $14,200 each month.", "The deposit of $5,000 is due by January 8, 2027."]);
+    expect(content.content!.map((b) => (b.attrs?.[DRAFTED] as string[]).length)).toEqual([0, 1, 1]);
   });
 
   it("calls nothing for a document with no words, or one that's too long", async () => {

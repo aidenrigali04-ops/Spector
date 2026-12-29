@@ -37,7 +37,7 @@ const show = (over: Partial<Props> = {}) =>
   act(async () =>
     root.render(
       <TooltipProvider>
-        <TranslateDialog open onOpenChange={onOpenChange} docId="d1" title="Dock lease" language={null} wanted={null} settle={async () => null} onMade={onMade} {...over} />
+        <TranslateDialog open onOpenChange={onOpenChange} docId="d1" title="Dock lease" language={null} wanted={null} asked={1} unchecked={false} settle={async () => null} onMade={onMade} {...over} />
       </TooltipProvider>,
     ),
   );
@@ -50,13 +50,14 @@ const sent = () => fetched.mock.calls.map(([, init]) => JSON.parse(String(init.b
 const piece = (n: number, over: Partial<TranslatedPiece> = {}): TranslatedPiece => ({ n, bits: [{ text: `Parte ${n}`, look: 0 }], ...over });
 const TERMS = [{ term: "Tenant", as: "Arrendatario" }];
 const part = (translating: Partial<DocTranslating> = {}, of = 2) => Response.json({ translating: { status: "translated", pieces: [piece(0)], terms: TERMS, ...translating }, of, revision: 4 });
+const made = (left = { lines: 0, margins: 0 }) => Response.json({ id: "new1", left });
 const comes = (...replies: Response[]) => replies.forEach((r) => fetched.mockResolvedValueOnce(r));
 
 describe("Translate document", () => {
   it("translates each part with the terms before it, then makes the document under the name they gave", async () => {
     await show();
     expect(name().value).toBe("Dock lease (Spanish)");
-    comes(part(), part({ pieces: [piece(1), piece(2, { bits: [], left: true })] }), Response.json({ id: "new1" }));
+    comes(part(), part({ pieces: [piece(1), piece(2, { bits: [], left: true })] }), made({ lines: 1, margins: 0 }));
     await click("Translate");
     expect(fetched.mock.calls.map(([url]) => url)).toEqual(Array(3).fill("/api/docs/d1/translate"));
     expect(sent()).toEqual([
@@ -64,7 +65,7 @@ describe("Translate document", () => {
       { step: "part", language: "es", at: 1, revision: 4, terms: TERMS },
       { step: "make", language: "es", title: "Dock lease (Spanish)", revision: 4, pieces: [piece(0), piece(1), piece(2, { bits: [], left: true })] },
     ]);
-    expect(onMade).toHaveBeenCalledExactlyOnceWith("new1", "Translated into Spanish. One paragraph couldn't be, and is as it was.");
+    expect(onMade).toHaveBeenCalledExactlyOnceWith("new1", "Translated into Spanish. One paragraph is as it was in the original.");
   });
 
   it("starts in the language they named, and in English for a document that isn't", async () => {
@@ -89,7 +90,7 @@ describe("Translate document", () => {
     await click("Stop");
     expect(said()).toContain("Stopped. 1 of 2 parts are done.");
     expect(onMade).not.toHaveBeenCalled();
-    comes(part({ pieces: [piece(1)] }), Response.json({ id: "new1" }));
+    comes(part({ pieces: [piece(1)] }), made());
     await click("Continue");
     expect(sent().slice(2).map((b) => [b.step, b.at])).toEqual([["part", 1], ["make", undefined]]);
     expect(onMade).toHaveBeenCalledExactlyOnceWith("new1", "Translated into Spanish.");
@@ -103,10 +104,51 @@ describe("Translate document", () => {
     expect(said()).toContain("Spector couldn't translate this part.");
     comes(part({ status: "refused" } as DocTranslating));
     await click("Try again");
-    comes(Response.json({ id: "new1" }));
+    comes(made());
     await click("Leave it as it is");
     expect(sent().map((b) => [b.step, b.at])).toEqual([["part", 0], ["part", 1], ["part", 1], ["make", undefined]]);
     expect(sent().at(-1)!.pieces).toEqual([piece(0)]);
+  });
+
+  it("says when every part was left, and what stayed as it was", async () => {
+    await show();
+    comes(part({ status: "refused" } as DocTranslating), part({ status: "refused" } as DocTranslating));
+    await click("Translate");
+    await click("Leave it as it is");
+    await click("Leave it as it is");
+    expect(said()).toContain("Nothing was translated, so there's no new document.");
+    comes(part(), part({ status: "unusable" } as DocTranslating), made({ lines: 3, margins: 1 }));
+    await click("Try again");
+    await click("Leave it as it is");
+    expect(onMade).toHaveBeenCalledExactlyOnceWith("new1", "Translated into Spanish. 3 paragraphs and the header or footer are as they were in the original.");
+  });
+
+  it("goes to the language it's asked for in again, and keeps what's done when that's the one it's in", async () => {
+    await show({ wanted: "vi" });
+    comes(part());
+    fetched.mockRejectedValueOnce(new TypeError("offline"));
+    await click("Translate");
+    await show({ wanted: null, asked: 2 });
+    await show({ wanted: "vi", asked: 3 });
+    comes(part({ pieces: [piece(1)] }), made());
+    await click("Try again");
+    expect(sent().map((b) => b.at)).toEqual([0, 1, 1, undefined]);
+    await show({ wanted: "fr", asked: 4 });
+    expect(name().value).toBe("Dock lease (French)");
+  });
+
+  it("says a draft's own checks come first", async () => {
+    await show({ unchecked: true });
+    expect(said()).toContain("Something Spector wrote in this document is still to be checked.");
+  });
+
+  it("isn't stopped by a second press of the one that began it", async () => {
+    await show();
+    fetched.mockImplementationOnce(() => new Promise(() => undefined));
+    await click("Translate");
+    await act(async () => void button("Stop")!.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 2 })));
+    expect(said()).toContain("Translating…");
+    expect(fetched.mock.calls[0]![1].signal!.aborted).toBe(false);
   });
 
   it("offers nothing to leave in a document of one part, and begins again once it changed", async () => {
@@ -114,7 +156,7 @@ describe("Translate document", () => {
     comes(part({ status: "unusable" } as DocTranslating, 1));
     await click("Translate");
     expect(button("Leave it as it is")).toBeUndefined();
-    comes(Response.json({ error: "This document changed while it was being translated.", again: true }, { status: 409 }), part({}, 1), Response.json({ id: "new1" }));
+    comes(Response.json({ error: "This document changed while it was being translated.", again: true }, { status: 409 }), part({}, 1), made());
     await click("Try again");
     expect(said()).toContain("This document changed while it was being translated.");
     await click("Try again");
@@ -127,8 +169,9 @@ describe("Translate document", () => {
     comes(part({}, 1));
     fetched.mockRejectedValueOnce(new TypeError("offline"));
     await click("Translate");
-    expect(said()).toContain("Couldn't reach Spector.");
-    comes(Response.json({ id: "new1" }));
+    // It may have been made: nobody heard.
+    expect(document.querySelector("[role=alert]")!.textContent).toContain("Look for it beside this one before you try again.");
+    comes(made());
     await click("Try again");
     expect(sent().map((b) => b.step)).toEqual(["part", "make", "make"]);
     expect(onMade).toHaveBeenCalledOnce();

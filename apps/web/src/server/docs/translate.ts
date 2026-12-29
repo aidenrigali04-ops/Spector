@@ -1,6 +1,6 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
-import { bodyText, translatedDocument, type LanguageId, type TranslatedPiece } from "@spector/core/docs";
+import { bodyText, translatedDocument, translateLeft, type LanguageId, type TranslatedPiece } from "@spector/core/docs";
 import { onlyViews } from "@/server/crm/view-only";
 import { call, tryAsMember, type DbError } from "@/server/sql";
 import { copyDocumentImages } from "./images";
@@ -36,12 +36,12 @@ export async function cantTranslate(userId: string, id: string): Promise<NotMade
   return !error || error.message === UNDONE ? null : notMade(error);
 }
 
-/** Makes the new document from the original as it was read, and says which it is. */
+/** Makes the new document from the original as it was read. Says which it is, and how much stayed in its old words. */
 export async function makeTranslated(
   userId: string,
   doc: Pick<EditorDoc, "id" | "content">,
   { language, title, pieces }: { language: LanguageId; title: string; pieces: readonly TranslatedPiece[] },
-): Promise<{ id: string } | { error: NotMade }> {
+): Promise<{ id: string; left: ReturnType<typeof translateLeft> } | { error: NotMade }> {
   const content = translatedDocument(doc.content, pieces, { language, id: randomUUID() });
   const json = JSON.stringify(content);
   if (json.length > MAX_CONTENT) return { error: "too_large" };
@@ -54,5 +54,5 @@ export async function makeTranslated(
   });
   if (error) return { error: notMade(error) };
   await copyDocumentImages({ userId }, data);
-  return { id: data };
+  return { id: data, left: translateLeft(doc.content, pieces) };
 }

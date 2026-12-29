@@ -1,6 +1,6 @@
 "use client";
 
-import { LANGUAGE } from "@spector/core/docs";
+import { LANGUAGE, staysAsWas } from "@spector/core/docs";
 import type { Editor } from "@tiptap/core";
 import { useEditorState } from "@tiptap/react";
 import { Button } from "../ui";
@@ -35,6 +35,7 @@ export function DraftReview({ editor, canWrite, onGoTo, progress, onOpenDraft }:
     },
   });
   if (!left && !progress) return null;
+  const off = here?.filter((c) => !staysAsWas(c)) ?? [];
   const next = () => {
     const block = nextDrafted(editor);
     if (block) onGoTo({ from: block.pos + 1, to: block.pos + 1 });
@@ -51,9 +52,16 @@ export function DraftReview({ editor, canWrite, onGoTo, progress, onOpenDraft }:
         ) : progress ? (
           `This draft isn't finished: ${progress.at} of its ${progress.of} sections are done.`
         ) : here?.length && translated ? (
-          // A line in quotes is how one begins that stayed as it was (core docs/translate.ts).
-          here.some((c) => c.startsWith("“")) ? (
-            "This is as it was in the original, or part of it is: Spector couldn't translate it."
+          here.some(staysAsWas) ? (
+            <>
+              This is as it was in the original, or part of it is. See whether it needs translating.
+              {off.length ? (
+                <>
+                  {" "}
+                  Check <span className="font-medium">{off.join(", ")}</span> against the original too.
+                </>
+              ) : null}
+            </>
           ) : (
             <>
               Check <span className="font-medium">{here.join(", ")}</span> against the original. Spector translated this, and the two don&apos;t match there.

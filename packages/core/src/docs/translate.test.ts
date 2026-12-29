@@ -5,6 +5,7 @@ import {
   asksToTranslate,
   documentLanguage,
   figuresOff,
+  LANGUAGES,
   pieceText,
   TRANSLATE_PART,
   TRANSLATE_PART_PIECES,
@@ -80,7 +81,7 @@ describe("the translated document", () => {
     ]);
     expect(rent!.content!.at(-1)!.content).toEqual([{ type: "text", text: "Vence el día 1." }]);
     expect(code).toEqual(LEASE.content![2]);
-    // The same in every language, and nothing to read.
+    // The same in every language, with no words to read.
     expect(amount).toEqual(LEASE.content![3]);
     expect(chip!.content![1]).toEqual(LEASE.content![4]!.content![1]);
     expect(attrs).toMatchObject({ language: "es", styles: { body: "kept" } });
@@ -98,40 +99,78 @@ describe("the translated document", () => {
     const { content } = made(left);
     expect(content![1]!.content![0]).toEqual(LEASE.content![1]!.content![0]);
     expect(content![1]!.attrs![DRAFTED]).toEqual(["“Tenant shall pay Landlord $14,200 a…”"]);
-    expect(translateLeft(left)).toBe(1);
+    // The chip's line and the footer didn't come back either.
+    expect(translateLeft(LEASE, left)).toEqual({ lines: 2, margins: 1 });
   });
 
-  it("marks nothing on a name that reads the same, and a long line that came back the same", () => {
-    const names = doc(para("Bellhaven Marine LLC"), para("The parties agree that the rent for each month is due on its first day."));
-    const same = translatePieces(names).map(({ n, bits }) => ({ n, bits: bits as TranslatedPiece["bits"] }));
-    const { content } = made(same, names);
-    expect(content![0]!.attrs?.[DRAFTED]).toBeUndefined();
-    expect(content![1]!.attrs![DRAFTED]).toHaveLength(1);
+  it("marks every line, and has one looked at that came back as it went, unless it's a name", () => {
+    const lines = doc(para("Bellhaven Marine LLC"), para("410 Harbor Road, Portland, ME 04101"), para("No pets are allowed."), para("Nothing came back for this."));
+    const same = translatePieces(lines).slice(0, 3).map(({ n, bits }) => ({ n, bits: bits as TranslatedPiece["bits"] }));
+    expect(made(same, lines).content!.map((b) => b.attrs![DRAFTED])).toEqual([[], [], ["“No pets are allowed.”"], ["“Nothing came back for this.”"]]);
+    expect(translateLeft(lines, same)).toEqual({ lines: 2, margins: 0 });
   });
 
-  it("keeps a footer as it was when its figures are off: it can't carry a mark", () => {
-    const { attrs } = made([{ ...SPANISH[4]!, unsure: ["9"] }]);
-    expect(attrs!.footer).toEqual(LEASE.attrs!.footer);
+  it("keeps a footer as it was when its figures are off, and counts it: it can't carry a mark", () => {
+    const pieces = [...SPANISH.slice(0, 4), { ...SPANISH[4]!, unsure: ["9"] }];
+    expect(made(pieces).attrs!.footer).toEqual(LEASE.attrs!.footer);
+    expect(translateLeft(LEASE, pieces)).toEqual({ lines: 0, margins: 1 });
+    expect(translateLeft(LEASE, SPANISH)).toEqual({ lines: 0, margins: 0 });
   });
 
-  it("knows English as the language it is, and ignores a look or a kept thing that isn't there", () => {
-    const { attrs, content } = translatedDocument(doc(para("Renta")), [es(0, { text: "Rent", look: 7 }, { keep: 3 })], { language: "en", id: "d2" });
+  it("keeps the gaps on a line as they were, underlined ones too: they're where somebody signs", () => {
+    const rule = { type: "text", text: "\t\t", marks: [{ type: "underline" }] };
+    const signing = doc(para("By: ", rule, "\tDate:      "));
+    const [piece] = translatePieces(signing);
+    expect(piece!.bits).toEqual([{ text: "By: ", look: 0 }, { keep: 0, reads: "a gap" }, { keep: 1, reads: "a gap" }, { text: "Date:", look: 0 }, { keep: 2, reads: "a gap" }]);
+    const { content } = made([es(0, { text: "Por: ", look: 0 }, { keep: 0 }, { keep: 1 }, { text: "Fecha:", look: 0 }, { keep: 2 })], signing);
+    expect(content![0]!.content).toEqual([{ type: "text", text: "Por: " }, rule, { type: "text", text: "\t" }, { type: "text", text: "Fecha:" }, { type: "text", text: "      " }]);
+  });
+
+  it("uses no line that keeps what the original doesn't, or keeps it twice", () => {
+    for (const bits of [[{ text: "Solo para ", look: 0 }, { keep: 0 }, { keep: 0 }], [{ text: "Solo para ", look: 0 }, { keep: 3 }], [{ text: "Solo.", look: 0 }]]) expect(made([es(4, ...bits)]).content![4]!.content).toEqual(LEASE.content![4]!.content);
+  });
+
+  it("knows English as the language it is, and ignores a look that isn't there", () => {
+    const { attrs, content } = translatedDocument(doc(para("Renta")), [es(0, { text: "Rent", look: 7 })], { language: "en", id: "d2" });
     expect(attrs!.language).toBe("en");
     expect(documentLanguage({ attrs })).toBeNull();
     expect(content![0]!.content).toEqual([{ type: "text", text: "Rent" }]);
   });
 });
 
-describe("figures", () => {
+describe("what doesn't match the original", () => {
   it.each([
-    ["$1,500.00 by January 8, 2027", "1.500,00 $ antes del 8 de enero de 2027", []],
-    ["Due January 8, 2027.", "2027年1月8日到期。", []],
-    ["2027年1月8日到期。", "Due January 8, 2027.", []],
-    ["thirty (30) days", "treinta (30) días", []],
-    ["$14,200 a month", "$14,000 al mes", ["14,000", "14,200"]],
-    ["Sections 4 and 4", "Sección 4", ["4"]],
-    ["at 05:00", "a las 5:00", []],
-  ])("%s, %s", (before, after, off) => expect(figuresOff(before, after)).toEqual(off));
+    ["$1,500.00 by January 8, 2027", "1.500,00 $ antes del 8 de enero de 2027", "es", []],
+    ["Due January 8, 2027.", "2027年1月8日到期。", "zh-Hans", []],
+    ["2027年1月8日到期。", "Due January 8, 2027.", "en", []],
+    ["Due January 8, 2027.", "Đến hạn ngày 8 tháng 1 năm 2027.", "vi", []],
+    ["Due the 8th day of January, 2027.", "Срок: 8 января 2027 года.", "ru", []],
+    ["Due January 8, 2027.", "Dwat peye 8 janvye 2027.", "ht", []],
+    ["The tenant may 3 times ask.", "El arrendatario puede pedirlo 3 veces.", "es", []],
+    ["thirty (30) days", "treinta (30) días", "es", []],
+    ["at 05:00", "a las 5:00", "es", []],
+    ["$14,200 a month", "$14,000 al mes", "es", ["14,000", "14,200"]],
+    ["Sections 4 and 4", "Sección 4", "es", ["4"]],
+    ["$14,200.00", "$1,420,000", "es", ["1,420,000", "14,200.00"]],
+    ["$4.50 a page", "$450 por página", "es", ["450", "4.50"]],
+    ["1.5% a month", "15% al mes", "es", ["15", "1.5"]],
+    ["Section 4.2", "Sección 42", "es", ["42", "4.2"]],
+    ["0% interest until May 1", "sin interés hasta el 1 de mayo", "es", ["0"]],
+    ["5 installments from May 1", "plazos desde el 1 de mayo", "es", ["5"]],
+    ["$5,000", "€5,000", "de", ["€5,000"]],
+    ["Due January 8, 2027.", "Vence el 8 de febrero de 2027.", "es", ["January 8"]],
+    ["Due January 8, 2027.", "2027年8月1日到期。", "zh-Hans", ["1", "8", "January 8"]],
+    ["2027年1月8日到期。", "Due February 8, 2027.", "en", ["1月"]],
+    ["By: ________ on [Date]", "Por: ________ el", "es", ["________"]],
+  ] as const)("%s, %s", (before, after, language, off) => expect(figuresOff(before, after, language)).toEqual(off));
+
+  it("knows the months of every language there is", () => {
+    for (const { id } of LANGUAGES) {
+      const named = new Intl.DateTimeFormat(id, { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }).format(Date.UTC(2027, 2, 9));
+      if (id !== "ht") expect(figuresOff("March 9, 2027", named, id), named).toEqual([]);
+      expect(figuresOff("March 9, 2027", "9 / 2027", id), id).toContain("March 9");
+    }
+  });
 });
 
 describe("asking for a translation", () => {
@@ -143,9 +182,12 @@ describe("asking for a translation", () => {
     ["translate into simplified Chinese", "zh-Hans"],
     ["Translate this document from English to Haitian Creole.", "ht"],
     ["Translate this", null],
+    ["translate this letter from Spanish", null],
+    ["translate this from Spanish to French", "fr"],
+    ["I need a copy in Polish", "pl"],
   ])("%s", (request, language) => expect(asksToTranslate(request)).toEqual({ language }));
 
-  it.each(["translate clause 4 into Spanish", "What does the lease say in Spanish?", "Make a copy", "Does it need a certified translation?", "translate this into Klingon"])("not: %s", (request) =>
+  it.each(["translate clause 4 into Spanish", "What does the lease say in Spanish?", "Make a copy", "Does it need a certified translation?", "translate this into Klingon", "Polish this draft copy", "polish this version"])("not: %s", (request) =>
     expect(asksToTranslate(request)).toBeNull(),
   );
 });

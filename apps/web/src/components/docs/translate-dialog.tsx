@@ -1,7 +1,7 @@
 "use client";
 
-import { LANGUAGES, languageOf, translatedTitle, translateLeft, type DocTranslating, type Language, type LanguageId, type TranslatedPiece, type TranslatedTerm } from "@spector/core/docs";
-import { useEffect, useRef, useState } from "react";
+import { LANGUAGES, languageOf, translatedTitle, type DocTranslating, type Language, type LanguageId, type TranslatedPiece, type TranslatedTerm } from "@spector/core/docs";
+import { useEffect, useRef, useState, type MouseEvent } from "react";
 import { Button, Callout, Dialog, Field, Input, Select } from "../ui";
 
 /*
@@ -14,6 +14,8 @@ import { Button, Callout, Dialog, Field, Input, Select } from "../ui";
 const TITLE_MAX = 200;
 const OFFLINE = "Couldn't reach Spector. Check your connection and try again.";
 const PART_FAILED = "Spector couldn't translate this part.";
+// The reply was lost, and the document may be there.
+const UNKNOWN: Trouble = { title: "It may be there already", message: "Spector couldn't tell whether the new document was made. Look for it beside this one before you try again." };
 
 /** What's done so far, of one document as it was read, into one language. */
 interface Done {
@@ -25,16 +27,27 @@ interface Done {
   terms: TranslatedTerm[];
   /** Whether anything in it was in another language. */
   changed: boolean;
+  /** Whether a part was left as it is. */
+  skipped: boolean;
 }
-type Trouble = { message: string; /** Only this part is in the way: it can stay as it is. */ skip?: true };
+type Trouble = { message: string; title?: string; /** Only this part is in the way: it can stay as it is. */ skip?: true };
 
 interface Reply {
   translating?: DocTranslating;
   of?: number;
   revision?: number;
   id?: string;
+  left?: { lines: number; margins: number };
   error?: string;
   again?: true;
+}
+
+/** What stayed in its old words. A header or a footer can't be marked, so it's only said here. */
+function leftSaid(left: Reply["left"]): string {
+  if (!left || !(left.lines + left.margins)) return "";
+  const lines = left.lines ? (left.lines === 1 ? "one paragraph" : `${left.lines} paragraphs`) : null;
+  const words = [lines, left.margins ? "the header or footer" : null].filter(Boolean).join(" and ");
+  return ` ${words[0]!.toUpperCase()}${words.slice(1)} ${left.lines > 1 || (lines && left.margins) ? "are as they were" : "is as it was"} in the original.`;
 }
 
 export interface TranslateDialogProps {
@@ -44,8 +57,11 @@ export interface TranslateDialogProps {
   title: string;
   /** The language it's in, when that isn't English. */
   language: Language | null;
-  /** The language it was asked for in, when they said. */
+  /** The language it was asked for in, when they said, and which time of asking it is. */
   wanted: LanguageId | null;
+  asked: number;
+  /** Whether something Spector drafted in it is still to be checked. */
+  unchecked: boolean;
   /** Saves what's typed; what's in the way when it can't. */
   settle: () => Promise<string | null>;
   /** The new document is there. */
@@ -53,13 +69,24 @@ export interface TranslateDialogProps {
   onCloseAutoFocus?: (event: Event) => void;
 }
 
-export function TranslateDialog({ open, onOpenChange, docId, title, language: own, wanted, settle, onMade, onCloseAutoFocus }: TranslateDialogProps) {
+export function TranslateDialog({ open, onOpenChange, docId, title, language: own, wanted, asked, unchecked, settle, onMade, onCloseAutoFocus }: TranslateDialogProps) {
   const [language, setLanguage] = useState<LanguageId>(wanted ?? (own ? "en" : "es"));
   /** The name as they wrote it; null while it follows the title and the language. */
   const [named, setNamed] = useState<string | null>(null);
   const [done, setDone] = useState<Done | null>(null);
   const [busy, setBusy] = useState<"part" | "make" | null>(null);
   const [trouble, setTrouble] = useState<Trouble | null>(null);
+  // Asked for again by name, it's in that language: what's done in it stays.
+  const [heard, setHeard] = useState(asked);
+  if (asked !== heard) {
+    setHeard(asked);
+    if (wanted && wanted !== language) {
+      setLanguage(wanted);
+      setNamed(null);
+      setDone(null);
+      setTrouble(null);
+    }
+  }
   const running = useRef<AbortController | null>(null);
   const start = useRef<HTMLButtonElement>(null);
   const { name: into, pdf } = languageOf(language)!;
@@ -88,17 +115,18 @@ export function TranslateDialog({ open, onOpenChange, docId, title, language: ow
     setTrouble(null);
     setBusy("part");
     let so = done;
+    let making = false;
     const stop = (why: Trouble | null) => {
       setTrouble(why);
       setBusy(null);
     };
     try {
-      if (!so) {
-        const unsaved = await settle();
-        if (signal.aborted) return stop(null);
-        if (unsaved) return stop({ message: unsaved });
-      } else if (skipping) {
-        so = { ...so, at: so.at + 1 };
+      // Going on too: what they typed meanwhile makes it another document, and the server says so.
+      const unsaved = await settle();
+      if (signal.aborted) return stop(null);
+      if (unsaved) return stop({ message: unsaved });
+      if (so && skipping) {
+        so = { ...so, at: so.at + 1, skipped: true };
         setDone(so);
       }
       while (!so || so.at < so.of) {
@@ -107,7 +135,7 @@ export function TranslateDialog({ open, onOpenChange, docId, title, language: ow
         const { translating, of, revision } = got;
         if (got.again) setDone(null);
         if (!translating || of === undefined || revision === undefined) return stop({ message: got.error ?? OFFLINE });
-        so ??= { language, revision, at: 0, of, pieces: [], terms: [], changed: false };
+        so ??= { language, revision, at: 0, of, pieces: [], terms: [], changed: false, skipped: false };
         if (translating.status === "unusable" || translating.status === "refused") {
           setDone(so);
           return stop({ message: PART_FAILED, ...(of > 1 ? { skip: true as const } : {}) });
@@ -121,24 +149,25 @@ export function TranslateDialog({ open, onOpenChange, docId, title, language: ow
       }
       if (!so.changed) {
         setDone(null);
-        return stop({ message: `This document reads in ${into} already, so there's nothing to translate.` });
+        return stop({ message: so.skipped ? "Nothing was translated, so there's no new document." : `This document reads in ${into} already, so there's nothing to translate.` });
       }
       setBusy("make");
+      making = true;
       const made = await ask({ step: "make", language, title: called.trim() || translatedTitle(title, { name: into }, TITLE_MAX), revision: so.revision, pieces: so.pieces }, signal);
       if (made.again) setDone(null);
       if (!made.id) return stop({ message: made.error ?? OFFLINE });
-      const left = translateLeft(so.pieces);
       setBusy(null);
       setDone(null);
       setNamed(null);
-      onMade(made.id, `Translated into ${into}.${left ? ` ${left === 1 ? "One paragraph" : `${left} paragraphs`} couldn't be, and ${left === 1 ? "is" : "are"} as ${left === 1 ? "it was" : "they were"}.` : ""}`);
+onMade(made.id, `Translated into ${into}.${leftSaid(made.left)}`);
     } catch {
-      stop(signal.aborted ? null : { message: OFFLINE });
+      stop(signal.aborted ? null : making ? UNKNOWN : { message: OFFLINE });
     }
   }
 
   // Making the document isn't stopped halfway: it's a moment, and it would be there without them.
-  const halt = () => busy === "part" && running.current?.abort();
+  /** A press that began it and landed twice doesn't stop it. */
+  const halt = (event?: MouseEvent) => !(event && event.detail > 1) && busy === "part" && running.current?.abort();
   const close = (next: boolean) => {
     if (next || busy === "make") return;
     halt();
@@ -186,11 +215,14 @@ export function TranslateDialog({ open, onOpenChange, docId, title, language: ow
         <p role="status" className="text-sm text-ink-2 empty:hidden">
           {busy === "make" ? "Making the new document…" : busy ? (done ? `Translating part ${part} of ${done.of}…` : "Translating…") : partly && !trouble ? `Stopped. ${done.at} of ${done.of} parts are done.` : null}
         </p>
-        {trouble ? (
-          <Callout tone="warn" title={trouble.skip && done ? `Part ${part} of ${done.of}` : "Not translated yet"}>
-            {trouble.message}
-          </Callout>
-        ) : null}
+        {unchecked && !busy ? <p className="text-sm text-ink-2">Something Spector wrote in this document is still to be checked. Check it before you translate it: the translation says the same.</p> : null}
+        <div role="alert" className="empty:hidden">
+          {trouble ? (
+            <Callout tone="warn" title={trouble.title ?? (trouble.skip && done ? `Part ${part} of ${done.of}` : "Not translated yet")}>
+              {trouble.message}
+            </Callout>
+          ) : null}
+        </div>
         <p className="text-sm text-muted">
           Have someone who knows both languages read it before anyone relies on it. A court may ask for a certified translation.
           {pdf ? null : ` Spector's PDF download can't show ${into} yet, so download it as Word.`}

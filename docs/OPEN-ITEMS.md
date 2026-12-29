@@ -1527,6 +1527,9 @@ Built: `case_index_*` tables, the loader (`pnpm --filter @spector/db case-index`
 - Docs has no spell check in another language. In a translated document the browser's is off too, and Proofread has every respelled word looked at.
 - Each part of a translation counts as one of the person's questions for the day. A document of 120,000 characters is about 15.
 - A translation isn't kept up with its original: a change there isn't carried over.
+- A translation compares its dates by month and by figure. Two dates in one paragraph that swapped months aren't caught, nor is an amount that swapped places with another.
+- What's still to be checked in a draft isn't carried to its translation. The dialog says to check it first.
+- If the reply is lost as the new document is made, trying again can make a second one. The dialog says to look for it first.
 - The translation cases check terms, figures, tags and what was kept. How well one reads needs somebody who knows the language.
 - Check the records reads a long agreement where it talks of the document's figures, and names it as read in part. It goes by the first 200 different words around them, so a very long document's later figures count for less.
 - Check the records leaves a time with no time zone to the person when the other side names one. The calendar's own times are in the firm's zone, and it doesn't say so to Spector.

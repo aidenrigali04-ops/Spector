@@ -81,7 +81,7 @@ export type TranslatedBit = TranslateText | { keep: number };
 export interface TranslatedPiece {
   n: number;
   bits: TranslatedBit[];
-  /** Figures that aren't the original's, or that it has and this doesn't. */
+  /** What doesn't match the original: figures, a month, a citation, words that lost their link or their bold. */
   unsure?: string[];
   /** It couldn't be translated: it stays as it was, and says so. */
   left?: true;
@@ -103,16 +103,26 @@ type Marks = NonNullable<DocJSON["marks"]>;
 const isText = (node: DocJSON): node is DocJSON & { text: string } => typeof node.text === "string";
 const sameMarks = (a: Marks, b: Marks) => JSON.stringify(a) === JSON.stringify(b);
 
+/** A gap on the line: a tab, or spaces typed for one. It's layout, and underlined it's a line to write or sign on. */
+const GAP = /([ \u00a0]*\t[ \u00a0\t]*|[ \u00a0]{3,})/;
+type Unit = { text: string; marks: Marks } | { kept: DocJSON; reads: string };
+
+/** What a line holds, in order: its words, and what goes into the new line as it is. */
+const unitsIn = (node: DocJSON): Unit[] =>
+  (node.content ?? []).flatMap((child): Unit[] => {
+    if (!isText(child)) return [{ kept: child, reads: readsAs(child) }];
+    return child.text.split(GAP).flatMap((text, i): Unit[] => (!text ? [] : i % 2 ? [{ kept: { ...child, text }, reads: "a gap" }] : [{ text, marks: child.marks ?? [] }]));
+  });
+
 /** The ways the words of a line look, the commonest first and then in order; a space's look is nobody's. */
-function looksIn(node: DocJSON): Marks[] {
+function looksIn(units: readonly Unit[]): Marks[] {
   const looks: { marks: Marks; size: number }[] = [];
-  for (const child of node.content ?? []) {
-    if (!isText(child)) continue;
-    const marks = child.marks ?? [];
-    const size = child.text.replace(/\s/g, "").length;
-    const had = looks.find((l) => sameMarks(l.marks, marks));
+  for (const unit of units) {
+    if (!("text" in unit)) continue;
+    const size = unit.text.replace(/\s/g, "").length;
+    const had = looks.find((l) => sameMarks(l.marks, unit.marks));
     if (had) had.size += size;
-    else looks.push({ marks, size });
+    else looks.push({ marks: unit.marks, size });
   }
   const main = looks.reduce<(typeof looks)[number] | null>((m, l) => (!m || l.size > m.size ? l : m), null);
   return main ? [main, ...looks.filter((l) => l !== main && l.size > 0)].map((l) => l.marks) : [[]];
@@ -137,18 +147,19 @@ function linesIn(content: DocJSON): { node: DocJSON; where: TranslatePiece["wher
 }
 
 function pieceOf(node: DocJSON, n: number, where: TranslatePiece["where"]): TranslatePiece | null {
-  const looks = looksIn(node);
+  const units = unitsIn(node);
+  const looks = looksIn(units);
   const bits: TranslateBit[] = [];
   let keep = 0;
-  for (const child of node.content ?? []) {
-    if (!isText(child)) {
-      bits.push({ keep: keep++, reads: readsAs(child) });
+  for (const unit of units) {
+    if ("kept" in unit) {
+      bits.push({ keep: keep++, reads: unit.reads });
       continue;
     }
-    const look = Math.max(0, looks.findIndex((l) => sameMarks(l, child.marks ?? [])));
+    const look = Math.max(0, looks.findIndex((l) => sameMarks(l, unit.marks)));
     const last = bits.at(-1);
-    if (last && "text" in last && last.look === look) last.text += child.text;
-    else bits.push({ text: child.text, look });
+    if (last && "text" in last && last.look === look) last.text += unit.text;
+    else bits.push({ text: unit.text, look });
   }
   // "$14,200" in a cell of its own is the same in every language.
   return bits.some((b) => "text" in b && /\p{L}/u.test(b.text)) ? { n, where, bits } : null;
@@ -178,55 +189,135 @@ export function translateParts(pieces: readonly TranslatePiece[]): TranslatePiec
   return parts;
 }
 
+/* What of the original's figures the translation has. They're compared by what they're worth: "1,500.00" is "1.500,00". */
+
 const MONTHS = "january february march april may june july august september october november december".split(" ");
-/** The numbers of the months a text names: "January 8" is "1月8日" in Chinese. */
-const monthsIn = (text: string) => new Set([...text.matchAll(/\b\p{Lu}\p{L}+/gu)].map((m) => String(MONTHS.indexOf(m[0].toLowerCase()) + 1)));
+/** Months a browser has no names for. */
+const OWN_MONTHS: Partial<Record<LanguageId, string[]>> = { ht: "janvye fevriye mas avril me jen jiyè out septanm oktòb novanm desanm".split(" ") };
+/** "1月", "1월" and "tháng 1" are January: a month by its number. */
+const NUMBERED_MONTH = /(?<!\d)(1[0-2]|0?[1-9])\s?[月월]|tháng\s+(1[0-2]|0?[1-9])(?!\d)/giu;
+const NUMBERS_ITS_MONTHS = /^(?:zh|ja|ko|vi)/;
+const wordOf = (words: readonly string[]) => new RegExp(`(?<![\\p{L}\\p{M}])(?:${words.join("|")})(?![\\p{L}\\p{M}])`, "iu");
+
+/** Each month as a language writes it, alone and in a date; null where nothing here knows. */
+function monthNames(language: LanguageId): RegExp[] | null {
+  const own = OWN_MONTHS[language];
+  if (own) return own.map((name) => wordOf([name]));
+  const forms = [{ month: "long" }, { day: "numeric", month: "long" }].map((o) => new Intl.DateTimeFormat(language, { ...o, timeZone: "UTC" } as Intl.DateTimeFormatOptions));
+  // Asked for a language it doesn't have, it answers in another.
+  if (!forms[0]!.resolvedOptions().locale.startsWith(language === "tl" ? "fil" : language.slice(0, 2))) return null;
+  return MONTHS.map((_, i) => wordOf(forms.map((f) => f.formatToParts(Date.UTC(2027, i, 8)).find((part) => part.type === "month")?.value ?? "-")));
+}
+
+const DATED = new RegExp(`\\b(${MONTHS.join("|")})\\s+\\d+|\\b\\d+(?:st|nd|rd|th)?\\s+(?:day\\s+)?(?:of\\s+)?(${MONTHS.join("|")})\\b`, "gi");
+/** The dates in the original whose month the translation doesn't name. */
+function monthsOff(before: string, after: string, language: LanguageId): string[] {
+  const dates = [
+    // "may 3" is a verb and a number.
+    ...[...before.matchAll(DATED)].filter((m) => /^\p{Lu}/u.test(m[1] ?? m[2]!)).map((m) => ({ month: MONTHS.indexOf((m[1] ?? m[2]!).toLowerCase()), written: m[0] })),
+    ...[...before.matchAll(NUMBERED_MONTH)].map((m) => ({ month: Number(m[1] ?? m[2]) - 1, written: m[0] })),
+  ];
+  if (!dates.length) return [];
+  const names = NUMBERS_ITS_MONTHS.test(language) ? [] : monthNames(language);
+  const numbered = new Set([...after.matchAll(NUMBERED_MONTH)].map((m) => Number(m[1] ?? m[2]) - 1));
+  return dates.filter(({ month }) => !numbered.has(month) && names && !names[month]?.test(after)).map((d) => d.written);
+}
 
 interface Figure {
   key: string;
   written: string;
 }
-/** The figures in a text, by their digits: "1,500.00" is "1.500,00". */
+/** What a figure is worth, however its language writes it. Three digits after a lone mark are thousands: "14,200". */
+function worth(written: string): string {
+  const s = written.replace(/[\s'’]/g, "");
+  const marks = s.replace(/\d/g, "");
+  const mark = marks.at(-1);
+  if (!mark) return s.replace(/^0+(?=\d)/, "");
+  const [whole, part] = [s.slice(0, s.lastIndexOf(mark)), s.slice(s.lastIndexOf(mark) + 1)];
+  const decimal = marks.length === 1 ? part.length !== 3 || /^0+$/.test(whole) : marks.indexOf(mark) === marks.length - 1;
+  return `${(decimal ? whole : s).replace(/\D/g, "").replace(/^0+(?=\d)/, "")}${decimal ? `.${part}` : ""}`;
+}
 const figuresIn = (text: string): Figure[] =>
-  [...text.normalize("NFKC").matchAll(/\d+(?:[.,'’\s]\d{3}(?!\d))*(?:[.,]\d+)?/g)].map((m) => ({ key: m[0].replace(/\D/g, "").replace(/^0+(?=\d)/, ""), written: m[0] }));
+  [...text.replace(NUMBERED_MONTH, " ").matchAll(/\d+(?:[.,'’\s]\d{3}(?!\d))*(?:[.,]\d+)?/g)].map((m) => ({ key: worth(m[0]), written: m[0] }));
 
-/** Figures one text has and the other doesn't, each as often as it's missing. */
-export function figuresOff(before: string, after: string): string[] {
-  const [had, has] = [figuresIn(before), figuresIn(after)];
-  const months = new Set([...monthsIn(before), ...monthsIn(after)]);
+/** Amounts in a currency the original doesn't have. */
+const signsOff = (before: string, after: string): string[] =>
+  [...after.matchAll(/\p{Sc}\s?\d(?:[\d.,]*\d)?|\d(?:[\d.,]*\d)?\s?\p{Sc}/gu)].map((m) => m[0]).filter((amount) => !before.includes(/\p{Sc}/u.exec(amount)![0]));
+
+/** A line to write on, and a placeholder in brackets. */
+const BLANK = /_{3,}|\[[^\]]*\]/g;
+
+/**
+ * What one text has and the other doesn't: figures, each as often as it's missing, a currency, the month of a date and
+ * a blank. `language` is what `after` is written in.
+ */
+export function figuresOff(before: string, after: string, language: LanguageId): string[] {
+  const [was, is] = [before.normalize("NFKC"), after.normalize("NFKC")];
+  const [had, has] = [figuresIn(was), figuresIn(is)];
   const without = (these: Figure[], those: Figure[]) => {
     const left = those.map((f) => f.key);
     return these.filter(({ key }) => {
       const at = left.indexOf(key);
       if (at >= 0) left.splice(at, 1);
-      return at < 0 && !months.has(key);
+      return at < 0;
     });
   };
-  return [...new Set([...without(has, had), ...without(had, has)].map((f) => f.written))];
+  const blanks = was.match(BLANK) ?? [];
+  return [
+    ...new Set([
+      ...[...without(has, had), ...without(had, has)].map((f) => f.written),
+      ...signsOff(was, is),
+      ...monthsOff(was, is, language),
+      ...(blanks.length === (is.match(BLANK) ?? []).length ? [] : [blanks[0] ?? "a blank"]),
+    ]),
+  ];
 }
 
-/** Words of a line that stayed as it was: a name, an address, a citation. Longer, and it reads as missed. */
-const NAME_WORDS = 8;
 const START = 40;
 /** How a line begins, to tell it by. */
 const startOf = (text: string) => {
   const line = text.replace(/\s+/g, " ").trim();
   return line.length <= START ? line : `${line.slice(0, START).replace(/\s+\S*$/, "")}…`;
 };
+const flat = (text: string) => text.replace(/\s+/g, " ").trim();
+const JOINS = new Set("a an and at by for in of on or the to v vs y e de del la las los el da do dos du des le les und von van der".split(" "));
+/** A name, an address or a citation: every word that isn't a small one between names has a capital. */
+const isName = (text: string) => (text.match(/[\p{L}\p{M}]+/gu) ?? []).every((w) => /^\p{Lu}/u.test(w) || JOINS.has(w));
+const inMargin = ({ where }: Pick<TranslatePiece, "where">) => where === "header" || where === "footer";
+/** Whether everything the line keeps is in its new words, once. */
+const keepsAll = (piece: TranslatePiece, done: TranslatedPiece) => {
+  const kept = (bits: readonly object[]) => bits.flatMap((b) => ("keep" in b ? [b.keep as number] : [])).sort((a, b) => a - b).join();
+  return kept(piece.bits) === kept(done.bits);
+};
 
-/** What in a translated piece there is to check; null when it needn't be read: nothing in it changed, and it's a name. */
-function checksFor(piece: TranslatePiece, done: TranslatedPiece | undefined): string[] | null {
+/** A check in these quotes is how a line begins that's as it was in the original. */
+const AS_WAS = "“";
+export const staysAsWas = (check: string): boolean => check.startsWith(AS_WAS);
+
+/**
+ * What becomes of a piece: its new words, or null when it stays as it was, and what there is to check. One nothing came
+ * back for stays, and so does a header or a footer with something to check: it can't carry a mark.
+ */
+function outcomeOf(piece: TranslatePiece, done: TranslatedPiece | undefined): { words: TranslatedPiece | null; checks: string[] } {
   const text = pieceText(piece.bits);
-  if (done && !done.left && pieceText(done.bits) !== text) return done.unsure ?? [];
-  return (text.match(/\p{L}+/gu) ?? []).length <= NAME_WORDS && !done?.left ? null : [`“${startOf(text)}”`];
+  const asWas = `${AS_WAS}${startOf(text)}”`;
+  if (!done || done.left || !keepsAll(piece, done) || (inMargin(piece) && done.unsure?.length)) return { words: null, checks: [asWas] };
+  // It came back as it went, and it isn't a name.
+  const same = flat(pieceText(done.bits)) === flat(text) && !isName(text);
+  return { words: done, checks: [...(done.unsure ?? []), ...(same ? [asWas] : [])] };
 }
 
-/** How many pieces stayed in the language they were in. */
-export const translateLeft = (pieces: readonly TranslatedPiece[]): number => pieces.filter((p) => p.left).length;
+/** How many of the document's lines stay in the words they were in, in its text and in its headers and footers. */
+export function translateLeft(content: DocJSON, translated: readonly TranslatedPiece[]): { lines: number; margins: number } {
+  const done = new Map(translated.map((p) => [p.n, p]));
+  const left = translatePieces(content).filter((piece) => outcomeOf(piece, done.get(piece.n)).checks.some(staysAsWas));
+  const margins = left.filter(inMargin).length;
+  return { lines: left.length - margins, margins };
+}
 
 /**
  * The translated document: this one, with the pieces' new words where the old ones were. `id` is the draft its
- * paragraphs are marked as (draft.ts). A header's line can carry no mark, so one that isn't right stays as it was.
+ * paragraphs are marked as (draft.ts): every one with words in it, since nobody has read any of them.
  */
 export function translatedDocument(content: DocJSON, translated: readonly TranslatedPiece[], { language, id }: { language: LanguageId; id: string }): DocJSON {
   const standing = asRejected(content);
@@ -236,23 +327,19 @@ export function translatedDocument(content: DocJSON, translated: readonly Transl
     const piece = pieceOf(node, n, where);
     if (piece) pieces.set(node, piece);
   });
-  const usable = (piece: TranslatePiece) => {
-    const got = done.get(piece.n);
-    return got && !got.left && !((piece.where === "header" || piece.where === "footer") && got.unsure?.length) ? got : null;
-  };
   /** A line's own children, in their new words. */
   const lineOf = (node: DocJSON): DocJSON[] => {
-    const children = (node.content ?? []).map((child) => (child.type === FOOTNOTE ? withWords(child) : child));
     const piece = pieces.get(node);
-    const got = piece && usable(piece);
-    if (!got) return children;
-    const looks = looksIn(node);
-    const kept = children.filter((c) => !isText(c));
+    const got = piece && outcomeOf(piece, done.get(piece.n)).words;
+    if (!got) return (node.content ?? []).map((child) => (child.type === FOOTNOTE ? withWords(child) : child));
+    const units = unitsIn(node);
+    const looks = looksIn(units);
+    const kept = units.flatMap((u) => ("kept" in u ? [u.kept.type === FOOTNOTE ? withWords(u.kept) : u.kept] : []));
     const out: DocJSON[] = [];
     let last = -1;
     for (const bit of got.bits) {
       if ("keep" in bit) {
-        if (kept[bit.keep]) out.push(kept[bit.keep]!);
+        out.push(kept[bit.keep]!);
         last = -1;
       } else if (bit.text) {
         const look = looks[bit.look] ? bit.look : 0;
@@ -272,10 +359,10 @@ export function translatedDocument(content: DocJSON, translated: readonly Transl
   const marked = (node: DocJSON): DocJSON => {
     if (!TEXT_BLOCK_TYPES.has(node.type ?? "")) return node.content ? { ...node, content: node.content.map(marked) } : node;
     const own = [node, ...(node.content ?? []).filter((c) => c.type === FOOTNOTE)].flatMap((line) => pieces.get(line) ?? []);
-    const checks = own.flatMap((piece) => checksFor(piece, done.get(piece.n)) ?? [null]);
     const line = withWords(node);
-    if (!checks.some((c) => c !== null) && !own.some((piece) => checksFor(piece, done.get(piece.n)))) return line;
-    return { ...line, attrs: { ...line.attrs, [DRAFTED]: [...new Set(checks.filter((c): c is string => c !== null))], [DRAFT_ID]: id } };
+    if (!own.length) return line;
+    const checks = own.flatMap((piece) => outcomeOf(piece, done.get(piece.n)).checks);
+    return { ...line, attrs: { ...line.attrs, [DRAFTED]: [...new Set(checks)], [DRAFT_ID]: id } };
   };
   const attrs: Record<string, unknown> = { ...standing.attrs, [LANGUAGE]: language };
   for (const attr of HEADER_FOOTER_ATTRS) {
@@ -295,13 +382,12 @@ const AROUND_TRANSLATE = new Set(
  */
 export function asksToTranslate(request: string): { language: LanguageId | null } | null {
   let asked = ` ${request.toLowerCase().replace(/[^\p{L}\p{N}()]+/gu, " ").trim()} `;
-  // Into English is the one it says so for: "from English" names what it's in.
-  const into = / (?:to|into|in) english /.test(asked) ? ({ id: "en" } as const) : NAMES.find(({ id, name }) => id !== "en" && asked.includes(` ${name} `));
-  const verb = /\btranslat/.test(asked);
-  if (!verb && !(into && /\b(?:version|copy)\b/.test(asked))) return null;
-  // The language it's from can be named too, and says nothing about which it's to be in.
-  if (into && "name" in into) asked = asked.replace(` ${into.name} `, " ");
-  else if (into) for (const { name } of NAMES) asked = asked.replace(` from ${name} `, " ");
+  // The language it's in says nothing about which it's to be in.
+  for (const { name } of NAMES) asked = asked.replace(` from ${name} `, " ");
+  const into = NAMES.find(({ name }) => asked.includes(` ${name} `));
+  // "Polish this version" asks for something else.
+  if (!/\btranslat/.test(asked) && !(into && new RegExp(` ${into.name.replace(/[()]/g, "\\$&")} (?:version|copy) |(?:version|copy) (?:in|into) ${into.name.replace(/[()]/g, "\\$&")} `).test(asked))) return null;
+  if (into) asked = asked.replace(` ${into.name} `, " ");
   const words = asked.match(/[\p{L}\p{N}]+/gu) ?? [];
   return words.every((w) => AROUND_TRANSLATE.has(w)) ? { language: into?.id ?? null } : null;
 }

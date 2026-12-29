@@ -1,7 +1,6 @@
 import { docsFixtureModel, translatePart } from "@spector/brain";
 import {
   LANGUAGE_IDS,
-  languageOf,
   pieceText,
   TRANSLATE_MAX,
   TRANSLATE_TERM_CHARS,
@@ -26,8 +25,8 @@ const PRIVATE = { "Cache-Control": "private, no-store" };
 type Answer =
   /** One part done, of how many, and the revision it was read at. */
   | { translating: DocTranslating; of: number; revision: number }
-  /** The new document. */
-  | { id: string }
+  /** The new document, and how many of its lines are as they were. */
+  | { id: string; left: { lines: number; margins: number } }
   /** `again`: what was translated so far can't be used, since the document isn't what it was. */
   | { error: string; again?: true };
 const answer = (body: Answer, status = 200) => Response.json(body, { status, headers: PRIVATE });
@@ -123,7 +122,7 @@ export async function POST(request: Request, ctx: RouteContext<"/api/docs/[id]/t
       matterId: doc.matter?.id ?? null,
       signal: request.signal,
       recorded: docsFixtureModel,
-      call: (model, context) => translatePart({ title: doc.title, to: languageOf(ask.language)!.name, part, terms: ask.terms, context, signal: request.signal }, model),
+      call: (model, context) => translatePart({ title: doc.title, to: ask.language, part, terms: ask.terms, context, signal: request.signal }, model),
     });
     return run.ok ? answer({ translating: run.data, of: parts.length, revision: doc.revision }) : answer({ error: run.message }, run.status);
   } catch (err) {

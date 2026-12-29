@@ -1,5 +1,5 @@
 import { DOC_TRANSLATE_PROMPT_VERSION, translatePart, type StructuredModel } from "@spector/brain";
-import { LANGUAGE_IDS, languageOf, pieceText, translatePieces, type DocJSON, type DocTranslating } from "@spector/core/docs";
+import { LANGUAGE_IDS, pieceText, translatePieces, type DocJSON, type DocTranslating } from "@spector/core/docs";
 import { z } from "zod";
 import { loadJsonl } from "../datasets";
 import { caseMeta, type FeatureEval, type FeatureScore } from "./types";
@@ -32,7 +32,7 @@ export function loadDocsTranslateCases(): DocsTranslateCase[] {
 }
 
 export const runDocsTranslateCase = (c: DocsTranslateCase, model: StructuredModel): Promise<DocTranslating> =>
-  translatePart({ title: c.title, to: languageOf(c.to)!.name, part: translatePieces(c.content), terms: c.terms }, model);
+  translatePart({ title: c.title, to: c.to, part: translatePieces(c.content), terms: c.terms }, model);
 
 export function scoreDocsTranslateCase(c: DocsTranslateCase, got: DocTranslating): FeatureScore {
   const out = (pass: boolean, why: string): FeatureScore => ({ pass, why, got });

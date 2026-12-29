@@ -422,7 +422,7 @@ export function DocEditor({
   const [translating, setTranslating] = useState<{ open: boolean; wanted: LanguageId | null; n: number } | null>(null);
   const openTranslate = useCallback((wanted: LanguageId | null) => {
     headers.current?.close();
-    setTranslating((was) => ({ open: true, wanted, n: (was?.n ?? 0) + (wanted && wanted !== was?.wanted ? 1 : 0) }));
+    setTranslating((was) => ({ open: true, wanted, n: (was?.n ?? 0) + 1 }));
   }, []);
   const [headerEditor, setHeaderEditor] = useState<Editor | null>(null);
   // What the commands read of the page now: the editor reads `ui` once, so it can't hold state.
@@ -1598,13 +1598,14 @@ export function DocEditor({
       ) : null}
       {translating ? (
         <TranslateDialog
-          key={translating.n}
           open={translating.open}
           onOpenChange={(open) => setTranslating((was) => was && { ...was, open })}
           docId={doc.id}
           title={title}
           language={language}
           wanted={translating.wanted}
+          asked={translating.n}
+          unchecked={Boolean(liveEditor && draftedIn(liveEditor.state).some((b) => b.checks.length))}
           settle={settle}
           onMade={(id, said) => {
             setTranslating(null);
