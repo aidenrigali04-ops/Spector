@@ -6,6 +6,6 @@
   "companies": ["Bellhaven Marine"],
   "jobs": [
     {"title": "Accounts payable", "role": "billing_contact"},
-    {"title": "Chief executive", "role": "decision_maker"}
+    {"title": "Director of operations", "role": "decision_maker"}
   ]
 }

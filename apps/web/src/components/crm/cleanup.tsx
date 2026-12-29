@@ -201,7 +201,7 @@ export function CleanupPanel({
               const why = item.kind === "duplicate" ? item.why : item.kind === "company" ? `At ${item.client.name}, whose name is written another way here.` : `Job title: ${item.title}.`;
               return (
                 <tr key={item.key}>
-                  <TD>
+                  <TD className="py-2">
                     {item.kind === "duplicate" ? (
                       <div className="flex flex-col gap-1.5">
                         {[item.a, item.b].map((r) => (
@@ -212,7 +212,7 @@ export function CleanupPanel({
                       <RecordLink href={recordHref({ object: "person", id: item.person.id })} name={item.person.name} detail={item.person.detail ?? "Person"} />
                     )}
                   </TD>
-                  <TD className="text-sm">
+                  <TD className="py-2 text-sm">
                     {item.kind === "duplicate" ? (
                       <span className="font-medium text-ink">{item.object === "client" ? "May be the same client" : "May be the same person"}</span>
                     ) : item.kind === "company" ? (

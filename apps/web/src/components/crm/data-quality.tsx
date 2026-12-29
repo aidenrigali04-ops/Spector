@@ -271,8 +271,26 @@ export function DataQualityList({ data, now, timeZone, looks = false }: { data: 
       className="px-4 py-3 md:px-6"
       tabs={[
         { value: "formatting", label: "Formatting", count: formatting.length },
-        { value: "roles", label: "Missing roles", count: roles.length },
-        { value: "stale", label: "Stale records", count: stale.length },
+        {
+          value: "roles",
+          // Short on a phone, so four stand side by side.
+          label: (
+            <span>
+              <span className="max-sm:hidden">Missing </span>
+              <span className="max-sm:inline-block max-sm:first-letter:uppercase">roles</span>
+            </span>
+          ),
+          count: roles.length,
+        },
+        {
+          value: "stale",
+          label: (
+            <span>
+              Stale<span className="max-sm:hidden"> records</span>
+            </span>
+          ),
+          count: stale.length,
+        },
         ...(looks ? [{ value: "cleanup" as const, label: "Cleanup", count: cleanup.kept?.items.length }] : []),
       ]}
     >

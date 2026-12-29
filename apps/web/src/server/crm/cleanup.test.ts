@@ -115,11 +115,12 @@ describe("a look for more to clean up", () => {
       ["duplicate", NAME, "Bellhaven Marine Suply"],
       ["duplicate", "Robert Ito", "Bob Ito"],
       ["company", "Lena Marsh", "Bellhaven Marine", NAME],
+      ["role", "Jordan Pike", "decision_maker"],
       ["role", "Omar Reyes", "billing_contact"],
     ]);
     // The older of two is the one a merge keeps.
     expect(body.items[1]).toMatchObject({ object: "person", a: { id: robert, detail: NAME }, b: { id: bob }, why: "Bob is short for Robert." });
-    expect(body.items[3]).toMatchObject({ person: { id: omar }, client: { id: bellhaven, name: NAME }, title: "Accounts payable" });
+    expect(body.items[4]).toMatchObject({ person: { id: omar }, client: { id: bellhaven, name: NAME }, title: "Accounts payable" });
     expect(body.more).toBe(false);
   });
 
@@ -140,7 +141,7 @@ describe("a look for more to clean up", () => {
 
   it("doesn't read again what this visit looked at, and calls nothing when that was all", async () => {
     const { body } = await look();
-    expect(await found(body.looked.filter((k) => !k.startsWith("role:")))).toEqual([expect.objectContaining({ kind: "role" })]);
+    expect(await found(body.looked.filter((k) => !k.startsWith("role:")))).toEqual([expect.objectContaining({ kind: "role" }), expect.objectContaining({ kind: "role" })]);
     prompts.length = 0;
     expect((await look(body.looked)).body).toEqual({ items: [], looked: [], more: false });
     expect(prompts).toEqual([]);
@@ -166,7 +167,7 @@ describe("what's left out", () => {
     expect(await dismissDuplicate({ object: "client", a: bellhaven, b: copy })).toEqual({ ok: true });
     expect(await dismissIssue({ object: "person", id: lena, issue: "format:company", value: "Bellhaven Marine" })).toEqual({ ok: true });
     expect(await dismissIssue({ object: "person", id: omar, issue: "roles", value: [] })).toEqual({ ok: true });
-    expect((await found()).map(said)).toEqual([["Robert Ito", "Bob Ito"]]);
+    expect((await found()).map(said)).toEqual([["Robert Ito", "Bob Ito"], ["Jordan Pike", "decision_maker"]]);
     // One said of what was there then.
     await server("update public.people set company = 'bellhaven marine' where id = $1", [lena]);
     expect((await found()).map(said)).toContainEqual(["Lena Marsh", "bellhaven marine", NAME]);
