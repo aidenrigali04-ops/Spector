@@ -21,6 +21,8 @@ export interface RecordExcerpt {
   quality: "ok" | "low_confidence";
   /** Nobody could read the page, and a person typed in its text: its quality is then "low_confidence". */
   typed?: true;
+  /** The number printed on the page, for its citation. The model isn't told it. */
+  printedPage?: string;
   /** Which reading of the page `text` is from (1 as first read); absent only where the caller didn't say. */
   revision?: number;
   text: string;
@@ -71,7 +73,7 @@ function bestWindowStart(lower: string, asked: readonly string[], chars: number)
  * words (common words left out), on a word boundary where it can be.
  */
 export function recordExcerpts(
-  pages: readonly { matterId: string; fileId: string; fileName: string; pageNo: number; quality: CitablePageQuality; revision?: number; text: string }[],
+  pages: readonly { matterId: string; fileId: string; fileName: string; pageNo: number; quality: CitablePageQuality; revision?: number; printedPage?: string | null; text: string }[],
   question: string,
   max = RECORD_EXCERPTS_MAX,
   chars = RECORD_EXCERPT_CHARS,
@@ -85,7 +87,7 @@ export function recordExcerpts(
       const space = p.text.lastIndexOf(" ", offset);
       if (space > 0 && offset - space < 40) offset = space + 1;
     }
-    return { ref: `r${i + 1}`, matterId: p.matterId, fileId: p.fileId, fileName: p.fileName, page: p.pageNo, ...citedReading(p.quality), ...(p.revision ? { revision: p.revision } : {}), text: p.text.slice(offset, offset + chars), offset };
+    return { ref: `r${i + 1}`, matterId: p.matterId, fileId: p.fileId, fileName: p.fileName, page: p.pageNo, ...citedReading(p.quality), ...(p.printedPage ? { printedPage: p.printedPage } : {}), ...(p.revision ? { revision: p.revision } : {}), text: p.text.slice(offset, offset + chars), offset };
   });
 }
 

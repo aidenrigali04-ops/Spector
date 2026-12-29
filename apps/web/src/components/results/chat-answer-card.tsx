@@ -23,6 +23,7 @@ import {
   portableCitation,
   recordSpanHref,
   recordSpanLabel,
+  spanNow,
   TEXT_NOT_CHECKED_COPY,
   type AnswerField,
   type ChatAnswer,
@@ -413,10 +414,10 @@ const SOURCE_LINE: Record<Exclude<SourceRef["kind"], "case" | "document" | "reco
   none: NOT_IN_RECORD_COPY,
 };
 
-/** What "Copy citation" puts on the clipboard: the citation as text, the quote, and a link that opens it. */
-export function recordCitationText(source: Extract<SourceRef, { kind: "record" }>, origin: string): string | null {
+/** What "Copy citation" puts on the clipboard: the citation as text, the quote, and a link that opens it. `page`: as it reads now. */
+export function recordCitationText(source: Extract<SourceRef, { kind: "record" }>, origin: string, page?: ReturnType<typeof pageFor>): string | null {
   if (!source.span) return null;
-  return citationText(portableCitation(source.span, source.quote, origin));
+  return citationText(portableCitation(spanNow(source.span, page), source.quote, origin));
 }
 
 /**
@@ -442,9 +443,10 @@ function RecordSourceLine({
       </p>
     );
   }
-  const label = recordSpanLabel(source.span);
+  const page = pageFor(pages, source.span);
+  const label = recordSpanLabel(spanNow(source.span, page));
   async function copy() {
-    const text = recordCitationText(source, window.location.origin);
+    const text = recordCitationText(source, window.location.origin, page);
     if (!text) return;
     try {
       await navigator.clipboard.writeText(text);
@@ -454,7 +456,7 @@ function RecordSourceLine({
       // No clipboard: the link is still there to open or copy by hand.
     }
   }
-  const reading = readingNow(source.span, pageFor(pages, source.span));
+  const reading = readingNow(source.span, page);
   const reviewed = state?.support && state.support.outcome !== "pass" ? state.support.reason : null;
   // What the page's reading adds, once the answer is over: why a quote the review passed still isn't Verified.
   const doubts = !state && !final ? [] : recordDecision(state, reading).reasons.flatMap((r) => READING_WORDS[r] ?? []);

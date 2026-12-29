@@ -1,4 +1,4 @@
-import { locateOccurrences, type CitablePageQuality, type PageQuality, type PageTextSource } from "@spector/core";
+import { locateOccurrences, printedPage, type CitablePageQuality, type PageQuality, type PageTextSource } from "@spector/core";
 import type { SpectorDb } from "../types";
 import { isUuid } from "./clients";
 import { isRlsRefusal, isViewOnly, pgCode, pgConstraint, type Actor } from "./errors";
@@ -176,12 +176,18 @@ export async function listRecordPages(db: SpectorDb, m: Actor, fileId: string): 
   return r.rows;
 }
 
-/** One page's text as it stands, and how it was read; null when the member can't read it, or its record was removed. */
-export async function recordPageText(db: SpectorDb, m: Actor, fileId: string, pageNo: number): Promise<Pick<RecordPage, "text" | "textSource"> | null> {
+/** A page's printed number in a query with `evidence_pages p`. The column arrives just after the code that reads it. */
+export const PRINTED_PAGE = `to_jsonb(p) ->> 'printed_page'`;
+
+/** One page's text as it stands, how it was read, and the number printed on it when it's known. */
+export type PageAsRead = Pick<RecordPage, "id" | "text" | "textSource"> & { printedPage: string | null };
+
+/** Null when the member can't read the page, or its record was removed. */
+export async function recordPageText(db: SpectorDb, m: Actor, fileId: string, pageNo: number): Promise<PageAsRead | null> {
   if (!isUuid(fileId) || !Number.isInteger(pageNo)) return null;
   const r = await db.asMember(m.userId, (q) =>
-    q.query<Pick<RecordPage, "text" | "textSource">>(
-      `select p.text, p.text_source as "textSource"
+    q.query<PageAsRead>(
+      `select p.id::text as id, p.text, p.text_source as "textSource", ${PRINTED_PAGE} as "printedPage"
        from public.evidence_pages p join public.evidence_files f on f.id = p.file_id and f.removed_at is null
        where p.file_id = $1 and p.page_no = $2 and p.workspace_id = $3`,
       [fileId, pageNo, m.firmId],
@@ -358,18 +364,33 @@ export interface PageToWrite {
   /** A page of another record on the same matter this page repeats. */
   duplicateOfPageId?: string;
   imagePath?: string;
+  /** The number printed on the page. What isn't one is left out. */
+  printedPage?: string | null;
 }
 
 /** Writes a batch of a record's pages, once. A page already written is refused (the batch rolls back). */
 export async function writeRecordPages(db: SpectorDb, fileId: string, pages: PageToWrite[]): Promise<void> {
   if (!isUuid(fileId) || pages.length === 0) return;
+  const numbered = pages.map((p) => ({ ...p, printedPage: printedPage(p.printedPage) }));
+  try {
+    await insertPages(db, fileId, numbered);
+  } catch (err) {
+    // The column arrives just after the code that writes it. Until then a page is kept without its number, and gets it
+    // when somebody opens it (`keepPrintedPage`).
+    if (pgCode(err) !== "42703" || !numbered.some((p) => p.printedPage)) throw err;
+    await insertPages(db, fileId, numbered.map((p) => ({ ...p, printedPage: null })));
+  }
+}
+
+async function insertPages(db: SpectorDb, fileId: string, pages: PageToWrite[]): Promise<void> {
   await db.asServer(async (q) => {
     for (const p of [...pages].sort((a, b) => a.pageNo - b.pageNo)) {
+      const more = [...(p.unshown ? [["unshown", p.unshown]] : []), ...(p.printedPage ? [["printed_page", p.printedPage]] : [])];
       await q.query(
         `insert into public.evidence_pages
-           (file_id, workspace_id, matter_id, page_no, text, text_source, quality, quality_reason, rotation, image_hash, image_path, duplicate_of${p.unshown ? ", unshown" : ""})
+           (file_id, workspace_id, matter_id, page_no, text, text_source, quality, quality_reason, rotation, image_hash, image_path, duplicate_of${more.map(([column]) => `, ${column}`).join("")})
          select $1, f.workspace_id, f.matter_id, $2, $3, $4, $5, $6, $7, $8, $9,
-                 coalesce($10::uuid, (select d.id from public.evidence_pages d where d.file_id = $1 and d.page_no = $11))${p.unshown ? ", $12" : ""}
+                 coalesce($10::uuid, (select d.id from public.evidence_pages d where d.file_id = $1 and d.page_no = $11))${more.map((_, i) => `, $${12 + i}`).join("")}
          from public.evidence_files f where f.id = $1`,
         [
           fileId,
@@ -383,11 +404,22 @@ export async function writeRecordPages(db: SpectorDb, fileId: string, pages: Pag
           p.imagePath ?? null,
           p.duplicateOfPageId ?? null,
           p.duplicateOfPage ?? null,
-          ...(p.unshown ? [p.unshown] : []),
+          ...more.map(([, value]) => value),
         ],
       );
     }
   });
+}
+
+/**
+ * Keeps the number printed on a page that was read before there was a place for it. Once: a page that has one keeps it.
+ * True when it was kept. It isn't a new reading of the page, so nothing that cites the page changes with it.
+ */
+export async function keepPrintedPage(db: SpectorDb, pageId: string, said: string | null): Promise<boolean> {
+  const number = printedPage(said);
+  if (!number || !isUuid(pageId)) return false;
+  const r = await db.asServer((q) => q.query<{ kept: boolean }>("select private.keep_printed_page($1, $2) as kept", [pageId, number]));
+  return r.rows[0]?.kept === true;
 }
 
 /**
@@ -598,6 +630,8 @@ export interface RecordPageHit {
   quality: CitablePageQuality;
   /** The reading `text` is, so a quote's offsets say which text they are in. */
   revision: number;
+  /** The number printed on the page, when it's known. */
+  printedPage: string | null;
   text: string;
   score: number;
 }
@@ -620,6 +654,7 @@ export async function searchRecordPages(db: SpectorDb, m: Actor, matterId: strin
   const r = await db.asMember(m.userId, (q) =>
     q.query<RecordPageHit>(
       `select p.id::text as "pageId", f.id::text as "fileId", f.name as "fileName", p.page_no as "pageNo", p.quality, p.text_revision as revision, p.text,
+              (select to_jsonb(n) ->> 'printed_page' from public.evidence_pages n where n.id = p.id) as "printedPage",
               ${PAGE_RANK}::float8 as score
        from public.evidence_pages p
        join public.evidence_files f on f.id = p.file_id
@@ -773,6 +808,8 @@ export interface PageReadingNow {
   pageNo: number;
   quality: PageQuality;
   revision: number;
+  /** The number printed on the page, when it's known. */
+  printedPage: string | null;
   /** Comparisons of the current reading, newest first. */
   comparisons: { start: number; end: number; outcome: PageComparisonOutcome }[];
 }
@@ -793,8 +830,8 @@ export async function pageReadings(
   const out = new Map<string, PageReadingNow>();
   if (wanted.length === 0) return out;
   const r = await db.asMember(m.userId, (q) =>
-    q.query<{ fileId: string; pageNo: number; quality: PageQuality; revision: number; start: number | null; end: number | null; outcome: PageComparisonOutcome | null }>(
-      `select p.file_id::text as "fileId", p.page_no as "pageNo", p.quality, p.text_revision as revision,
+    q.query<{ fileId: string; pageNo: number; quality: PageQuality; revision: number; printedPage: string | null; start: number | null; end: number | null; outcome: PageComparisonOutcome | null }>(
+      `select p.file_id::text as "fileId", p.page_no as "pageNo", p.quality, p.text_revision as revision, ${PRINTED_PAGE} as "printedPage",
               c.span_start as start, c.span_end as "end", c.outcome
        from unnest($1::uuid[], $2::int[]) as w(file_id, page_no)
        join public.evidence_pages p on p.file_id = w.file_id and p.page_no = w.page_no
@@ -807,7 +844,7 @@ export async function pageReadings(
   );
   for (const row of r.rows) {
     const key = `${row.fileId}:${row.pageNo}`;
-    const page = out.get(key) ?? { fileId: row.fileId, pageNo: row.pageNo, quality: row.quality, revision: row.revision, comparisons: [] };
+    const page = out.get(key) ?? { fileId: row.fileId, pageNo: row.pageNo, quality: row.quality, revision: row.revision, printedPage: row.printedPage, comparisons: [] };
     if (row.outcome !== null && row.start !== null && row.end !== null) page.comparisons.push({ start: row.start, end: row.end, outcome: row.outcome });
     out.set(key, page);
   }

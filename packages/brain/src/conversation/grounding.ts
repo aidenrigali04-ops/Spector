@@ -68,7 +68,7 @@ export function enforceGrounding(
       kind: "record",
       recordRef: s.recordRef,
       quote: found.text,
-      span: { ...found.span, fileName: excerpt.fileName, quality: excerpt.quality, ...(excerpt.typed ? { typed: true } : {}), ...(excerpt.revision ? { revision: excerpt.revision } : {}), ...(found.places > 1 ? { places: found.places } : {}) },
+      span: { ...found.span, fileName: excerpt.fileName, quality: excerpt.quality, ...(excerpt.typed ? { typed: true } : {}), ...(excerpt.printedPage ? { printedPage: excerpt.printedPage } : {}), ...(excerpt.revision ? { revision: excerpt.revision } : {}), ...(found.places > 1 ? { places: found.places } : {}) },
     };
   };
 

@@ -227,7 +227,7 @@
 - The link is the only address a citation carries, built from the span alone. A storage address is never written: it would work for whoever held it.
 - The one-line form turns a quote's line breaks into spaces so it stays one line; the spreadsheet file keeps them inside the cell.
 - A corrected page's citation says which text version the quote is from, and the link names it, so the viewer shows the source-changed notice (Slice 3) instead of highlighting the wrong words.
-- The page is the file's page, and the file says so ("File page"). The number printed on the page isn't captured yet.
+- The page is the file's page, and the file says so ("File page"). The number printed on the page follows it when it's known and another one: "p. 4 (printed p. 12)", "p. 4 (printed SMITH 000123)".
 - The Docs citation mark is not built: it needs a `DOC_SCHEMA` bump, which refuses saves from older open tabs, and the plan ties it to the Docs recovery fix. A citation pasted into a draft is its text with the link.
 
 ## Slice 8: Acceptance

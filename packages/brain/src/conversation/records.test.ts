@@ -10,7 +10,7 @@ import { locateQuote, recordExcerpts } from "./records";
 import { userText } from "../providers/types";
 
 const PAGE = "Emergency department note 03/03/2026.\nChief complaint:   lumbar strain after a rear-end collision.\nPlan: physical therapy.";
-const page = (over: Partial<{ matterId: string; fileId: string; fileName: string; pageNo: number; quality: "ok" | "low_confidence" | "typed"; revision: number; text: string }> = {}) => ({
+const page = (over: Partial<{ matterId: string; fileId: string; fileName: string; pageNo: number; quality: "ok" | "low_confidence" | "typed"; revision: number; printedPage: string | null; text: string }> = {}) => ({
   matterId: "m1",
   fileId: "f1",
   fileName: "ER records.pdf",
@@ -47,6 +47,20 @@ describe("recordExcerpts", () => {
       ).answer.why[0]!.source;
     expect(cite("r1")).toMatchObject({ kind: "record", span: { page: 4, quality: "low_confidence", typed: true, revision: 2 } });
     expect((cite("r2") as { span: object }).span).not.toHaveProperty("typed");
+  });
+
+  it("carries the number printed on the page to its citation, and the model is never told it", () => {
+    const records = recordExcerpts([page({ printedPage: "SMITH 000123" }), page({ pageNo: 5, printedPage: null })], "collision");
+    expect(records[0]).toMatchObject({ page: 4, printedPage: "SMITH 000123" });
+    expect(records[1]).not.toHaveProperty("printedPage");
+    const context = { ...emptyConversationContext(), records };
+    const cite = (recordRef: string) =>
+      (enforceGrounding({ bottomLine: "b", why: [{ point: "p", source: { kind: "record", recordRef, quote: "lumbar strain after a rear-end collision", span: null } }], missing: [], nextStep: "n", notInRecord: false }, context).answer.why[0]!.source as { span: object }).span;
+    expect(cite("r1")).toMatchObject({ page: 4, printedPage: "SMITH 000123" });
+    const told = (from: typeof records) => JSON.stringify(answerUserTurn("What happened?", { ...context, records: from }, "2026-12-29"));
+    expect(told(records)).toContain("ER records.pdf");
+    expect(told(records)).toBe(told(records.map(({ printedPage: _printed, ...r }) => r)));
+    expect(cite("r2")).not.toHaveProperty("printedPage");
   });
 });
 
