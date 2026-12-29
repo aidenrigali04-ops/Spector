@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { clauseFromDocs, DRAFT_ID, DRAFTED, draftedDoubts, draftedLeft, draftedOf, draftedSection, draftTitle, numberDocument, withoutDrafted, type DocJSON } from "./index";
+import { clauseFromDocs, DRAFT_ID, DRAFTED, draftedDoubts, draftedLeft, draftedOf, draftedSection, draftTitle, numberDocument, unfinishedIn, withoutDrafted, type DocJSON } from "./index";
 
 /** Draft with AI: a section as the document's own blocks, and the mark on what nobody has read yet. */
 
@@ -67,5 +67,26 @@ describe("the mark", () => {
     const twice = draftedSection(section, [...blocks, { kind: "paragraph", text: "Net 45, then $4,200.", unsure: ["45", "$4,200"] }], plain);
     expect(draftedDoubts({ type: "doc", content: twice })).toEqual(["$4,200", "45"]);
     expect(draftedDoubts(withoutDrafted({ type: "doc", content: twice }))).toEqual([]);
+  });
+});
+
+describe("what's left before it goes to anyone", () => {
+  const line = (text: string, over: Partial<DocJSON> = {}): DocJSON => ({ type: "paragraph", content: [{ type: "text", text }], ...over });
+  const doc = (...content: DocJSON[]): DocJSON => ({ type: "doc", content });
+
+  it("is what nobody has read, and every blank, in order", () => {
+    const out = unfinishedIn(doc(...draftedSection(section, blocks, plain), line("Between [NEEDED: the other party] and us, by [NEEDED: the closing date]."), line("[AUTHORITY NEEDED: the notice rule] [NEEDED: the other party]")));
+    expect(out).toEqual({ paragraphs: 6, toCheck: 1, blanks: ["the other party", "the closing date", "the notice rule", "the other party"] });
+  });
+
+  it("reads a blank through its formatting, and in a footnote", () => {
+    const split: DocJSON = { type: "paragraph", content: [{ type: "text", text: "[NEEDED: the " }, { type: "text", text: "closing", marks: [{ type: "bold" }] }, { type: "text", text: " date]" }] };
+    const noted: DocJSON = { type: "paragraph", content: [{ type: "text", text: "Paid." }, { type: "footnote", content: [{ type: "text", text: "See [NEEDED: the exhibit]." }] }] };
+    expect(unfinishedIn(doc(split, noted))?.blanks).toEqual(["the closing date", "the exhibit"]);
+  });
+
+  it("leaves out a blank that's only suggested, and is nothing for a finished document", () => {
+    const suggested: DocJSON = { type: "paragraph", content: [{ type: "text", text: "Paid" }, { type: "text", text: " by [NEEDED: the date]", marks: [{ type: "insertion", attrs: { id: "s1" } }] }] };
+    expect(unfinishedIn(doc(suggested, line("All of it is a person's own.")))).toBeNull();
   });
 });

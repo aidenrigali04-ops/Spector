@@ -28,6 +28,7 @@ export function ShareDialog({
   onClose,
   onRole,
   notify,
+  unfinished,
 }: {
   docId: string;
   title: string;
@@ -37,6 +38,8 @@ export function ShareDialog({
   /** What the signed-in person may do now, after a change (they may have changed their own). */
   onRole: (role: DocRole) => void;
   notify: (message: string, tone?: "danger") => void;
+  /** What's left to do in it before anyone else reads it. */
+  unfinished?: React.ReactNode;
 }) {
   const [shares, setShares] = useState<SharesView | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
@@ -111,6 +114,7 @@ export function ShareDialog({
         </div>
       ) : (
         <div className="flex flex-col gap-5">
+          {unfinished}
           {mayChange ? (
             <div className="flex flex-col gap-1.5">
               <div className="flex items-start gap-2">

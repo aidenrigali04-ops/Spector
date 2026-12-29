@@ -76,7 +76,7 @@ Dec 29, about 1:45 am Pacific, after #343 merged, and #342 since. The newest mig
 - **M5:** the rest of Slice 5 (budgets and retainer requests; billing settings), Slice 7 (acceptance), Slice 6 (AI), then Agreements' fee tables and payments. Another session may take the fee tables, if it tells the M5 owner.
 - **M1:** Clients' AI slice, after the Viewer level.
 - **M3:** posting a meeting to its matter's channel.
-- **AI owner:** in Docs, in this order: Draft with AI's second part (the firm's templates and clauses word for word), Proofread, findings, Smart fill, Translate, handing work on through chat's cards, and a side-by-side with Gemini in Google Docs. Agreements comes right after Docs' writing tasks, then Calendar and Review Tables.
+- **AI owner:** in Docs, in this order: Draft with AI's last part (the firm's templates and clauses word for word), Proofread, findings, Smart fill, Translate, handing work on through chat's cards, and a side-by-side with Gemini in Google Docs. Agreements comes right after Docs' writing tasks, then Calendar and Review Tables.
 - **The connector:** the review panel, `find_authorities` and the demo test (see its section below).
 - **Nobody yet:** Case Review.
 
@@ -87,7 +87,7 @@ Dec 29, about 1:45 am Pacific, after #343 merged, and #342 since. The newest mig
 | `docs-read`: ask about a document, with the firm's records, or ask for new text or a change | 44 | $0.70 | Once Task 39's second part is merged, so it's paid for once |
 | `docs-rewrite`: rewriting what's selected, from the menu and in one's own words | 29 | $0.45 | Once Task 39's second part is merged |
 | `docs-write`: Help me write | 18 | $0.25 | Once Help me write is merged |
-| `docs-draft`: Draft with AI, the outline and the sections | 16 | $0.25 | Once Draft with AI's second part is merged |
+| `docs-draft`: Draft with AI, the outline and the sections | 16 | $0.25 | Once Draft with AI's last part is merged |
 | `docs-findings` | 16 | $0.25 | Once Task 38 is merged |
 | `messages-read`: a question in a conversation, with the firm's records, and a thread's summary | 24 | $0.40 | When the owner wants it, all four together: 51 cases, about $0.85 |
 | `messages-catch-up` | 9 | $0.15 | With `messages-read` |
@@ -338,7 +338,8 @@ Restarted on Dec 23. Slice 1 comes first, then Slice 2 is rebased on it.
   - ✅ Task 39, first part: Help me write at the cursor, with @ to bring in a client, matter or document (no migration).
   - ✅ Task 39, second part: a change in one's own words to what's selected, and new text or a change asked for in the panel, which opens in the document to read first. @ in the panel too (no migration).
   - ✅ Task 40, first part: Draft with AI, from the Docs home or the Insert menu. An outline to change, then the document a section at a time, each paragraph marked until somebody has read it (no migration).
-  - ⬜ Next, in order: Draft with AI's second part (40: the firm's templates and clauses word for word, a section written again, a word before an unread draft is shared), Proofread (43), findings and checks against the records (38), Smart fill, Translate (41), handing work on (44), a side-by-side with Gemini (45).
+  - ✅ Task 40, second part: a word before a document with unread paragraphs or unfilled blanks is downloaded, printed or shared (no migration, no switch).
+  - ⬜ Next, in order: Draft with AI's last part (40: the firm's templates and clauses word for word), Proofread (43), findings and checks against the records (38), Smart fill, Translate (41), handing work on (44), a side-by-side with Gemini (45).
 - The owner has a short private list of other Docs follow-ups. Ask for it.
 
 ### M5. Invoicing

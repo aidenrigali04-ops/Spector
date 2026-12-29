@@ -106,6 +106,8 @@ export interface DocUi {
   openChip: (chip: ChipAttrs) => void;
   /** Saves at once (⌘S), though every change is saved as it's typed. */
   saveNow: () => void;
+  /** Print (⌘P): the pages as they're drawn. */
+  print: () => void;
   /** File > Share: opens the Share dialog. */
   share: () => void;
   /** File > New document: asks where to file it, then opens it here. */
@@ -806,13 +808,7 @@ function typeAt(editor: Editor): boolean {
 export const COMMANDS: Partial<Record<ShortcutId, DocCommand>> = {
   undo: history("undo"),
   redo: history("redo"),
-  print: {
-    edits: false,
-    run: () => {
-      window.print();
-      return true;
-    },
-  },
+  print: fileAction((ui) => ui.print(), true),
   paint_format: {
     run: (editor) =>
       isPainting(editor.state)

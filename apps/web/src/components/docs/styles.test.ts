@@ -58,6 +58,7 @@ function testUi(firm: DocStyles | null = null, admin = true) {
     newDocument: vi.fn(),
     openDocument: vi.fn(),
     makeCopy: vi.fn(),
+    print: vi.fn(),
     saveNow: vi.fn(),
     share: vi.fn(),
     rename: vi.fn(),

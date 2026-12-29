@@ -1,7 +1,8 @@
 import type { RecordLink } from "../ai-records";
 import type { DocJSON } from "./build";
+import { passagesOf } from "./passages";
 import { TEXT_BLOCK_TYPES } from "./text";
-import { writtenContent, type WrittenBlock } from "./write";
+import { NEEDED, writtenContent, type WrittenBlock } from "./write";
 
 /*
  * Draft with AI (Slice 8, Task 40): a whole document from a person's own words and what's on file. First an outline
@@ -121,6 +122,22 @@ export function draftedLeft(content: DocJSON): DraftedLeft {
   };
   visit(content);
   return left;
+}
+
+export interface Unfinished extends DraftedLeft {
+  /** What each blank still to fill asks for, in the document's order. The same one twice is two to fill. */
+  blanks: string[];
+}
+
+/**
+ * What's left to do in a document before it goes to anyone: paragraphs Spector wrote that nobody has read, and blanks
+ * nobody has filled, footnotes' too. A blank that's only suggested isn't in what goes out. Null when nothing is left.
+ */
+export function unfinishedIn(content: DocJSON): Unfinished | null {
+  const lines = passagesOf(content).flatMap(({ runs, notes }) => [runs, ...notes]);
+  const blanks = lines.flatMap((runs) => [...runs.flatMap((r) => (r.change === "added" ? [] : [r.text])).join("").matchAll(NEEDED)].map((m) => m[1]!.trim()));
+  const left = draftedLeft(content);
+  return left.paragraphs || blanks.length ? { ...left, blanks } : null;
 }
 
 /** What's still to check in what Spector wrote: no source for anything it writes next. */

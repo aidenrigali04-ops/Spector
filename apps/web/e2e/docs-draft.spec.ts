@@ -101,6 +101,34 @@ test.describe("Draft with AI", () => {
     expect(await line(term)).not.toBe(plain);
     await expectAccessible(page);
     await shot(page, "docs-draft-check");
+
+    // Before it goes out: printing asks, and reading them first prints nothing.
+    await page.evaluate(() => {
+      const w = window as unknown as { printed: number };
+      w.printed = 0;
+      window.print = () => void (w.printed += 1);
+    });
+    const printed = () => page.evaluate(() => (window as unknown as { printed: number }).printed);
+    const before = page.getByRole("dialog", { name: "Print this before it's finished?" });
+    await page.keyboard.press("ControlOrMeta+p");
+    await expect(before).toContainText(`Nobody has read ${all - 1} paragraphs Spector wrote here. 1 has something to check.`);
+    await expect(before).toContainText("still to fill: the other party");
+    await expectAccessible(page);
+    await shot(page, "docs-draft-print");
+    await before.getByRole("button", { name: "Read them first" }).click();
+    await expect(before).toBeHidden();
+    await expect(body(page)).toBeFocused();
+    expect(await printed()).toBe(0);
+    await page.getByRole("toolbar").getByRole("button", { name: "Print" }).click();
+    await before.getByRole("button", { name: "Print anyway" }).click();
+    await expect.poll(printed).toBe(1);
+    await page.getByRole("button", { name: "Share", exact: true }).click();
+    const share = page.getByRole("dialog", { name: /^Share/ });
+    await expect(share.getByRole("note")).toContainText(`Nobody has read ${all - 1} paragraphs Spector wrote here.`);
+    await expectAccessible(page);
+    await shot(page, "docs-draft-share");
+    await share.getByRole("button", { name: "Done" }).click();
+
     await term.getByText("two years").dblclick();
     await page.keyboard.type("Three");
     await expect(term).toHaveCount(0);
@@ -113,6 +141,14 @@ test.describe("Draft with AI", () => {
     await band(page).getByRole("button", { name: "Keep all" }).click();
     await expect(band(page)).toBeHidden();
     await expect(unread(page)).toHaveCount(0);
+    // All of it is read, and the blanks are still to fill.
+    await page.getByRole("menubar").getByRole("menuitem", { name: "File" }).click();
+    await page.getByRole("menuitem", { name: "Download" }).hover();
+    await page.getByRole("menuitem", { name: /Word/ }).click();
+    const unfilled = page.getByRole("dialog", { name: "Download this before it's finished?" });
+    await expect(unfilled).not.toContainText("Nobody has read");
+    await unfilled.getByRole("button", { name: "Go to the first blank" }).click();
+    await expect.poll(() => page.evaluate(() => getSelection()?.toString())).toBe("[NEEDED: the other party]");
   });
 
   test("from the Insert menu: stopped, taken out, and gone on with after a reload", async ({ page }) => {

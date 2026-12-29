@@ -1462,7 +1462,7 @@ Built: `case_index_*` tables, the loader (`pnpm --filter @spector/db case-index`
 - A section is written from the outline and the sections before it, so a later one that changes a defined term doesn't go back and change the earlier ones.
 - One whole paragraph Spector wrote, copied and pasted on an empty line, comes in without its mark, as a line's words do in any paste. Several paragraphs keep theirs.
 - That a draft isn't finished is known in the tab it was started in. Somebody else sees which paragraphs nobody has read, and not that more were to come.
-- Nothing says a document has unread paragraphs before it's shared, printed or downloaded. That's Draft with AI's second part.
+- The word before a document goes out can't hold the browser's own File > Print, and doesn't count a blank in a header or a footer.
 - Ask Spector (⌘J) is in Docs' own list of shortcuts (⌘/), not in the app's (?), which can't tell where a feature is off. Add it there once the switch is on everywhere.
 
 ### From M1, whoever something waits on is told (2026-12-25)

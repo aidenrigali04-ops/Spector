@@ -83,17 +83,17 @@ ${PAGED} [data-doc-text] [data-page-break] { break-after: auto !important; }
  * The document's print stylesheet, for File > Print, ⌘P and the browser's own menu alike. ⌘P (Ctrl+P) from
  * anywhere on the page prints the document; in the text the editor's own keys get there first.
  */
-export function DocPrint({ setup }: { setup: PageSetup }) {
+export function DocPrint({ setup, onPrint }: { setup: PageSetup; onPrint: () => void }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented || !(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== "p")
         return;
       e.preventDefault();
-      window.print();
+      onPrint();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  }, [onPrint]);
   return (
     <style media="print" data-doc-print="">
       {printCss(setup)}

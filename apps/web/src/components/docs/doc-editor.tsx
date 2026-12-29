@@ -52,6 +52,7 @@ import { useDocFileActions } from "./doc-file-actions";
 import { DocMenubar } from "./doc-menubar";
 import { keptDraft } from "./draft-keep";
 import type { DraftProgress } from "./draft-panel";
+import { DraftLeaving, SharingUnfinished, type DraftLeavingHandle } from "./draft-leaving";
 import { DraftReview } from "./draft-review";
 import { draftedIn } from "./extensions/drafted";
 import { focusNext, focusText as focusEditor } from "./focus-next";
@@ -393,6 +394,7 @@ export function DocEditor({
   // File > Rename (the title's field); File's and Help's dialogs, and the clipboard's help.
   const [renameRequest, setRenameRequest] = useState(0);
   const dialogs = useRef<DocDialogsHandle>(null);
+  const leaving = useRef<DraftLeavingHandle>(null);
   // The page's headers and footers, and the editor of the one being edited, for the toolbar.
   const headers = useRef<HeaderFooterControl>(null);
   const [headerEditor, setHeaderEditor] = useState<Editor | null>(null);
@@ -508,11 +510,14 @@ export function DocEditor({
       openDocument: () => dialogs.current?.open("open"),
       makeCopy: () => void makeCopy(),
       download: (format) =>
-        void downloadDocument(doc.id, format, {
-          flush: () => saves.flush(),
-          saved: () => saves.getStatus() === "saved" || now.current.inTrash,
-          notify,
-        }),
+        leaving.current?.before("download", () =>
+          void downloadDocument(doc.id, format, {
+            flush: () => saves.flush(),
+            saved: () => saves.getStatus() === "saved" || now.current.inTrash,
+            notify,
+          }),
+        ),
+      print: () => leaving.current?.before("print", () => window.print()),
       rename: () => {
         show("fullScreen", false);
         setRenameRequest((n) => n + 1);
@@ -1541,8 +1546,18 @@ export function DocEditor({
           onClose={() => setSharing(false)}
           onRole={setRole}
           notify={(message, tone) => notify(message, tone ? { tone } : undefined)}
+          unfinished={
+            <SharingUnfinished
+              editor={liveEditor}
+              onGoTo={(spot) => {
+                setSharing(false);
+                if (liveEditor) goToSpot(liveEditor, spot);
+              }}
+            />
+          }
         />
       ) : null}
+      <DraftLeaving ref={leaving} editor={liveEditor} onGoTo={(spot) => liveEditor && goToSpot(liveEditor, spot)} onReturn={returnToText} />
       <FindReplaceDialog
         open={replaceOpen}
         editor={liveEditor}
@@ -1568,7 +1583,7 @@ export function DocEditor({
         onShowWhileTyping={(on) => show("wordCount", on)}
         onCloseAutoFocus={returnToText}
       />
-      <DocPrint setup={pageSetup} />
+      <DocPrint setup={pageSetup} onPrint={ui.print} />
       {versionsOpen ? (
         <VersionHistory
           open
