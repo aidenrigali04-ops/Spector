@@ -1,6 +1,7 @@
 "use server";
 
-import { checkProperty, REQUIRED_MESSAGE, type ConflictsStatus, type PropertyValue, type RequirableProperty } from "@spector/core";
+import { checkProperty, REQUIRED_MESSAGE, suggestMatterNumber, type ConflictsStatus, type NumberedMatter, type PropertyValue, type RequirableProperty, type SuggestedNumber } from "@spector/core";
+import { dayIn } from "@spector/core/meetings";
 import { refresh } from "next/cache";
 import { z } from "zod";
 import { moreColumnCards, type Card } from "@/server/crm/board";
@@ -72,15 +73,47 @@ export async function moveMatter(input: { id: string; stageId: string; expectedS
   return result;
 }
 
+/** `changed`: somebody else leads the matter by now, so nobody was added. `denied`: whoever asked doesn't manage its team (any more). */
+export type AddLeadResult = "added" | "changed" | "denied" | "failed";
+
+/** Puts the lead attorney the page shows on the matter's team as a lead, for whoever manages the team. */
+export async function addLeadToTeam(input: { id: string; leadId: string }): Promise<AddLeadResult> {
+  const parsed = z.object({ id: z.uuid(), leadId: z.uuid() }).safeParse(input);
+  if (!parsed.success) return "failed";
+  const theirs = [parsed.data.id, parsed.data.leadId];
+  const { data: on, error } = await tryAsViewer(async (q) => {
+    await q.query(
+      `insert into public.matter_team (matter_id, workspace_id, user_id, role)
+       select m.id, m.workspace_id, m.lead_id, 'lead' from public.matters m where m.id = $1 and m.lead_id = $2 and m.deleted_at is null
+       on conflict (matter_id, user_id) do nothing`,
+      theirs,
+    );
+    const { rows } = await q.query(
+      `select 1 from public.matters m join public.matter_team t on t.matter_id = m.id and t.user_id = m.lead_id
+       where m.id = $1 and m.lead_id = $2 and m.deleted_at is null`,
+      theirs,
+    );
+    return rows.length > 0;
+  });
+  if (error && error.code !== "42501") console.error("[spector] Could not add a matter's lead to its team", error);
+  // What the page shows is read again either way.
+  refresh();
+  if (error) return error.code === "42501" ? "denied" : "failed";
+  return on ? "added" : "changed";
+}
+
 /** What the person filled in for a stage that needs it: the value, as its field holds it. */
 export type FillValues = Partial<Record<RequirableProperty, string>>;
 
-export type FillResult =
-  | MoveResult
-  /** What to fix in each field, before anything was saved. */
+/** `joined` is the new lead attorney, by name, when saving them put them on the matter's team: they stay on it whether or not the matter moved. */
+export type FillResult = { joined?: string } & (
+  | { ok: true }
+  | Exclude<MoveResult, { ok: true }>
+  /** What to fix in each field. */
   | { ok: false; reason: "invalid"; errors: Partial<Record<RequirableProperty, string>> }
   /** Someone else set one of them first: theirs stands, and the matter stayed where it was. */
-  | { ok: false; reason: "taken"; property: RequirableProperty; by: string | null; at: string | null };
+  | { ok: false; reason: "taken"; property: RequirableProperty; by: string | null; at: string | null }
+);
 
 const ORDER: RequirableProperty[] = ["practice_area", "jurisdiction", "fee_terms", "lead_id", "originating_id"];
 const Fill = Move.extend({ values: z.partialRecord(z.enum(ORDER), z.string().max(300)) });
@@ -109,23 +142,26 @@ export async function fillAndMove(input: { id: string; stageId: string; expected
   if (Object.keys(errors).length) return { ok: false, reason: "invalid", errors };
 
   let saved = false;
+  let joined: string | undefined;
+  const answer = (result: FillResult): FillResult => (joined ? { ...result, joined } : result);
   for (const [property, value] of checked) {
     const result: SaveResult = await saveProperty({ object: "matter", id, property, expected: null, value });
     if (result.ok) {
       saved = true;
+      joined = result.joined ?? joined;
       continue;
     }
     // Already holding this value (an earlier try saved it before failing on the next): nothing to do.
     if (result.reason === "changed" && same(result.value, value)) continue;
     if (saved || result.reason === "changed") refresh();
-    if (result.reason === "changed") return { ok: false, reason: "taken", property, by: result.by, at: result.at };
-    if (result.reason === "invalid") return { ok: false, reason: "invalid", errors: { [property]: result.message } };
-    return { ok: false, reason: result.reason };
+    if (result.reason === "changed") return answer({ ok: false, reason: "taken", property, by: result.by, at: result.at });
+    if (result.reason === "invalid") return answer({ ok: false, reason: "invalid", errors: { [property]: result.message } });
+    return answer({ ok: false, reason: result.reason });
   }
 
   const moved = await move(parsed.data);
   if (saved || moved.ok || moved.reason === "changed" || moved.reason === "stale" || moved.reason === "not_ready") refresh();
-  return moved;
+  return answer(moved);
 }
 
 /** `partial`: the person can't see every party (one is behind a wall), so their search wasn't run or kept. */
@@ -540,4 +576,22 @@ export async function restoreParty(id: string): Promise<PartyDone> {
   }
   refresh();
   return data.length ? { ok: true, id } : { ok: false, message: MATTER_GONE };
+}
+
+/**
+ * The number a client's next matter would take, from every matter of the firm the person can see, deleted ones too: a
+ * deleted matter keeps its number until it's removed for good. Null when there's nothing to go by.
+ */
+export async function nextNumberFor(clientId: string): Promise<SuggestedNumber | null> {
+  if (!z.uuid().safeParse(clientId).success) return null;
+  const { data, error } = await tryAsViewer(async (q, viewer) => ({
+    matters: await rows<NumberedMatter>(q, "select client_id as client, number from public.matters where workspace_id = $1 order by created_at, number", [viewer.firm.id]),
+    // The year it is where the firm is: on New Year's Eve it's the next one in UTC already.
+    year: Number(dayIn(new Date(), viewer.firm.timezone).slice(0, 4)),
+  }));
+  if (error) {
+    console.error("[spector] Could not suggest a matter number", error);
+    return null;
+  }
+  return suggestMatterNumber(clientId, data.matters, data.year);
 }

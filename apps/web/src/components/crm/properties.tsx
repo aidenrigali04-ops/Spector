@@ -482,6 +482,7 @@ export function EditableProperty({
   choices,
   timeZone,
   onSaved,
+  note,
 }: {
   object: EditableObject;
   id: string;
@@ -490,6 +491,8 @@ export function EditableProperty({
   choices: PropertyChoices;
   timeZone: string;
   onSaved?: () => void;
+  /** Something about the value as it's saved, under it. */
+  note?: React.ReactNode;
 }) {
   const trigger = useRef<HTMLButtonElement>(null);
   const inline = useInlineSave({ object, id, property: def.key, value, trigger, onSaved, check: def.check });
@@ -521,6 +524,8 @@ export function EditableProperty({
         <dd className="mt-1.5">
           <SaveNote inline={inline} def={def} choices={choices} timeZone={timeZone} />
         </dd>
+      ) : note && !editing && JSON.stringify(inline.shown) === JSON.stringify(value) ? (
+        <dd className="mt-1">{note}</dd>
       ) : null}
     </div>
   );

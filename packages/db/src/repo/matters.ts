@@ -11,6 +11,8 @@ export interface MatterRow {
   clientId: string;
   clientName: string;
   access: MatterAccess;
+  /** The lead attorney by name, who may not be on the team. */
+  leadId: string | null;
   teamSize: number;
 }
 
@@ -30,7 +32,7 @@ export interface MatterDetail extends MatterRow {
 export type TeamChange = "ok" | "not_allowed" | "last_lead";
 
 const MATTER_SELECT = `
-  select x.id::text as id, x.name, x.client_id::text as "clientId", c.name as "clientName", x.access::text as access,
+  select x.id::text as id, x.name, x.client_id::text as "clientId", c.name as "clientName", x.access::text as access, x.lead_id::text as "leadId",
          (select count(*) from public.matter_team t where t.matter_id = x.id)::int as "teamSize"
   from public.matters x
   join public.clients c on c.id = x.client_id`;

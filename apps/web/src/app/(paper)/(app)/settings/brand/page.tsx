@@ -15,7 +15,7 @@ export default function BrandSettingsPage() {
   return (
     <>
       <SettingsHeader title="Brand">
-        Your logo, colour and font on everything clients see: the portal, emails and invoices. Owners and admins change
+        Your logo, color and font on everything clients see: the portal, emails and invoices. Owners and admins change
         it, and clients see it once it&apos;s published.
       </SettingsHeader>
       <Suspense fallback={<BrandSkeleton />}>

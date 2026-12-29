@@ -116,7 +116,6 @@ function QueueRow({ engagement: e, options }: { engagement: QueuedEngagement; op
       </div>
       <CreateMatterSheet
         client={{ id: e.client.id, name: e.client.name, practiceArea: e.client.practiceArea, responsibleId: e.client.responsibleId }}
-        numbers={e.numbers}
         attorneys={options.attorneys}
         practices={options.practices}
         viewerId={options.viewerId}

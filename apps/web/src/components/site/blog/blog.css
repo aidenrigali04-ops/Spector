@@ -101,6 +101,8 @@
 .lib-paper .lib-table :is(th, td) { padding: 9px 11px; }
 .lib-paper .lib-table tbody tr { height: 42px; }
 @media (min-width: 768px) { .lib-paper .lib-table th:first-child { min-width: 80px; } }
+/* Eight columns or more stand closer, to fit beside a scrollbar that takes room of its own (Windows, Linux). */
+.lib-paper .lib-table :is(th, td):first-child:nth-last-child(n + 8), .lib-paper .lib-table :is(th, td):first-child:nth-last-child(n + 8) ~ :is(th, td) { padding-inline: 7px; }
 .lib-clauses { margin-top: 20px; font-size: 16px; line-height: 1.6; color: var(--ink-2); }
 
 .lib-faq h3 { border-top: 1px solid var(--line-strong); padding-top: 24px; font-size: 20px; }

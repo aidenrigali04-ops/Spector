@@ -4,6 +4,7 @@ import { cache } from "react";
 import { asViewer, row as oneRow, rows } from "@/server/sql";
 import { RESTORE_DAYS, type DeletedState, type MatterStatus, type TaskItem } from "./client-record";
 import { toConflictHit, type ConflictHit, type ConflictRow, type PartyRole } from "./conflicts";
+import type { OtherName } from "./other-names";
 import { getPinned, getTimeline, lastActivityAt, UUID, type TimelineItem } from "./timeline";
 
 /*
@@ -118,7 +119,7 @@ export interface MatterParty {
   /** What they are beyond the role: a person's job and where, or a client's status. */
   detail: string | null;
   /** Other names they're known by, the conflict recheck compares too. */
-  aliases: { id: string; alias: string }[];
+  aliases: OtherName[];
 }
 
 export interface MatterRecord {
@@ -210,7 +211,7 @@ export const getMatterRecord = cache(async (id: string): Promise<MatterRecord | 
     person_id: string | null;
     clients: { name: string; status: ClientStatus } | null;
     people: { first_name: string; last_name: string | null; title: string | null; company: string | null } | null;
-    aliases: { id: string; alias: string }[];
+    aliases: OtherName[];
   };
   const [read, firstPage, pinned, lastActivity] = await Promise.all([
     asViewer(async (q, viewer) => {

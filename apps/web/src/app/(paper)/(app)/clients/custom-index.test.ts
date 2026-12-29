@@ -152,7 +152,7 @@ describe("filtering on a firm's own property", () => {
 describe("bulk Edit on a firm's own property", () => {
   it("sets it on the selection, and Undo puts back what each held", async () => {
     const done = await bulkUpdate({ object: "client", target: { ids: [bellhaven, ridgeway] }, property: "properties.tier", value: "silver" });
-    expect(done).toEqual({ ok: true, changed: 1, unchanged: 1, skipped: 0, undo: [{ before: "gold", ids: [bellhaven] }] });
+    expect(done).toEqual({ ok: true, changed: 1, unchanged: 1, skipped: 0, undo: [{ before: "gold", ids: [bellhaven] }], joined: 0, refused: { ids: [], names: [] } });
     expect(await valuesOf(bellhaven)).toMatchObject({ tier: "silver", deal_value: 1250.5, fax: "555-0100" });
     if (!done.ok) return;
     expect(await bulkRevert({ object: "client", property: "properties.tier", value: "silver", undo: done.undo })).toEqual({ ok: true, count: 1, skipped: 0, kept: 0 });

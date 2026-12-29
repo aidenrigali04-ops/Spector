@@ -4,7 +4,7 @@
  */
 export const SETUP_STEPS = [
   { id: "profile", title: "Firm profile", blurb: "Who the firm is, where it practices and how it bills." },
-  { id: "brand", title: "Brand kit", blurb: "The logo, colour and font clients see." },
+  { id: "brand", title: "Brand kit", blurb: "The logo, color and font clients see." },
   { id: "data", title: "Bring in your clients", blurb: "Import clients and people from a spreadsheet." },
   { id: "team", title: "Invite your team", blurb: "Add colleagues and choose who sees new matters." },
 ] as const;

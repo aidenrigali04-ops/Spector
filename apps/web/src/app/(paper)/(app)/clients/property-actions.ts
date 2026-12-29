@@ -1,14 +1,21 @@
 "use server";
 
 import { checkCustomValue, checkProperty, customKey, isEditable, type Checked, type EditableObject, type PropertyValue } from "@spector/core";
+import type { Queryable } from "@spector/db";
 import { z } from "zod";
 import { toConflictHit, type ConflictHit, type ConflictRow } from "@/server/crm/conflicts";
 import { firmProperties } from "@/server/crm/custom-properties";
-import { asViewer, call, pgCode, pgDetail } from "@/server/sql";
+import { asViewer, call, pgCode, pgDetail, pgHint, row } from "@/server/sql";
 
 /** What happened to a change: saved; refused because someone else changed it first; or not saved. */
 export type SaveResult =
-  | { ok: true; value: PropertyValue; conflicts?: ConflictHit[] }
+  | {
+      ok: true;
+      value: PropertyValue;
+      conflicts?: ConflictHit[];
+      /** Who the save put on the matter's team: its new lead attorney, by name. */
+      joined?: string;
+    }
   | { ok: false; reason: "changed"; value: PropertyValue; by: string | null; at: string | null }
   | { ok: false; reason: "missing" | "invalid" | "failed"; message: string };
 
@@ -27,6 +34,12 @@ const CLEARING: Record<string, string> = {
   conflicts_hidden_hits: "Some of what the conflict search found is behind a wall you're not on. Someone who can see it clears conflicts.",
 };
 
+/** Why a matter can't be led by someone: they couldn't open it, and choosing them doesn't let them in. */
+const LEADING: Record<string, string> = {
+  lead_not_on_team: "Only this matter's team can open it. Add them to the team first.",
+  lead_cant_open: "They can't open this matter. Ask whoever leads its team to add them first.",
+};
+
 const Target = z.object({ object: z.enum(["client", "person", "matter"]), id: z.uuid(), property: z.string().max(60) });
 
 const GONE: Record<EditableObject, string> = {
@@ -39,6 +52,17 @@ type Answer =
   | { saved: true; value: PropertyValue; conflicts?: ConflictRow[] }
   | { saved: false; reason: "changed"; value: PropertyValue; by: string | null; at: string | null }
   | { saved: false; reason: "missing" };
+
+/** Someone's name, when they're on a matter's team. */
+const onTeam = async (q: Queryable, matter: string, who: PropertyValue) =>
+  (
+    await row<{ name: string }>(
+      q,
+      `select coalesce(nullif(p.display_name, ''), p.email) as name
+       from public.matter_team t join public.profiles p on p.id = t.user_id where t.matter_id = $1 and t.user_id = $2`,
+      [matter, who],
+    )
+  )?.name;
 
 /** Database refusals that mean the value itself is wrong, not that saving failed. */
 const BAD_VALUE = new Set(["22P02", "22007", "22008", "22023", "23502", "23514"]);
@@ -67,19 +91,27 @@ export async function saveProperty(input: SaveInput): Promise<SaveResult> {
   if (!checked) return NOT_EDITABLE;
   if (!checked.ok) return { ok: false, reason: "invalid", message: checked.message };
 
+  // A new lead attorney joins the matter's team, where whoever chooses them could add them.
+  const leads = object === "matter" && property === "lead_id" ? (checked.value ?? null) : null;
   let answer: Answer;
+  let joined: string | undefined;
   try {
-    answer = await asViewer((q) =>
-      call<Answer>(q, "public.update_property(target_object => $1, target_id => $2, property => $3, expected => $4::jsonb, value => $5::jsonb)", [
+    answer = await asViewer(async (q) => {
+      const before = leads === null ? undefined : await onTeam(q, id, leads);
+      const saved = await call<Answer>(q, "public.update_property(target_object => $1, target_id => $2, property => $3, expected => $4::jsonb, value => $5::jsonb)", [
         object,
         id,
         property,
         JSON.stringify(input.expected ?? null),
         JSON.stringify(checked.value ?? null),
-      ]),
-    );
+      ]);
+      if (leads !== null && before === undefined && saved.saved) joined = await onTeam(q, id, leads);
+      return saved;
+    });
   } catch (error) {
     const code = pgCode(error);
+    const cantLead = LEADING[pgHint(error) ?? ""];
+    if (cantLead) return { ok: false, reason: "invalid", message: cantLead };
     if (code === "23503") return { ok: false, reason: "invalid", message: "Choose someone in your firm." };
     // Matter numbers are the firm's filing system: each is used once.
     if (code === "23505" && object === "matter" && property === "number") {
@@ -98,7 +130,12 @@ export async function saveProperty(input: SaveInput): Promise<SaveResult> {
   }
 
   if (answer.saved) {
-    return answer.conflicts ? { ok: true, value: answer.value, conflicts: answer.conflicts.map(toConflictHit) } : { ok: true, value: answer.value };
+    return {
+      ok: true,
+      value: answer.value,
+      ...(answer.conflicts ? { conflicts: answer.conflicts.map(toConflictHit) } : {}),
+      ...(joined ? { joined } : {}),
+    };
   }
   if (answer.reason === "changed") return { ok: false, reason: "changed", value: answer.value, by: answer.by, at: answer.at };
   return { ok: false, reason: "missing", message: GONE[object] };
