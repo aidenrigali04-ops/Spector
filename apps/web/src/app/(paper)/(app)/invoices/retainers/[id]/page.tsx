@@ -56,7 +56,7 @@ async function Loader({ params }: Pick<PageProps<"/invoices/retainers/[id]">, "p
   return (
     <WithMember>
       <PageFrame title="Retainer request" nav={nav}>
-        {looks ? <ViewOnlyBanner object="matter" ask={looks.ask} /> : null}
+        {looks ? <ViewOnlyBanner object="matter" {...looks} /> : null}
         <RetainerPage key={retainer.id} retainer={retainer} readOnly={looks !== null} today={today} payPath={retainerPayPath(retainer.id)} emailOn={emailOn(process.env)} />
       </PageFrame>
     </WithMember>
