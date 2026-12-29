@@ -561,7 +561,7 @@ Migration `20261228001020_client_credit.sql`. Browser spec `apps/web/e2e/local-r
 
 ### Slice 4d: built (2026-12-28)
 
-Migration `20261228001450_disputes.sql` (working number). Browser spec `apps/web/e2e/local-refunds-dispute.spec.ts` (4 tests).
+Migration `20261228001037_disputes.sql`. Browser spec `apps/web/e2e/local-refunds-dispute.spec.ts` (4 tests).
 
 - **Paying with 4000 0000 0000 0259** succeeds, and the client's bank then disputes the payment. The invoice stays paid. It says why the client disputed it, how much the bank holds, and the last day to answer, 14 days on.
 - **Respond** opens an answer drafted from dates and amounts. It names no work, because a bank reads it. Files go with it: PDF, JPEG or PNG, up to 5 files and 4 MB in all. The invoice's own PDF goes only if someone ticks it, since its lines describe the work. The firm answers once, and *See the answer* shows what was sent.

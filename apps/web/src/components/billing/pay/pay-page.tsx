@@ -21,7 +21,7 @@ const TEST_CARDS = [
   { number: "4000 0000 0000 0002", outcome: "Declined" },
   { number: "4000 0000 0000 3220", outcome: "Asks to authenticate" },
   { number: "4000 0000 0000 5126", outcome: "Succeeds; a refund to it fails" },
-  { number: "4000 0000 0000 0259", outcome: "Succeeds; the bank then disputes it" },
+  { number: "4000 0000 0000 0259", outcome: "Succeeds; then disputed" },
 ] as const;
 
 const newKey = () => crypto.randomUUID();

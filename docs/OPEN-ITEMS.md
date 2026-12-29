@@ -963,7 +963,7 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - Nobody is told a second time as the last day to answer comes near. The first notice, the Payments tab and the invoice say the day.
 - An invoice reads *Viewed* when anyone with the link opens its page, someone at the firm included. The drafted answer to a bank leaves it out for that reason.
 - Files can be up to 4 MB in all, because the host may refuse a bigger request. A longer record has to be cut down before it is sent.
-- An expense receipt over 1 MB can't be uploaded, though the page allows 10 MB: it goes through a server action, which takes 1 MB. It needs a route, as a dispute's answer has. (Slice 2a's; found here.)
+- With a real processor: `charge.dispute.created` on a payment already fully refunded is ignored and leaves no dispute, so its later updated and closed events are refused each time and the processor keeps retrying them. Record it, or accept and drop them. (Found by the merge review.)
 - The Payments tab lists the newest 500 payments, and its month figures are added up from those. An older one shows only while a bank is deciding on it.
 
 ### From M5, Slice 4c (a client's credit; 2026-12-28)

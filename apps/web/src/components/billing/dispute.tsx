@@ -129,9 +129,7 @@ function Respond({ invoice, dispute, payment }: { invoice: InvoiceDetail; disput
       open={open}
       onOpenChange={setOpen}
       trigger={
-        <Button size="sm" variant="primary">
-          Respond
-        </Button>
+        <Button variant="primary">Respond</Button>
       }
       title="Respond to the dispute"
       description={`${formatMoney(dispute.amountCents)} · answer by ${formatDay(dispute.respondBy)}`}
