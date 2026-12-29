@@ -841,13 +841,24 @@ Four PRs: the **settings page**, the **firm's lists** (expense types and flat fe
 
 **Sales tax: tasks**
 
-- [ ] **Core:** a percentage read from what is typed and written back; totals with tax. Cases in `money-cases.json`, a half cent and a discount among them, which the database runs too.
-- [ ] **Database:** `tax_rates` with its two functions, audit lines and RLS; the rate's copy, the taxable amount and each line's mark on an invoice; totals at saving and finalizing; copies, revisions and split lines keep it; a credit note's tax; fees before tax; the pay page.
-- [ ] **Settings:** the Sales tax tab.
-- [ ] **The editor:** the Tax row, the line's mark, and the notice when a rate has changed.
-- [ ] **Where the client reads it:** the invoice page, its PDF, the payment page, and the credit note's page and PDF.
-- [ ] **Exports:** the four columns, and the name in the LEDES file.
-- [ ] **Browser spec:** add a rate, bill a draft with one line not taxed, change the rate, credit part of it, export, and remove the rate.
+- [x] **Core:** a percentage read from what is typed and written back; totals with tax. Cases in `money-cases.json`, a half cent and a discount among them, which the database runs too.
+- [x] **Database:** `tax_rates` with its two functions, audit lines and RLS; the rate's copy, the taxable amount and each line's mark on an invoice; totals at saving and finalizing; copies, revisions and split lines keep it; a credit note's tax; fees before tax; the pay page.
+- [x] **Settings:** the Sales tax tab.
+- [x] **The editor:** the Tax row, the line's mark, and the notice when a rate has changed.
+- [x] **Where the client reads it:** the invoice page, its PDF, the payment page, and the credit note's page and PDF.
+- [x] **Exports:** the four columns, and the name in the LEDES file.
+- [x] **Browser spec:** add a rate, bill a draft with one line not taxed, change the rate, credit part of it, export, and remove the rate.
+
+**Sales tax: built** (`20261228001571_sales_tax.sql`)
+
+- `tax_rates` holds a firm's rates in millionths (`rate_ppm`: 76,250 is 7.625%), changed only by `tax_rate_save` and `tax_rate_remove`. A removed rate is kept as archived, and adding its name again brings it back.
+- An invoice has `tax_rate_id`, `tax_name`, `tax_ppm` and `taxable_cents`, and a line has `taxed`. **Read an invoice's tax from the invoice, never from the firm's rate.**
+- `private.invoice_sums` is the one sum in the database, and core's `invoiceTotals` the one on screen. Both run `money-cases.json`.
+- A save names the rate and the percentage the editor shows. A draft may keep the one it has after the firm changes or removes it. Any other that isn't the firm's now is refused, and the editor says to choose again.
+- A rate that is only renamed reaches a draft by its new name, at the latest as it is finalized.
+- `credit_note_issue` works out the tax inside each amount. A credit for the whole invoice, in one note or many, gives back exactly its tax. Core's `creditableByLine` says what the screen can offer on each line.
+- Fees leave out tax, and a credit's tax with it: `private.matter_fees` for budgets, and the Overview's query.
+- **Tests.** `packages/db/test/sales-tax.test.ts` (8), `packages/core/src/billing/tax.test.ts`, `apps/web/src/server/billing/tax.test.ts` and `apps/web/src/components/billing/tax-rates.test.tsx`. Browser: `local-run-sales-tax` (8).
 
 ## Slices 2 to 7, outlined
 

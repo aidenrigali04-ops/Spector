@@ -168,14 +168,14 @@ test.describe("The client", () => {
 
   test("reads the tax and what it isn't on", async ({ page }) => {
     await page.goto(invoice);
-    const open = page.getByRole("link", { name: /payment page/i });
-    await expectHydrated(page.getByRole("button", { name: "More", exact: true }));
-    await page.goto((await open.first().getAttribute("href"))!);
-    await expect(page.getByText(`${TAX} (8%)`)).toBeVisible();
-    await expect(page.getByText("Not taxed")).toBeVisible();
-    expect(await fitsAcross(page)).toBe(true);
-    await shot(page, "tax-8-pay");
-    await expectAccessible(page);
+    const open = page.getByRole("button", { name: "Open payment page" });
+    await expectHydrated(open);
+    const [theirs] = await Promise.all([page.waitForEvent("popup"), open.click()]);
+    await expect(theirs.getByText(`${TAX} (8%)`)).toBeVisible();
+    await expect(theirs.getByText("Not taxed")).toBeVisible();
+    expect(await fitsAcross(theirs)).toBe(true);
+    await shot(theirs, "tax-8-pay");
+    await expectAccessible(theirs);
   });
 });
 
