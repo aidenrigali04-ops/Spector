@@ -38,6 +38,15 @@ export async function peopleOfClientsWhoDeclinedAi(db: SpectorDb, firmId: string
   return new Set(rows.map((r) => r.id));
 }
 
+/** Which of these matters are for a client who said no to AI use. Read with the server's own rights, as above. */
+export async function mattersWhoseClientDeclinedAi(db: SpectorDb, firmId: string, matterIds: readonly string[]): Promise<Set<string>> {
+  if (!matterIds.length) return new Set();
+  const { rows } = await db.asServer((q) =>
+    q.query<{ id: string }>("select m.id from public.matters m join public.clients c on c.id = m.client_id where m.workspace_id = $1 and m.id = any($2::uuid[]) and c.ai_consent is false", [firmId, [...new Set(matterIds)]]),
+  );
+  return new Set(rows.map((r) => r.id));
+}
+
 /**
  * Whether the client this matter is for said no to AI use. For what's read or run on one matter: a page of its records,
  * a chat about it, a draft from it. Read with the server's own rights, as above, so nobody has to be signed in and no

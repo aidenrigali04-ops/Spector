@@ -54,7 +54,7 @@ Dec 29, about 9:45 am Pacific, after #402 merged. The newest migration on `main`
 
 - A change to one of them reaches firms as soon as it merges.
 - A new one still gets a name of its own in `lib/ai-features.ts`, so it can be turned off alone. Say its name in the pull request, and say when it's ready to go on. Merge desk adds the name to `SPECTOR_AI_FEATURES` in Vercel just before the merge, so the merge's own deploy turns it on.
-- **AI use on a client:** Declined stops every AI feature for that client. "Not on file" doesn't: Spector may read their files until somebody chooses Declined (#368 made the page say so). Every check goes through `server/ai/consent.ts`.
+- **AI use on a client:** Declined stops every AI feature for that client. "Not on file" doesn't: Spector may read their files until somebody chooses Declined (#368 made the page say so). Every check goes through `server/ai/consent.ts`. It's asked before each scanned page of a record is read, and in the connector, before a matter is opened or named, a draft is written or a text is checked. `server/ai/model-callers.test.ts` lists every file that gets a model and how it follows the choice: a new one fails until it's listed.
 - They haven't been tried on the real model as features: their tests run on recorded replies. So the slow, empty, failed and out-of-budget states have to be right.
 - All AI on the live site shares one spend cap, chat included, and stops when it's used up. Raising it is the owner's decision. Keep each call as small as the job allows.
 - **Test a panel with the real cards.** The panel beside an agreement crashed on the live site because its tests put a stand-in where the chat's answer cards go (#358). Outside `AppFrame`, those cards need a `PreviewContext`.
@@ -582,7 +582,7 @@ A lawyer adds one personal link to their assistant, and it can use Spector from 
 - ⬜ The demo test: the whole workflow in Claude and in ChatGPT, on a sample matter with planted mistakes.
 - **Before real client matters go through it at scale:** signing in from inside the assistant, a switch for each firm, and a log of every call.
 - **Two of its answers have no test set,** the fact comparison and the drafts, so publish no numbers for them.
-- **Rules for a new tool:** it reads as the link's owner, answers within the assistant's time limit or gives an id to ask again, never puts the lawyer's text in a log, and never calls a document "verified" as a whole.
+- **Rules for a new tool:** it follows the client's AI use choice (`server/ai/consent.ts`), reads as the link's owner, answers within the assistant's time limit or gives an id to ask again, never puts the lawyer's text in a log, and never calls a document "verified" as a whole.
 - Its switches are `SPECTOR_CONNECTOR` and the ones beside it in `.env.example`.
 
 **Picking up a 🌿 branch or a 🔄 draft.** Read its commits and its plan's slice first, and finish it rather than starting over. `wip` in a commit's title means the slice is unfinished. A branch that was cut before newer work merged needs `git rebase origin/main` (and the migration rename below) before you continue.

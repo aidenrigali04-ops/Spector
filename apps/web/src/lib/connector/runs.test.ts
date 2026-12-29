@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { RunEvent, RunEventInput } from "@spector/core";
 import type { ConnectorLink } from "@spector/db";
-import { DEMO_CAP_COPY, draftName, EMPTY_DRAFT_COPY, LINK_CAP_COPY, NOT_FOUND_COPY, readConnectorCheck, startConnectorCheck, TOO_LONG_COPY, versionOf, type RunsDeps } from "./runs";
+import { DECLINED_TEXT_COPY, DEMO_CAP_COPY, draftName, EMPTY_DRAFT_COPY, LINK_CAP_COPY, NOT_FOUND_COPY, readConnectorCheck, startConnectorCheck, TOO_LONG_COPY, versionOf, type RunsDeps } from "./runs";
 
 const LINK: ConnectorLink = {
   id: "11111111-1111-4111-8111-111111111111",
@@ -33,6 +33,7 @@ function fake(over: Partial<RunsDeps> = {}) {
     reportUrl: (runId: string) => `https://spector.example/checks/${runId}/report`,
     demoCounter: () => ({ tryStart: vi.fn(async () => true) }),
     maxBytes: 1000,
+    declined: vi.fn(async () => false),
     counter: () => ({ tryStart: vi.fn(async () => true) }),
     start: vi.fn(async () => ({ ok: true as const, runId: "wrun_1" })),
     cancel: vi.fn(async () => undefined),
@@ -95,6 +96,20 @@ describe("startConnectorCheck", () => {
     expect(await startConnectorCheck(deps, LINK, DRAFT)).toEqual({ kind: "message", text: TOO_LONG_COPY });
     expect(tryStart).not.toHaveBeenCalled();
     expect(deps.start).not.toHaveBeenCalled();
+  });
+
+  it("a member's text that names a client who declined AI use starts nothing and spends no slot, and a demo has no clients to ask about", async () => {
+    const tryStart = vi.fn(async () => true);
+    const declined = vi.fn(async () => true);
+    const { deps } = fake({ counter: () => ({ tryStart }), declined });
+    expect(await startConnectorCheck(deps, MEMBER, DRAFT)).toEqual({ kind: "message", text: DECLINED_TEXT_COPY });
+    expect(declined).toHaveBeenCalledWith({ userId: "u1", firmId: "f1" }, DRAFT);
+    expect(tryStart).not.toHaveBeenCalled();
+    expect(deps.start).not.toHaveBeenCalled();
+    expect((await startConnectorCheck(deps, LINK, DRAFT)).kind).toBe("findings");
+    const down = fake({ declined: async () => Promise.reject(new Error("down")) });
+    expect((await startConnectorCheck(down.deps, MEMBER, DRAFT)).kind).toBe("message");
+    expect(down.deps.start).not.toHaveBeenCalled();
   });
 
   it("a link at its daily cap starts nothing", async () => {

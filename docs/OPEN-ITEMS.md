@@ -1662,3 +1662,8 @@ Built: `case_index_*` tables, the loader (`pnpm --filter @spector/db case-index`
 - Two people of one last name whose first names look nothing alike ("Bob" and "Robert") are read together only at the same client.
 - Cleanup reads the first 5,000 clients and the first 5,000 people by name.
 - What Cleanup found is kept while the page is open, and is gone on a reload. What was accepted or dismissed stays.
+
+### From Case Review, record reading and the client's AI choice (2026-12-29)
+
+- A scanned page that wasn't read because its client declined AI use stays unread if they allow it later. Removing the record and adding it again reads it, and a page's text can always be typed in.
+- The connector doesn't open a matter whose client declined, so its citations can't be checked together with that matter's facts. The citations alone can be, if the text doesn't name the client.

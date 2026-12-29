@@ -6,7 +6,8 @@ import type { ConnectorLink } from "@spector/db";
  * matter walls decide what is there); a demo link reads the sample matter and nothing else.
  *
  * What is returned enters the assistant's conversation, so it is the least that serves: titles, dates, short
- * passages and the fact sheet, never a whole document. No model is called here.
+ * passages and the fact sheet, never a whole document. No model is called here, but an assistant is one: a matter
+ * whose client declined AI use isn't opened, and isn't offered by name either.
  */
 export interface MatterChoice {
   id: string;
@@ -37,13 +38,14 @@ export interface MatterContext {
 
 export type MatterAnswer =
   | { kind: "context"; context: MatterContext }
-  | { kind: "choose"; why: "none_named" | "several" | "no_match"; asked: string | null; matters: MatterChoice[] }
+  /** `leftOut`: some that fit aren't among `matters`, because their client declined AI use. */
+  | { kind: "choose"; why: "none_named" | "several" | "no_match"; asked: string | null; matters: MatterChoice[]; leftOut?: true }
   | { kind: "message"; text: string };
 
 export interface MatterSource {
-  /** The matters this link can open, most recent first. */
-  list(): Promise<MatterChoice[]>;
-  /** One of them, read in full; null when it is not there (or not this link's to read). */
+  /** The matters this link can open, most recent first, and which of them are for a client who declined AI use. */
+  list(): Promise<(MatterChoice & { declined?: true })[]>;
+  /** One of them, read in full; null when it is not there (or not this link's to read, or its client declined). */
   read(id: string, question: string | null): Promise<MatterContext | null>;
 }
 
@@ -56,6 +58,8 @@ export interface MatterContextDeps {
 
 export const MATTER_UNAVAILABLE_COPY = "Spector couldn't read this matter right now. Please try again.";
 export const NO_MATTERS_COPY = "There are no matters to open yet. Add one in Spector first.";
+export const DECLINED_MATTER_COPY = "Spector doesn't share a matter here when its client declined AI use. Open it in Spector instead.";
+export const DECLINED_LEFT_OUT = "Matters whose client declined AI use aren't listed.";
 /** The most matters offered to pick from. */
 export const CHOICE_MAX = 8;
 const TEXT_MAX = 600;
@@ -66,7 +70,7 @@ const fold = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
  * The matters `asked` names. An exact name or number wins. Otherwise every word asked for must be a whole word of
  * the matter's name, number or client ("Smith" is not "Smithson"): the wrong matter opened is worse than a question.
  */
-export function matchMatters(all: MatterChoice[], asked: string): MatterChoice[] {
+export function matchMatters<M extends MatterChoice>(all: M[], asked: string): M[] {
   const want = fold(asked);
   if (!want) return [];
   const exact = all.filter((m) => fold(m.name) === want || (m.number !== null && fold(m.number) === want) || m.id === asked.trim());
@@ -103,8 +107,12 @@ export async function matterContext(
     const found = link.kind === "demo" && all.length === 1 ? all : name ? matchMatters(all, name) : [];
     if (found.length !== 1) {
       const why = !name ? "none_named" : found.length === 0 ? "no_match" : "several";
-      return { kind: "choose", why, asked: name || null, matters: (found.length > 1 ? found : all).slice(0, CHOICE_MAX) };
+      const fit = found.length > 1 ? found : all;
+      const offered = fit.filter((m) => !m.declined);
+      if (offered.length === 0) return { kind: "message", text: DECLINED_MATTER_COPY };
+      return { kind: "choose", why, asked: name || null, matters: offered.slice(0, CHOICE_MAX), ...(offered.length < fit.length ? { leftOut: true } : {}) };
     }
+    if (found[0]!.declined) return { kind: "message", text: DECLINED_MATTER_COPY };
     const context = await source.read(found[0]!.id, about);
     return context ? { kind: "context", context } : { kind: "message", text: MATTER_UNAVAILABLE_COPY };
   } catch {
@@ -141,7 +149,7 @@ export function matterText(answer: MatterAnswer): string {
         : answer.why === "several"
           ? `More than one matter matches "${answer.asked}". Ask the lawyer which one.`
           : `No matter matches "${answer.asked}". These are the most recent.`;
-    return [lead, ...answer.matters.map(choiceLine), "Call get_matter_context again with the matter's name or number."].join("\n");
+    return [lead, ...answer.matters.map(choiceLine), ...(answer.leftOut ? [DECLINED_LEFT_OUT] : []), "Call get_matter_context again with the matter's name or number."].join("\n");
   }
   const c = answer.context;
   const m = c.matter;

@@ -2,7 +2,7 @@ import "server-only";
 import { checkMatterFacts, type MatterFactSource, type MatterFactsResult } from "@spector/brain";
 import type { ConnectorLink } from "@spector/db";
 import { liveModelFromEnv, type LiveModel } from "./live-model";
-import { matterContext, type MatterAnswer, type MatterChoice, type MatterContext, type MatterContextDeps } from "./matter-context";
+import { DECLINED_LEFT_OUT, matterContext, type MatterAnswer, type MatterChoice, type MatterContext, type MatterContextDeps } from "./matter-context";
 import { startConnectorCheck, type ConnectorAnswer, type RunsDeps } from "./runs";
 
 type Env = Record<string, string | undefined>;
@@ -114,7 +114,7 @@ const choiceLine = (m: MatterChoice) => `- ${m.name}${m.number ? ` (${m.number})
 /** The pick list for `check_document`: nothing was checked yet. */
 export function pickText(pick: Extract<MatterAnswer, { kind: "choose" }>): string {
   const lead = pick.why === "several" ? `More than one matter matches "${pick.asked}". Ask the lawyer which one.` : `No matter matches "${pick.asked}". These are the most recent.`;
-  return [lead, ...pick.matters.map(choiceLine), "Nothing was checked. Call check_document again with the matter's name or number, or without a matter to check the citations alone."].join("\n");
+  return [lead, ...pick.matters.map(choiceLine), ...(pick.leftOut ? [DECLINED_LEFT_OUT] : []), "Nothing was checked. Call check_document again with the matter's name or number, or without a matter to check the citations alone."].join("\n");
 }
 
 export const FACTS_NOT_PROOF = "That is not proof the facts are right: only those sources were read.";
