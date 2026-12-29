@@ -164,8 +164,12 @@ export function PageReading({
       {corrections.length > 0 ? (
         <ul aria-label="Corrections to the text" className="flex flex-col gap-2 text-sm text-ink-2">
           {corrections.map((c) =>
-            // With no text before it, it wasn't a correction but the page's first reading, some time after the others.
-            c.text === "" ? (
+            // With no text before it, it wasn't a correction but the page's first text: typed in, or read later than the rest.
+            c.typed ? (
+              <li key={c.revision}>
+                {c.byName || "A member"} typed in this page · {day(c.at)} · Before that: {c.reason}
+              </li>
+            ) : c.text === "" ? (
               <li key={c.revision}>
                 {c.byName || "A member"} had this page read · {day(c.at)} · Before that: {c.reason}
               </li>

@@ -73,6 +73,8 @@ Each slice ends with working software, its own tests, and one review (as in `m3-
 2. **The passage on the page's image, and the page number printed on it**, for PDFs with a text layer. A scan says why its passage is marked only in the text. Built: both are read from the original when the page is opened (`services/verify/src/spector_verify/places.py`), so nothing new is stored.
 3. **Deleting a closed matter's records for good** (§5, "Matter closure"). Waits for the owner to say how it starts. Nothing does it today, so the notice on the Records tab doesn't promise it.
 
+Beside them, and built: **typing in a page nobody could read.** Somebody who works on the matter types what the page says; its history keeps who and when, and wherever the text is quoted it says that a person typed it.
+
 The Defense Report for a draft and the citation mark in Docs are on the AI owner's list.
 
 ### Slice 1. Evidence store, ingestion and the quality report (R33, base of R20)

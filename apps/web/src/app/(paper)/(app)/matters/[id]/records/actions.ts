@@ -18,6 +18,7 @@ import {
   restoreRecord,
   retryRecordProcessing,
   startRecordProcessing,
+  typeInRecordPage,
   unreadPageCounts,
   type RecordRow,
 } from "@spector/db";
@@ -275,6 +276,25 @@ export async function correctPageText(input: z.input<typeof Correction>): Promis
     const viewed = viewOnlyWords(err);
     if (viewed) return { ok: false, message: viewed };
     console.error("Correcting a page's text failed", errorSummary(err));
+    return { ok: false, message: FAILED };
+  }
+}
+
+const Typed = z.object({ pageId: z.uuid(), revision: z.number().int().min(1), text: z.string().max(PAGE_TEXT_MAX) });
+const HAS_TEXT = "This page has text now: someone typed it in, or Spector read it, after you opened it. Copy what you typed, then reload the page.";
+
+/** Saves what a page says that nobody could read, as the member typed it. No model is asked anything. */
+export async function typeInPage(input: z.input<typeof Typed>): Promise<Done> {
+  const { db, member } = await firmContext();
+  const parsed = Typed.safeParse(input);
+  if (!parsed.success || !parsed.data.text.trim()) return { ok: false, message: `Type what the page says, up to ${PAGE_TEXT_MAX.toLocaleString("en-US")} characters.` };
+  try {
+    const r = await typeInRecordPage(db, member, parsed.data);
+    return r === "stale" ? { ok: false, message: HAS_TEXT } : readingDone(r, "Type what the page says.");
+  } catch (err) {
+    const viewed = viewOnlyWords(err);
+    if (viewed) return { ok: false, message: viewed };
+    console.error("Typing in a page failed", errorSummary(err));
     return { ok: false, message: FAILED };
   }
 }

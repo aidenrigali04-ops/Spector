@@ -71,13 +71,14 @@ describe("phase D slice 5: every page accounted for", () => {
   });
 
   it("lets a review stand for every page only when finished, complete and current", () => {
-    const base = { status: "finished" as const, counts: { pending: 0, failed: 0 }, newRecords: 0, removedRecords: 0, recordsNotReady: 0 };
+    const base = { status: "finished" as const, counts: { pending: 0, failed: 0 }, newRecords: 0, removedRecords: 0, changedPages: 0, recordsNotReady: 0 };
     // A record that wasn't ready was never in the review: it can't stand for every page.
     expect(reviewCovers({ ...base, recordsNotReady: 1 })).toBe(false);
     expect(reviewCovers(base)).toBe(true);
     expect(reviewCovers({ ...base, status: "running" })).toBe(false);
     expect(reviewCovers({ ...base, counts: { pending: 0, failed: 1 } })).toBe(false);
     expect(reviewCovers({ ...base, newRecords: 1 })).toBe(false);
+    expect(reviewCovers({ ...base, changedPages: 1 })).toBe(false);
     expect(reviewCovers({ ...base, removedRecords: 1 })).toBe(false);
   });
 });

@@ -1,5 +1,5 @@
 import "server-only";
-import { DISPLAY_STATUS_LABELS, displayStatus, FACT_LABEL_WORDS, formatMoney, occurrences, parseRule, type InvoiceStatus, type Occurrence, type Series, type AiRecord, type AiRecordKind, type ReaderName, type ReadRow, type ReadScope } from "@spector/core";
+import { DISPLAY_STATUS_LABELS, displayStatus, FACT_LABEL_WORDS, formatMoney, occurrences, parseRule, typedMark, type InvoiceStatus, type Occurrence, type Series, type AiRecord, type AiRecordKind, type ReaderName, type ReadRow, type ReadScope } from "@spector/core";
 import { money } from "@spector/core/agreements";
 import { passagesOf, type DocJSON } from "@spector/core/docs";
 import { noteBlocks, noteLines } from "@spector/core/meetings";
@@ -706,7 +706,7 @@ export async function firmRecords(db: SpectorDb, member: Actor, ask: RecordsAsk)
   if (reads("page")) await tried("The record", async () => {
     for (const s of matters)
       for (const p of await searchRecordPages(db, member, s.id, ask.words, PAGES))
-        add("page", s, `${p.fileName}, page ${p.pageNo}`, `/matters/${s.id}/records/${p.fileId}?page=${p.pageNo}`, bearing([{ text: p.text }], ask.words, PAGE_MAX)[0]!);
+        add("page", s, `${p.fileName}, page ${p.pageNo}${typedMark(p.quality === "typed")}`, `/matters/${s.id}/records/${p.fileId}?page=${p.pageNo}`, bearing([{ text: p.text }], ask.words, PAGE_MAX)[0]!);
   });
 
   if (reads("document")) await tried("Documents", async () => {

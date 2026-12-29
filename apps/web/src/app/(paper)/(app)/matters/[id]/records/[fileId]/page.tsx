@@ -1,4 +1,4 @@
-import { locateOccurrences, passageContext } from "@spector/core";
+import { isCitablePage, locateOccurrences, passageContext } from "@spector/core";
 import { getRecord, listPageComparisons, listPageCorrections, listRecordPages, passageRepeats, type PageComparison, type PageCorrection, type RecordPage, type RecordRow } from "@spector/db";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
@@ -8,6 +8,7 @@ import { ViewOnlyBanner } from "@/components/crm/view-only-banner";
 import { FindBar, FindProvider, FoundPages, PageText, UnshownText, ViewerLink } from "@/components/records/find-in-record";
 import { PageImage } from "@/components/records/page-image";
 import { PageReading } from "@/components/records/page-reading";
+import { TypeInPage } from "@/components/records/type-in-page";
 import { PassageChoice, type PassagePlace } from "@/components/records/passage-choice";
 import { ReadAgain } from "@/components/records/read-again";
 import { isFlagged, PAGE_QUALITY, passageSpan, plural, readingSummary, RECORD_STATUS, textSource } from "@/components/records/record-copy";
@@ -81,7 +82,7 @@ async function RecordViewer({ params, searchParams }: PageProps<"/matters/[id]/r
   // which one is highlighted. A choice that couldn't be read is shown as none: the page asks again, never guesses.
   const found = span && current ? locateOccurrences(current.text, current.text.slice(span.start, span.end)) : [];
   // Only on a page whose text can be relied on enough to compare: the same pages a comparison is offered on.
-  const readable = current?.quality === "ok" || current?.quality === "low_confidence";
+  const readable = isCitablePage(current?.quality);
   const repeated = readable && span !== null && found.length > 1 && found.some((f) => f.start === span.start && f.end === span.end);
   let picked: { start: number; end: number; byName: string; at: string } | null = null;
   if (repeated && span && current) {
@@ -123,7 +124,7 @@ async function RecordViewer({ params, searchParams }: PageProps<"/matters/[id]/r
       </nav>
       <header className="flex flex-col gap-1">
         <h1 className="text-xl font-semibold text-ink">{record.name}</h1>
-        <Summary record={record} flagged={flagged.length} />
+        <Summary record={record} flagged={flagged.length} typed={pages.filter((p) => p.quality === "typed").length} />
       </header>
 
       {record.status !== "ready" ? (
@@ -165,6 +166,7 @@ async function RecordViewer({ params, searchParams }: PageProps<"/matters/[id]/r
             corrections={corrections.filter((c) => c.pageNo === current.pageNo)}
             timeZone={timeZone}
             readOnly={viewed !== null}
+            canType={viewed === null && record.status === "ready" && !record.removedAt}
           />
         </div>
       ) : record.status === "ready" ? (
@@ -176,7 +178,7 @@ async function RecordViewer({ params, searchParams }: PageProps<"/matters/[id]/r
   );
 }
 
-function Summary({ record, flagged }: { record: RecordRow; flagged: number }) {
+function Summary({ record, flagged, typed }: { record: RecordRow; flagged: number; typed: number }) {
   // Still waiting: its file may never have arrived.
   if (record.status === "queued") return null;
   const { pageCount } = record;
@@ -184,7 +186,7 @@ function Summary({ record, flagged }: { record: RecordRow; flagged: number }) {
     <p className="flex flex-wrap items-center gap-2 text-sm text-ink-2">
       {record.status === "ready" && pageCount !== null ? (
         <>
-          <span>{readingSummary({ ...record, pageCount })}</span>
+          <span>{readingSummary({ ...record, pageCount, typed })}</span>
           {flagged > 0 ? <Badge tone="warn">{plural(flagged, "page")} to check</Badge> : <Badge tone="ok">No pages to check</Badge>}
         </>
       ) : null}
@@ -259,6 +261,7 @@ function PageView({
   corrections,
   timeZone,
   readOnly,
+  canType,
 }: {
   matterId: string;
   fileId: string;
@@ -279,6 +282,8 @@ function PageView({
   corrections: PageCorrection[];
   timeZone: string;
   readOnly: boolean;
+  /** Somebody who works on the matter may type in a page nobody could read. */
+  canType: boolean;
 }) {
   const q = PAGE_QUALITY[page.quality];
   // What is marked in the text: the one passage, or, while nobody has chosen among repeats, every place, numbered.
@@ -295,7 +300,8 @@ function PageView({
           Page {page.pageNo} of {total}
         </h2>
         <Badge tone={q.tone}>{q.label}</Badge>
-        <span className="text-xs text-muted">{textSource(page.textSource, type)}</span>
+        {/* A typed page says so in its badge and just below. */}
+        {page.textSource === "typed" ? null : <span className="text-xs text-muted">{textSource(page.textSource, type)}</span>}
         <span className="ml-auto flex gap-3 text-sm">
           {page.pageNo > 1 ? (
             <ViewerLink href={pageHref(matterId, fileId, page.pageNo - 1)} className={cn("text-cta-ink hover:underline", FOCUS_RING)}>
@@ -364,6 +370,7 @@ function PageView({
               revision={page.textRevision}
               // Hidden, it asks for nothing.
               ownText={page.textSource === "layer" && shows !== "text"}
+              typed={page.textSource === "typed"}
               src={imageUrl}
               passages={marks}
               lead={lead}
@@ -386,13 +393,16 @@ function PageView({
               {page.quality === "blank" ? "This page is blank." : word ? "No text was kept for this page. Read it in the original." : "No text was kept for this page. Read it from the image."}
             </p>
           )}
+          {canType && (page.quality === "unreadable" || page.quality === "typed") ? (
+            <TypeInPage key={`t${page.id}`} pageId={page.id} pageNo={page.pageNo} revision={page.textRevision} unread={page.quality === "unreadable"} against={word ? "original" : "image"} />
+          ) : null}
           <p className="text-xs text-muted">
             The text Spector uses for this page{corrections.some((c) => c.text) ? `, as corrected (version ${page.textRevision})` : ""}.
             {word ? " Page numbers can differ from the ones Word shows." : null}
           </p>
           {page.unshown ? <UnshownText text={page.unshown} /> : null}
           {places.length > 1 ? <PassageChoice key={`c${page.id}`} pageId={page.id} revision={page.textRevision} places={places} picked={picked} timeZone={timeZone} readOnly={readOnly} /> : null}
-          {page.quality === "ok" || page.quality === "low_confidence" ? (
+          {isCitablePage(page.quality) ? (
             <PageReading
               // Another page starts the panel afresh; a correction keeps it, so its "Saved" line stays to be read.
               key={page.id}

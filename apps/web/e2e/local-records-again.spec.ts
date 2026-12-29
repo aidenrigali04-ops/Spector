@@ -1,11 +1,12 @@
 import { expect, test, type Page } from "@playwright/test";
-import { addMatter, AUTH_STATE, createTestClient, deleteClientsWithDocumentsNamed, expectAccessible, expectHydrated, failRecord, shot } from "./docs-support";
+import { addMatter, AUTH_STATE, createTestClient, deleteClientsWithDocumentsNamed, deleteReviewTables, expectAccessible, expectHydrated, failRecord, shot } from "./docs-support";
 
 /*
  * What's said before a record is added, and a second reading (Case Review), on local mode's seeded firm. A client has
  * declined AI use: the Records tab says so, and a photo added there is kept and not read. Once the client allows it,
- * Dana has its page read, told first that it's a paid reading. Then a record whose reading failed is tried again, from
- * the list and from its own page. The verify service reads the pages, in the real background job; without it the walk is
+ * Dana has its page read, told first that it's a paid reading. Nobody can read it, so Dana types in what it says: search
+ * finds it, a review table links to it, and each says that a person typed it. Then a record whose reading failed is tried
+ * again, from the list and from its own page. The verify service reads the pages, in the real background job; without it the walk is
  * skipped. No model is asked here, so the photo's page ends as one that couldn't be read, no longer as one that wasn't.
  */
 
@@ -20,8 +21,13 @@ const VISIT = "ER visit.pdf";
 const LINE = "Patient slipped on the dock step and struck the left elbow.";
 const DECLINED = "This client declined AI use, so Spector didn't read this page's image.";
 const PAID = "Each page is a paid reading.";
+const TYPED = "Step 4 is cracked. Reported to the harbor master on May 2.";
+const PASSAGE = "Reported to the harbor master";
+const TABLE = "RA spec: dock step";
+const QUESTION = "Who was told?";
 let client = "";
 let matter = "";
+let number = "";
 
 /** A one-page PDF with a line of text. */
 function pdf(line: string): Buffer {
@@ -75,9 +81,13 @@ const kept = (page: Page) => page.getByRole("group").filter({ hasText: "What Spe
 
 test.beforeAll(async () => {
   client = await createTestClient(CLIENT);
-  matter = (await addMatter(CLIENT, "Dock step fall")).id;
+  ({ id: matter, number } = await addMatter(CLIENT, "Dock step fall"));
+  await deleteReviewTables(TABLE);
 });
-test.afterAll(() => deleteClientsWithDocumentsNamed(CLIENT));
+test.afterAll(async () => {
+  await deleteReviewTables(TABLE);
+  await deleteClientsWithDocumentsNamed(CLIENT);
+});
 
 test("before the first record the tab says what's kept, who can open it, and that this client's scans aren't read", async ({ page, context }) => {
   test.skip(!(await verifyRunning()), "The verify service isn't running, so a photo isn't read.");
@@ -134,6 +144,105 @@ test("once the client allows it, the page can be read, and it's said first that 
   await row(page, PHOTO).getByRole("link", { name: PHOTO }).click();
   await expect(page.getByText("Image only; it couldn't be read")).toBeVisible();
   await expect(page.getByText(DECLINED)).toHaveCount(0);
+});
+
+test("a page nobody could read is typed in, found by search, and opened from a source that says a person typed it", async ({ page }) => {
+  test.skip(!(await verifyRunning()), "The verify service isn't running, so the photo isn't there.");
+  await page.setViewportSize({ width: 1400, height: 900 });
+  await openRecords(page);
+  const search = page.getByRole("searchbox", { name: "Search these records" });
+  await search.fill("harbor master");
+  await expect(page.getByRole("link", { name: /^Page 1/ })).toHaveCount(0);
+  await search.fill("");
+
+  await row(page, PHOTO).getByRole("link", { name: PHOTO }).click();
+  const open = page.getByRole("button", { name: "Type in what it says" });
+  await expectHydrated(open);
+  await open.click();
+  await page.getByRole("textbox", { name: "What page 1 says" }).fill(TYPED);
+  await expectAccessible(page);
+  await shot(page, "again-4-typing");
+  await page.getByRole("button", { name: "Save the text" }).click();
+  await expect(page.getByText("Saved. Search, chat and reviews now use this text, and say that a person typed it.")).toBeFocused();
+  await expect(page.locator("pre")).toHaveText(TYPED);
+  await expect(page.getByText("Typed by a person", { exact: true }).first()).toBeVisible();
+  await expect(page.getByText("1 page · 1 typed by a person")).toBeVisible();
+  await expect(page.getByText(/^Dana Okafor typed in this page · /)).toBeVisible();
+  await expect(open).toHaveCount(0);
+  await expectAccessible(page);
+  await shot(page, "again-5-typed");
+
+  // Search finds it, says how it got its text, and opens it.
+  await openRecords(page);
+  await search.fill("harbor master");
+  const found = page.getByRole("link", { name: /^Page 1/ });
+  await expect(found).toContainText("Typed by a person");
+  await shot(page, "again-6-found");
+  await found.click();
+  await expect(page.locator("pre")).toContainText(PASSAGE);
+
+  // A review table's answer is linked to a passage of it.
+  await page.goto("/review-tables");
+  const make = page.getByRole("button", { name: "New table" });
+  await expectHydrated(make);
+  await make.click();
+  const dialog = page.getByRole("dialog", { name: "New review table" });
+  await dialog.getByRole("combobox", { name: "Matter" }).click();
+  await page.getByRole("option", { name: `${number} · Dock step fall` }).click();
+  await dialog.getByRole("textbox", { name: "Name" }).fill(TABLE);
+  await dialog.getByRole("button", { name: "Make table" }).click();
+  await page.getByRole("button", { name: "Add question" }).click();
+  const ask = page.getByRole("dialog", { name: "Add a question" });
+  await ask.getByRole("textbox", { name: "Question" }).fill(QUESTION);
+  await ask.getByRole("button", { name: "Add question" }).click();
+  await expect(ask).toBeHidden();
+  await page.getByRole("button", { name: "Add documents" }).click();
+  const add = page.getByRole("dialog", { name: "Add documents" });
+  await add.getByRole("checkbox", { name: PHOTO }).click();
+  await add.getByRole("button", { name: "Add document" }).click();
+  await expect(add).toBeHidden();
+  await page.getByRole("button", { name: new RegExp(`^Who was told\\?, ${PHOTO}: `) }).click();
+  await page.getByRole("textbox", { name: `${QUESTION}, ${PHOTO}` }).fill("The harbor master");
+  await page.keyboard.press("Enter");
+  await page.getByRole("button", { name: `Actions for ${QUESTION}, ${PHOTO}` }).click();
+  await page.getByRole("menuitem", { name: "Link a source…" }).click();
+  const picker = page.getByRole("dialog", { name: "Link a source" });
+  const text = picker.getByRole("textbox", { name: "Passage" });
+  await expect(text).toHaveValue(TYPED);
+  const start = TYPED.indexOf(PASSAGE);
+  await text.focus();
+  await text.evaluate((el: HTMLTextAreaElement, [a, b]) => el.setSelectionRange(a!, b!), [start, start + PASSAGE.length - 1]);
+  await page.keyboard.press("Shift+ArrowRight");
+  await expect(picker.getByText(`Selected: “${PASSAGE}”`)).toBeVisible();
+  await picker.getByRole("button", { name: "Link passage" }).click();
+  await expect(picker).toBeHidden();
+  const source = page.getByRole("link", { name: "Source p. 1, typed by a person" });
+  await expect(source).toBeVisible();
+  await expectAccessible(page);
+  await shot(page, "again-7-source");
+  const table = page.url();
+
+  // The citation opens the page with the passage marked, and says why the photo has no mark on it.
+  await page.keyboard.press("Escape");
+  await source.click();
+  await expect(page).toHaveURL(new RegExp(`\\?p=1&s=${start}-${start + PASSAGE.length}&r=2#passage$`));
+  await expect(page.locator("mark#passage")).toHaveText(PASSAGE);
+  await expect(page.getByText("A person typed in its text, so the passage is marked only in the text.")).toBeVisible();
+  await expectAccessible(page);
+  await shot(page, "again-8-cited");
+
+  // What was typed is corrected: the citation made before says that its source changed.
+  const correct = page.getByRole("button", { name: "Correct the text" });
+  await expectHydrated(correct);
+  await correct.click();
+  await page.getByRole("textbox", { name: "The text of page 1" }).fill(TYPED.replace("May 2", "May 3"));
+  await page.getByRole("textbox", { name: "Why you're changing it" }).fill("Mistyped the day");
+  await page.getByRole("button", { name: "Save the correction" }).click();
+  await expect(page.locator("pre")).toContainText("May 3");
+  await expect(page.getByText("Typed by a person", { exact: true }).first()).toBeVisible();
+  await page.goto(table);
+  await expectHydrated(page.getByRole("button", { name: "Add documents" }));
+  await expect(page.getByText("Source changed")).toBeVisible();
 });
 
 test("a record that couldn't be read is tried again, from the list and from its page; one no reading would change isn't", async ({ page }) => {
