@@ -67,6 +67,7 @@ const SCRIPT = String.raw`(function () {
       var host = (m.result && m.result.hostInfo) || {};
       note("The app answered the start-up message: " + (host.name || "no name") + " " + (host.version || "") + ", protocol " + ((m.result && m.result.protocolVersion) || "not given") + ".");
       send({ method: "ui/notifications/initialized" });
+      size();
       return;
     }
     if (m.method === "ui/notifications/tool-result") return show(m.params, "standard message");
