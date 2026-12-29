@@ -1,7 +1,7 @@
 import type { Queryable } from "../types";
 
 /**
- * Opinion text in Postgres (`case_index_opinions`; migration 20261228001585): CourtListener's bulk opinions file
+ * Opinion text in Postgres (`case_index_opinions`; migration 20261228001588): CourtListener's bulk opinions file
  * as plain text, beside the case index it joins for names and citations. Public case law only.
  *
  * It answers only while its snapshot row exists (the loader writes it last), and never fails a caller: a store
