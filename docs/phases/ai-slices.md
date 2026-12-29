@@ -43,7 +43,7 @@ The lists in steps 1, 3, 5 and 8 are shared. Add your product's lines together, 
 
 ## Filling in properties
 
-A feature that reads values for a record's properties out of something written (a call's notes, a letterhead, an agreement) uses `packages/brain/src/features/fields.ts`, and `ai-fields.ts` in core. Log from notes in Clients is the worked example.
+A feature that reads values for a record's properties out of something written (a call's notes, a letterhead, an agreement) uses `packages/brain/src/features/fields.ts`, and `ai-fields.ts` in core. Log from notes in Clients is the worked example, and Smart fill the one for a record that isn't made yet.
 
 A feature that fills blanks in something written (a document, an agreement) uses `packages/brain/src/features/blanks.ts`. The model says which record answers which blank, and code copies the value out of the record. Where records differ the person picks, and what's for somebody to sign is never sent. Smart fill in Docs is the worked example.
 

@@ -3,6 +3,7 @@ import { z } from "zod";
 import { FixtureFeatureModel, readRecording, type RecordedReply } from "../fixture";
 import type { RawClientBrief } from "./brief";
 import type { RawClientLog } from "./log";
+import type { RawClientPaste } from "./paste";
 
 /**
  * Clients' recordings (`packages/evals/fixtures/features/clients-*.json`). A brief is found by whose page it is, and
@@ -73,15 +74,45 @@ export function recordedLogs(recordings: readonly RecordedLog[]): RecordedReply 
   };
 }
 
+/** Something pasted is found by words in it, and by what was being added. A part is named by words it holds, and a field by its label. */
+const RecordedPaste = z.object({
+  kind: z.enum(["client", "person"]),
+  when: z.string(),
+  records: z.array(z.array(z.object({ label: z.string(), from: z.string(), words: z.string(), option: z.string().optional() }))),
+});
+export type RecordedPaste = z.infer<typeof RecordedPaste>;
+
+/** Something nobody recorded gives nobody. */
+export function recordedPastes(recordings: readonly RecordedPaste[]): RecordedReply {
+  return (user): RawClientPaste => {
+    const kind = user.match(/<pasted kind="(\w+)"/)?.[1];
+    const parts = [...user.matchAll(/^<p n="(\d+)">([\s\S]*?)<\/p>$/gm)].map((m) => ({ n: Number(m[1]), text: unescaped(m[2]!) }));
+    const listed = [...user.matchAll(/^<field n="(\d+)" of="[^"]*" label="([^"]*)"/gm)].map((m) => ({ n: Number(m[1]), label: unescaped(m[2]!) }));
+    const held = (words: string) => parts.find((p) => plain(p.text).includes(plain(words)));
+    const recorded = recordings.find((r) => r.kind === kind && held(r.when));
+    return {
+      records: (recorded?.records ?? []).map((fields) => ({
+        fields: fields.flatMap(({ label, from, words, option }) => {
+          const [field, part] = [listed.find((f) => plain(f.label) === plain(label)), held(from)];
+          return field && part ? [{ field: field.n, passage: part.n, words, option: option ?? null }] : [];
+        }),
+      })),
+    };
+  };
+}
+
 export const loadRecordedLogs = (): RecordedLog[] => z.array(RecordedLog).parse(readRecording("clients-log"));
+export const loadRecordedPastes = (): RecordedPaste[] => z.array(RecordedPaste).parse(readRecording("clients-paste"));
 export const loadRecordedBriefs = (): RecordedBrief[] => z.array(RecordedBrief).parse(readRecording("clients-brief"));
 
 /** What answers in Clients on a local copy. Reads the recordings on first use. */
 export function clientsFixtureModel(): FixtureFeatureModel {
   let brief: RecordedReply | undefined;
   let log: RecordedReply | undefined;
+  let paste: RecordedReply | undefined;
   return new FixtureFeatureModel({
     clients_brief: (user) => (brief ??= recordedBriefs(loadRecordedBriefs()))(user),
     clients_log: (user) => (log ??= recordedLogs(loadRecordedLogs()))(user),
+    clients_paste: (user) => (paste ??= recordedPastes(loadRecordedPastes()))(user),
   });
 }

@@ -27,4 +27,5 @@ export * from "./meetings/recorded";
 export * from "./meetings/tasks";
 export * from "./clients/brief";
 export * from "./clients/log";
+export * from "./clients/paste";
 export * from "./clients/recorded";

@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import { CONTACT_ROLES } from "@spector/core";
 import type { Queryable } from "@spector/db";
 import { z } from "zod";
+import { checkExtras, Extras, saveExtras } from "@/server/crm/paste";
 import { personWithEmail } from "@/server/crm/people";
 import { Where } from "@/server/crm/query";
 import { viewOnlyWords } from "@/server/crm/view-only";
@@ -35,6 +36,8 @@ export interface NewPerson {
   phone?: string;
   title?: string;
   roles: ContactRole[];
+  /** What was filled in from something pasted, and has no box in the form (Smart fill). */
+  extras?: Extras;
 }
 
 export type PersonField = "firstName" | "lastName" | "email" | "phone" | "title";
@@ -103,6 +106,7 @@ const Person = z.object({
   phone: z.string().trim().max(40, "Keep the phone number under 40 characters.").optional(),
   title: z.string().trim().max(120, "Keep the title under 120 characters.").optional(),
   roles: Roles,
+  extras: Extras.optional(),
 });
 
 const PERSON_FIELDS = new Set<string>(["firstName", "lastName", "email", "phone", "title"]);
@@ -116,6 +120,9 @@ export async function addPerson(input: NewPerson): Promise<PersonResult> {
     return PERSON_FIELDS.has(field) ? { ok: false, message: issue.message, field: field as PersonField } : { ok: false, message: CANT_SAVE };
   }
   const v = parsed.data;
+  // They're at this client: a company isn't theirs to have here.
+  const extras = await checkExtras("person", v.extras ?? [], ["first_name", "last_name", "email", "phone", "title", "company"]);
+  if (!extras.ok) return extras;
   const { data, error } = await tryAsViewer(async (q, viewer): Promise<PersonResult> => {
     const firm = viewer.firm.id;
     if (!(await liveClient(q, firm, v.clientId))) return { ok: false, message: CLIENT_GONE };
@@ -128,6 +135,7 @@ export async function addPerson(input: NewPerson): Promise<PersonResult> {
        values ($1, $2, $3, $4, $5, $6, $7, $8::text[]) returning id`,
       [firm, v.clientId, v.firstName, v.lastName || null, v.email || null, v.phone || null, v.title || null, ordered(v.roles)],
     );
+    await saveExtras(q, "person", r.rows[0]!.id, extras.values);
     return { ok: true, id: r.rows[0]!.id };
   });
   if (error) {

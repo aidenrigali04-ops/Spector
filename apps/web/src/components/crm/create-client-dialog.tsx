@@ -32,6 +32,7 @@ import {
 import { useViewerOrNull } from "../viewer";
 import { ConflictHitItem } from "./conflict-hits";
 import { FormNotOpen, formFor, mailForm, type FormSent } from "./intake-form-link";
+import { usePasteFill } from "./paste-fill";
 import { STATUS_WORD } from "./record-parts";
 
 /*
@@ -42,7 +43,8 @@ import { STATUS_WORD } from "./record-parts";
  * before the name's check is back, the form runs it at once and saves only if it's clear. Saved,
  * the client opens beside the list. Once an email is typed, it can also send them the firm's intake
  * form, the one for the practice area typed unless another is picked: an email with their link opens
- * in the lawyer's own mail app.
+ * in the lawyer's own mail app. It can start from something pasted (./paste-fill.tsx), which the
+ * name's check then runs on as on a typed one.
  */
 
 /** How long typing has to pause before the name is checked. */
@@ -124,8 +126,10 @@ function CreateClientForm({
   /** `sent`: how sending the intake form went, when that was asked for. */
   onCreated: (client: { id: string; name: string }, sent?: FormSent) => void;
 }) {
-  const { attorneys, practices, viewerId, form: formReady, forms } = use(options);
-  const [kind, setKind] = useState<"organization" | "person">("organization");
+  const { attorneys, practices, viewerId, form: formReady, forms, paste = false } = use(options);
+  /** Empty until it's chosen, which shows as an organization. */
+  const [chosen, setChosen] = useState<"" | "organization" | "person">("");
+  const kind = chosen || "organization";
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
@@ -141,6 +145,22 @@ function CreateClientForm({
   const [picked, setPicked] = useState<string | null>(null);
   const toSend = (picked && forms.find((f) => (f.id ?? NONE) === picked)) || formFor(forms, practice);
   const [errors, setErrors] = useState<Partial<Record<CreateClientField, string>>>({});
+  const pasted = usePasteFill({
+    on: paste,
+    object: "client",
+    noun: "Create client",
+    form: {
+      values: { kind: chosen, name, email, phone },
+      shown: { kind: "organization" },
+      fill: (v) => {
+        if (v.kind !== undefined) setChosen(v.kind as typeof chosen);
+        if (v.name !== undefined) setName(v.name);
+        if (v.email !== undefined) setEmail(v.email);
+        if (v.phone !== undefined) setPhone(v.phone);
+        setErrors({});
+      },
+    },
+  });
   const [failed, setFailed] = useState<string | null>(null);
   const viewer = useViewerOrNull();
   const search = useConflictSearch(name);
@@ -160,6 +180,7 @@ function CreateClientForm({
     (field: CreateClientField, set: (v: string) => void) =>
     (e: React.ChangeEvent<HTMLInputElement>) => {
       set(e.target.value);
+      pasted.edited(field);
       if (errors[field]) setErrors((all) => ({ ...all, [field]: undefined }));
     };
   const show = (field: CreateClientField, message: string) => {
@@ -175,6 +196,8 @@ function CreateClientForm({
     busy.current = true;
     onSaving(true);
     setFailed(null);
+    // What Spector filled in and nobody has looked at stops it once, together with the check below.
+    const unseen = pasted.stops();
     try {
       // Sent before the name's check was on screen (Enter pressed as it was typed): check it now,
       // and save only if it's clear. Hits, or a check that didn't run, wait for Create client again.
@@ -183,6 +206,7 @@ function CreateClientForm({
         if (!checked) return; // The name changed, or the sheet closed, while it was checked.
         if ("failed" in checked || checked.hits.length) return setStoppedOn(checked);
       }
+      if (unseen) return;
       key.current ??= crypto.randomUUID();
       const result = await createClient({
         id: key.current,
@@ -193,6 +217,7 @@ function CreateClientForm({
         status,
         responsibleId: responsible === NONE ? null : responsible,
         practiceArea: practice,
+        extras: pasted.values,
       });
       if ("id" in result) {
         const client = { id: result.id, name: name.trim(), kind, email: to };
@@ -210,26 +235,32 @@ function CreateClientForm({
 
   return (
     <form id={id} onSubmit={submit} noValidate className="flex flex-col gap-5">
+      {pasted.panel}
       <Choice label="Type">
         <Segmented
           aria-label="Type"
           value={kind}
-          onValueChange={setKind}
+          onValueChange={(k) => {
+            setChosen(k);
+            pasted.edited("kind");
+          }}
           options={[
             { value: "organization", label: "Organization" },
             { value: "person", label: "Person" },
           ]}
         />
+        {pasted.under("kind")}
       </Choice>
 
       <div className="flex flex-col gap-3">
-        <Field label="Name" error={errors.name}>
+        <Field label="Name" hint={pasted.under("name")} error={errors.name}>
           {(ids) => (
             <Input
               ref={ref("name")}
               id={ids.id}
               aria-describedby={ids.describedBy}
               aria-invalid={ids.invalid || undefined}
+              className={pasted.marked("name")}
               value={name}
               onChange={edit("name", setName)}
               autoComplete="off"
@@ -241,7 +272,7 @@ function CreateClientForm({
       </div>
 
       <div className="flex flex-col gap-3">
-        <Field label="Email" optional error={errors.email}>
+        <Field label="Email" optional hint={pasted.under("email")} error={errors.email}>
           {(ids) => (
             <Input
               ref={ref("email")}
@@ -249,6 +280,7 @@ function CreateClientForm({
               type="email"
               aria-describedby={ids.describedBy}
               aria-invalid={ids.invalid || undefined}
+              className={pasted.marked("email")}
               value={email}
               onChange={edit("email", setEmail)}
               autoComplete="off"
@@ -275,7 +307,7 @@ function CreateClientForm({
           <FormNotOpen canPublish={formReady === "publish"} />
         )}
       </div>
-      <Field label="Phone" optional error={errors.phone}>
+      <Field label="Phone" optional hint={pasted.under("phone")} error={errors.phone}>
         {(ids) => (
           <Input
             ref={ref("phone")}
@@ -283,6 +315,7 @@ function CreateClientForm({
             type="tel"
             aria-describedby={ids.describedBy}
             aria-invalid={ids.invalid || undefined}
+            className={pasted.marked("phone")}
             value={phone}
             onChange={edit("phone", setPhone)}
             autoComplete="off"
@@ -335,6 +368,8 @@ function CreateClientForm({
         )}
       </Field>
 
+      {pasted.extras}
+      {pasted.notice}
       {failed ? <Callout tone="danger">{failed}</Callout> : null}
     </form>
   );

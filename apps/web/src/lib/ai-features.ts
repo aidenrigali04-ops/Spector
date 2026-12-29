@@ -43,6 +43,8 @@ export const AI_FEATURES = [
   "docs-translate",
   /** Clients: rough notes of a call or a meeting, written out as it's logged, with tasks and changes to accept. */
   "clients-log",
+  /** Clients: a pasted signature, letterhead or engagement letter, read into Create client, Create person and Import. */
+  "clients-paste",
 ] as const;
 export type AiFeature = (typeof AI_FEATURES)[number];
 
