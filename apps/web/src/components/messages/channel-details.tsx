@@ -50,7 +50,7 @@ export function ChannelDetails({ channel, tab, onTab, onClose, ...props }: Chann
   const tabs: { value: DetailsTab; label: string; count?: number }[] = [
     ...(direct ? [] : [{ value: "about" as const, label: "About" }]),
     { value: "members", label: direct ? "People" : "Members", count: channel.memberCount },
-    ...(channel.ready ? [{ value: "settings" as const, label: "Settings" }] : []),
+    { value: "settings", label: "Settings" },
   ];
   const shown = tabs.some((t) => t.value === tab) ? tab : tabs[0]!.value;
   const panel = useRef<HTMLElement>(null);
@@ -140,7 +140,7 @@ function About({ channel: c }: { channel: ChannelView }) {
           <Link2 aria-hidden />
           Copy link
         </Button>
-        {c.ready && c.joined && c.kind !== "general" ? (
+        {c.joined && c.kind !== "general" ? (
           <Button size="sm" variant="danger" onClick={() => void leave({ id: c.id, kind: c.kind, title: c.title, alone: c.memberCount < 2 })}>
             <LogOut aria-hidden />
             Leave channel
@@ -213,7 +213,7 @@ function Members({ channel: c }: { channel: ChannelView }) {
   };
   return (
     <div className="py-3">
-      {c.ready && !c.archivedAt && (c.joined || c.manages) && (c.record || c.kind === "open" || c.kind === "private") ? (
+      {!c.archivedAt && (c.joined || c.manages) && (c.record || c.kind === "open" || c.kind === "private") ? (
         <div className="px-5 pb-2">
           <Button ref={add} size="sm" onClick={() => setAdding(true)}>
             <UserPlus aria-hidden />

@@ -4,7 +4,7 @@ import type { Queryable } from "@spector/db";
 import { asViewer, call, row, rows } from "@/server/sql";
 import { holdOn, type Hold } from "./holds";
 import { DM_PEOPLE, NAME } from "./names";
-import { channelsReady } from "./rows";
+import { isId } from "./write";
 
 /*
  * One conversation's header and intro, read as the signed-in member. A channel they may not read reads as missing.
@@ -38,8 +38,6 @@ export interface ChannelView {
   joined: boolean;
   /** The viewer looks after it: its name, who's in it, archiving it. */
   manages: boolean;
-  /** Joining, adding people and the rest are in the database (channelsReady). */
-  ready: boolean;
   /** What the viewer set for it, when they're in it. */
   mine: { notify: NotifyLevel | null; muted: boolean; sectionId: string | null } | null;
   /** The viewer's read marker here, for the New line. */
@@ -57,8 +55,7 @@ export interface ChannelView {
 export async function channelView(id: string): Promise<ChannelView | null> {
   if (!/^[0-9a-f-]{36}$/i.test(id)) return null;
   return asViewer(async (q, viewer) => {
-    const ready = await channelsReady(q);
-    const c = await row<Omit<ChannelView, "members" | "memberCount" | "title" | "record" | "hold" | "limit" | "privateLimit" | "ready"> & {
+    const c = await row<Omit<ChannelView, "members" | "memberCount" | "title" | "record" | "hold" | "limit" | "privateLimit"> & {
       fromRecord: boolean;
       clientId: string | null;
       matterId: string | null;
@@ -68,14 +65,14 @@ export async function channelView(id: string): Promise<ChannelView | null> {
       q,
       `select c.id, c.kind, c.name, c.topic, c.description, c.created_at as "createdAt", c.archived_at as "archivedAt",
               case when c.created_by = $2 then 'You' else coalesce(nullif(p.display_name, ''), p.email) end as "createdBy",
-              c.client_id as "clientId", c.matter_id as "matterId", cl.name as "clientName", mt.name as "matterName", ${ready ? "c.from_record" : "false"} as "fromRecord",
+              c.client_id as "clientId", c.matter_id as "matterId", cl.name as "clientName", mt.name as "matterName", c.from_record as "fromRecord",
               private.can_post(c.id) as "canPost", cm.user_id is not null as joined, cm.last_read_message_id as "lastReadMessageId",
-              ${ready ? "private.can_manage_channel(c.id)" : "false"} as manages,
-              ${ready ? "(select m.id from public.channel_messages m where m.channel_id = c.id and m.kind = 'merged' order by m.created_at desc, m.id desc limit 1)" : "null"} as "mergedLine",
-              ${ready ? "case when cm.user_id is not null then json_build_object('notify', cp.notify, 'muted', coalesce(cp.muted, false), 'sectionId', cp.section_id) end" : "null"} as mine
+              private.can_manage_channel(c.id) as manages,
+              (select m.id from public.channel_messages m where m.channel_id = c.id and m.kind = 'merged' order by m.created_at desc, m.id desc limit 1) as "mergedLine",
+              case when cm.user_id is not null then json_build_object('notify', cp.notify, 'muted', coalesce(cp.muted, false), 'sectionId', cp.section_id) end as mine
        from public.channels c
        left join public.channel_members cm on cm.channel_id = c.id and cm.user_id = $2
-       ${ready ? "left join public.channel_prefs cp on cp.channel_id = c.id and cp.user_id = $2" : ""}
+       left join public.channel_prefs cp on cp.channel_id = c.id and cp.user_id = $2
        left join public.profiles p on p.id = c.created_by
        left join public.clients cl on cl.id = c.client_id
        left join public.matters mt on mt.id = c.matter_id
@@ -94,7 +91,7 @@ export async function channelView(id: string): Promise<ChannelView | null> {
            where cm.channel_id = $1 order by cm.joined_at, cm.user_id`,
       [id],
     );
-    const members = ready && (clientId || matterId) ? await readersOf(q, id, there) : there;
+    const members = clientId || matterId ? await readersOf(q, id, there) : there;
     const hold = matterId ? await holdOn(q, matterId) : null;
     const limits = await rows<{ scope: RetentionScope; days: number; startsAt: string }>(
       q,
@@ -107,7 +104,6 @@ export async function channelView(id: string): Promise<ChannelView | null> {
     const others = members.filter((m) => m.id !== viewer.id).map((m) => m.name);
     return {
       ...rest,
-      ready,
       title: direct ? (others.length ? others.join(", ") : `${viewer.name} (you)`) : `#${c.name}`,
       record: matterId
         ? { kind: "matter", id: matterId, label: matterName ?? "Matter" }
@@ -132,18 +128,15 @@ export async function readersOf<T extends { id: string }>(q: Queryable, channelI
 /** Where /messages lands: the last channel opened, when it's still readable and live; otherwise #firm-general. */
 export async function landingChannel(last: string | undefined): Promise<string | null> {
   return asViewer(async (q, viewer) => {
-    const r = await row<{ id: string }>(
+    // The first of them there is: the others aren't looked for.
+    return call<string | null>(
       q,
-      `select id from (
-         select c.id, 0 as rank from public.channels c where c.id::text = $1 and c.archived_at is null and c.workspace_id = $2
-         union all
-         select c.id, 1 from public.channels c where c.kind = 'general' and c.workspace_id = $2
-         union all
-         select s.channel_id, 2 from public.channel_sidebar s where s.workspace_id = $2
-       ) x order by rank limit 1`,
-      [last ?? "", viewer.firm.id],
+      `coalesce(
+         (select c.id from public.channels c where c.id = $1::uuid and c.archived_at is null and c.workspace_id = $2),
+         (select c.id from public.channels c where c.kind = 'general' and c.workspace_id = $2),
+         (select s.channel_id from public.channel_sidebar s where s.workspace_id = $2 limit 1))`,
+      [isId(last) ? last : null, viewer.firm.id],
     );
-    return r?.id ?? null;
   });
 }
 

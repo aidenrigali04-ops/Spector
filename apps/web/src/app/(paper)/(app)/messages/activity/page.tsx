@@ -20,7 +20,11 @@ async function ActivityFeed() {
   const [viewer, feed] = await Promise.all([getViewer(), activityFeed()]);
   return (
     <ViewFrame title="Activity">
-      <ActivityScreen {...feed} me={viewer.id} timeZone={viewer.firm.timezone} now={new Date().toISOString()} />
+      {feed ? (
+        <ActivityScreen {...feed} me={viewer.id} timeZone={viewer.firm.timezone} now={new Date().toISOString()} />
+      ) : (
+        <p className="px-5 py-6 text-sm text-muted">Activity is on its way. Try again in a few minutes.</p>
+      )}
     </ViewFrame>
   );
 }

@@ -321,11 +321,15 @@ describe("new text at the cursor", () => {
     const id = await newDoc();
     const theirs = await newDoc(TERMS, { matter: SEED.matters.ridgewayAcquisition, client: SEED.clients.ridgeway });
     const picks = [{ kind: "document", id: theirs }, { kind: "client", id: SEED.clients.ridgeway }];
+    // The tests before this one filed more documents to the matter than are read.
+    const GONE = "A document you brought in isn't available any more, so it wasn't read.";
     as("dana");
-    expect(await write(id, { request: "A late fee clause", after: 1, picks })).toMatchObject({ status: 200, body: { notRead: [] } });
+    const got = await write(id, { request: "A late fee clause", after: 1, picks });
+    expect(got.status).toBe(200);
+    expect(got.body.notRead).not.toContain(GONE);
     as("priya");
     await db.asServer((q) => q.query("update public.documents set general_role = 'editor' where id = $1", [id]));
-    expect(await write(id, { request: "A late fee clause", after: 1, picks })).toMatchObject({ status: 200, body: { notRead: ["A document you brought in isn't available any more, so it wasn't read."] } });
+    expect(await write(id, { request: "A late fee clause", after: 1, picks })).toMatchObject({ status: 200, body: { notRead: expect.arrayContaining([GONE]) } });
   });
 
   it("is for someone who may edit the document, from Spector, with a request it can read", async () => {

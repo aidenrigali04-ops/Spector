@@ -47,13 +47,6 @@ class FakeStream {
 const open = () => streams.filter((s) => s.readyState !== FakeStream.CLOSED);
 const message = (channelId: string, bodyText: string) => ({ message: { id: bodyText, channelId, bodyText } as MessageRow, authorName: null });
 
-let shownTo: (asOf: string) => string;
-function Shown() {
-  const live = useLive();
-  useEffect(() => void (shownTo = live.shownTo));
-  return null;
-}
-
 /** A conversation as Conversation uses the stream: it follows from the time its page was read, while it's on screen. */
 function Room({ id, asOf }: { id: string; asOf: string }) {
   const { follow, typing } = useLive();
@@ -76,18 +69,26 @@ function Room({ id, asOf }: { id: string; asOf: string }) {
   );
 }
 
+/** The sidebar, whose counts were read with this mark of what you've read. */
+function Counts({ reads }: { reads: string | null }) {
+  const { countedAt } = useLive();
+  useEffect(() => countedAt(reads), [countedAt, reads]);
+  return null;
+}
+
 let root: Root;
+let reads: string | null = null;
 const show = (at: string, rooms: string[] = ["a", "b"]) => {
   address = at;
   act(() =>
     root.render(
       <LiveProvider>
+        <Counts reads={reads} />
         {rooms.map((id) => (
           <Activity key={id} mode={id === at ? "visible" : "hidden"}>
             <Room id={id} asOf={`read-${id}`} />
           </Activity>
         ))}
-        <Shown />
       </LiveProvider>,
     ),
   );
@@ -98,6 +99,7 @@ beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   vi.useFakeTimers();
   streams = [];
+  reads = null;
   refresh.mockClear();
   vi.stubGlobal("EventSource", FakeStream);
   const container = document.createElement("div");
@@ -154,16 +156,18 @@ describe("the live stream", () => {
     expect(open().map((s) => [s.channel, s.since])).toEqual([["a", "t1"]]);
   });
 
-  it("knows the last it has shown: what the page had, and what came to the conversation on screen since", () => {
+  it("reads the counts again for a new message on screen, since it may not be in view, and not for a change to an old one", () => {
     show("a");
     const at = (minute: number) => `2026-12-25T15:0${minute}:00Z`;
-    expect(shownTo(at(1))).toBe(at(1));
-    const said = (channel: string, minute: number) => ({ message: { ...message(channel, `at ${minute}`).message, createdAt: at(minute) }, people: [] });
-    open()[0]!.emit("message", said("a", 3), "t3");
-    // An edit of an older one doesn't take it back, and what's elsewhere hasn't been shown until the page is read again.
-    open()[0]!.emit("message", said("a", 2), "t4");
-    open()[0]!.emit("activity", { channels: ["b"] }, "t9");
-    expect([shownTo(at(1)), shownTo(at(5))]).toEqual([at(3), at(5)]);
+    const said = (minute: number) => ({ message: { ...message("a", `at ${minute}`).message, createdAt: at(minute) }, people: [] });
+    open()[0]!.emit("ready", {}, at(1));
+    open()[0]!.emit("message", said(3), at(3));
+    vi.advanceTimersByTime(300);
+    expect(refresh).toHaveBeenCalledTimes(1);
+    open()[0]!.emit("message", said(2), at(4));
+    vi.advanceTimersByTime(300);
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(room("a")).toBe("at 3,at 2|");
   });
 
   it("tells the conversation on screen which have closed, and reads the page again", () => {
@@ -200,6 +204,40 @@ describe("the live stream", () => {
     open()[0]!.emit("error", {});
     act(() => void vi.advanceTimersByTime(60_000));
     expect(streams).toHaveLength(n);
+  });
+
+  it("reads the counts again when you've read something in another window, and not for what you read in this one", () => {
+    const wait = () => act(() => void vi.advanceTimersByTime(5_000));
+    reads = "one";
+    show("a");
+    open()[0]!.emit("read", { mark: "one" });
+    wait();
+    expect(refresh).not.toHaveBeenCalled();
+    // Read here: the counts come with the new mark by the time it would be looked at.
+    open()[0]!.emit("read", { mark: "two" });
+    reads = "two";
+    show("a");
+    wait();
+    expect(refresh).not.toHaveBeenCalled();
+    open()[0]!.emit("read", { mark: "three" });
+    wait();
+    expect(refresh).toHaveBeenCalledTimes(1);
+    // The counts read again are behind what was read since: that's the stream's to say, not theirs.
+    reads = "two and a half";
+    show("a");
+    wait();
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("notices what was read in another window before the counts were on the page, and nothing while the database can't say", () => {
+    show("a");
+    open()[0]!.emit("read", { mark: "two" });
+    act(() => void vi.advanceTimersByTime(5_000));
+    expect(refresh).not.toHaveBeenCalled();
+    reads = "one";
+    show("a");
+    act(() => void vi.advanceTimersByTime(5_000));
+    expect(refresh).toHaveBeenCalledTimes(1);
   });
 
   it("shows who is typing only in the conversation they're typing in", () => {

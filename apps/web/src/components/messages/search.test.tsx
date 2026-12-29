@@ -3,9 +3,9 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui";
-import type { Found, FoundMessage } from "@/server/messages/search";
+import type { Found, FoundMessage, SearchNames } from "@/server/messages/search";
 
-const loaders = { loadSearchNames: vi.fn(), moreFound: vi.fn() };
+const loaders = { moreFound: vi.fn() };
 vi.mock("@/server/messages/search-actions", () => loaders);
 const colleagues = { openDirect: vi.fn() };
 vi.mock("@/server/messages/people-actions", () => colleagues);
@@ -16,6 +16,8 @@ vi.mock("next/link", () => ({ default: (p: React.ComponentProps<"a">) => <a {...
 vi.mock("@/components/viewer", () => ({ useViewerOrNull: () => ({ id: "dana" }) }));
 vi.mock("@/lib/scroll-within", () => ({ scrollWithin: vi.fn() }));
 vi.mock("./live", () => ({ useLive: () => ({ presence: {}, here: "active" }) }));
+const firm = { names: null as SearchNames | null, refresh: vi.fn() };
+vi.mock("./names", () => ({ useNames: () => firm }));
 
 const { SearchProvider, useSearch } = await import("./search-box");
 const { SearchScreen } = await import("./search-screen");
@@ -61,17 +63,17 @@ beforeEach(() => {
   history.replaceState(null, "", "/messages");
   online = true;
   vi.spyOn(navigator, "onLine", "get").mockImplementation(() => online);
-  loaders.loadSearchNames.mockResolvedValue({
+  firm.names = {
     channels: [
-      { id: "c1", name: "firm-general" },
-      { id: "c2", name: "vendor-nda" },
+      { id: "c1", name: "firm-general", archived: false },
+      { id: "c2", name: "vendor-nda", archived: false },
     ],
     people: [
       { id: "dana", name: "Dana Okafor" },
       { id: "rachel", name: "Rachel Torres" },
       { id: "sam", name: "Sam Reyes" },
     ],
-  });
+  };
   const host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
@@ -189,7 +191,7 @@ describe("the search box", () => {
   });
 
   it("offers a name two people have once", async () => {
-    loaders.loadSearchNames.mockResolvedValue({ channels: [], people: [{ id: "sam", name: "Sam Reyes" }, { id: "sam2", name: "Sam Reyes" }] });
+    firm.names = { channels: [], people: [{ id: "sam", name: "Sam Reyes" }, { id: "sam2", name: "Sam Reyes" }] };
     await show(<Field />);
     await press("g", { metaKey: true });
     await type("from:sam");

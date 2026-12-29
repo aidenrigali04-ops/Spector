@@ -1,23 +1,26 @@
-import { splitLinks, type MessageBody as Body } from "@spector/core/messages";
+import { hrefOf, splitLinks, type MessageBody as Body, type MessageRecord, type RecordKind } from "@spector/core/messages";
 import Link from "next/link";
 import { Fragment } from "react";
+import { RECORD_NAME, RecordChip } from "./record-previews";
 
-type Node = { type?: string; text?: string; attrs?: { id?: string; label?: string | null; start?: number }; content?: Node[]; marks?: { type: string }[] };
+type Node = { type?: string; text?: string; attrs?: { id?: string; label?: string | null; start?: number; kind?: RecordKind }; content?: Node[]; marks?: { type: string }[] };
 
 interface Context {
   me: string;
   /** The channels the viewer may open, by name: a #name among them is a link, any other stays text. */
   channels?: ReadonlyMap<string, string>;
+  /** The records its chips name, those the viewer may open. */
+  records?: readonly MessageRecord[] | null;
 }
 
 /**
- * Draws a message body: paragraphs, quotes, lists and code, marked text, mentions as chips, #channels, and http(s)
- * links (a new tab, noopener). It never sets HTML: every string is a React text node, so `<script>` shows as text.
+ * Draws a message body: paragraphs, quotes, lists and code, marked text, mentions and records as chips, #channels, and
+ * http(s) links (a new tab, noopener). It never sets HTML: every string is a React text node, so `<script>` shows as text.
  */
 export function MessageBody({ body, ...ctx }: { body: Body } & Context) {
   return (
     <div className="text-[15px] leading-[1.45] text-ink [overflow-wrap:anywhere] whitespace-pre-wrap" dir="auto">
-      {(body.content as Node[]).map((b, i) => (
+      {((body.content as Node[] | undefined) ?? []).map((b, i) => (
         <Block key={i} node={b} ctx={ctx} />
       ))}
     </div>
@@ -68,11 +71,41 @@ function Block({ node, ctx }: { node: Node; ctx: Context }) {
 }
 
 function Line({ nodes, ctx }: { nodes: Node[]; ctx: Context }) {
-  return nodes.map((n, i) => <Inline key={i} node={n} ctx={ctx} />);
+  const out: React.ReactNode[] = [];
+  for (let i = 0; i < nodes.length; ) {
+    const start = i;
+    const href = hrefOf(nodes[i++]);
+    // Marks can split the words of a link: it's still one.
+    while (href && i < nodes.length && hrefOf(nodes[i]) === href) i++;
+    const run = nodes.slice(start, i).map((n, k) => <Inline key={k} node={n} ctx={ctx} linked={Boolean(href)} />);
+    out.push(
+      href ? (
+        <a key={start} href={href} title={href} target="_blank" rel="noopener noreferrer" className={LINK}>
+          {run}
+        </a>
+      ) : (
+        <Fragment key={start}>{run}</Fragment>
+      ),
+    );
+  }
+  return out;
 }
 
-function Inline({ node, ctx }: { node: Node; ctx: Context }) {
+/** A piece of a line. The words of a link (`linked`) have nothing else to press in them. */
+function Inline({ node, ctx, linked }: { node: Node; ctx: Context; linked: boolean }) {
   if (node.type === "hardBreak") return <br />;
+  if (node.type === "record") {
+    const { kind, id } = node.attrs ?? {};
+    const open = ctx.records?.find((r) => r.id === id);
+    const called = open?.title ?? `${RECORD_NAME[kind!] ?? "Record"} not available`;
+    if (linked) return called;
+    if (open) return <RecordChip kind={open.kind} id={open.mergedInto ?? open.id} title={called} />;
+    return (
+      <span title="It was deleted, or it isn’t open to you." className="rounded-sm bg-surface px-0.5 text-muted">
+        {called}
+      </span>
+    );
+  }
   if (node.type === "mention") {
     const id = node.attrs?.id;
     const mine = id === ctx.me || id === "here" || id === "channel";
@@ -85,7 +118,7 @@ function Inline({ node, ctx }: { node: Node; ctx: Context }) {
   if (node.type !== "text" || typeof node.text !== "string") return null;
   const marks = new Set((node.marks ?? []).map((m) => m.type));
   if (marks.has("code")) return <code className="rounded-sm border border-line bg-surface px-1 font-mono text-[13px]">{node.text}</code>;
-  let out = <Words text={node.text} ctx={ctx} />;
+  let out = linked ? <>{node.text}</> : <Words text={node.text} ctx={ctx} />;
   if (marks.has("strike")) out = <s>{out}</s>;
   if (marks.has("italic")) out = <em>{out}</em>;
   if (marks.has("bold")) out = <strong className="font-semibold">{out}</strong>;

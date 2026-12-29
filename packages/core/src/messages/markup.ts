@@ -1,5 +1,6 @@
-import { bodyText, listStart } from "./body";
-import { linkLength } from "./links";
+import { bodyText, byKind, listStart } from "./body";
+import { linkedWords, linkLength } from "./links";
+import type { RecordKind } from "./links";
 import type { MentionPick, MessageBody, Typed } from "./types";
 
 /*
@@ -9,8 +10,10 @@ import type { MentionPick, MessageBody, Typed } from "./types";
  * numbered item, which keeps the number typed; a fenced block between lines of three backticks is code, kept exactly.
  * Inline: `*bold*`, `_italic_`, `~strike~` and `` `code` ``, which open only after a space or punctuation and close
  * only before one, with no space just inside, so `2*3*4`, `snake_case_name` and `a ~ b` stay plain. Two in a row are
- * no mark either: `____` is a blank to sign on. Inside code or a link nothing else is read. A mention is `@Label` for a person picked from autocomplete (passed in `mentions`), or
- * `@here` / `@channel`; it takes the marks around it.
+ * no mark either: `____` is a blank to sign on. `[words](https://…)` are words that lead to an address. Inside code or
+ * an address nothing else is read. A mention is `@Label` for a person picked from autocomplete (passed in `mentions`),
+ * or `@here` / `@channel`, and for a record picked the same way it's that record's chip; each takes the marks around it.
+ * A record can be a link's words too. In code and in an address, where there are no chips, it goes by its kind.
  */
 
 export type Mark = "bold" | "italic" | "strike" | "code";
@@ -22,10 +25,12 @@ export function composeMessage(typed: Typed): { body: MessageBody; bodyText: str
   return { body, bodyText: bodyText(body) };
 }
 
+type Marked = { type: Mark } | { type: "link"; attrs: { href: string } };
 type Inline =
-  | { type: "text"; text: string; marks?: { type: Mark }[] }
+  | { type: "text"; text: string; marks?: Marked[] }
   | { type: "hardBreak" }
-  | { type: "mention"; attrs: { id: string; label: string }; marks?: { type: Mark }[] };
+  | { type: "mention"; attrs: { id: string; label: string }; marks?: Marked[] }
+  | { type: "record"; attrs: { kind: RecordKind; id: string }; marks?: Marked[] };
 type Para = { type: "paragraph"; content?: Inline[] };
 type Block =
   | Para
@@ -38,17 +43,58 @@ const DELIMS: Record<string, Mark> = { "*": "bold", _: "italic", "~": "strike", 
 const OPEN_BEFORE = /[\s([{"'“‘\-–—…/:;,.!?*_~]/u;
 const CLOSE_AFTER = /[\s)\]}"'”’\-–—…/:;,.!?*_~]/u;
 
+/** The people picked with @, and the records, by the character that stands for each. */
+interface Picked {
+  people: readonly MentionPick[];
+  records: ReadonlyMap<string, MentionPick>;
+}
+
+/**
+ * The text with one character for each record picked with @, one that nobody typed. What's read after this can't cut a
+ * record's name in two, or leave it in a message as words for people who may not open it: it isn't there any more.
+ */
+function standIns(typed: string, picks: readonly MentionPick[]): { text: string } & Picked {
+  const records = new Map<string, MentionPick>();
+  const signs = new Map<MentionPick, string>();
+  let code = 0xe000;
+  const signOf = (pick: MentionPick) => {
+    if (!signs.has(pick)) {
+      while (typed.includes(String.fromCharCode(code))) code++;
+      records.set(String.fromCharCode(code), pick);
+      signs.set(pick, String.fromCharCode(code++));
+    }
+    return signs.get(pick)!;
+  };
+  let text = "";
+  let from = 0;
+  for (let at = typed.indexOf("@"); at !== -1; at = typed.indexOf("@", from)) {
+    const rest = typed.slice(at + 1, at + 1 + LABEL_AT_MOST);
+    // A person is named by a whole word. A record is one however it goes on: the "s" in "@Vendor NDAs" was typed after it.
+    const pick = pickedAt(rest, picks) ?? (WIDE.test(rest) ? undefined : picks.find((p) => p.kind && rest.startsWith(p.label)));
+    const to = at + 1 + (pick?.label.length ?? 0);
+    text += typed.slice(from, at) + (pick?.kind ? signOf(pick) : typed.slice(at, to));
+    from = to;
+  }
+  return { text: text + typed.slice(from), people: picks.filter((p) => !p.kind), records };
+}
+
+/** Text that stays as it is, with its records by their kind. */
+function plainly(text: string, { records }: Picked): string {
+  for (const [sign, { kind }] of records) text = text.replaceAll(sign, byKind(kind!));
+  return text;
+}
+
 /** The body for what was typed. */
-export function parseMarkup(text: string, mentions: readonly MentionPick[] = []): MessageBody {
-  const lines = text.replace(/\r\n?/g, "\n").split("\n");
+export function parseMarkup(typed: string, mentions: readonly MentionPick[] = []): MessageBody {
   const blocks: Block[] = [];
   // The longest name first, so "Sam Reyes" isn't read as "Sam"; of two people by one name, the last one picked.
-  const picks = mentions.filter((m) => m.label).reverse().sort((a, b) => b.label.length - a.label.length);
+  const { text, ...picks } = standIns(typed, mentions.filter((m) => m.label).reverse().sort((a, b) => b.label.length - a.label.length));
+  const lines = text.replace(/\r\n?/g, "\n").split("\n");
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i]!;
     const oneLine = /^```(.*?)```(.*)$/.exec(line);
     if (oneLine?.[1]!.trim()) {
-      blocks.push({ type: "codeBlock", content: [{ type: "text", text: oneLine[1]! }] });
+      blocks.push({ type: "codeBlock", content: [{ type: "text", text: plainly(oneLine[1]!, picks) }] });
       // What follows the fence on its line is read as a line of its own.
       const rest = oneLine[2]!.trim();
       if (rest) lines[i--] = rest;
@@ -66,7 +112,7 @@ export function parseMarkup(text: string, mentions: readonly MentionPick[] = [])
         }
         held.push(l);
       }
-      const code = held.join("\n");
+      const code = plainly(held.join("\n"), picks);
       blocks.push(code ? { type: "codeBlock", content: [{ type: "text", text: code }] } : { type: "codeBlock" });
       continue;
     }
@@ -113,48 +159,62 @@ function beforeFence(line: string): string | null {
   return text;
 }
 
-function para(line: string, picks: readonly MentionPick[]): Para {
+function para(line: string, picks: Picked): Para {
   const content = inlines(line, picks);
   return content.length ? { type: "paragraph", content } : { type: "paragraph" };
 }
 
 /** Reads a line's marks, links and mentions into `out`. Neighbours with the same marks are one run. */
-function inlines(s: string, picks: readonly MentionPick[], marks: Mark[] = [], out: Inline[] = []): Inline[] {
-  const write = (text: string, given: Mark[] = marks) => {
+function inlines(s: string, picks: Picked, marks: Marked[] = [], out: Inline[] = []): Inline[] {
+  const write = (text: string, given: Marked[] = marks) => {
     const last = out[out.length - 1];
-    if (last?.type === "text" && String(last.marks?.map((m) => m.type) ?? "") === String(given)) last.text += text;
+    if (last?.type === "text" && JSON.stringify(last.marks ?? []) === JSON.stringify(given)) last.text += text;
     else out.push({ type: "text", text, ...marked(given) });
   };
+  const leads = marks.some((m) => m.type === "link");
   // Characters found to open nothing from here on, so a long paste of them is read once and not once each.
   const unclosed = new Set<string>();
   for (let i = 0; i < s.length; ) {
+    const ch = s[i]!;
+    const record = picks.records.get(ch);
+    if (record) {
+      out.push({ type: "record", attrs: { kind: record.kind!, id: record.id }, ...marked(marks) });
+      i++;
+      continue;
+    }
     const link = linkLength(s, i);
     if (link) {
-      write(s.slice(i, i + link));
+      write(plainly(s.slice(i, i + link), picks));
       i += link;
       continue;
     }
-    const ch = s[i]!;
+    const words = leads ? null : linkedWords(s, i);
+    if (words) {
+      const href = plainly(words.href, picks);
+      if (words.words === words.href) write(href);
+      else inlines(words.words, picks, [...marks, { type: "link", attrs: { href } }], out);
+      i = words.end;
+      continue;
+    }
     const prev = i === 0 ? " " : s[i - 1]!;
     const mark = DELIMS[ch];
-    if (mark && !marks.includes(mark) && !unclosed.has(ch) && alone(s, i) && OPEN_BEFORE.test(prev) && s[i + 1] && !/\s/.test(s[i + 1]!)) {
+    if (mark && !marks.some((m) => m.type === mark) && !unclosed.has(ch) && alone(s, i) && OPEN_BEFORE.test(prev) && s[i + 1] && !/\s/.test(s[i + 1]!)) {
       const end = closing(s, i + 1, ch);
       if (end === -1) unclosed.add(ch);
       else {
         const inner = s.slice(i + 1, end);
-        if (mark === "code") write(inner, [...marks, mark]);
-        else inlines(inner, picks, [...marks, mark], out);
+        if (mark === "code") write(plainly(inner, picks), [...marks, { type: mark }]);
+        else inlines(inner, picks, [...marks, { type: mark }], out);
         i = end + 1;
         continue;
       }
     }
-    if (ch === "@" && OPEN_BEFORE.test(prev)) {
+    if (ch === "@" && !leads && OPEN_BEFORE.test(prev)) {
       const rest = s.slice(i + 1, i + 1 + LABEL_AT_MOST);
-      const special = /^(here|channel)\b/.exec(rest);
-      const pick = special ? null : picks.find((p) => rest.startsWith(p.label) && !/[\p{L}\p{N}]/u.test(rest[p.label.length] ?? " "));
+      const pick = pickedAt(rest, picks.people);
+      const special = pick ? null : WIDE.exec(rest);
       if (special || pick) {
-        const attrs = special ? { id: special[1]!, label: special[1]! } : { id: pick!.id, label: pick!.name || pick!.label };
-        out.push({ type: "mention", attrs, ...marked(marks) });
+        out.push({ type: "mention", attrs: special ? { id: special[1]!, label: special[1]! } : { id: pick!.id, label: pick!.name || pick!.label }, ...marked(marks) });
         i += 1 + (special ? special[1]! : pick!.label).length;
         continue;
       }
@@ -165,8 +225,13 @@ function inlines(s: string, picks: readonly MentionPick[], marks: Mark[] = [], o
   return out;
 }
 
-const LABEL_AT_MOST = 400;
-const marked = (marks: Mark[]) => (marks.length ? { marks: marks.map((type) => ({ type })) } : {});
+/** How long what's typed for a pick can be: `pickLabel`'s longest, where a character can count as two. */
+export const LABEL_AT_MOST = 400;
+const WIDE = /^(here|channel)\b/;
+
+/** The pick that what follows an @ names, whole. */
+export const pickedAt = (rest: string, picks: readonly MentionPick[]) => picks.find((p) => rest.startsWith(p.label) && !/[\p{L}\p{N}]/u.test(rest[p.label.length] ?? " "));
+const marked = (marks: Marked[]) => (marks.length ? { marks } : {});
 
 /** Whether a mark's character stands by itself, with none of its own beside it. */
 const alone = (s: string, i: number) => s[i - 1] !== s[i] && s[i + 1] !== s[i];
@@ -182,7 +247,7 @@ function closing(s: string, from: number, ch: string): number {
   return -1;
 }
 
-type AnyNode = { type?: string; text?: string; attrs?: Record<string, unknown>; content?: AnyNode[]; marks?: { type: string }[] };
+type AnyNode = { type?: string; text?: string; attrs?: Record<string, unknown>; content?: AnyNode[]; marks?: { type: string; attrs?: { href?: string } }[] };
 
 const MARK_CHAR: Record<string, string> = { bold: "*", italic: "_", strike: "~", code: "`" };
 
@@ -197,11 +262,14 @@ export function wideMention(body: MessageBody): "channel" | "here" | null {
   return ids.has("channel") ? "channel" : ids.has("here") ? "here" : null;
 }
 
-/** What to type for a body again, to edit it: its markup, and the people it mentions. Typed as it is, it's the same body. */
-export function toMarkup(body: MessageBody): Typed {
+/**
+ * What to type for a body again, to edit it: its markup, and the people and records it names. Typed as it is, it's the
+ * same body. `titles` has what each record is called, by id, for those the reader may open; another goes by its kind.
+ */
+export function toMarkup(body: MessageBody, titles: ReadonlyMap<string, string> = new Map()): Typed {
   const mentions: MentionPick[] = [];
   const lines: string[] = [];
-  const line = (p: AnyNode | undefined) => inlineMarkup(p?.content ?? [], mentions);
+  const line = (p: AnyNode | undefined) => inlineMarkup(p?.content ?? [], mentions, titles);
   for (const b of body.content as AnyNode[]) {
     const kids = b.content ?? [];
     if (b.type === "paragraph") lines.push(line(b));
@@ -213,29 +281,52 @@ export function toMarkup(body: MessageBody): Typed {
   return { text: lines.join("\n"), mentions };
 }
 
-/** A line's runs as markup, a mark that neighbours share written once around them all. Adds whom it mentions. */
-function inlineMarkup(nodes: AnyNode[], mentions: MentionPick[]): string {
+/** What a mark is written as, before and after. */
+const signs = (m: { type: string; attrs?: { href?: string } }) => {
+  const char = MARK_CHAR[m.type] ?? "";
+  return m.type === "link" ? { mark: `](${m.attrs?.href})`, open: "[", close: `](${m.attrs?.href})` } : { mark: char, open: char, close: char };
+};
+
+/** How long what's typed for a pick can be. A record's title can be longer. */
+const PICK_AT_MOST = 190;
+
+/** A label for a pick: what it's called, on one line, and its own among the others. The second "Sam Reyes" is typed "Sam Reyes (2)". */
+export function pickLabel(picks: readonly MentionPick[], id: string, called: string): string {
+  const had = picks.find((p) => p.id === id);
+  if (had) return had.label;
+  const label = [...called.replace(/\s+/g, " ").trim()].slice(0, PICK_AT_MOST).join("").trim();
+  let own = label;
+  for (let n = 2; picks.some((p) => p.label === own); n++) own = `${label} (${n})`;
+  return own;
+}
+
+/** A line's runs as markup, a mark that neighbours share written once around them all. Adds whom, and what, it names. */
+function inlineMarkup(nodes: AnyNode[], mentions: MentionPick[], titles: ReadonlyMap<string, string>): string {
   let out = "";
-  let open: string[] = [];
+  let open: ReturnType<typeof signs>[] = [];
   for (const n of nodes) {
     let text = n.type === "hardBreak" ? "\n" : (n.text ?? "");
-    if (n.type === "mention") {
+    if (n.type === "mention" || n.type === "record") {
       const id = String(n.attrs?.id ?? "");
-      const label = String(n.attrs?.label || id);
-      if (id !== "here" && id !== "channel" && !mentions.some((m) => m.id === id)) mentions.push({ id, label });
-      text = `@${label}`;
+      const kind = n.type === "record" ? (n.attrs?.kind as RecordKind) : undefined;
+      const called = String((kind ? titles.get(id) : n.attrs?.label) || (kind ?? id));
+      const wide = !kind && (id === "here" || id === "channel");
+      const label = pickLabel(mentions, id, called);
+      if (!wide && !mentions.some((m) => m.id === id)) mentions.push({ id, label, ...(kind ? { kind } : {}) });
+      text = `@${wide ? id : label}`;
     }
-    const marks = (n.marks ?? []).map((m) => MARK_CHAR[m.type] ?? "");
+    const marks = (n.marks ?? []).map(signs);
     let same = 0;
-    while (same < open.length && open[same] === marks[same]) same++;
-    // Inside a mark that goes on, another opens after a space or punctuation and closes before one. Elsewhere, all start again.
-    const opens = same === marks.length || OPEN_BEFORE.test(out.slice(-1));
-    const closes = same === open.length || CLOSE_AFTER.test(text[0] ?? "");
+    while (same < open.length && open[same]!.mark === marks[same]?.mark) same++;
+    // Inside a mark that goes on, another opens after a space or punctuation and closes before one, but for a link, whose
+    // brackets do either anywhere. Elsewhere, all start again.
+    const opens = same === marks.length || marks[same]!.open === "[" || OPEN_BEFORE.test(out.slice(-1));
+    const closes = same === open.length || open[same]!.open === "[" || CLOSE_AFTER.test(text[0] ?? "");
     if (!opens || !closes) same = 0;
-    out += open.slice(same).reverse().join("") + marks.slice(same).join("") + text;
+    out += open.slice(same).reverse().map((m) => m.close).join("") + marks.slice(same).map((m) => m.open).join("") + text;
     open = marks;
   }
-  return out + open.reverse().join("");
+  return out + open.reverse().map((m) => m.close).join("");
 }
 
 /** Wraps the selection in a mark's characters (the toolbar and ⌘B, ⌘I, ⌘⇧X, ⌘⇧C). Returns the new text and selection. */

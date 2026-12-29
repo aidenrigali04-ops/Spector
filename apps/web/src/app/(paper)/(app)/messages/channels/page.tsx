@@ -15,11 +15,5 @@ export default function ChannelsPage() {
 }
 
 async function Channels() {
-  const initial = await findChannels({ words: "", show: "all", after: null });
-  if (initial) return <ChannelsScreen initial={initial} />;
-  return (
-    <ViewFrame title="Channels" back>
-      <p className="px-5 py-6 text-sm text-muted">The list of channels is on its way. Try again in a few minutes.</p>
-    </ViewFrame>
-  );
+  return <ChannelsScreen initial={await findChannels({ words: "", show: "all", after: null })} />;
 }

@@ -78,6 +78,8 @@ export async function POST(request: Request, ctx: RouteContext<"/api/docs/[id]/a
             except: id,
           })
         : undefined;
+    // Stopped while the records were read: it uses none of the day's questions.
+    if (request.signal.aborted) return answer({ error: FAILED }, 499);
     const run = await runAiFeature({
       feature: "docs-read",
       member,

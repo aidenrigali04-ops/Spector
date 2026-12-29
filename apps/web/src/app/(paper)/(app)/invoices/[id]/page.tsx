@@ -7,10 +7,11 @@ import { InvoicesError } from "@/components/billing/invoices-index";
 import { PageFrame } from "@/components/shell/page-frame";
 import { WithMember } from "@/components/shell/signed-in";
 import type { CreditNote, InvoiceDetail } from "@/lib/billing";
-import type { InvoicePayment, InvoiceRefund } from "@/lib/billing-pay";
+import type { InvoiceDispute, InvoicePayment, InvoiceRefund } from "@/lib/billing-pay";
 import { navFeatures } from "@/lib/checks-server";
 import { foundationOn } from "@/lib/member";
 import { readCreditNotesOn } from "@/server/billing/credit-notes";
+import { readInvoiceDisputesOn } from "@/server/billing/disputes";
 import { emailOn, readInvoiceEmailsOn, readReminderSettingsOn } from "@/server/billing/email";
 import { readInvoiceOn } from "@/server/billing/invoice";
 import { payLinkToken } from "@/server/billing/pay-link";
@@ -38,6 +39,7 @@ async function Loader({ params, searchParams }: Pick<PageProps<"/invoices/[id]">
   let invoice: InvoiceDetail | null;
   let payments: InvoicePayment[] = [];
   let refunds: InvoiceRefund[] | null = null;
+  let disputes: InvoiceDispute[] = [];
   let creditNotes: CreditNote[] = [];
   let today = "";
   let emailWaiting = false;
@@ -46,9 +48,10 @@ async function Loader({ params, searchParams }: Pick<PageProps<"/invoices/[id]">
     invoice = await asViewer(async (q, v) => {
       const found = await readInvoiceOn(q, v.firm.id, id);
       if (!found) return null;
-      [payments, refunds, creditNotes, today, emailWaiting, remindersOn] = await Promise.all([
+      [payments, refunds, disputes, creditNotes, today, emailWaiting, remindersOn] = await Promise.all([
         found.status === "draft" ? [] : readInvoicePaymentsOn(q, found.id),
         found.status === "draft" ? null : readInvoiceRefundsOn(q, found.id),
+        found.status === "draft" ? [] : readInvoiceDisputesOn(q, found.id),
         found.status === "draft" ? [] : readCreditNotesOn(q, found.id),
         row<{ d: string }>(q, "select private.billing_today($1)::text as d", [v.firm.id]).then((r) => r!.d),
         found.status === "draft" || !emailOn(process.env) ? false : readInvoiceEmailsOn(q, found.id).then((emails) => emails.some((e) => e.status === "queued" || e.status === "sending")),
@@ -77,6 +80,7 @@ async function Loader({ params, searchParams }: Pick<PageProps<"/invoices/[id]">
           invoice={invoice}
           payments={payments}
           refunds={refunds}
+          disputes={disputes}
           creditNotes={creditNotes}
           today={today}
           payPath={invoice.status === "draft" ? null : `/pay/${payLinkToken(invoice.id)}`}

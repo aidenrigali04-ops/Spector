@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("@/server/messages/actions", () => ({}));
-const { completing } = await import("./composer");
+const { completing } = await import("./typing");
 const { recordHrefs } = await import("./record-previews");
 
 describe("completing", () => {
@@ -20,11 +20,28 @@ describe("completing", () => {
     // The caret back in a signature.
     expect(completing("/s/ Jane Doe", 2)).toBeNull();
   });
-  it("stays out of emails, times, one-letter emoji and finished words", () => {
+  it("stays out of emails, times and one-letter emoji", () => {
     expect(at("dana@marrow")).toBeNull();
     expect(at("at 4:10")).toBeNull();
     expect(at("so :D")).toBeNull();
-    expect(at("@priya done")).toBeNull();
+    expect(at("so ::")).toBeNull();
+  });
+  it("takes a few words after an @, for a name that has them", () => {
+    expect(at("notes on @Hale v. Ort")).toEqual({ sign: "@", query: "Hale v. Ort", from: 9, to: 21 });
+    expect(at("@Hale, then @Bell & Co")).toEqual({ sign: "@", query: "Bell & Co", from: 12, to: 22 });
+    expect(at("@ then")).toBeNull();
+    expect(at(`@${"word ".repeat(20)}`)).toBeNull();
+    expect(at("@priya\ndone")).toBeNull();
+  });
+  it("is done with a name once it's picked, until it's typed again", () => {
+    const picks = [{ id: "m", label: "Hale" }, { id: "n", label: "Hale v. Ortiz" }];
+    const on = (s: string, caret = s.length) => completing(s, caret, picks);
+    expect(on("@Hale ")).toBeNull();
+    expect(on("@Hale v. Ortiz please")).toBeNull();
+    // The caret back in it.
+    expect(on("@Hale v. Ortiz", 8)).toBeNull();
+    expect(on("@Hale")).toMatchObject({ query: "Hale" });
+    expect(on("@Haley")).toMatchObject({ query: "Haley" });
   });
 });
 

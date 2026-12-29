@@ -59,7 +59,8 @@ export function reading(raw: RawReading, passages: readonly DocPassage[], max: n
       text: said,
       from: from.filter((p) => p.index < first).map(({ index, label, text: words }) => ({ index, label, text: words })),
       ...(kept.length ? { records: kept } : {}),
-      unsure: notInPassages(said, from, all),
+      // A section's number or a heading is the open document's own: a record's is only what the record says.
+      unsure: notInPassages(said, from, from.some((p) => p.index < first) ? passages : from),
     });
   }
   return points.length ? { status: "answered", points, dropped } : { status: "unbacked" };

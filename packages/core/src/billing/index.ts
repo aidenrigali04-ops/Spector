@@ -6,3 +6,4 @@ export * from "./query";
 export * from "./time";
 export * from "./payments";
 export * from "./corrections";
+export * from "./disputes";

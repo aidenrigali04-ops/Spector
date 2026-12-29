@@ -2,10 +2,11 @@ import "server-only";
 import { createHash } from "node:crypto";
 import { Zip, ZipDeflate, ZipPassThrough } from "fflate";
 import { zonedParts } from "@spector/core";
-import { channelLine, type MessageRow } from "@spector/core/messages";
+import { channelLine, textOf, type MessageRow } from "@spector/core/messages";
 import { firmDbFromEnv } from "@/lib/db";
 import { messageFileStore, type MessageFileStore } from "@/lib/message-file-storage";
 import { row, rows, tryAsViewer } from "@/server/sql";
+import { recordsIn } from "./chips";
 import { NAME } from "./names";
 import { filesCsv, matterLabel, transcriptHtml, transcriptJson, type Exported, type ExportedFile, type ExportedMessage } from "./transcript";
 import { refusal } from "./write";
@@ -55,10 +56,10 @@ export async function exportMatter(matterId: string): Promise<MatterExport> {
       q,
       `select m.id, m.created_at as at, m.kind, m.author_kind as "authorKind", (select ${NAME} from public.profiles p where p.id = (m.body->>'by')::uuid) as by,
               m.author_id as "authorId", case when m.author_id is null then 'Spector' else ${NAME} end as author,
-              m.body_text as text, m.body, m.thread_parent_id as "threadParentId", m.also_in_channel as "alsoInChannel",
+              m.body_text as text, m.body, ${recordsIn("m.body")} as records, m.thread_parent_id as "threadParentId", m.also_in_channel as "alsoInChannel",
               m.edited_at as "editedAt", m.deleted_at as "deletedAt",
               case when m.deleted_by is not null then coalesce((select ${NAME} from public.profiles p where p.id = m.deleted_by), 'Former member') end as "deletedBy",
-              coalesce((select json_agg(json_build_object('text', e.body_text, 'body', e.body, 'until', e.replaced_at, 'by', ${NAME}, 'reason', e.reason) order by e.replaced_at, e.id)
+              coalesce((select json_agg(json_build_object('text', e.body_text, 'body', e.body, 'records', ${recordsIn("e.body")}, 'until', e.replaced_at, 'by', ${NAME}, 'reason', e.reason) order by e.replaced_at, e.id)
                 from public.message_edits e left join public.profiles p on p.id = e.replaced_by where e.message_id = m.id), '[]'::json) as earlier,
               coalesce((select json_agg(json_build_object('emoji', r.emoji, 'by', ${NAME}, 'at', r.created_at) order by r.created_at, r.user_id)
                 from public.message_reactions r left join public.profiles p on p.id = r.user_id where r.message_id = m.id), '[]'::json) as reactions,
@@ -68,7 +69,9 @@ export async function exportMatter(matterId: string): Promise<MatterExport> {
       [channel.id],
     );
     const messages = found.map(({ authorKind, by, ...m }): ExportedMessage => {
-      if (m.kind === "message") return m;
+      // A record is named as whoever exports it may read it.
+      const read = <T extends Pick<ExportedMessage, "text" | "body" | "records">>(v: T): T => ({ ...v, text: textOf({ ...v, bodyText: v.text }) });
+      if (m.kind === "message") return { ...read(m), earlier: m.earlier.map(read) };
       // What the channel says about itself reads as it does there: "Sam Reyes was added by Dana Okafor".
       const names = new Map([[m.authorId, m.author], [m.body.by, by]].filter((p): p is [string, string] => Boolean(p[0] && p[1])));
       const line = channelLine([{ ...m, authorKind, bodyText: m.text }], names, "");

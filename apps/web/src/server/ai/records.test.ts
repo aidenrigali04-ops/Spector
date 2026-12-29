@@ -18,6 +18,7 @@ const { contractDispute, leaseRenewal, ridgewayAcquisition } = SEED.matters;
 const read = (who: string, ask: Partial<RecordsAsk> = {}) => firmRecords(db, { userId: who, firmId: SEED.firmId }, { scopes: [{ matterId: contractDispute }], words: "What do they owe us?", ...ask });
 const kinds = (got: FirmRecords) => new Set(got.records.map((r) => r.kind));
 const one = (got: FirmRecords, title: string) => got.records.find((r) => r.title.startsWith(title));
+const MORE = "There was more on file than Spector could read at once. It read what's closest to your words.";
 const all = (got: FirmRecords) => JSON.stringify(got);
 const server = (sql: string, params: unknown[] = []) => db.asServer((q) => q.query<{ id: string }>(sql, params));
 
@@ -67,9 +68,101 @@ describe("what's read for a document filed to a matter", () => {
     await server("insert into public.activities (matter_id, workspace_id, client_id, kind, body, created_by) select $1, $2, (select client_id from public.matters where id = $1), 'note', 'Long note ' || n || repeat(' y', 400), $3 from generate_series(1, 25) n", many);
     const got = await read(dana, { scopes: [{ matterId: leaseRenewal }] });
     expect(got.records.reduce((n, r) => n + r.text.length, 0)).toBeLessThan(RECORDS_MAX);
-    expect(got.notRead).toContain("There was more on file than Spector could read at once. Name what you need for a closer look.");
+    expect(got.notRead).toContain(MORE);
+    // What the words look for is what's kept.
+    const last = await read(dana, { scopes: [{ matterId: leaseRenewal }], words: "What does the renewal letter propose?" });
+    expect(kinds(last)).toEqual(expect.objectContaining(new Set(["matter", "client", "fact"])));
     await server("delete from public.matter_facts where matter_id = $1", [leaseRenewal]);
     await server("delete from public.activities where body like 'Long note %'");
+  });
+});
+
+describe("what a record says", () => {
+  const paragraph = (...content: unknown[]) => ({ type: "doc", content: [{ type: "paragraph", content }] });
+  const document = (title: string, content: unknown, text: string) =>
+    server("insert into public.documents (workspace_id, client_id, matter_id, title, content, body_text, owner_id, created_by, updated_by) values ($1, $2, $3, $4, $5::jsonb, $6, $7, $7, $7)", [
+      SEED.firmId, bellhaven, contractDispute, title, JSON.stringify(content), text, dana,
+    ]);
+
+  it("is a document as it stands, without the words someone only suggested", async () => {
+    const mark = (type: string) => [{ type, attrs: { id: 1 } }];
+    await document(
+      "Standstill terms",
+      paragraph({ type: "text", text: "Coastline pays " }, { type: "text", text: "$48,000", marks: mark("deletion") }, { type: "text", text: "$30,000", marks: mark("insertion") }, { type: "text", text: " in March." }),
+      "Coastline pays $48,000$30,000 in March.",
+    );
+    const text = one(await read(dana), "Standstill terms")!.text;
+    expect(text).toContain("Coastline pays $48,000 in March.");
+    expect(text).not.toContain("30,000");
+    expect(text).toContain("Suggested changes: some are open, and aren't in this text.");
+    expect(one(await read(dana), "Demand letter to Coastline")!.text).not.toContain("Suggested changes");
+    await server("delete from public.documents where title = 'Standstill terms'");
+  });
+
+  it("is said to be a first part, when it's too long to read whole", async () => {
+    const text = "The parties agree. ".repeat(20_000);
+    await document("Master services agreement", paragraph({ type: "text", text: "The parties agree." }), text);
+    expect((await read(dana)).notRead).toEqual(["Very long documents were read only in their first part: “Master services agreement”."]);
+    await server("delete from public.documents where title = 'Master services agreement'");
+  });
+
+  it("is what an invoice's credits took off, apart from what was paid", async () => {
+    const ask = { scopes: [{ matterId: ridgewayAcquisition }] };
+    const open = (got: FirmRecords) => got.records.find((r) => r.kind === "invoice" && r.text.includes("Still owed"))!;
+    const before = open(await read(dana, ask));
+    expect(before.text).not.toMatch(/credit/);
+    const id = before.href.split("/").at(-1)!;
+    // As the functions that issue a credit note and apply a credit do it: nothing else may change an issued invoice.
+    const credits = (note: number, fromClient: number) =>
+      db.asServer(async (q) => {
+        await q.query("select set_config('spector.invoice_change', 'on', true)", []);
+        await q.query("update public.invoices set credited_cents = $2::bigint, client_credit_cents = $3::bigint, amount_due_cents = amount_due_cents + credited_cents + client_credit_cents - $2::bigint - $3::bigint where id = $1", [id, note, fromClient]);
+      });
+    await credits(10_000, 25_000);
+    const after = open(await read(dana, ask)).text;
+    expect(after).toContain("Paid: $0.00. Paid from the client's credit: $250.00. Taken off by credit notes: $100.00. Still owed: ");
+    await credits(0, 0);
+  });
+
+  it("is the latest facts, each with how sure the firm is of it", async () => {
+    for (let n = 1; n <= 42; n++) await server("insert into public.matter_facts (matter_id, workspace_id, kind, label, value, classification, approved_by) values ($1, $2, 'other', $3, 'Yes', 'client_reported', $4)", [leaseRenewal, SEED.firmId, `Fact no. ${n}`, dana]);
+    const got = await read(dana, { scopes: [{ matterId: leaseRenewal }] });
+    const facts = got.records.filter((r) => r.kind === "fact");
+    expect(facts).toHaveLength(40);
+    expect(facts[0]!.text).toBe("Fact no. 42: Yes [Client-reported]");
+    expect(one(got, "Fact no. 1")!.title).not.toBe("Fact no. 1");
+    expect(got.notRead).toEqual(["The fact sheet: only the latest 40 were read."]);
+    await server("delete from public.matter_facts where matter_id = $1", [leaseRenewal]);
+  });
+
+  it("is a repeating event's next dates, not its first, and nothing once it's over", async () => {
+    const weekly = (title: string, recurrence: string, weeksAgo: number) =>
+      server(
+        `insert into public.events (workspace_id, title, client_id, matter_id, organizer_id, created_by, starts_at, ends_at, time_zone, recurrence)
+         values ($1, $2, $3, $4, $5, $5, now() + interval '1 day' - $7 * interval '7 days', now() + interval '1 day 1 hour' - $7 * interval '7 days', 'UTC', $6)`,
+        [SEED.firmId, title, bellhaven, contractDispute, dana, recurrence, weeksAgo],
+      );
+    await weekly("Weekly case call", "FREQ=WEEKLY", 20);
+    await weekly("Expert calls", "FREQ=WEEKLY;COUNT=3", 20);
+    const got = await read(dana);
+    const on = (days: number) => new Intl.DateTimeFormat("en-US", { month: "long", day: "numeric", timeZone: "America/New_York" }).format(Date.now() + days * 86_400_000);
+    const text = one(got, "Weekly case call")!.text;
+    expect(text).toContain(`repeats, next also on ${on(8)}`);
+    expect(text).not.toContain(on(1 - 140));
+    expect(one(got, "Expert calls")).toBeUndefined();
+    await server("delete from public.events where title in ('Weekly case call', 'Expert calls')");
+  });
+
+  it("isn't a meeting that was canceled", async () => {
+    await server(
+      `insert into public.meeting_sessions (workspace_id, title, client_id, matter_id, starts_at, ends_at, time_zone, organizer_id, created_by)
+       values ($1, 'Canceled call', $2, $3, now() + interval '1 day', now() + interval '25 hours', 'America/New_York', $4, $4)`,
+      [SEED.firmId, bellhaven, contractDispute, dana],
+    );
+    expect(one(await read(dana), "Canceled call")).toBeDefined();
+    await server("update public.meeting_sessions set state = 'canceled' where title = 'Canceled call'");
+    expect(one(await read(dana), "Canceled call")).toBeUndefined();
+    await server("delete from public.meeting_sessions where title = 'Canceled call'");
   });
 });
 
@@ -119,6 +212,37 @@ describe("names in the words", () => {
     expect(await from("What did Marcus Hale sign?")).toEqual([bellhaven]);
     expect(await from("What is due on 2026-0001?")).toEqual([bellhaven]);
     expect(await from("What does the Lease say about Tenant's Rent, and who is Marcus?")).toEqual([]);
+  });
+
+  it("bring the client's matters, and its invoices whichever matter they're on", async () => {
+    const got = await read(dana, { words: "What does Ridgeway owe us?" });
+    const theirs = got.records.filter((r) => /ridgeway/i.test(r.of));
+    expect(theirs.map((r) => r.kind)).toEqual(expect.arrayContaining(["client", "matter", "event"]));
+    expect(theirs.filter((r) => r.kind === "invoice").length).toBeGreaterThan(1);
+  });
+
+  it("are found inside a run of capitals, the longest first", async () => {
+    const from = async (words: string) => (await read(dana, { scopes: [], words })).clientIds.sort();
+    expect(await from("Compare Ridgeway to our form")).toEqual([ridgeway]);
+    expect(await from("Has Ridgeway Holdings paid?")).toEqual([ridgeway]);
+    expect(await from("Ask Marcus Hale About Ridgeway")).toEqual([bellhaven, ridgeway].sort());
+    expect(await from("RIDGEWAY owes what?")).toEqual([ridgeway]);
+  });
+
+  it("that can't be looked up are said not to be, and the file itself is still read", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const broken = new Proxy(db, {
+      get: (target, name) =>
+        name === "asMember"
+          ? (user: string, fn: (q: unknown) => Promise<unknown>) =>
+              target.asMember(user, (q) => fn({ query: (sql: string, params: unknown[]) => (sql.includes("private.fold(asked)") ? Promise.reject(new Error("down")) : q.query(sql, params)) }))
+          : Reflect.get(target, name),
+    });
+    const got = await firmRecords(broken, { userId: dana, firmId: SEED.firmId }, { scopes: [{ matterId: contractDispute }], words: "What does Ridgeway owe?" });
+    expect(got.notRead).toEqual(["Spector couldn't look up other clients and matters right now, so only this one's records were read."]);
+    expect(got.clientIds).toEqual([bellhaven]);
+    expect(kinds(got).has("agreement")).toBe(true);
+    vi.restoreAllMocks();
   });
 
   it("are those of the questions before it too: a follow-up names nobody", async () => {
@@ -220,5 +344,19 @@ describe("a read that fails", () => {
     expect(kinds(got).has("agreement")).toBe(false);
     expect(kinds(got).has("invoice")).toBe(true);
     vi.restoreAllMocks();
+  });
+});
+
+// Last: a closed matter isn't opened again without its conflicts cleared.
+describe("a client whose matter is closed", () => {
+  it("still owes what it owes: its invoices are read, and the matter isn't", async () => {
+    const ask = { words: "What does Ridgeway owe us?" };
+    const theirs = (got: FirmRecords, kind: string) => got.records.filter((r) => r.kind === kind && /ridgeway/i.test(r.of)).map((r) => r.href);
+    const before = await read(dana, ask);
+    await server("update public.matters set status = 'closed' where id = $1", [ridgewayAcquisition]);
+    const after = await read(dana, ask);
+    expect(theirs(before, "matter")).toHaveLength(1);
+    expect(theirs(after, "matter")).toEqual([]);
+    expect(theirs(after, "invoice")).toEqual(theirs(before, "invoice"));
   });
 });

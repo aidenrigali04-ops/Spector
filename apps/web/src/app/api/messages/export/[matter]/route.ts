@@ -1,4 +1,5 @@
 import { unstable_rethrow } from "next/navigation";
+import { nameInHeader } from "@/lib/message-file-storage";
 import { exportMatter } from "@/server/messages/export";
 import { isId } from "@/server/messages/write";
 import { PRIVATE, refuseVisitor } from "@/server/crm/route-guard";
@@ -22,7 +23,7 @@ export async function POST(request: Request, { params }: RouteContext<"/api/mess
       headers: {
         ...PRIVATE,
         "Content-Type": "application/zip",
-        "Content-Disposition": `attachment; filename="messages.zip"; filename*=UTF-8''${encodeURIComponent(made.name)}`,
+        "Content-Disposition": `attachment; filename="messages.zip"; ${nameInHeader(made.name)}`,
         "X-Export-Messages": String(made.messages),
         "X-Export-Files": String(made.files),
       },

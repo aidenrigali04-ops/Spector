@@ -26,13 +26,15 @@ export async function readClientCreditsOn(q: Queryable, firmId: string): Promise
     q,
     `select count(*) over ()::int as count, (sum(k.left_cents) over ())::float8 as "totalCents", k.id::text as id, k.left_cents::float8 as "leftCents", k.amount_cents::float8 as "amountCents", k.kept_on::text as "keptOn",
             i.id::text as "invoiceId", i.number as "invoiceNumber", c.id::text as "clientId", c.name as "clientName", m.name as "matterName",
-            m.access <> 'open' as "matterOnly", private.can_credit(i.id) as "canRefund",
+            m.access <> 'open' as "matterOnly", private.can_credit(i.id) and not held.it as "canRefund", held.it as held,
             p.method::text as method, p.reference, p.card_last4 as "cardLast4"
        from public.client_credits k
        join public.invoices i on i.id = k.invoice_id
        join public.clients c on c.id = i.client_id
        join public.matters m on m.id = i.matter_id
        join public.payments p on p.id = k.payment_id
+       -- Waiting for the client's bank to decide a dispute.
+       cross join lateral (select coalesce((to_jsonb(k) ->> 'held')::boolean, false) as it) held
       where k.workspace_id = $1 and k.left_cents > 0
       order by c.name, k.created_at, k.id
       limit 200`,
