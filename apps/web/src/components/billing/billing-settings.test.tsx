@@ -97,6 +97,20 @@ describe("the form", () => {
     expect(host.textContent).toContain("Anyone who sees billing could finalize and send");
   });
 
+  it("keeps what is typed while a save is on its way", async () => {
+    await show(<BillingSettingsForm initial={settings()} next={taken} emailOn />);
+    await type("Memo", "Thank you.");
+    let answer!: (r: unknown) => void;
+    saveBillingSettings.mockReturnValue(new Promise((done) => (answer = done)));
+    await click(save());
+    await type("To pay a retainer", "Checks to the Client Trust Account.");
+    await act(async () => answer({ ok: true, settings: settings({ memo: "Thank you." }), next: taken }));
+    expect(field("Memo")!.value).toBe("Thank you.");
+    expect(field("To pay a retainer")!.value).toBe("Checks to the Client Trust Account.");
+    expect(host.textContent).toContain("Unsaved changes");
+    expect(save().disabled).toBe(false);
+  });
+
   it("puts what the server refused on its field and goes to it", async () => {
     await show(<BillingSettingsForm initial={settings()} next={fresh} emailOn />);
     await type("Tax ID", "12");

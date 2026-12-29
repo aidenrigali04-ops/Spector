@@ -757,13 +757,16 @@ Three PRs: the **settings page**, the **firm's lists** (expense types, flat-fee 
 
 - Settings, Invoicing: invoice numbers, what invoices say, how clients pay, time and approval, payment reminders, and the tax ID for LEDES files. Settings at the end of Invoices' tabs opens it, for whoever sees billing. Reminders moved here from the Payments tab.
 - `billing_settings_set` takes only the settings that changed, so two admins changing different ones keep both. Owners and admins only; the table's own rule decides who reads them. Each change is an audit line (`billing.settings_changed`) with what it was and what it became.
-- `invoices.time_increment_minutes` is the increment an invoice was billed by. A trigger keeps it in step with the firm's while the invoice is a draft. The invoice's page, PDF, payment page, LEDES file and the Time and Expenses lists read it, so a new rounding never changes the hours on an issued invoice.
-- A new rounding works every draft out again. A draft whose amounts change needs approval again, and its history says who changed the rounding.
-- A write-down that would be more than a line's new amount is brought down to that amount.
+- `invoices.time_increment_minutes` is the increment an invoice was billed by. A trigger keeps it in step with the firm's while the invoice is a draft. The invoice's page, PDF, payment page, LEDES file, the Overview and the Time and Expenses lists read it, so a new rounding never changes the hours on an issued invoice.
+- A new rounding works every draft out again. A draft whose amounts change needs approval again, and its history says who changed the rounding. The other drafts keep their approval but take a new version, so an editor open on one is told to reload.
+- A write-down that would be more than a line's new amount is lowered to it, and the draft's history says so. Changing the rounding back doesn't raise it again; the page says that before saving.
+- Time nobody has billed counts toward its matter's budget at the new rounding, so the change can send a budget notice.
+- Turning approval off clears the approvals drafts have. Turning it on makes every draft wait.
+- Starting a draft holds the settings (`invoices_increment`), so one started during a change ends up with the new ones.
 - `trust_payment_instructions` shows on a retainer's payment page, and never on an invoice's.
-- It replaces `work_items` (from `20261228001554`), `pay_page` (`20261228001037`) and `retainer_page` (`20261228001563`).
+- It replaces `copy_to_draft` (from `20261228001016`), `work_items` (`20261228001554`), `pay_page` (`20261228001037`) and `retainer_page` (`20261228001563`).
 - Until the migration is applied, the page says it opens in a few minutes, and invoices read the firm's increment as before.
-- **Tests.** `packages/db/test/billing-settings.test.ts` (11), `apps/web/src/lib/billing-settings.test.ts` (4), `apps/web/src/server/billing/settings.test.ts` (5) and `apps/web/src/components/billing/billing-settings.test.tsx` (7). Browser: `local-run-settings` (8).
+- **Tests.** `packages/db/test/billing-settings.test.ts` (15), `apps/web/src/lib/billing-settings.test.ts` (4), `apps/web/src/server/billing/settings.test.ts` (5) and `apps/web/src/components/billing/billing-settings.test.tsx` (8). Browser: `local-run-settings` (8).
 
 **The firm's lists: tasks**
 

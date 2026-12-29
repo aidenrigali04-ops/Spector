@@ -155,8 +155,9 @@ describe("how time is rounded", () => {
     await set(dana, { time_increment_minutes: 15 });
     expect(await invoice(issued)).toMatchObject({ total: 240_00, step: 6 });
     expect(await invoice(open)).toMatchObject({ total: 360_00, due: 360_00, step: 15, version: was.open.version + 1 });
-    // Nothing on it changed but the increment it will be billed by.
-    expect(await invoice(fees)).toMatchObject({ total: 100_00, step: 15, version: was.fees.version });
+    // Nothing on it changed but the increment it will be billed by. An editor open on it is told to reload all the same.
+    expect(await invoice(fees)).toMatchObject({ total: 100_00, step: 15, version: was.fees.version + 1 });
+    expect((await pg.query("select 1 from public.invoice_events where invoice_id = $1 and type = 'edited' and details ? 'increment_minutes'", [fees])).rows).toEqual([]);
     const events = await pg.query("select details from public.invoice_events where invoice_id = $1 and type = 'edited' order by id desc limit 1", [open]);
     expect(events.rows[0]).toEqual({ details: { increment_minutes: 15 } });
 
@@ -197,6 +198,32 @@ describe("how time is rounded", () => {
       { amount: 0, list: 240_00, down: 0, free: true },
     ]);
     expect((await invoice(id)).total).toBe(140_00);
+    // Its history says so: changing back would not raise the write-down again.
+    const event = await pg.query("select details from public.invoice_events where invoice_id = $1 and type = 'edited' order by id desc limit 1", [id]);
+    expect(event.rows[0]).toEqual({ details: { increment_minutes: 6, write_downs_lowered: 1 } });
+  });
+
+  it("a copy of an invoice is worked out by the firm's increment today", async () => {
+    const id = await draft([{ ...TWENTY, write_down_cents: 40_00 }]);
+    await finalize(dana, id);
+    await set(dana, { time_increment_minutes: 15 });
+    const copy = (await run<{ id: string }>(dana, "select id::text from public.invoice_duplicate($1)", [id])).rows[0]!.id;
+    expect(await invoice(copy)).toMatchObject({ total: 260_00, step: 15 });
+    await set(dana, { time_increment_minutes: 6 });
+  });
+
+  it("tells whoever leads a matter when its unbilled work passes the budget at the new rounding", async () => {
+    // Ridgeway has no draft, so nothing but this change would look at its budget. Three quarters of it is used at first.
+    const matter = SEED.matters.ridgewayAcquisition;
+    await pg.query("update public.matters set lead_id = $2 where id = $1", [matter, sam]);
+    await run(sam, "select public.time_entry_save(null, null, $1::jsonb)", [JSON.stringify({ matter_id: matter, work_date: "2026-12-01", minutes: 6, narrative: "A call", rate_cents: 600_00 })]);
+    const used = (await run<{ used: number }>(dana, "select used_cents::int as used from public.matter_budget($1)", [matter])).rows[0]!.used;
+    await run(dana, "select public.matter_budget_set($1, $2, null)", [matter, Math.round(used * 1.3)]);
+    const told = async () => (await pg.query<{ detail: string }>("select detail from public.notifications where kind = 'budget' and record_id = $1 and user_id = $2", [matter, sam])).rows.map((r) => r.detail);
+    expect(await told()).toEqual([]);
+    await set(dana, { time_increment_minutes: 30 });
+    expect(await told()).toEqual(["80"]);
+    await set(dana, { time_increment_minutes: 6 });
   });
 
   it("a draft whose amounts changed needs approval again", async () => {
@@ -206,6 +233,7 @@ describe("how time is rounded", () => {
     await set(dana, { time_increment_minutes: 30 });
     expect((await invoice(timed)).approval).toBe("waiting");
     expect((await invoice(flat)).approval).toBe("approved");
+    expect((await pg.query("select approved_by from public.invoices where id = $1", [flat])).rows[0]).toEqual({ approved_by: sam });
     await set(dana, { time_increment_minutes: 6 });
   });
 });
@@ -223,6 +251,29 @@ describe("approval", () => {
     await set(dana, { approval_required: true });
     expect((await invoice(other)).approval).toBe("waiting");
     expect(await refusal(finalize(bea, other))).toMatch(/^42501/);
+  });
+
+  it("off, a draft already approved doesn't ask again when it is edited", async () => {
+    const id = await draft([TWENTY]);
+    await run(sam, "select public.invoice_approve($1, (select version from public.invoices where id = $1))", [id]);
+    await set(dana, { approval_required: false });
+    expect((await invoice(id)).approval).toBe("not_required");
+    await run(bea, "select public.invoice_save_draft($1, (select version from public.invoices where id = $1), '{}'::jsonb, $2::jsonb)", [id, JSON.stringify([{ description: "Less", ...TWENTY, minutes: 12 }])]);
+    expect(await invoice(id)).toMatchObject({ approval: "not_required", total: 120_00 });
+    await set(dana, { approval_required: true });
+    expect((await invoice(id)).approval).toBe("waiting");
+  });
+
+  it("a new draft goes by the settings as they are when it is written, whatever its maker read before", async () => {
+    // As invoice_create_draft would write it, had it read the settings just before someone changed them.
+    const id = (
+      await pg.query<{ id: string }>(
+        `insert into public.invoices (workspace_id, client_id, matter_id, approval, terms, created_by, time_increment_minutes)
+         select workspace_id, client_id, id, 'not_required', 'net_30', $2, 60 from public.matters where id = $1 returning id::text`,
+        [dispute, dana],
+      )
+    ).rows[0]!.id;
+    expect(await invoice(id)).toMatchObject({ approval: "waiting", step: 6 });
   });
 });
 

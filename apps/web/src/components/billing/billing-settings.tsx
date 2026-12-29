@@ -100,10 +100,13 @@ export function BillingSettingsForm({ initial, next: nextAtFirst, emailOn }: { i
 
   const submit = () =>
     startSave(async () => {
+      const sent = draft;
       const r = await saveBillingSettings({ settings: now, seen: saved });
       if (r.ok) {
+        const kept = toDraft(r.settings);
         setSaved(r.settings);
-        setDraft(toDraft(r.settings));
+        // What was typed while this was saving stays, unsaved.
+        setDraft((d) => Object.fromEntries(BILLING_SETTINGS_FIELDS.map((f) => [f, JSON.stringify(d[f]) === JSON.stringify(sent[f]) ? kept[f] : d[f]])) as unknown as Draft);
         setNext(r.next);
         setErrors({});
         setFailure(null);
@@ -222,7 +225,7 @@ export function BillingSettingsForm({ initial, next: nextAtFirst, emailOn }: { i
             {errors.timeIncrementMinutes ? <p className="text-xs text-danger">{errors.timeIncrementMinutes}</p> : null}
             {draft.timeIncrementMinutes !== saved.timeIncrementMinutes ? (
               <Callout tone="warn" title="Drafts will be worked out again">
-                Time that isn&apos;t billed yet and every draft will use the new rounding. A draft whose total changes needs approval again. Invoices already issued keep their hours and amounts.
+                Time that isn&apos;t billed yet and every draft will use the new rounding. A draft whose total changes needs approval again. A write-down that is more than its line&apos;s new amount is lowered to it, and changing back doesn&apos;t raise it. Invoices already issued keep their hours and amounts.
               </Callout>
             ) : null}
           </div>

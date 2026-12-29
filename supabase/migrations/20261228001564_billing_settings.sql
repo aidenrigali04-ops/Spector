@@ -12,8 +12,8 @@
 -- 5. The payment instructions for invoices never show where a retainer is paid: that money goes into trust, and has
 --    instructions of its own.
 --
--- It replaces two functions and a view: pay_page (last in 20261228001037), retainer_page (20261228001563) and
--- work_items (20261228001554).
+-- It replaces three functions and a view: copy_to_draft (last in 20261228001016), pay_page (20261228001037),
+-- retainer_page (20261228001563) and work_items (20261228001554).
 
 -- Both tables this changes, at once and before anything else, as 20261228001037 does.
 do $$
@@ -45,8 +45,18 @@ alter table public.invoices
 -- A draft has the firm's increment, and an invoice keeps the one it was finalized with.
 create or replace function private.invoice_increment()
 returns trigger language plpgsql security definer set search_path = '' as $$
+declare
+  v_set public.billing_settings;
 begin
-  if tg_op = 'INSERT' or old.status = 'draft' then
+  if tg_op = 'INSERT' then
+    -- Held until the new draft is committed: a change to the settings waits for it, and then finds it with the others.
+    select * into v_set from public.billing_settings b where b.workspace_id = new.workspace_id for share;
+    new.time_increment_minutes := coalesce(v_set.time_increment_minutes, 6);
+    -- Whoever starts it read the settings a moment before this.
+    if new.status = 'draft' and new.approval <> 'approved' and v_set.workspace_id is not null then
+      new.approval := case when v_set.approval_required then 'waiting'::public.invoice_approval else 'not_required'::public.invoice_approval end;
+    end if;
+  elsif old.status = 'draft' then
     new.time_increment_minutes := coalesce((select s.time_increment_minutes from public.billing_settings s where s.workspace_id = new.workspace_id), 6);
   end if;
   return new;
@@ -96,7 +106,8 @@ returns void language plpgsql security definer set search_path = '' as $$
 declare
   s public.billing_settings;
   n public.billing_settings;
-  v_drafts uuid[];
+  v_drafts jsonb;
+  v_draft public.invoices;
 begin
   if (select auth.uid()) is null or not private.is_workspace_admin(p_workspace) then
     raise exception 'only an owner or an admin changes invoicing settings' using errcode = 'SP403';
@@ -107,13 +118,13 @@ begin
                          'time_increment_minutes', 'approval_required', 'reminders_on', 'reminder_offsets', 'tax_id')) then
     raise exception 'name the settings to change' using errcode = 'check_violation';
   end if;
-  -- Drafts first, then the settings. Finalizing holds its draft and then reads the settings, so it is wholly before
-  -- this change or wholly after it.
-  perform 1 from public.invoices i where i.workspace_id = p_workspace and i.status = 'draft' order by i.id for update;
+  -- The settings first: from here no draft can be started (invoices_increment). Then every draft there is. Saving or
+  -- finalizing one holds it and then reads the settings, so each is wholly before this change or wholly after it.
   select * into s from public.billing_settings b where b.workspace_id = p_workspace for update;
   if s.workspace_id is null then
     raise exception 'this firm has no billing settings' using errcode = 'foreign_key_violation';
   end if;
+  perform 1 from public.invoices i where i.workspace_id = p_workspace and i.status = 'draft' order by i.id for update;
   n := s;
   begin
     if p_fields ? 'number_prefix' then n.number_prefix := upper(btrim(coalesce(p_fields ->> 'number_prefix', ''))); end if;
@@ -178,35 +189,50 @@ begin
       set list_cents = case when l.list_cents is null then null else f.full_cents end,
           write_down_cents = least(l.write_down_cents, f.full_cents),
           amount_cents = case when l.no_charge then 0 else f.full_cents - least(l.write_down_cents, f.full_cents) end
-      from (select x.id, private.line_amount_cents(x.kind, x.minutes, x.quantity, x.rate_cents, n.time_increment_minutes) as full_cents
+      from (select x.id, x.write_down_cents as was, private.line_amount_cents(x.kind, x.minutes, x.quantity, x.rate_cents, n.time_increment_minutes) as full_cents
             from public.invoice_lines x join public.invoices i on i.id = x.invoice_id
             where i.workspace_id = p_workspace and i.status = 'draft' and x.kind = 'time') f
       where l.id = f.id and coalesce(l.list_cents, l.amount_cents) <> f.full_cents
-      returning l.invoice_id)
-    select array_agg(distinct a.invoice_id) into v_drafts from again a;
+      returning l.invoice_id, f.was > l.write_down_cents as lowered)
+    -- Each draft that changed, with how many of its write-downs had to come down.
+    select coalesce(jsonb_object_agg(a.invoice_id, a.lowered), '{}'::jsonb) into v_drafts
+    from (select g.invoice_id, count(*) filter (where g.lowered) as lowered from again g group by g.invoice_id) a;
     update public.invoices i
     set subtotal_cents = t.sub, discount_cents = t.off, total_cents = t.sub - t.off, amount_due_cents = t.sub - t.off - i.amount_paid_cents,
         version = i.version + 1, updated_at = now()
     from (select d.id, x.sub, private.discount_cents(x.sub, d.discount_kind, d.discount_value) as off
           from public.invoices d
           cross join lateral (select coalesce(sum(l.amount_cents), 0)::bigint as sub from public.invoice_lines l where l.invoice_id = d.id) x
-          where d.id = any (v_drafts)) t
+          where v_drafts ? d.id::text) t
     where i.id = t.id;
     insert into public.invoice_events (invoice_id, workspace_id, type, actor_id, at, details)
-    select d, p_workspace, 'edited', (select auth.uid()), private.billing_now(p_workspace), jsonb_build_object('increment_minutes', n.time_increment_minutes)
-    from unnest(v_drafts) d;
-    -- The rest take the new increment too: invoices_increment writes it.
-    update public.invoices i set time_increment_minutes = n.time_increment_minutes
-    where i.workspace_id = p_workspace and i.status = 'draft' and i.time_increment_minutes <> n.time_increment_minutes;
+    select e.key::uuid, p_workspace, 'edited', (select auth.uid()), private.billing_now(p_workspace),
+           jsonb_build_object('increment_minutes', n.time_increment_minutes)
+             || case when e.value::integer > 0 then jsonb_build_object('write_downs_lowered', e.value::integer) else '{}'::jsonb end
+    from jsonb_each_text(v_drafts) e;
+    -- The rest take the new increment too (invoices_increment writes it), and a new version: an editor open on one adds
+    -- time up by the old. Nothing on them changed, so an approval stays, and so does the asking for one.
+    for v_draft in select i.* from public.invoices i
+             where i.workspace_id = p_workspace and i.status = 'draft' and i.time_increment_minutes <> n.time_increment_minutes order by i.id loop
+      update public.invoices i set version = i.version + 1 where i.id = v_draft.id;
+      update public.invoices i
+      set approval = v_draft.approval, approved_by = v_draft.approved_by, approved_at = v_draft.approved_at,
+          approval_requested_by = v_draft.approval_requested_by, approval_requested_at = v_draft.approval_requested_at,
+          approval_request_note = v_draft.approval_request_note
+      where i.id = v_draft.id;
+    end loop;
+    -- Work nobody has billed yet is worth more or less too, and it counts toward its matter's budget.
+    perform private.tell_budget(k.matter_id)
+    from (select b.matter_id from public.matter_billing b
+          where b.workspace_id = p_workspace and b.fee_budget_cents is not null and b.fee_budget_told < 100 order by b.matter_id) k;
   end if;
 
   if n.approval_required <> s.approval_required then
-    -- Without approval, nothing waits for it. With it, a draft nobody has approved does.
+    -- Without approval, nothing waits for it, and an approval given has nothing left to say. With it, every draft waits.
     update public.invoices i
     set approval = case when n.approval_required then 'waiting'::public.invoice_approval else 'not_required'::public.invoice_approval end,
-        approval_requested_by = null, approval_requested_at = null, approval_request_note = null
-    where i.workspace_id = p_workspace and i.status = 'draft'
-      and i.approval = case when n.approval_required then 'not_required'::public.invoice_approval else 'waiting'::public.invoice_approval end;
+        approved_by = null, approved_at = null, approval_requested_by = null, approval_requested_at = null, approval_request_note = null
+    where i.workspace_id = p_workspace and i.status = 'draft' and (i.approval = 'not_required') = n.approval_required;
   end if;
 end;
 $$;
@@ -238,6 +264,63 @@ returns integer language sql stable security definer set search_path = '' as $$
 $$;
 revoke all on function private.billed_increment(uuid, uuid) from public, anon;
 grant execute on function private.billed_increment(uuid, uuid) to authenticated, service_role;
+
+-- As 20261228001016 has it, and its lines are worked out by the increment the new draft was given: the settings read at
+-- the top may have changed since.
+create or replace function private.copy_to_draft(p_invoice uuid, p_revision boolean)
+returns public.invoices language plpgsql security definer set search_path = '' as $$
+declare
+  src public.invoices;
+  s public.billing_settings;
+  inv public.invoices;
+begin
+  select * into src from public.invoices i where i.id = p_invoice;
+  if src.id is null or not private.can_see_invoice_on(src.workspace_id, src.matter_id) then
+    raise exception 'invoice not found' using errcode = 'foreign_key_violation';
+  end if;
+  select * into s from public.billing_settings b where b.workspace_id = src.workspace_id;
+  perform 1 from public.time_entries t
+    where t.id in (select l.time_entry_id from public.invoice_lines l where l.invoice_id = src.id) order by t.id for update;
+  perform 1 from public.expenses x
+    where x.id in (select l.expense_id from public.invoice_lines l where l.invoice_id = src.id) order by x.id for update;
+  insert into public.invoices (workspace_id, client_id, matter_id, approval, terms, memo, footer, discount_kind, discount_value,
+                               duplicate_of, revision_of, created_by, created_at, updated_at)
+  values (src.workspace_id, src.client_id, src.matter_id,
+          case when s.approval_required then 'waiting'::public.invoice_approval else 'not_required'::public.invoice_approval end,
+          src.terms, src.memo, src.footer, src.discount_kind, src.discount_value,
+          case when not p_revision then src.id end, case when p_revision then src.id end, (select auth.uid()),
+          private.billing_now(src.workspace_id), private.billing_now(src.workspace_id))
+  returning * into inv;
+  insert into public.invoice_recipients (invoice_id, workspace_id, position, kind, name, email)
+  select inv.id, inv.workspace_id, r.position, r.kind, r.name, r.email from public.invoice_recipients r where r.invoice_id = src.id;
+  insert into public.invoice_lines (invoice_id, workspace_id, position, kind, entry_date, timekeeper_id, timekeeper_name, description,
+                                    minutes, quantity, rate_cents, amount_cents, list_cents, write_down_cents, no_charge, adjust_note,
+                                    task_code, activity_code, time_entry_id, expense_id)
+  select inv.id, inv.workspace_id, l.position, l.kind, l.entry_date, l.timekeeper_id, l.timekeeper_name, l.description,
+         l.minutes, l.quantity, l.rate_cents,
+         case when not k.kept then f.full_cents when l.no_charge then 0 else f.full_cents - l.write_down_cents end,
+         case when k.kept then f.full_cents end,
+         case when k.kept and not l.no_charge then l.write_down_cents else 0 end,
+         k.kept and l.no_charge,
+         case when k.kept then l.adjust_note end,
+         l.task_code, l.activity_code,
+         case when l.time_entry_id is not null and not exists (select 1 from private.work_invoice(l.time_entry_id, null)) then l.time_entry_id end,
+         case when l.expense_id is not null and not exists (select 1 from private.work_invoice(null, l.expense_id)) then l.expense_id end
+  from public.invoice_lines l
+  cross join lateral (select private.line_amount_cents(l.kind, l.minutes, l.quantity, l.rate_cents, inv.time_increment_minutes) as full_cents) f
+  cross join lateral (select l.list_cents is not null and (l.no_charge or l.write_down_cents <= f.full_cents) as kept) k
+  where l.invoice_id = src.id;
+  perform private.total_invoice(inv.id);
+  insert into public.invoice_events (invoice_id, workspace_id, type, actor_id, at, details)
+  values (inv.id, inv.workspace_id, 'created', (select auth.uid()), private.billing_now(inv.workspace_id),
+          case when p_revision then jsonb_build_object('revision_of', src.id, 'revision_of_number', src.number)
+               else jsonb_build_object('duplicate_of', src.id, 'duplicate_of_number', src.number) end);
+  select * into inv from public.invoices i where i.id = inv.id;
+  return inv;
+end;
+$$;
+revoke all on function private.copy_to_draft(uuid, boolean) from public, anon;
+grant execute on function private.copy_to_draft(uuid, boolean) to authenticated, service_role;
 
 -- As 20261228001554 has it, and work on an issued invoice keeps the increment it was billed by.
 create or replace view public.work_items with (security_invoker = true) as

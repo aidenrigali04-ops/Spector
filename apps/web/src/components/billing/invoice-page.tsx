@@ -474,7 +474,12 @@ function eventText(event: InvoiceEvent): string {
     }
     case "edited":
       // The firm changed how it rounds time, and the draft was worked out again.
-      return typeof event.details.increment_minutes === "number" ? `${who} set time to round up to ${event.details.increment_minutes} minutes, which changed this draft` : `${who} edited the draft`;
+      if (typeof event.details.increment_minutes === "number") {
+        const lowered = Number(event.details.write_downs_lowered ?? 0);
+        const down = lowered === 1 ? " and lowered a write-down to its line's new amount" : lowered > 1 ? ` and lowered ${lowered} write-downs to their lines' new amounts` : "";
+        return `${who} set time to round up to ${event.details.increment_minutes} minutes, which changed this draft${down}`;
+      }
+      return `${who} edited the draft`;
     case "finalized": {
       const number = detail("number");
       return number ? `${who} finalized it as ${number}` : `${who} finalized it`;
