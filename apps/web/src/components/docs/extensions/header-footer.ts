@@ -22,6 +22,14 @@ import { HEADER_FOOTER_SETTINGS } from "./document";
  * Insert > Page numbers, Remove) goes back to that editor (receiveHeaderFooter).
  */
 
+/** What each is called, on its bar and read aloud. */
+export const HEADER_FOOTER_NAMES: Record<HeaderFooterAttr, string> = {
+  header: "Header",
+  footer: "Footer",
+  firstHeader: "First page header",
+  firstFooter: "First page footer",
+};
+
 const parsed = new WeakMap<object, DocJSON | null>();
 const sets = new WeakMap<object, HeaderFooterSet>();
 
@@ -74,38 +82,52 @@ export function insertPageField(header: Editor, name: "pageNumber" | "pageCount"
   return true;
 }
 
+/** A header's lines as they're read aloud: its page fields by name, whichever page it's on. */
+export function headerFooterWords(content: DocJSON): string[] {
+  const fields: Record<string, string> = { pageNumber: "[page number]", pageCount: "[page count]" };
+  return (content.content ?? [])
+    .map((line) =>
+      (line.content ?? []).map((node) => fields[node.type ?? ""] ?? node.text ?? "").join(""),
+    )
+    .filter((line) => line.trim());
+}
+
 /* ───────────────────────────── a header's own editor ───────────────────────────── */
 
 /** Changes to a header this close together are one undo step, as typing in the text is (the history's own delay). */
 const GROUP_MS = 500;
 let groups = 0;
-const sent: { by: Editor | null; attr: string; at: number; group: string } = {
-  by: null,
-  attr: "",
-  at: 0,
-  group: "",
-};
+const sent: {
+  by: Editor | null;
+  attr: string;
+  at: number;
+  composition: unknown;
+  group: string;
+} = { by: null, attr: "", at: 0, composition: undefined, group: "" };
 
 /**
  * Sends a header's content to the document, as one doc-attribute step: null when nothing's in it. A
  * step that changes a setting maps no positions, so the history can't tell it's beside the one before
  * and would make each key its own undo step; the keys of one go are marked as one group instead (the
- * history keeps transactions with the same `composition` together, as it does an input method's).
- * Returns what the document now has.
+ * history keeps transactions with the same `composition` together, as it does an input method's). An
+ * input method's own `composition` is one go however long it takes. Returns what the document now has.
  */
 export function sendHeaderFooter(
   main: Editor,
   header: Editor,
   attr: HeaderFooterAttr,
+  composition?: unknown,
 ): DocJSON | null {
   const json = header.state.doc.toJSON() as DocJSON;
   const value = isEmptyHeaderFooter(json) ? null : json;
   // An empty header's empty lines aren't kept, so they aren't a change.
   if (value === null && headerFooterOf(main.state.doc.attrs[attr]) === null) return null;
   const now = Date.now();
-  if (sent.by !== header || sent.attr !== attr || now - sent.at > GROUP_MS)
+  const goesOn =
+    now - sent.at <= GROUP_MS || (composition !== undefined && composition === sent.composition);
+  if (sent.by !== header || sent.attr !== attr || !goesOn)
     sent.group = `spector:header:${++groups}`;
-  Object.assign(sent, { by: header, attr, at: now });
+  Object.assign(sent, { by: header, attr, at: now, composition });
   main.view.dispatch(main.state.tr.setDocAttribute(attr, value).setMeta("composition", sent.group));
   return value;
 }
@@ -125,5 +147,6 @@ export function receiveHeaderFooter(header: Editor, value: unknown): void {
   tr.replaceWith(0, doc.content.size, next.content);
   const at = Math.min(Math.max(start, end), tr.doc.content.size);
   tr.setSelection(TextSelection.near(tr.doc.resolve(at), -1));
-  header.view.dispatch(tr.setMeta(FROM_DOCUMENT, true));
+  // As it is in the document: an address that isn't a link there stays plain text.
+  header.view.dispatch(tr.setMeta(FROM_DOCUMENT, true).setMeta("preventAutolink", true));
 }

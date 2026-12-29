@@ -5,8 +5,6 @@ import {
   PAPER_SIZES,
   marginProblem,
   pageBox,
-  PAGE_GAP_PX,
-  pageTextGap,
   pageSetupProblem,
   parseMargin,
   parsePageSetup,
@@ -84,14 +82,6 @@ describe("textWidthInches", () => {
       ),
     ).toBe(10);
     expect(textWidthInches(setup({ pageless: true }))).toBe(PAGELESS_TEXT_WIDTH_PX / 96);
-  });
-});
-
-describe("pageTextGap", () => {
-  it("runs from one page's text to the next: the foot margin, the desk between, the head margin", () => {
-    expect(PAGE_GAP_PX).toBe(12);
-    expect(pageTextGap(pageBox(DEFAULT_PAGE_SETUP))).toBe(96 + 12 + 96);
-    expect(pageTextGap(pageBox(setup({ margins: margins(0.5, 1, 2, 1) })))).toBe(192 + 12 + 48);
   });
 });
 

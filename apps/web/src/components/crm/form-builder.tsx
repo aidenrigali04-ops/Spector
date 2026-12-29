@@ -270,7 +270,7 @@ export function FormBuilder({ form, brand, timeZone, now }: { form: FormToEdit; 
               {form.live && !form.address ? (
                 <Callout tone="warn" title="Nobody can open it yet">
                   Your forms get their link when your firm&apos;s brand is published.{" "}
-                  <Link href="/settings/brand" className="font-medium text-cta-ink hover:underline">
+                  <Link href="/settings/brand" className="font-medium text-cta-ink underline decoration-cta-line underline-offset-4 hover:decoration-current">
                     Go to Brand
                   </Link>
                 </Callout>

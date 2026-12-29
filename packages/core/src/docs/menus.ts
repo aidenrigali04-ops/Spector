@@ -295,10 +295,15 @@ const EVERY_COMMAND: readonly MenuSearchResult[] = (() => {
 })();
 
 /**
- * Help > Search the menus (⌥/): every menu command whose label holds what's typed, case and accent
- * blind, in the menus' order; all of them when nothing is typed.
+ * Help > Search the menus (⌥/): every menu command whose label holds what's typed, then those in a submenu
+ * whose name does ("Numbered list", its samples), case and accent blind, in the menus' order; all of them
+ * when nothing is typed.
  */
 export function searchMenus(query: string): MenuSearchResult[] {
   const needle = fold(query.trim());
-  return EVERY_COMMAND.filter((r) => fold(r.label).includes(needle));
+  const holds = (label: string) => fold(label).includes(needle);
+  const named = EVERY_COMMAND.filter((r) => holds(r.label));
+  // Not by a menu's own name: "Format" would list all of it.
+  const inside = EVERY_COMMAND.filter((r) => !holds(r.label) && r.path.slice(1).some(holds));
+  return [...named, ...inside];
 }

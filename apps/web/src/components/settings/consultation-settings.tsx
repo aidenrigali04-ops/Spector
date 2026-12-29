@@ -59,7 +59,7 @@ export function ConsultationSettings({
       </h2>
       <p className="mt-1 text-sm text-muted">
         After sending the form, an inquirer can book a consultation in an open time from this person&apos;s working hours. It lands on their
-        calendar, on the new lead.
+        calendar, on the new lead. They&apos;re told of every inquiry the form brings, and so are the firm&apos;s owners and admins.
       </p>
       {canEdit ? (
         <form

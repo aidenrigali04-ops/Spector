@@ -7,6 +7,7 @@ import {
   PAGE_GAP_PX,
   SPECTOR_STYLES,
   headerFooterAttr,
+  headerFooterRoom,
   pageFrame,
   pageWorth,
   type HeaderFooterHeights,
@@ -39,7 +40,12 @@ import {
   type SheetHeaders,
 } from "./doc-page";
 import { footnotesOf } from "./extensions/footnote";
-import { changesOnlyHeaders, headersOf } from "./extensions/header-footer";
+import {
+  changesOnlyHeaders,
+  HEADER_FOOTER_NAMES,
+  headerFooterWords,
+  headersOf,
+} from "./extensions/header-footer";
 import { changesOnlyNote, NoteDesk } from "./footnote-editor";
 import { FootnoteList, PageFootnotes } from "./footnotes";
 import { pageLayoutKey, pageLayoutOf, setPageGeometry } from "./extensions/page-layout";
@@ -165,6 +171,49 @@ export function headerFooterAt(
   return null;
 }
 
+/** Whether the text itself is drawn at a point: a table's row or an image too tall for its page runs on over the margin. */
+export function overText(target: Element, x: number, y: number): boolean {
+  if (target.closest("img, canvas, svg, video")) return true;
+  const { ownerDocument } = target;
+  // The standard's way, and Safari's.
+  const place = ownerDocument.caretPositionFromPoint?.(x, y);
+  const range = place ? null : ownerDocument.caretRangeFromPoint?.(x, y);
+  const node = place?.offsetNode ?? range?.startContainer;
+  const offset = place?.offset ?? range?.startOffset ?? 0;
+  if (!node || node.nodeType !== Node.TEXT_NODE || !target.contains(node)) return false;
+  // The letters on both sides of the nearest place for a caret: the point is on one of them, or in a margin beside.
+  const letters = ownerDocument.createRange();
+  letters.setStart(node, Math.max(0, offset - 1));
+  letters.setEnd(node, Math.min((node as Text).length, offset + 1));
+  return [...letters.getClientRects()].some(
+    (box) => x >= box.left && x <= box.right && y >= box.top && y <= box.bottom,
+  );
+}
+
+/**
+ * The document's headers and footers once each, after its text, for a screen reader: what's drawn on the sheets is
+ * behind the text and says nothing.
+ */
+function HeadersRead({ set }: { set: HeaderFooterSet }) {
+  const used = HEADER_FOOTER_ATTRS.flatMap((attr) => {
+    const content = set[attr];
+    if (!content || (!set.differentFirstPage && attr.startsWith("first"))) return [];
+    return [{ attr, words: headerFooterWords(content) }];
+  });
+  if (!used.length) return null;
+  return (
+    <section aria-label="Headers and footers" className="sr-only print:hidden">
+      {used.map(({ attr, words }) => (
+        <div key={attr} role="group" aria-label={HEADER_FOOTER_NAMES[attr]}>
+          {words.map((line, i) => (
+            <p key={i}>{line}</p>
+          ))}
+        </div>
+      ))}
+    </section>
+  );
+}
+
 export function PagedSheet({
   editor,
   editable,
@@ -244,9 +293,11 @@ export function PagedSheet({
     (next: Omit<Editing, "id">) => {
       desk.close();
       open.current = true;
+      // Until its editor has loaded, what's typed goes nowhere, and never into the text.
+      if (editor && !editor.isDestroyed && editor.view.hasFocus()) editor.view.dom.blur();
       setEditing({ ...next, id: ++requests.current });
     },
-    [desk],
+    [desk, editor],
   );
   const close = useCallback(() => {
     open.current = false;
@@ -389,13 +440,15 @@ export function PagedSheet({
     if (target.closest("[data-header-editor]")) return;
     const sheet = event.currentTarget.getBoundingClientRect();
     const hit = headerFooterAt((event.clientY - sheet.top) / zoom, { box, frame, pages });
-    if (hit && (now || event.detail > 1)) {
+    if (hit && (now || event.detail > 1) && !overText(target, event.clientX, event.clientY)) {
       event.preventDefault();
       event.stopPropagation();
       edit({ ...hit, at: { left: event.clientX, top: event.clientY } });
     } else if (now) close();
   };
 
+  const nowAttr = now ? headerFooterAttr(now.kind, now.page, set.differentFirstPage) : "header";
+  const nowFrame = now?.page === 0 ? frame.first : frame.rest;
   const hasHeaders = HEADER_FOOTER_ATTRS.some((attr) => texts[attr]);
   const headers: SheetHeaders | null =
     hasHeaders || now
@@ -440,6 +493,7 @@ export function PagedSheet({
         onBack={backToReference}
         onDrawn={placeNote}
       />
+      {now ? null : <HeadersRead set={drawn} />}
       {now && editor ? (
         <HeaderFooterEditor
           main={editor}
@@ -448,8 +502,9 @@ export function PagedSheet({
           kind={now.kind}
           page={now.page}
           box={box}
-          frame={now.page === 0 ? frame.first : frame.rest}
-          attr={headerFooterAttr(now.kind, now.page, set.differentFirstPage)}
+          frame={nowFrame}
+          attr={nowAttr}
+          cut={heights[nowAttr] > headerFooterRoom(box, nowFrame, now.kind)}
           onReady={onReady}
           onLeave={leave}
         />

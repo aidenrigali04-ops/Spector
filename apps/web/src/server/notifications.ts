@@ -2,6 +2,7 @@ import "server-only";
 import type { Queryable } from "@spector/db";
 import { z } from "zod";
 import { agreementsHref } from "@spector/core/agreements";
+import { closingHref, type CheckKind } from "@/lib/closing";
 import { firmMembers } from "@/server/crm/members";
 import { asViewer, rows } from "@/server/sql";
 
@@ -16,11 +17,11 @@ import { asViewer, rows } from "@/server/sql";
  * mention in a document's comment (M4, Slice 4b) is its own notice, by the comment, and opens the document there. What
  * a client sent for something they were asked for (client portal, Slice 4) is one by the request, from the client. So is
  * someone asking for access to a matter, and the answer (firm setup, Slice 4b): a declined one has no record, and no one
- * behind it.
+ * behind it. A package's approval is one by the package, and a check on a matter's closing names the check.
  */
 
 export type OutcomeKind = "agreement_signed" | "agreement_declined" | "agreement_expired";
-export type NoticeKind = "mention" | "assigned" | "team" | "task" | "activity" | "stage" | "deadline" | "deadline_review" | "invite" | "rsvp" | "sign" | "approval" | "conflicts" | "comment" | "request" | "request_answer" | "bar_check" | "client_reply" | "inquiry" | "access_request" | "access_answer" | OutcomeKind;
+export type NoticeKind = "mention" | "assigned" | "team" | "task" | "activity" | "stage" | "deadline" | "deadline_review" | "invite" | "rsvp" | "sign" | "approval" | "conflicts" | "comment" | "request" | "request_answer" | "bar_check" | "client_reply" | "inquiry" | "access_request" | "access_answer" | "release" | "closing_check" | OutcomeKind;
 export type NoticeObject = "client" | "person" | "matter";
 
 /** A notice's group: what marking it and paging past it name, instead of every row it stands for. */
@@ -29,7 +30,7 @@ export interface NoticeKey {
   /**
    * The kind of record; the event's id for a deadline's reminder, an invitation or an answer; the comment's for a
    * mention in a document's comment; the request's for what a client sent, or for access; the inquiry's for a form sent;
-   * null for tasks.
+   * the package's for its approval; null for tasks.
    */
   object: NoticeObject | string | null;
   actor: string | null;
@@ -96,6 +97,10 @@ export interface Notice {
   inquiry: { from: string; sent: boolean; about: string; booked: { at: string; timeZone: string } | null } | null;
   /** Someone asking for access to a matter, with why, or the answer to the reader's own request, with why they'd asked. */
   access: { answer: "approved" | "declined" | null; why: string | null } | null;
+  /** A package that needs approval before it leaves the firm, or the answer, with what whoever asked or decided wrote. */
+  release: { title: string; outcome: "asked" | "approved" | "changes"; note: string | null } | null;
+  /** The check on a matter's closing they were given. */
+  closing: { check: CheckKind } | null;
   /** When it happened, exactly. */
   at: string;
   read: boolean;
@@ -134,11 +139,11 @@ export function keyOfCursor(cursor: string): NoticeKey | null {
 /*
  * The group a row belongs to, and the panel's order: newest first, then by kind, record kind and person, so
  * that groups made at one moment have an order too. Every row of a group shares these, so a row comes after a
- * group exactly when its group does. A client's reply, an inquiry and a request for access are read out of the whole
- * row: until 20261224012760, 20261228000140 and 20261228000910 are applied, `notifications` has no column for them, and
- * no such row.
+ * group exactly when its group does. A client's reply, an inquiry, a request for access and a package are read out of
+ * the whole row: until 20261224012760, 20261228000140, 20261228000910 and 20261228001010 are applied, `notifications`
+ * has no column for them, and no such row.
  */
-const GROUP_OBJECT = "(case when n.kind = 'task' then null when n.kind in ('deadline', 'deadline_review', 'invite', 'rsvp') then n.event_id::text when n.kind = 'comment' then n.document_comment_id::text when n.kind in ('request', 'request_answer') then n.request_id::text when n.kind = 'bar_check' then n.admission_id::text when n.kind = 'client_reply' then to_jsonb(n) ->> 'portal_request_id' when n.kind = 'inquiry' then to_jsonb(n) ->> 'inquiry_id' when n.kind in ('access_request', 'access_answer') then to_jsonb(n) ->> 'access_request_id' else n.object end)";
+const GROUP_OBJECT = "(case when n.kind = 'task' then null when n.kind in ('deadline', 'deadline_review', 'invite', 'rsvp') then n.event_id::text when n.kind = 'comment' then n.document_comment_id::text when n.kind in ('request', 'request_answer') then n.request_id::text when n.kind = 'bar_check' then n.admission_id::text when n.kind = 'client_reply' then to_jsonb(n) ->> 'portal_request_id' when n.kind = 'inquiry' then to_jsonb(n) ->> 'inquiry_id' when n.kind in ('access_request', 'access_answer') then to_jsonb(n) ->> 'access_request_id' when n.kind = 'release' then to_jsonb(n) ->> 'release_id' else n.object end)";
 const ORDER = `n.created_at desc, n.kind, coalesce(${GROUP_OBJECT}, ''), coalesce(n.actor_id::text, '')`;
 
 /** Rows in the window, of groups after the one whose key is at $p…$p+3 (all four null: from the start). */
@@ -203,6 +208,8 @@ type Row = {
   booked_at: string | null;
   booked_zone: string | null;
   access_why: string | null;
+  release_title: string | null;
+  release_note: string | null;
 };
 
 /** How each ending reads as a status: where several at once (a sweep's expiries) open. */
@@ -230,6 +237,9 @@ function hrefOf(r: Row, waiting?: string): string {
   if (r.kind === "bar_check") return "/settings/profile";
   // Answered where every request waits; approved, the matter it opened.
   if (r.kind === "access_request" || (r.kind === "access_answer" && !r.record_id)) return "/settings/access";
+  // The outbox at the package, and the page the check is settled on.
+  if (r.kind === "release" && r.record_id) return `/matters/${r.record_id}/outbox#release-${r.grp}`;
+  if (r.kind === "closing_check" && r.record_id) return closingHref(r.record_id);
   if (r.kind === "sign") return r.count === 1 && r.agreement_id ? `/agreements/${r.agreement_id}` : "/agreements?owner=turn";
   if (r.kind === "approval") return r.count === 1 && r.agreement_id ? `/agreements/${r.agreement_id}` : "/agreements";
   if (isEnding(r.kind)) return r.count === 1 && r.agreement_id ? `/agreements/${r.agreement_id}` : agreementsHref({ status: ENDED_AS[r.kind], owner: "me" });
@@ -325,7 +335,9 @@ export async function inbox({ unread, after = null, limit = NOTICE_PAGE }: { unr
            ba.status as bar_status, ba.note as bar_note,
            dc.body as comment_body, coalesce(dc.thread_id, dc.id) as comment_thread, d.id as document_id, d.title as document_title,
            iq.name as inquiry_from, iq.summary as inquiry_about, to_jsonb(iq) ->> 'source' as inquiry_source, to_jsonb(be.starts_at) #>> '{}' as booked_at, be.time_zone as booked_zone,
-           ar.note as access_why
+           ar.note as access_why,
+           package.title as release_title, case when g.detail = 'asked' and package.requested_at = g.created_at then package.request_note
+             when g.detail <> 'asked' and package.decided_at = g.created_at then package.decision_note end as release_note
          from g
          left join public.clients c on g.object = 'client' and c.id = g.record_id
          left join public.people p on g.object = 'person' and p.id = g.record_id
@@ -344,6 +356,7 @@ export async function inbox({ unread, after = null, limit = NOTICE_PAGE }: { unr
          left join public.intake_inquiries iq on iq.id = case when g.kind = 'inquiry' then g.grp::uuid end
          left join public.events be on be.id = iq.event_id and be.deleted_at is null
          left join public.access_requests ar on ar.id = case when g.kind in ('access_request', 'access_answer') then g.grp::uuid end
+         left join public.release_requests package on package.id = case when g.kind = 'release' then g.grp::uuid end
          -- The step that ended it, on the trail at the same moment: who, as what, and why.
          left join lateral (
            select case when v.kind = 'approved' then 'approver' else r.role end as role, v.details ->> 'reason' as reason
@@ -425,6 +438,11 @@ export async function inbox({ unread, after = null, limit = NOTICE_PAGE }: { unr
       r.kind === "access_request" || r.kind === "access_answer"
         ? { answer: r.kind === "access_request" ? null : r.record_id ? "approved" : "declined", why: r.access_why && excerptOf(r.access_why, null) }
         : null,
+    release:
+      r.kind === "release"
+        ? { title: r.release_title ?? "a package", outcome: r.detail as "asked" | "approved" | "changes", note: r.release_note && excerptOf(r.release_note, null) }
+        : null,
+    closing: r.kind === "closing_check" ? { check: r.detail as CheckKind } : null,
     at: r.at,
     read: r.read,
     href: hrefOf(r, replyTo(r)?.item),
