@@ -919,6 +919,7 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - Expenses list the last year only, with no paging or filters; Time has no list beyond a week.
 - Rates are set per timekeeper; there are no firm-wide rate tables or rate by role.
 - A paralegal opens Rates by its address and sees only their own rate; the tab is hidden from them.
+- A receipt is a PDF up to 4 MB, or a photo. A bigger photo is made smaller in the browser first; one the browser can't open (HEIC outside Safari) has to be saved as a JPEG. The host takes a request of 4.5 MB at most, so a longer PDF would need an upload straight to storage, as Messages' files have.
 - Receipts are stored but not attached to the invoice PDF (Slice 3 may send them with the invoice).
 - A timer left running on a matter its owner can no longer open (taken off the team, or the matter walled) can't be stopped into an entry, and starting another fails the same way: only Discard works. Refusing time on a matter they can't see is right, but the timer should say why and offer to keep the minutes as a note.
 

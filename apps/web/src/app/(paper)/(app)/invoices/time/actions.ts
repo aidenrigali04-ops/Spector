@@ -4,6 +4,7 @@ import { BILLABLE_KINDS, EXPENSE_TYPES, MAX_CENTS } from "@spector/core";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import type { TimerState, WorkItem } from "@/lib/billing-time";
+import { receiptProblem } from "@/lib/receipts";
 import { receiptPath, removeReceipt, storeReceipt } from "@/server/billing/receipts";
 import { timerOn, unbilledOn } from "@/server/billing/time";
 import { row, tryAsViewer, type DbError } from "@/server/sql";
@@ -97,8 +98,9 @@ const Expense = z.object({
 export type ExpenseInput = z.infer<typeof Expense>;
 
 /**
- * Records or edits an expense; a receipt file (PDF or image, up to 10 MB) is stored with it. With no `input` only
- * the receipt is attached, which an expense already on an invoice still allows.
+ * Records or edits an expense; a receipt file (PDF or image, up to 4 MB) is stored with it. With no `input` only
+ * the receipt is attached, which an expense already on an invoice still allows. A receipt comes through
+ * /api/billing/expenses, since an action's request is cut off at 1 MB.
  */
 export async function saveExpense(id: string | null, version: number | null, input: ExpenseInput | null, receipt: FormData | null): Promise<Done<{ id: string; version: number }>> {
   const parsed = input === null ? null : Expense.safeParse(input);
@@ -106,9 +108,8 @@ export async function saveExpense(id: string | null, version: number | null, inp
   const file = receipt?.get("receipt");
   const upload = file instanceof File && file.size > 0 ? file : null;
   if (parsed === null && (id === null || version === null || upload === null)) return { ok: false, message: "Choose a receipt to attach." };
-  if (upload && (upload.size > 10 * 1024 * 1024 || !/^(application\/pdf|image\/(png|jpeg|heic|webp))$/.test(upload.type))) {
-    return { ok: false, message: "A receipt is a PDF or a photo (PNG, JPEG, HEIC or WebP), up to 10 MB." };
-  }
+  const problem = upload && receiptProblem(upload);
+  if (problem) return { ok: false, message: problem };
   const x = parsed?.data;
   const fields = x
     ? {
