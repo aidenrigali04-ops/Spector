@@ -287,8 +287,10 @@ async function main(): Promise<void> {
     return;
   }
   if (command === "status" || command === "load") {
-    // One connection: the load's temporary table and its COPY must share it.
-    const sql = hostedSql(need("SPECTOR_DATABASE_URL"), { max: 1, idleTimeoutSeconds: 0 });
+    // One connection: the load's temporary table and its COPY must share it. It is never recycled: reading the
+    // files takes over an hour before the first write, and a new connection would lose the lock and the
+    // statement_timeout set below (a hosted database then cancels the COPY after two minutes).
+    const sql = hostedSql(need("SPECTOR_DATABASE_URL"), { max: 1, idleTimeoutSeconds: 0, maxLifetimeSeconds: null });
     try {
       if (command === "status") {
         const rows = await sql.unsafe(
