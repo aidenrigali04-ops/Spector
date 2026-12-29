@@ -42,3 +42,4 @@ export * from "./styles";
 export * from "./text";
 export * from "./time";
 export * from "./toolbar";
+export * from "./translate";
