@@ -328,15 +328,22 @@ async function proposedMessages(question: string, model: StructuredModel): Promi
 
 /**
  * What the answer is told when the question asks for a change, so it doesn't say Spector can't make one (seen live,
- * 2026-12-28: "Spector does not edit documents", over the card that offered the edit). It promises no card: one is
- * shown only when the event, document or draft agreement is found.
+ * 2026-12-28: "Spector does not edit documents", over the card that offered the edit). `offered` is whether a card
+ * was found for this question: the answer then points to it, or says nothing was found, in place of hedging ("a
+ * card should appear if the record was found", seen live the same day). `null` (the search isn't back yet) keeps
+ * the careful wording, which promises no card.
  */
-export function changeNote(question: string): { name: string; is: string } | null {
+export function changeNote(question: string, offered: boolean | null = null): { name: string; is: string } | null {
   if (!asksToMove(question) && !asksToEditDocument(question) && !asksToEditAgreement(question) && !asksToSetField(question) && !asksToMessage(question)) return null;
-  return {
-    name: "Changes in Spector",
-    is: "Spector can move a calendar event, suggest an edit to a firm document (as a tracked suggestion), change a draft agreement, change a client's or matter's contact details, status, jurisdiction or fee terms, and write a message to the firm's own channel for a client or matter (saved as the member's unsent draft; these channels are never read by the client). It never does so by itself: when it finds the event, document, draft, record or channel the member means, a card under this answer shows the change for the member to confirm. Do not say Spector cannot make such a change, and do not tell the member to make it by hand. Nothing has been changed, moved, saved or drafted yet, so never say that it has: say what would change, in the future or conditional (\"the card would move\", \"a draft would be saved once you confirm\"). Say in a sentence what the change would be, and that a card to confirm it appears below when the item was found.",
-  };
+  const can =
+    "Spector can move a calendar event, suggest an edit to a firm document (as a tracked suggestion), change a draft agreement, change a client's or matter's contact details, status, jurisdiction or fee terms, and write a message to the firm's own channel for a client or matter (saved as the member's unsent draft; these channels are never read by the client). It never does so by itself: the member confirms each change on a card under the answer. Do not say Spector cannot make such a change, and do not tell the member to make it by hand. Nothing has been changed, moved, saved or drafted yet, so never say that it has: say what would change, in the future or conditional (\"the card would move\", \"a draft would be saved once you confirm\").";
+  const card =
+    offered === true
+      ? "For this message a card IS shown under this answer, offering the change. Say in a sentence what the change would be and that the card below is there to confirm it. Do not say the card may, might or should appear, or that it depends on anything being found: it is there."
+      : offered === false
+        ? "For this message NO card is shown: Spector did not find the one event, document, draft agreement, record or channel the member means, or the message did not state the new value. Say so plainly, and ask the member to name it more exactly or state the new value. Do not say a card appears."
+        : "Say in a sentence what the change would be, and that a card to confirm it appears below when the item was found.";
+  return { name: "Changes in Spector", is: `${can} ${card}` };
 }
 
 /**

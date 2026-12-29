@@ -607,6 +607,20 @@ export const ANSWER_WITHIN_MS = 270_000;
 export const TOOK_TOO_LONG_COPY = "This took longer than Spector can spend on one answer, so it stopped. Ask a narrower question, or ask it again as a quick answer.";
 const LATE = Symbol("late");
 
+/** How long an answer waits for the card search before it is told nothing either way about a card. */
+export const CHANGE_NOTE_WAIT_MS = 6_000;
+
+/** The promise's value, or `null` once `ms` have passed. */
+function settledWithin<T>(p: Promise<T>, ms: number): Promise<T | null> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(null), ms);
+    void p.then(
+      (v) => (clearTimeout(timer), resolve(v)),
+      () => (clearTimeout(timer), resolve(null)),
+    );
+  });
+}
+
 /**
  * One turn, as the events the browser receives. Stores the question, then runs `converse` on `ctx`
  * (built before the question was stored, so it isn't in its own history). The answer is stored when it
@@ -631,6 +645,11 @@ export async function* runTurn(opts: {
    * model. It runs alongside the answer, changes nothing, and never fails the turn.
    */
   changes?: (model: ConversationModel) => Promise<ChangeProposal[]>;
+  /**
+   * What the answer is told about those changes (`changeNote`), given whether a card was found, or `null` when
+   * the search took too long to wait for. Null when the question asks for no change.
+   */
+  changeNote?: (offered: boolean | null) => { name: string; is: string } | null;
   check: CiteCheckDeps;
   signal?: AbortSignal;
   /** Called once when the turn ends, with whether it finished (`scheduleSummary`'s callback). */
@@ -696,7 +715,12 @@ export async function* runTurn(opts: {
     yield { type: "final", messageId: id };
   }
   try {
-    const withScope = await withRecords(db, member, ctx, turn.text);
+    const scoped = await withRecords(db, member, ctx, turn.text);
+    // A change asked for: the answer waits a short while for the card search, so it can say a card is there, or
+    // that nothing was found, in place of hedging. Past the wait it is told neither, and the card still comes.
+    const hedged = opts.changeNote?.(null) ?? null;
+    const note = hedged && changing ? (opts.changeNote?.(await settledWithin(changing.then((p) => p.length > 0), CHANGE_NOTE_WAIT_MS)) ?? hedged) : hedged;
+    const withScope = note ? { ...scoped, ctx: { ...scoped.ctx, named: [...(scoped.ctx.named ?? []), note] } } : scoped;
     const recordScope = withScope.scope;
     const events = converse(
       {
