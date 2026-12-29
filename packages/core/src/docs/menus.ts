@@ -240,6 +240,7 @@ export const MENUS: readonly Menu[] = [
       sub(
         "Spelling and grammar",
         c("spell_check"),
+        c("proofread"),
         c("show_spelling"),
         SEPARATOR,
         c("firm_dictionary"),

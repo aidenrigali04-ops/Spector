@@ -122,6 +122,7 @@ function fakeUi(shown: Partial<Record<DocView, boolean>> = {}, inTrash = false) 
     askSelection: null,
     helpMeWrite: null,
     draftWithAi: null,
+    proofread: null,
   } satisfies DocUi;
 }
 

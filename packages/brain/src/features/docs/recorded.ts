@@ -3,6 +3,7 @@ import { z } from "zod";
 import { FixtureFeatureModel, readRecording, type RecordedReply } from "../fixture";
 import type { RawChange } from "./change";
 import type { RawOutline } from "./draft";
+import type { RawProof } from "./proofread";
 import type { RawDocAnswer } from "./read";
 import type { RawRewrite } from "./rewrite";
 import type { RawWriting } from "./write";
@@ -239,11 +240,26 @@ export function recordedDrafts(recordings: readonly RecordedDraft[]): { docs_out
   };
 }
 
+/** The slips a document with the words in `when` has. Each is found by its words, in the first passage that has them. */
+const RecordedProof = z.object({ when: z.string(), fixes: z.array(z.object({ was: z.string(), now: z.string() })).default([]) });
+export type RecordedProof = z.infer<typeof RecordedProof>;
+
+export const recordedProofs =
+  (recordings: readonly RecordedProof[]): RecordedReply =>
+  (user): RawProof | null => {
+    const document = user.slice(0, user.lastIndexOf("</document>"));
+    const passages = [...document.matchAll(/^<passage n="(\d+)">([\s\S]*?)<\/passage>$/gm)].map((m) => ({ n: Number(m[1]), text: m[2]! }));
+    const wanted = recordings.filter((r) => passages.some((p) => plain(p.text).includes(plain(r.when))));
+    if (!wanted.length) return null;
+    return { fixes: wanted.flatMap((r) => r.fixes).flatMap((f) => passages.filter((p) => p.text.includes(f.was)).slice(0, 1).map((p) => ({ n: p.n, ...f }))) };
+  };
+
 export const loadRecordedReadings = (): RecordedReading[] => z.array(RecordedReading).parse(readRecording("docs-read"));
 export const loadRecordedRewrites = (): RecordedRewrite[] => z.array(RecordedRewrite).parse(readRecording("docs-rewrite"));
 export const loadRecordedChanges = (): RecordedChange[] => z.array(RecordedChange).parse(readRecording("docs-change"));
 export const loadRecordedWritings = (): RecordedWriting[] => z.array(RecordedWriting).parse(readRecording("docs-write"));
 export const loadRecordedDrafts = (): RecordedDraft[] => z.array(RecordedDraft).parse(readRecording("docs-draft"));
+export const loadRecordedProofs = (): RecordedProof[] => z.array(RecordedProof).parse(readRecording("docs-proofread"));
 
 /** What answers the Docs features on a local copy. Reads the recordings on first use. */
 export function docsFixtureModel(): FixtureFeatureModel {
@@ -252,6 +268,7 @@ export function docsFixtureModel(): FixtureFeatureModel {
   let changes: RecordedReply | undefined;
   let writings: RecordedReply | undefined;
   let drafts: ReturnType<typeof recordedDrafts> | undefined;
+  let proofs: RecordedReply | undefined;
   const draft = () => (drafts ??= recordedDrafts(loadRecordedDrafts()));
   const read = () => (readings ??= recordedReadings(loadRecordedReadings()));
   return new FixtureFeatureModel({
@@ -262,5 +279,6 @@ export function docsFixtureModel(): FixtureFeatureModel {
     docs_write: (user) => (writings ??= recordedWritings(loadRecordedWritings()))(user),
     docs_outline: (user) => draft().docs_outline(user),
     docs_section: (user) => draft().docs_section(user),
+    docs_proofread: (user) => (proofs ??= recordedProofs(loadRecordedProofs()))(user),
   });
 }

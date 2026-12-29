@@ -42,5 +42,5 @@ async function DocumentLoader({ params }: Pick<PageProps<"/docs/[id]">, "params"
   }
   if (!doc) notFound();
   // One editor per document: its saves are the document's own (components/docs/doc-saves.ts).
-  return <DocEditor key={doc.id} doc={doc} assistant={aiFeatureOn(process.env, "docs-read")} rewrite={aiFeatureOn(process.env, "docs-rewrite")} write={aiFeatureOn(process.env, "docs-write")} draft={aiFeatureOn(process.env, "docs-draft")} />;
+  return <DocEditor key={doc.id} doc={doc} assistant={aiFeatureOn(process.env, "docs-read")} rewrite={aiFeatureOn(process.env, "docs-rewrite")} write={aiFeatureOn(process.env, "docs-write")} draft={aiFeatureOn(process.env, "docs-draft")} proofread={aiFeatureOn(process.env, "docs-proofread")} />;
 }

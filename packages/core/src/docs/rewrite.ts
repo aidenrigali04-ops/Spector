@@ -1,10 +1,10 @@
 import type { RecordLink } from "../ai-records";
 import type { DocJSON } from "./build";
 import { diffTexts, type DiffPart } from "./diff";
-import { STAND_IN } from "./find";
 import { FOOTNOTE } from "./footnotes";
+import { marked, readsAs, sizeOf, standsFor, suggested, textBlocks } from "./lines";
 import { changeOf, type DocPassageRun, type PassageLink } from "./passages";
-import { inlineText, TEXT_BLOCK_TYPES } from "./text";
+import { inlineText } from "./text";
 
 /*
  * Rewriting a selection (Slice 8, Task 37). What's selected is one stretch of each text block it touches. The browser
@@ -85,30 +85,6 @@ const KEPT_FIRST = 0xe000;
 const KEPT_MAX = 0x400;
 export const KEPT = /[\uE000-\uE3FF]/g;
 export const keptMark = (n: number): string => String.fromCharCode(KEPT_FIRST + n);
-
-const sizeOf = (node: DocJSON): number =>
-  typeof node.text === "string" ? node.text.length : node.type === FOOTNOTE || node.content ? 2 + (node.content ?? []).reduce((n, c) => n + sizeOf(c), 0) : 1;
-
-const marked = (node: DocJSON, ...types: string[]): boolean => Boolean(node.marks?.some((m) => types.includes(m.type)));
-/** Suggested in or out, or in another format: a suggestion on it would take that one's place. */
-const suggested = (node: DocJSON): boolean => marked(node, "insertion", "deletion", "modification");
-
-const readsAs = (node: DocJSON): string => (node.type === FOOTNOTE ? "a footnote" : node.type === "hardBreak" ? "a line break" : inlineText(node) || "an image");
-
-/** Every text block, in order, and whether it (or what it's in) is suggested in or out whole. */
-function textBlocks(content: DocJSON): { block: DocJSON; change: DocPassageRun["change"] }[] {
-  const out: { block: DocJSON; change: DocPassageRun["change"] }[] = [];
-  const walk = (node: DocJSON, outer: DocPassageRun["change"]) => {
-    const change = changeOf(node, outer);
-    if (TEXT_BLOCK_TYPES.has(node.type ?? "")) out.push({ block: node, change });
-    else for (const child of node.content ?? []) walk(child, change);
-  };
-  walk(content, undefined);
-  return out;
-}
-
-/** What isn't text, as many characters as it takes: a block's line as the browser has it (text-index.ts). */
-const standsFor = (node: DocJSON, size: number): string => (node.type === "hardBreak" ? "\n" : STAND_IN.repeat(size));
 
 export const hasWords = (text: string): boolean => /[\p{L}\p{N}]/u.test(text);
 

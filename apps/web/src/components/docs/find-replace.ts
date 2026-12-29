@@ -59,7 +59,7 @@ function regexReplacement(
 }
 
 /** Puts `text` in place of [from, to), in the formatting of the first character it replaces. */
-function replaceRange(tr: Transaction, from: number, to: number, text: string) {
+export function replaceRange(tr: Transaction, from: number, to: number, text: string) {
   if (!text) {
     tr.delete(from, to);
     return;
@@ -78,7 +78,7 @@ function patternFor(editor: Editor): RegExp | null | false {
 }
 
 /** Sends the replacing transaction as its own undo step, and ends that step after it. */
-function dispatchAlone(editor: Editor, tr: Transaction) {
+export function dispatchAlone(editor: Editor, tr: Transaction) {
   editor.view.dispatch(closeHistory(tr));
   editor.view.dispatch(closeHistory(editor.state.tr));
 }

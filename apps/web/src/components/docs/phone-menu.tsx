@@ -13,6 +13,7 @@ import {
   Redo2,
   Search,
   Sparkles,
+  SpellCheck,
   Undo2,
 } from "lucide-react";
 import { DropdownMenu } from "radix-ui";
@@ -46,6 +47,7 @@ const ITEMS: readonly ({ id: ShortcutId; label: string; icon: React.ReactNode } 
   { id: "word_count", label: "Word count", icon: <Hash aria-hidden className="size-4" /> },
   { id: "ask_spector", label: "Ask Spector", icon: <Sparkles aria-hidden className="size-4" /> },
   { id: "draft_with_ai", label: "Draft with AI", icon: <FilePen aria-hidden className="size-4" /> },
+  { id: "proofread", label: "Proofread with AI", icon: <SpellCheck aria-hidden className="size-4" /> },
 ];
 
 export function PhoneMenu({
