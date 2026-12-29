@@ -129,7 +129,7 @@
 
 What it does and never does is the owner's list under "AI slices" in [handoff.md](handoff.md). Asking about an agreement and summing it up are chat's, in the panel beside it (Slice 25). The parts, a pull request each:
 
-1. ✅ **Reword what's selected** (switch `agreements-reword`): below.
+1. ✅ **Reword what's selected** (#386, switch `agreements-reword`): below.
 2. ⬜ **Write or add a clause,** the firm's own clauses word for word where it has one.
 3. ⬜ **Spelling and grammar,** as in Docs.
 4. ⬜ **Improve it:** undefined terms, dates and amounts that disagree, broken cross-references, and clauses the template has that this one lacks.
