@@ -2,7 +2,7 @@
 import { blanksIn, bodyText, doc, para, type DocJSON } from "@spector/core/docs";
 import { Editor } from "@tiptap/core";
 import { afterEach, describe, expect, it } from "vitest";
-import { carryBlanks, placeBlanks, placeBlanksAgain, putInBlanks, withValues, type PlacedBlank } from "./blank-spots";
+import { carryBlanks, fitsIn, followBlanks, placeBlanks, putInBlanks, withValues, type PlacedBlank } from "./blank-spots";
 import { DOC_EXTENSIONS } from "./doc-body";
 import { DocChips } from "./extensions/mention";
 import { acceptAllSuggestions, rejectAllSuggestions, setSuggesting, Suggesting } from "./extensions/suggestions";
@@ -93,9 +93,73 @@ describe("a document's blanks in the editor", () => {
     expect(states()).toEqual(["open", "open", "open", "open"]);
     put({ 1: "$450 per hour" });
     expect(text()).toContain("we bill $450 per hour.");
-    const later = placeBlanks(e.state.doc, blanksIn(LETTER()).blanks);
-    expect(later.map((p) => p.state)).toEqual(["gone", "gone", "open", "open"]);
-    expect(placeBlanksAgain(e.state.doc, blanksIn(LETTER()).blanks, placed).map((p) => p.state)).toEqual(["open", "filled", "open", "open"]);
+    // By how the whole line read when it was asked about: one whose line changed isn't guessed at.
+    expect(placeBlanks(e.state.doc, blanksIn(LETTER()).blanks).map((p) => p.state)).toEqual(["gone", "gone", "open", "open"]);
+  });
+
+  const PHASES = (...lines: string[]) => doc(...lines.map((l) => para(l)));
+  const phase = (n: number, fee = "$____") => `Phase ${n} is billed at a flat fee of ${fee}.`;
+  /** The blanks followed from when they were asked for, then edited, and then the answer. */
+  const answered = (content: DocJSON, edit: (e: Editor) => void) => {
+    const e = open(content);
+    const followed = followBlanks(e);
+    edit(e);
+    followed.take(blanksIn(content).blanks);
+    placed = followed.placed;
+    followed.stop();
+    return e;
+  };
+  const type = (e: Editor, words: string, instead: string) => e.commands.insertContentAt({ from: before(words), to: before(words) + words.length }, instead);
+
+  it("are never taken for another that reads like them, when the text changed while the answer was on its way", () => {
+    answered(PHASES(phase(1), phase(2)), (e) => type(e, "1 is billed at a flat fee of $____", "1 is billed at a flat fee of $1,111"));
+    expect(put({ 0: "$1,000", 1: "$2,000" })).toBe(1);
+    expect(text()).toBe(`${phase(1, "$1,111")}\n${phase(2, "$2,000")}`);
+    answered(PHASES(phase(1), phase(2), phase(3)), (e) => e.commands.insertContentAt(0, "<p>A new first line.</p>"));
+    expect(put({ 0: "$1,000", 1: "$2,000", 2: "$3,000" })).toBe(3);
+    expect(text()).toBe(["A new first line.", phase(1, "$1,000"), phase(2, "$2,000"), phase(3, "$3,000")].join("\n"));
+  });
+
+  it("are followed one by one where they read exactly alike, and let go where nobody can tell which is which", () => {
+    const LINES = PHASES("The rent is $____.", "The rent is $____.", "The rent is $____.");
+    answered(LINES, (e) => type(e, "The rent is $____", "The rent is $450"));
+    expect(states()).toEqual(["gone", "open", "open"]);
+    expect(put({ 1: "$2,000", 2: "$3,000" })).toBe(2);
+    expect(text()).toBe("The rent is $450.\nThe rent is $2,000.\nThe rent is $3,000.");
+    // A newer save is put in, where one of the three is filled: which, nobody can tell.
+    const e = open(LINES);
+    e.commands.setContent(PHASES("The rent is $____.", "The rent is $450.", "The rent is $____.") as never);
+    expect(states()).toEqual(["gone", "gone", "gone"]);
+    expect(put({ 0: "$1", 1: "$2", 2: "$3" })).toBe(0);
+    // Edited just before it was read, so the answer counts from another place.
+    const other = open(PHASES("A line.", "The rent is $____.", "The rent is $____."));
+    const followed = followBlanks(other);
+    followed.take(blanksIn(PHASES("The rent is $____.", "The rent is $____.")).blanks);
+    expect(followed.placed.map((p) => p.state)).toEqual(["gone", "gone"]);
+  });
+
+  it("never go in over one another", () => {
+    const e = open(PHASES("The rent is $____."));
+    const [one] = placed;
+    const both = [one!, { ...one!, blank: 1 }];
+    const values = new Map([[0, "$1,000"], [1, "$2,000"]]);
+    expect(putInBlanks(e, withValues(both, values), values)).toBe(0);
+    expect(text()).toBe("The rent is $____.");
+  });
+
+  it("are both found again when two that touch are filled and undone", () => {
+    const e = open(PHASES("To [Tenant name][Tenant address] now."));
+    expect(put({ 0: "Ines Okoro", 1: " of Portland" })).toBe(2);
+    expect(text()).toBe("To Ines Okoroof Portland now.");
+    expect(states()).toEqual(["filled", "filled"]);
+    e.commands.undo();
+    expect(states()).toEqual(["open", "open"]);
+  });
+
+  it("take no value the words around them don't go with", () => {
+    const [rent] = blanksIn(PHASES("The rent is $____ per month.")).blanks;
+    expect(fitsIn("$14,200 a month", rent!)).toBe(true);
+    expect(fitsIn("$12,000 a year", rent!)).toBe(false);
   });
 
   it("go in as suggestions while suggesting: taken, they're filled, and turned down, they're blanks again", () => {

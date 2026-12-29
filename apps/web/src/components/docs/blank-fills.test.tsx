@@ -106,7 +106,7 @@ describe("Smart fill in Spector's panel", () => {
     await click(FILL_BLANKS);
     expect(said()).toContain("4 blanks found, and the records have something for 3.");
     expect(said()).toContain("One blank is left for whoever signs.");
-    expect(said()).toContain("In 2 places.");
+    expect(said()).toContain("In 2 places:");
     await click("Fill all 2");
     expect(text()).toEqual(["Dear Marcus Hale:", "Our time is billed at $450 per hour, and $[Amount owed] is owed.", "Our notice went to [Opposing counsel] and Marcus Hale.", "By: ____________"]);
     expect(said()).toContain("2 filled.");
@@ -120,12 +120,12 @@ describe("Smart fill in Spector's panel", () => {
     comes(found());
     await click(FILL_BLANKS);
     const first = [...document.querySelectorAll("section")].find((s) => s.getAttribute("aria-label") === "Look at these first")!;
-    expect(first.textContent).toContain("The records don't agree. Pick one.");
+    expect(first.textContent).toContain("There's more than one answer on file. Pick one.");
     expect([...first.querySelectorAll("a")].map((a) => a.getAttribute("href"))).toEqual(["/invoice/Invoice 0141", "/invoice/Invoice 0145"]);
     await click("Use this: $3,150.00, for Amount owed");
     expect(text()[1]).toBe("Our time is billed at $____ per hour, and $3,150.00 is owed.");
     expect(button("Use this: $8,635.00, for Amount owed")).toBeUndefined();
-    const none = [...document.querySelectorAll("section")].find((s) => s.getAttribute("aria-label") === "Nothing on file")!;
+    const none = [...document.querySelectorAll("section")].find((s) => s.getAttribute("aria-label") === "No clear answer on file")!;
     expect(none.textContent).toContain("Opposing counsel");
     expect([...none.querySelectorAll("button")].map(named)).toEqual(["Show in the text: Opposing counsel"]);
   });
@@ -164,7 +164,7 @@ describe("Smart fill in Spector's panel", () => {
     await click(FILL_BLANKS);
     expect(button("Fill: Contact name")!.disabled).toBe(true);
     for (const words of ["You're viewing this document.", "This client declined AI use.", "The calendar couldn't be read.", "Not looked for"]) expect(said()).toContain(words);
-    expect(said()).not.toContain("Nothing on file");
+    expect(said()).not.toContain("No clear answer on file");
   });
 
   it("says so when there's no blank, when it's refused, and when it fails, with Try again", async () => {

@@ -12,7 +12,8 @@ import { useBringIn } from "./ask-fields";
 import { FindingButtons, Findings, NONE_FOUND, RecordCheck, type FindingAsk } from "./doc-findings";
 import { PassageButton } from "./passage-button";
 import { detectPlatform } from "./platform";
-import { BlankFills, FILL_BLANKS, NoBlanks, useHasBlanks } from "./blank-fills";
+import { BlankFills, FILL_BLANKS, FILL_REST, NoBlanks, useHasBlanks } from "./blank-fills";
+import { followBlanks, type FollowedBlanks } from "./blank-spots";
 import { Proofed, PROOFREAD, PROOFREAD_REST, type ProofHost } from "./proofread";
 import { SpectorPanel } from "./spector-panel";
 
@@ -71,8 +72,10 @@ interface Turn {
   picks: readonly Brought[];
   /** A proofread, and the paragraph it starts from, when it isn't a question. */
   proofFrom?: number;
-  /** Whether the blanks were to be filled, when it isn't a question. */
-  fills?: boolean;
+  /** The blanks were to be filled, from this text block on, when it isn't a question. */
+  fillFrom?: number;
+  /** Where those blanks are, from when they were asked for. */
+  followed?: FollowedBlanks | null;
   /** What was looked for, when it wasn't a question. */
   find?: FindingAsk;
   reply: Reply;
@@ -160,8 +163,8 @@ export function AssistantPanel({ docId, settle, onRead, onGoTo, writes = false, 
   const last = useRef<HTMLElement>(null);
   const stopper = useRef<HTMLButtonElement>(null);
   /** As they are when an answer arrives, not as they were when it was asked for. */
-  const now = useRef({ about, writes, onToDo });
-  useEffect(() => void (now.current = { about, writes, onToDo }));
+  const now = useRef({ about, writes, onToDo, fill });
+  useEffect(() => void (now.current = { about, writes, onToDo, fill }));
   const latest = turns.at(-1);
   const hasBlanks = useHasBlanks(fill?.editor ?? null, asked);
   const busy = latest?.reply.status === "asking";
@@ -202,7 +205,7 @@ export function AssistantPanel({ docId, settle, onRead, onGoTo, writes = false, 
   }
 
   const proofread = (question: string, from = 0) => void send({ question, about: null, picks: [], proofFrom: from }, "proofread", { from });
-  const fillBlanks = (question: string) => void send({ question, about: null, picks: [], fills: true }, "fill", {});
+  const fillBlanks = (question: string, from = 0) => void send({ question, about: null, picks: [], fillFrom: from }, "fill", { from });
 
   const find = (look: FindingAsk) => void send({ question: look.said, about: null, picks: [], find: look }, "findings", { kind: look.kind, ...(look.version ? { version: look.version } : {}) });
 
@@ -219,10 +222,17 @@ export function AssistantPanel({ docId, settle, onRead, onGoTo, writes = false, 
       const unsaved = await settle();
       if (unsaved) return reply(id, { status: "failed", message: unsaved });
       if (controller.signal.aborted) return reply(id, { status: "stopped" });
+      // From here on the text may change while the answer is on its way: its blanks are followed as they were read.
+      const writing = turn.fillFrom === undefined ? null : now.current.fill?.editor;
+      const followed = writing && !writing.isDestroyed ? followBlanks(writing) : null;
       const response = await fetch(`/api/docs/${docId}/${route}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(asking), signal: controller.signal });
       const body = (await response.json().catch(() => null)) as { reading?: DocAnswer; proof?: DocProof; fill?: DocFill; findings?: DocFindings | DocRecordCheck; revision?: number; notRead?: string[]; error?: string } | null;
       if (controller.signal.aborted) return reply(id, { status: "stopped" });
       if (response.ok && body?.revision) onRead(body.revision);
+      if (response.ok && body?.fill?.status === "filled") {
+        followed?.take(body.fill.blanks);
+        setTurns((all) => all.map((t) => (t.id === id ? { ...t, followed } : t)));
+      } else followed?.stop();
       const got = response.ok ? (body?.reading ?? body?.proof ?? body?.fill ?? body?.findings) : undefined;
       if (got?.status !== "to_do") return reply(id, got ? (body?.notRead ? { ...(got as DocReading), notRead: body.notRead } : got) : { status: "failed", message: body?.error ?? OFFLINE_COPY });
       // Only while they wait for it: someone who went on in the text, or began on the next question, isn't taken from it.
@@ -243,7 +253,7 @@ export function AssistantPanel({ docId, settle, onRead, onGoTo, writes = false, 
     if (!latest || busy) return;
     setTurns((all) => all.slice(0, -1));
     if (latest.proofFrom !== undefined) proofread(latest.question, latest.proofFrom);
-    else if (latest.fills) fillBlanks(latest.question);
+    else if (latest.fillFrom !== undefined) fillBlanks(latest.question, latest.fillFrom);
     else if (latest.find) find(latest.find);
     else ask(latest.question, latest.about, latest.picks);
   };
@@ -362,7 +372,7 @@ export function AssistantPanel({ docId, settle, onRead, onGoTo, writes = false, 
               {turn.reply.status === "checked" ? (
                 proof ? <Proofed proof={turn.reply} host={{ ...proof, onShow: showIn(proof) }} onRest={busy ? null : (from) => proofread(PROOFREAD_REST, from)} /> : null
               ) : turn.reply.status === "filled" ? (
-                fill ? <BlankFills fill={turn.reply} host={{ ...fill, onShow: showIn(fill) }} notRead={turn.reply.notRead ?? []} /> : null
+                fill ? <BlankFills fill={turn.reply} host={{ ...fill, onShow: showIn(fill) }} notRead={turn.reply.notRead ?? []} followed={turn.followed} onRest={busy ? null : (from) => fillBlanks(FILL_REST, from)} /> : null
               ) : turn.reply.status === "no_blanks" ? (
                 <NoBlanks fill={turn.reply} />
               ) : turn.reply.status === "terms" || turn.reply.status === "dates" || turn.reply.status === "changes" ? (
@@ -373,7 +383,7 @@ export function AssistantPanel({ docId, settle, onRead, onGoTo, writes = false, 
                 <Answer
                   reply={turn.reply}
                   proofread={turn.proofFrom !== undefined}
-                  fills={turn.fills === true}
+                  fills={turn.fillFrom !== undefined}
                   find={turn.find}
                   onGoTo={goTo}
                   onAgain={turn === latest ? again : undefined}

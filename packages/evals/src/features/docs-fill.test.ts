@@ -27,7 +27,7 @@ describe("Smart fill's cases", () => {
     expect(cases).toEqual(buildDocsFillCases().map((c) => DocsFillCase.parse(c)));
     expect(new Set(cases.map((c) => c.id)).size).toBe(cases.length);
     expect(cases.every((c) => c.reviewed && c.labelBasis === "constructed")).toBe(true);
-    expect(FEATURE_EVALS["docs-fill"]!.cases()).toHaveLength(13);
+    expect(FEATURE_EVALS["docs-fill"]!.cases()).toHaveLength(15);
   });
 
   it.each(cases.map((c) => c.id))("%s passes on the values it asks for, copied from the records by code", async (id) => {

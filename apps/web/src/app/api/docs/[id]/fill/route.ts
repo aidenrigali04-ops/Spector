@@ -1,6 +1,7 @@
 import { docsFixtureModel, fillBlanks } from "@spector/brain";
 import { BLANKS_MAX, blanksIn, type DocFill, type FilledBlank } from "@spector/core/docs";
 import { unstable_rethrow } from "next/navigation";
+import { z } from "zod";
 import { aiFeatureOn } from "@/lib/ai-features";
 import { currentMember } from "@/lib/member";
 import { runAiFeature } from "@/server/ai/run";
@@ -16,6 +17,9 @@ export const maxDuration = 300;
 const PRIVATE = { "Cache-Control": "private, no-store" };
 const answer = (body: { fill: DocFill; revision: number; notRead?: string[] } | { error: string }, status = 200) => Response.json(body, { status, headers: PRIVATE });
 
+/** The text block to go on from, when there were more blanks than are taken to the records at once. */
+const Ask = z.object({ from: z.number().int().min(0).default(0) }).strict();
+
 const NOT_FOUND = "This document isn't available.";
 const FAILED = "Spector couldn't look for what goes in the blanks. Try again.";
 
@@ -29,6 +33,8 @@ const FAILED = "Spector couldn't look for what goes in the blanks. Try again.";
 export async function POST(request: Request, ctx: RouteContext<"/api/docs/[id]/fill">) {
   if (!fromThisSite(request)) return answer({ error: "This can only be asked from Spector." }, 403);
   if (!aiFeatureOn(process.env, "docs-fill")) return answer({ error: NOT_FOUND }, 404);
+  const body = Ask.safeParse(await request.json().catch(() => null));
+  if (!body.success) return answer({ error: FAILED }, 400);
   try {
     const member = await currentMember();
     if (!member) return answer({ error: "Sign in to ask Spector." }, 401);
@@ -36,13 +42,18 @@ export async function POST(request: Request, ctx: RouteContext<"/api/docs/[id]/f
     const doc = await getDocument(id);
     if (!doc || doc.removed) return answer({ error: NOT_FOUND }, 404);
     if (doc.role !== "editor") return answer({ error: "Only someone who can edit this document can fill it in." }, 403);
-    const { blanks: all, signing, skipped } = blanksIn(doc.content);
+    const { blanks: found, signing, skipped } = blanksIn(doc.content);
+    const all = found.filter((b) => b.places[0]!.block >= body.data.from);
     if (!all.length) return answer({ fill: { status: "no_blanks", signing, skipped }, revision: doc.revision });
-    const blanks = all.slice(0, BLANKS_MAX);
-    const pages = await asViewer((q, viewer) => fromPagesOn(q, viewer, doc, blanks));
+    // The client's and the matter's pages answer as many as there are; the records are asked for a list no longer than this.
+    const onPages = await asViewer((q, viewer) => fromPagesOn(q, viewer, doc, all));
+    const later = new Set(all.filter((_, i) => !onPages[i]).slice(BLANKS_MAX));
+    const blanks = all.filter((b) => !later.has(b));
+    const pages = onPages.filter((_, i) => !later.has(all[i]!));
+    const [next] = later;
     const filled = (values: (i: number) => FilledBlank["values"], unread?: string, notRead?: string[]) =>
       answer({
-        fill: { status: "filled", blanks: blanks.map((b, i) => ({ ...b, values: values(i) })), signing, skipped, more: all.length - blanks.length, ...(unread ? { unread } : {}) },
+        fill: { status: "filled", blanks: blanks.map((b, i) => ({ ...b, values: values(i) })), signing, skipped, more: later.size, ...(next ? { next: next.places[0]!.block } : {}), ...(unread ? { unread } : {}) },
         revision: doc.revision,
         ...(notRead ? { notRead } : {}),
       });
@@ -65,8 +76,8 @@ export async function POST(request: Request, ctx: RouteContext<"/api/docs/[id]/f
       const why = run.ok ? "Spector couldn't go through the records for this document." : run.message;
       return pages.some(Boolean) ? filled(onPage, why) : run.ok ? answer({ fill: { status: "refused" }, revision: doc.revision }) : answer({ error: run.message }, run.status);
     }
-    const found = new Map(rest.map(({ i }, n) => [i, run.data![n]!]));
-    return filled((i) => found.get(i) ?? onPage(i), undefined, filed?.notRead);
+    const onFile = new Map(rest.map(({ i }, n) => [i, run.data![n]!]));
+    return filled((i) => onFile.get(i) ?? onPage(i), undefined, filed?.notRead);
   } catch (err) {
     unstable_rethrow(err);
     console.error("[spector] Couldn't look for what goes in a document's blanks", err);
