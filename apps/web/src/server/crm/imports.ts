@@ -62,7 +62,7 @@ export interface ImportResult {
   rows: ImportOutcome[];
 }
 
-export type ImportAnswer = { ok: true; result: ImportResult } | { ok: false; status: 400 | 403 | 500; message: string };
+export type ImportAnswer = { ok: true; result: ImportResult } | { ok: false; status: 400 | 403 | 413 | 500; message: string };
 
 /** The firm's live properties of a kind, as import reads cells against them. */
 export function liveProperties(q: Queryable, firm: string, object: ImportObject): Promise<CustomProperty[]> {
