@@ -1,0 +1,114 @@
+import { describe, expect, it, vi } from "vitest";
+import { HubspotError, lookAt, readRecords, type HubspotDeps } from "./hubspot";
+import { accessToken, pipesIdentity, type PipesDeps } from "./pipes";
+
+/** HubSpot, as what it answers each request; the requests it got. */
+function hubspot(answer: (at: string, body: Record<string, unknown> | null) => [number, unknown?]) {
+  const calls: { at: string; auth: string | null }[] = [];
+  const wait = vi.fn(async () => {});
+  const fetch = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+    const at = `${init?.method} ${String(url).replace("https://api.hubapi.com/crm/v3", "")}`;
+    calls.push({ at, auth: new Headers(init?.headers).get("authorization") });
+    const [status, body] = answer(at, init?.body ? JSON.parse(String(init.body)) : null);
+    return new Response(JSON.stringify(body ?? {}), { status });
+  });
+  return { deps: { fetch: fetch as unknown as typeof globalThis.fetch, token: "their-key", wait } satisfies HubspotDeps, calls, wait };
+}
+
+describe("what HubSpot has", () => {
+  const stage = { name: "lifecyclestage", label: "Lifecycle Stage", type: "enumeration", fieldType: "radio", hubspotDefined: true, options: [{ label: "Lead", value: "lead" }, { label: "Customer", value: "customer" }, { label: "Opportunity", value: "opportunity" }] };
+  const totals: Record<string, number> = { lead: 7, customer: 4, opportunity: 0 };
+  const { deps, calls } = hubspot((at, body) => {
+    if (at === "GET /properties/companies") {
+      return [200, { results: [
+        stage,
+        { name: "fleet_size", label: "Fleet size", type: "number", fieldType: "number", hubspotDefined: false },
+        { name: "annualrevenue", label: "", type: "number", fieldType: "number", hubspotDefined: true, showCurrencySymbol: true, modificationMetadata: { readOnlyValue: false } },
+        { name: "hs_secret", label: "Secret", type: "string", fieldType: "text", hidden: true },
+      ] }];
+    }
+    if (at === "POST /objects/companies/search") {
+      const filter = (body as { filterGroups?: { filters: { value: string }[] }[] }).filterGroups?.[0]?.filters[0]?.value;
+      return [200, filter ? { total: totals[filter], results: [] } : { total: 13, results: [{ id: "71" }] }];
+    }
+    if (at === "POST /objects/companies/batch/read") return [200, { results: [{ id: "71", properties: { fleet_size: "4", annualrevenue: null, lifecyclestage: " " } }] }];
+    return [404];
+  });
+
+  it("is counted by stage, with its properties and what the newest hold", async () => {
+    const look = await lookAt(deps, "companies");
+    expect(look.total).toBe(13);
+    expect(look.stages).toEqual([
+      { value: "lead", label: "Lead", count: 7 },
+      { value: "customer", label: "Customer", count: 4 },
+      { value: "", label: "No stage", count: 2 },
+    ]);
+    expect(look.properties.map((p) => [p.name, p.label, p.own, p.money])).toEqual([
+      ["lifecyclestage", "Lifecycle Stage", false, false],
+      ["fleet_size", "Fleet size", true, false],
+      ["annualrevenue", "annualrevenue", false, true],
+    ]);
+    // Empty values aren't values.
+    expect(look.looked).toEqual([{ id: "71", values: { fleet_size: "4" } }]);
+    expect(new Set(calls.map((c) => c.auth))).toEqual(new Set(["Bearer their-key"]));
+  });
+});
+
+describe("reading the records", () => {
+  it("goes on from page to page, as many as asked, and says where it stopped", async () => {
+    const page = (id: string, after?: string) => ({ results: [{ id, properties: { name: `Co ${id}` } }], ...(after ? { paging: { next: { after } } } : {}) });
+    const { deps, calls } = hubspot((at) => [200, at.includes("after=b") ? page("3") : at.includes("after=a") ? page("2", "b") : page("1", "a")]);
+    const first = await readRecords(deps, "companies", ["name"], null, 2);
+    expect([first.records.map((r) => r.id), first.next]).toEqual([["1", "2"], "b"]);
+    expect(await readRecords(deps, "companies", ["name"], "b", 2)).toEqual({ records: [{ id: "3", values: { name: "Co 3" } }], next: null });
+    expect(calls).toHaveLength(3);
+  });
+
+  it("asks for many properties in several goes, and puts each record together", async () => {
+    const names = Array.from({ length: 200 }, (_, i) => `a_property_with_quite_a_long_name_${i}`);
+    const { deps, calls } = hubspot((at) => {
+      const asked = decodeURIComponent(/properties=([^&]*)/.exec(at)![1]!).split(",");
+      return [200, { results: [{ id: "1", properties: Object.fromEntries(asked.map((n) => [n, "x"])) }] }];
+    });
+    const { records } = await readRecords(deps, "contacts", names, null, 5);
+    expect(calls.length).toBeGreaterThan(1);
+    expect(calls.every((c) => c.at.length < 4200)).toBe(true);
+    expect(Object.keys(records[0]!.values)).toHaveLength(200);
+  });
+
+  it("waits and asks again when HubSpot says to slow down, and gives up on a refusal", async () => {
+    let n = 0;
+    const slow = hubspot(() => (++n < 3 ? [429] : [200, { results: [] }]));
+    expect(await readRecords(slow.deps, "companies", ["name"], null, 1)).toEqual({ records: [], next: null });
+    expect(slow.wait).toHaveBeenCalledTimes(2);
+    const no = hubspot(() => [403]);
+    await expect(readRecords(no.deps, "companies", ["name"], null, 1)).rejects.toEqual(new HubspotError("read", 403));
+    expect(no.calls).toHaveLength(1);
+    const down = hubspot(() => [502]);
+    await expect(readRecords(down.deps, "companies", ["name"], null, 1)).rejects.toThrow("HubSpot answered 502");
+    expect(down.calls).toHaveLength(4);
+  });
+});
+
+describe("the key to read with", () => {
+  const dana = { userId: "11111111-1111-4111-8111-111111111111", firmId: "22222222-2222-4222-8222-222222222222" };
+  const ask = (user: [number, unknown?], key?: [number, unknown?]) => {
+    const fetch = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+      const mine = String(url).endsWith(pipesIdentity(dana).externalId);
+      if (!mine) expect([init?.method, String(url), init?.body]).toEqual(["POST", "https://api.workos.com/data-integrations/hubspot/token", '{"user_id":"user_1"}']);
+      const [status, body] = mine ? user : key!;
+      return new Response(JSON.stringify(body ?? {}), { status });
+    });
+    return accessToken({ fetch: fetch as unknown as typeof globalThis.fetch, apiKey: "sk_test" } satisfies PipesDeps, dana, "hubspot");
+  };
+  const met: [number, unknown] = [200, { id: "user_1" }];
+
+  it("is the member's own, or why there is none", async () => {
+    expect(await ask(met, [200, { active: true, access_token: { access_token: "k", missing_scopes: [] } }])).toEqual({ token: "k" });
+    expect(await ask([404])).toEqual({ token: null, why: "not_connected" });
+    expect(await ask(met, [200, { active: false, error: "not_installed" }])).toEqual({ token: null, why: "not_connected" });
+    expect(await ask(met, [200, { active: false, error: "needs_reauthorization" }])).toEqual({ token: null, why: "expired" });
+    // Connected before Spector asked for all it reads now.
+    expect(await ask(met, [200, { active: true, access_token: { access_token: "k", missing_scopes: ["crm.objects.contacts.read"] } }])).toEqual({ token: null, why: "expired" });
+  });
+});
