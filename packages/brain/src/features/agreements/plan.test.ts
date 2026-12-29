@@ -127,6 +127,22 @@ describe("a plan that came back", () => {
     expect(kind("invoices due net 30")).toBe("there");
   });
 
+  it("takes a year for one year, in what a section is said to have", () => {
+    const words = "nobody hires the other side's people for a year";
+    const kind = (says: string, request = words) => {
+      const NONHIRE = template("t-hire", "Mutual NDA", `# Mutual NDA\n\n## Hiring\n\n${says}`);
+      return planned(raw({ kind: ["An NDA"], values: [], signing: [], parts: [part({ name: "Hiring", words: [request], how: "there", section: 1 })] }), input({ request: `An NDA, ${request}`, templates: [NONHIRE] })).parts[0]!.kind;
+    };
+    expect(kind("Neither side hires the other side's people for two years.")).toBe("change");
+    expect(kind("Neither side hires the other side's people for a month.")).toBe("change");
+    for (const says of ["for a year", "for one (1) year", "for 1 year", "for twelve (12) months", "for twelve months", "for two years, or one year if it ends early"]) expect(kind(`Neither side hires the other side's people ${says}.`)).toBe("there");
+    expect(kind("Either side gives 24 hours of notice.", "a day's notice")).toBe("there");
+    expect(kind("Either side says so seven days before.", "a week before")).toBe("there");
+    expect(kind("Either side says so three days before.", "a week before")).toBe("change");
+    // The rate's own blank says what it's for each of, or doesn't.
+    expect(planned(raw({ parts: [part({ name: "Fees", words: ["Hourly at $350"], how: "there", section: 2 })] })).parts[0]!.kind).toBe("there");
+  });
+
   it("suggests no law or place that the lawyer didn't give", () => {
     const got = planned(
       raw({

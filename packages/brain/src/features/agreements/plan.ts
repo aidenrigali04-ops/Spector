@@ -198,11 +198,13 @@ const onesIn = (text: string): { rate: boolean; unit: string; written: string }[
     unit: m[3]!.toLowerCase().replace(/\s+/g, " ").replace(/hr$/, "hour").replace(/yr$/, "year"),
     written: m[0].trim(),
   }));
-/** As `figuresNotIn`, of words of ours, where "a year" is one year. A rate they gave is no length: "$6,000 a month" isn't "within a month". */
-function termsNotIn(a: string, b: string): string[] {
+/** The same length by a smaller unit. */
+const SAME: Record<string, string> = { "12 month": "year", "7 day": "week", "24 hour": "day" };
+/** The lengths and rates of `a` that `b` doesn't have, where "a year" is one year. A rate is no length: "$6,000 a month" isn't "within a month". */
+function onesNotIn(a: string, b: string): { rate: boolean; written: string }[] {
   const has = onesIn(b);
-  const single = new Set(writtenNumbers(b).filter((n) => n.value === 1).map((n) => unitOf(n, b)));
-  return [...figuresNotIn(a, b), ...onesIn(a).filter((o) => !has.some((h) => h.rate === o.rate && h.unit === o.unit) && (o.rate || !single.has(o.unit))).map((o) => o.written)];
+  const single = new Set(writtenNumbers(b).map((n) => (n.value === 1 ? unitOf(n, b) : SAME[`${n.value} ${unitOf(n, b)}`])));
+  return onesIn(a).filter((o) => !has.some((h) => h.rate === o.rate && h.unit === o.unit) && (o.rate || !single.has(o.unit)));
 }
 
 /** What holds up of the plan that came back. */
@@ -216,10 +218,13 @@ export function checkAgreementPlan(raw: RawAgreementPlan, input: AgreementPlanIn
   const names = [...(input.client ? [input.client] : []), ...(input.known ?? [])];
   const found = (words: readonly string[], taken: readonly Span[] = []) => words.flatMap((w) => placeOfWords(request, w, taken) ?? []);
 
-  const lacks = (said: string, places: readonly Span[], text: string) => figuresNotIn(said, text).length > 0 || places.some((s) => namesNotIn(request, s, text, names).length > 0);
+  // What a blank is counted by ("$350 an hour") may stand beside it in other words, so only a length is looked for.
+  const lacks = (said: string, places: readonly Span[], text: string) =>
+    figuresNotIn(said, text).length > 0 || onesNotIn(said, text).some((o) => !o.rate) || places.some((s) => namesNotIn(request, s, text, names).length > 0);
   // Words of ours: a figure, a law or a place in them that the lawyer didn't give is one nobody gave.
-  const given = (title: string) => !termsNotIn(title, request).length && !placesInTitle(title, request, names).length;
-  const backed = (sentence: string) => !termsNotIn(sentence, request).length && !namesNotIn(sentence, { from: 0, to: sentence.length }, request, names).length;
+  const typedBy = (words: string) => !figuresNotIn(words, request).length && !onesNotIn(words, request).length;
+  const given = (title: string) => typedBy(title) && !placesInTitle(title, request, names).length;
+  const backed = (sentence: string) => typedBy(sentence) && !namesNotIn(sentence, { from: 0, to: sentence.length }, request, names).length;
 
   const values = new Map<string, PlanValue & { place: Span }>();
   for (const { blank, words } of raw.values) {
