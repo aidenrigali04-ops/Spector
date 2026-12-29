@@ -16,7 +16,7 @@ let db: SpectorDb;
 let n = 0;
 const one = async <T>(sql: string, params: unknown[] = []) => (await pg.query<{ v: T }>(sql, params)).rows[0]?.v as T;
 const as = <T>(who: string, sql: string, params: unknown[] = []) => db.asMember(who, async (q) => (await q.query<{ v: T }>(sql, params)).rows[0]?.v as T);
-const outcome = async (p: Promise<unknown>) => p.then(() => "ok", (e: Error & { code?: string; hint?: string }) => e.hint || `${e.code} ${e.message}`);
+const outcome = async (p: Promise<unknown>) => p.then(() => "ok", (e: Error & { code?: string; hint?: string }) => (e.hint?.startsWith("view_only") ? e.hint : `${e.code} ${e.message}`));
 
 const client = (name = `Marlowe Freight ${++n}`) =>
   one<string>("insert into public.clients (workspace_id, kind, name, status, created_by) values ($1, 'organization', $2, 'client', $3) returning id as v", [firm, name, dana]);
