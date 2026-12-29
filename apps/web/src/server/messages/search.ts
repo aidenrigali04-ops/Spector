@@ -3,7 +3,9 @@ import { excerpt, matchRanges, named, parseSearch, searchesFor, searchQuery, sea
 import type { Queryable } from "@spector/db";
 import { asViewer, rows } from "@/server/sql";
 import { ROLE_LABELS, type FirmRole, type Viewer } from "@/server/viewer";
+import { chipsIn, withNames, type Chips } from "./chips";
 import { NAME, whereOf } from "./names";
+import { databaseReady } from "./rows";
 
 /*
  * Search, as the signed-in member. What's in the box is the whole search: the names in it are looked up among the
@@ -96,15 +98,20 @@ async function namesIn(q: Queryable, viewer: Viewer, parts: readonly SearchPart[
         [viewer.firm.id],
       )
     : [];
-  const places = asks("in")
-    ? await rows<{ id: string; direct: boolean; title: string }>(
-        q,
-        `select c.id, c.kind in ('dm', 'group_dm') as direct, ltrim(${whereOf("$1")}, '#') as title from public.channels c where c.workspace_id = $2`,
-        [viewer.id, viewer.firm.id],
-      )
-    : [];
-  const unknown: Names["unknown"] = [];
   const isMe = (value: string) => /^@?(me|you)$/i.test(value);
+  const inside = parts.filter((p) => p.key === "in").map((p) => p.value);
+  const channel = (value: string) => value.replace(/^#/, "").toLowerCase();
+  const placesOf = (which: string, ...more: unknown[]) =>
+    rows<{ id: string; direct: boolean; title: string }>(
+      q,
+      `select c.id, c.dm_key is not null as direct, ltrim(${whereOf("$1")}, '#') as title from public.channels c where c.workspace_id = $2 and ${which}`,
+      [viewer.id, viewer.firm.id, ...more],
+    );
+  // The direct ones, and the channels called just that. Only for part of a name does every channel have to be gone
+  // through, and a large firm has thousands.
+  let places = inside.length ? await placesOf("(c.dm_key is not null or c.name = any ($3::text[]))", inside.map(channel)) : [];
+  if (inside.some((value) => !isMe(value) && !value.startsWith("@") && !places.some((p) => !p.direct && p.title === channel(value)))) places = await placesOf("true");
+  const unknown: Names["unknown"] = [];
   const person = (value: string) => (isMe(value) ? [viewer.id] : named(value, people, (p) => p.name).map((p) => p.id));
   const place = (value: string) => {
     if (isMe(value)) return places.filter((p) => p.direct && p.title === "You").map((p) => p.id);
@@ -176,9 +183,9 @@ export async function search(text: string, tab: SearchTab, sort: SearchSort, ski
 
     const messages =
       tab === "messages"
-        ? await rows<Counted<Omit<FoundMessage, "line">> & { text: string }>(
+        ? await rows<Counted<Omit<FoundMessage, "line">> & { text: string; chips: Chips }>(
             q,
-            `select s.total::int as total, m.body_text as text, json_build_object('id', m.id, 'channelId', m.channel_id, 'where', ${whereOf("$16")},
+            `select s.total::int as total, m.body_text as text, ${chipsIn("m.body")} as chips, json_build_object('id', m.id, 'channelId', m.channel_id, 'where', ${whereOf("$16")},
                     'authorId', m.author_id, 'author', case when m.author_id is null then 'Spector' else ${NAME} end, 'at', m.created_at,
                     'files', coalesce((select json_agg(f.name order by f.created_at, f.id) from public.message_files f where f.message_id = m.id), '[]'::json),
                     'inThread', m.thread_parent_id is not null, 'replies', m.reply_count) as it
@@ -206,20 +213,17 @@ export async function search(text: string, tab: SearchTab, sort: SearchSort, ski
           )
         : [];
     // By their names, or their client's or matter's: what else the search asks is about messages.
-    const channels = words
-      ? await rows<Counted<Omit<FoundChannel, "marks">>>(
-          q,
-          `select count(*) over ()::int as total, json_build_object('id', c.id, 'kind', c.kind, 'name', c.name, 'topic', c.topic, 'archived', c.archived_at is not null,
-                  'members', (select count(*)::int from public.channel_members cm where cm.channel_id = c.id)) as it
-           from public.channels c
-           left join public.matters mt on mt.id = c.matter_id
-           left join public.clients cl on cl.id = coalesce(c.client_id, mt.client_id)
-           where c.workspace_id = $1 and c.name is not null
-             and to_tsvector('simple', private.search_words(concat_ws(' ', c.name, c.topic, cl.name, mt.name, mt.number))) @@ to_tsquery('simple', $2)
-           order by c.archived_at is not null, c.name limit ${MOST}`,
-          [viewer.firm.id, words],
-        )
-      : [];
+    const channels =
+      words && (await databaseReady(q))
+        ? await rows<Counted<Omit<FoundChannel, "marks">>>(
+            q,
+            `select count(*) over ()::int as total, json_build_object('id', c.id, 'kind', c.kind, 'name', c.name, 'topic', c.topic, 'archived', c.archived_at is not null,
+                    'members', (select count(*)::int from public.channel_members cm where cm.channel_id = c.id)) as it
+             from private.channels_called($1, $2) s (id) join public.channels c on c.id = s.id
+             order by c.archived_at is not null, c.name limit ${MOST}`,
+            [viewer.firm.id, words],
+          )
+        : [];
     const people = words
       ? await rows<Counted<Omit<FoundPerson, "marks">>>(
           q,
@@ -242,7 +246,7 @@ export async function search(text: string, tab: SearchTab, sort: SearchSort, ski
           channels: channels[0]?.total ?? 0,
           people: people[0]?.total ?? 0,
         },
-        messages: messages.map(({ it, text }) => ({ ...it, line: excerpt(text, parts) })),
+        messages: messages.map((m) => ({ ...m.it, line: excerpt(withNames(m).text, parts) })),
         files: files.map(({ it }) => ({ ...it, marks: marks(it.name) })),
         channels: tab === "channels" ? channels.map(({ it }) => ({ ...it, marks: marks(it.name) })) : [],
         people: tab === "people" ? people.map(({ it }) => ({ ...it, marks: marks(it.name), role: ROLE_LABELS[it.role as FirmRole] ?? it.role })) : [],
@@ -253,15 +257,16 @@ export async function search(text: string, tab: SearchTab, sort: SearchSort, ski
 }
 
 export interface SearchNames {
-  channels: { id: string; name: string }[];
+  /** Every channel the viewer may open, those that are archived last. */
+  channels: { id: string; name: string; archived: boolean }[];
   /** Everyone at the firm, the viewer too. */
   people: { id: string; name: string }[];
 }
 
-/** The names the box offers after in:, from: and to:, and opens. */
+/** The names the box offers after in:, from: and to:, and opens; and what a #name in a message can be. */
 export async function searchNames(): Promise<SearchNames> {
   return asViewer(async (q, viewer) => ({
-    channels: await rows(q, "select c.id, c.name from public.channels c where c.workspace_id = $1 and c.name is not null order by c.archived_at is not null, c.name", [viewer.firm.id]),
+    channels: await rows(q, "select c.id, c.name, c.archived_at is not null as archived from public.channels c where c.workspace_id = $1 and c.name is not null order by 3, 2", [viewer.firm.id]),
     people: await rows(q, `select wm.user_id as id, ${NAME} as name from public.workspace_members wm left join public.profiles p on p.id = wm.user_id where wm.workspace_id = $1 order by 2`, [viewer.firm.id]),
   }));
 }

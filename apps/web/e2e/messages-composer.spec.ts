@@ -211,7 +211,7 @@ test.describe("the composer and the message", () => {
       await page.goto("/messages", { waitUntil: "commit" });
       await openChannel(page, channel);
       const chip = page.getByRole("button", { name: /^Open .* in the preview$/ }).first();
-      const card = new RegExp(`^${await chip.innerText()}.*opens in the preview$`);
+      const card = new RegExp(`^${await chip.innerText()}`);
       await chip.click();
       const href = await page.getByRole("complementary", { name: "Preview" }).locator('a[href*="/matters/"]').first().getAttribute("href");
       return { card, url: `${base}${href!.split("?")[0]}` };
@@ -219,14 +219,14 @@ test.describe("the composer and the message", () => {
     const walled = await matterOf(CHANNELS.ridgeway);
     const shared = await matterOf(CHANNELS.dispute);
     await send(page, `${s} ${walled.url} ${shared.url}`);
-    await expect(stored(page, `${s}`).getByRole("button", { name: walled.card })).toBeVisible();
-    await expect(stored(page, `${s}`).getByRole("button", { name: shared.card })).toBeVisible();
+    await expect(stored(page, `${s}`).getByRole("link", { name: walled.card })).toBeVisible();
+    await expect(stored(page, `${s}`).getByRole("link", { name: shared.card })).toBeVisible();
     const priya = await pageAs(browser, "priya");
     await priya.goto("/messages", { waitUntil: "commit" });
     await openChannel(priya, CHANNELS.dispute);
     // Both are asked for together: once hers is here, the other isn't coming.
-    await expect(stored(priya, `${s}`).getByRole("button", { name: shared.card })).toBeVisible();
-    await expect(stored(priya, `${s}`).getByRole("button", { name: walled.card })).toHaveCount(0);
+    await expect(stored(priya, `${s}`).getByRole("link", { name: shared.card })).toBeVisible();
+    await expect(stored(priya, `${s}`).getByRole("link", { name: walled.card })).toHaveCount(0);
     await priya.context().close();
   });
 

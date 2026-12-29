@@ -44,7 +44,7 @@ export function BeforeYouAttach() {
     [
       "What isn’t ready",
       <>
-        A SOC 2 report, single sign-on, authenticator apps and passkeys, and your own retention rules. <TextLink href="/product/security#not-yet">The whole list</TextLink>
+        A SOC 2 report, single sign-on, authenticator apps and passkeys, and retention rules for anything but messages. <TextLink href="/product/security#not-yet">The whole list</TextLink>
       </>,
     ],
   ];

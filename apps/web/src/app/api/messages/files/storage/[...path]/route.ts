@@ -1,7 +1,7 @@
 import { access, mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import { localDbOn } from "@/lib/local-db";
-import { localFile, localLinkValid, type LocalOp } from "@/lib/message-file-storage";
+import { localFile, localLinkValid, nameInHeader, type LocalOp } from "@/lib/message-file-storage";
 
 /**
  * Message attachments on this computer (see message-file-storage.ts): GET reads and PUT writes a file, each only
@@ -33,7 +33,7 @@ export async function GET(request: Request, ctx: RouteContext<"/api/messages/fil
     return new Response(new Uint8Array(bytes), {
       headers: {
         "content-type": inline ? type : "application/octet-stream",
-        "content-disposition": `${inline ? "inline" : "attachment"}; filename*=UTF-8''${encodeURIComponent(name)}`,
+        "content-disposition": `${inline ? "inline" : "attachment"}; ${nameInHeader(name)}`,
         "x-content-type-options": "nosniff",
         "content-security-policy": "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; sandbox",
         "cache-control": "private, max-age=300",

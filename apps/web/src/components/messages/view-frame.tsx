@@ -1,6 +1,6 @@
 "use client";
 
-import { messageFullTime, listTime, type MessageRow } from "@spector/core/messages";
+import { listTime, messageFullTime, textOf, type MessageRow } from "@spector/core/messages";
 import { useEffect, useId, useRef } from "react";
 import { cn } from "@/lib/cn";
 import { Back } from "./phone";
@@ -44,8 +44,8 @@ export function ViewFrame({ title, field, action, back = false, busy = false, ch
 }
 
 /** What a message says, in a list that leads to it. */
-export function Excerpt({ message: m }: { message: Pick<MessageRow, "bodyText" | "deletedAt" | "files"> }) {
-  const text = m.bodyText.trim();
+export function Excerpt({ message: m }: { message: Pick<MessageRow, "body" | "bodyText" | "records" | "deletedAt" | "files"> }) {
+  const text = textOf(m).trim();
   return (
     <span className="line-clamp-3 text-[15px] whitespace-pre-line text-ink-2 [overflow-wrap:anywhere]">
       {m.deletedAt ? <i>This message was deleted.</i> : text || (m.files?.length === 1 ? m.files[0]!.name : `${m.files?.length ?? 0} files`)}

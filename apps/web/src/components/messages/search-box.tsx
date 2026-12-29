@@ -11,8 +11,8 @@ import { cn } from "@/lib/cn";
 import { scrollWithin } from "@/lib/scroll-within";
 import { openDirect } from "@/server/messages/people-actions";
 import type { SearchNames, SearchSort, SearchTab } from "@/server/messages/search";
-import { loadSearchNames } from "@/server/messages/search-actions";
 import { keep, readKept } from "./kept";
+import { useNames } from "./names";
 import { useNarrow, useStep } from "./phone";
 import { offline } from "./use-messages";
 
@@ -43,7 +43,7 @@ const onScreen = () => new URLSearchParams(location.pathname === PAGE ? location
 export function SearchProvider({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const [box, setBox] = useState<{ text: string; pick: boolean } | null>(null);
-  const [names, setNames] = useState<SearchNames | null>(null);
+  const { names, refresh } = useNames();
   const opener = useRef<HTMLElement | null>(null);
   /** The box closed because it went somewhere: the page there takes the keyboard. */
   const went = useRef(false);
@@ -56,10 +56,9 @@ export function SearchProvider({ children }: { children: React.ReactNode }) {
       went.current = false;
       step.take();
       setBox({ text: text ?? onScreen().get("q") ?? "", pick });
-      // The names it had show at once, and whoever or whatever is new since joins them.
-      void loadSearchNames().then(setNames, () => setNames((n) => n ?? { channels: [], people: [] }));
+      refresh();
     },
-    [step],
+    [step, refresh],
   );
   const api = useMemo<SearchApi>(
     () => ({

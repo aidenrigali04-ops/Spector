@@ -99,7 +99,11 @@ test.describe("messages as records", () => {
     await expectAccessible(page);
     const priya = await pageAs(browser, "priya");
     await priya.goto(page.url(), { waitUntil: "commit" });
-    await expect(priya.getByText("On legal hold: messages and files here can’t be deleted.")).toBeVisible();
+    // The page comes in parts, and a part is in it twice, once hidden, while it's put in its place.
+    await ready(priya);
+    const banner = priya.getByText("On legal hold: messages and files here can’t be deleted.");
+    await expect(banner).toHaveCount(1);
+    await expect(banner).toBeVisible();
     await expect(priya.getByRole("button", { name: "Manage" })).toHaveCount(0);
     await priya.context().close();
 

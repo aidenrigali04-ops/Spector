@@ -346,11 +346,11 @@ The app and its e2e tests run on the built-in local database (PGlite, Marrow & L
 
 ### Calls made for this slice
 
-- **The composer is a plain text field with Slack's markup, not Tiptap.** You type `*bold*` and see `*bold*` until it's sent, as in Slack with its formatting preview off. The toolbar and the keys write the same marks around what's selected. It keeps the browser's own typing, spelling and phone keyboards, and a draft is simply its text. Two costs: ⌘Z doesn't undo a toolbar mark or a completion, and there is no Link button (⌘⇧U). A pasted address is still a link.
+- **The composer is a plain text field with Slack's markup, not Tiptap.** You type `*bold*` and see `*bold*` until it's sent, as in Slack with its formatting preview off. The toolbar and the keys write the same marks around what's selected. It keeps the browser's own typing, spelling and phone keyboards, and a draft is simply its text. It cost two things until Slice 7: ⌘Z didn't undo a toolbar mark or a completion, and only a pasted address was a link.
 - **The browser sends what was typed; the server makes the message.** An action takes the text and the people picked for its mentions, and `composeMessage` in `@spector/core/messages` turns them into the stored body, so no page can post a body of its own making. Sends, edits and scheduled messages all go this way. What the marks can't be read as stays as it was typed: `file_name_v2`, `5 * 3 * 2`, `____________`.
-- **Two people by one name** are typed with their emails and shown by their names. Editing a message that mentions both points both mentions at the last one.
+- **Two people by one name** are typed with their emails and shown by their names, when a message is edited too (since Slice 7).
 - **Emoji are a set kept in core** (`emoji.ts`): the ones people use at work, by Slack's shortcodes, not all of `emojibase-data`. A reaction takes one of the same set.
-- **Record cards come from links.** Paste a client's or matter's address and it unfolds for each reader who may open the record, and stays a plain link for the others. It goes by the address's path, whatever its host, so links from the preview and the live site both work. There is no record picker in the composer yet.
+- **Record cards come from links.** Paste a client's or matter's address and it unfolds for each reader who may open the record, and stays a plain link for the others. It goes by the address's path, whatever its host, so links from the preview and the live site both work. Slice 7 adds records named with @.
 - **Files:** up to ten on a message and 50 MB each, uploaded as soon as they're added, so Send waits for them. The database picks the storage path. The server signs each upload and each read after checking the conversation as the person asking. A link to read a file lasts 5 minutes, so one opened just before a delete works that long after it. A deleted message's files leave the screen and stay with the firm. A file you take off before sending is removed; one left behind goes a week later, the next time you attach something. PDFs open in a new tab, not in the preview panel.
 - **Scheduled messages** go out as their author, through the same checks as any send, each minute on hosted (`pg_cron`), and also while you have Messages open. If the conversation has closed to you by then, the refusal shows in Drafts & sent. A message with files can't be scheduled yet.
 - **@here and @channel ask first** when they'd reach more than 10 people, for a send and for a scheduled message.
@@ -481,11 +481,67 @@ The app and its e2e tests run on the built-in local database (PGlite, Marrow & L
 - [x] **Task 7, commands and ⌘K.** `use-commands.tsx`; `finder.ts` and `find-places.tsx` for the palette's conversations and people inside Messages; ⌘/ for the shortcut sheet.
 - [x] **Task 8, in the browser.** `e2e/messages-channels.spec.ts`, `messages-sidebar.spec.ts` and `messages-notices.spec.ts`, with two people where it matters, by keyboard alone, on a phone's width, and as Priya, who is walled off from a matter.
 
-## Slices 6 and 7 (outlined; each gets its tasks when it starts)
+## Slice 6: AI in Messages (outlined; it gets its tasks when it starts)
 
-**6. AI in Messages.** The blueprint's AI table, each a gateway feature with structured output, a versioned prompt, sample fixtures for tests and an eval set: @Spector in a channel or thread (it reads that conversation, replies there as Spector, and reads only what the asker may see); Catch me up at the top of Home and of unread channels (nothing is marked read); Thread summary (decisions, open questions and owners, each linked to its message); Search answers that cite the messages used; Action items (a task or deadline to accept; a deadline waits for a lawyer's approval in Calendar once M2 exists); and the Spector direct message, the main chat inside Messages. Without a live key, build the UI, the plumbing, the access checks and fixture replays; skip live prompt tuning and live eval runs.
+The blueprint's AI table, each a gateway feature with structured output, a versioned prompt, sample fixtures for tests and an eval set: @Spector in a channel or thread (it reads that conversation, replies there as Spector, and reads only what the asker may see); Catch me up at the top of Home and of unread channels (nothing is marked read); Thread summary (decisions, open questions and owners, each linked to its message); Search answers that cite the messages used; Action items (a task or deadline to accept; a deadline waits for a lawyer's approval in Calendar once M2 exists); and the Spector direct message, the main chat inside Messages. Without a live key, build the UI, the plumbing, the access checks and fixture replays; skip live prompt tuning and live eval runs.
 
-**7. Acceptance.** The side-by-side review against Slack for every row of the inventory; a VoiceOver pass (the list is a log of messages, each with its author and time read first); the phone layout; every shortcut on the sheet; and the acceptance list below as Playwright tests.
+## Slice 7: acceptance
+
+**What it covers.** The acceptance list below as browser tests, and what came out of going through it: every row of the inventory beside Slack, each shortcut on the sheet, a day's work by keyboard alone, and Messages in a large firm. What was missing from the blueprint's Small list is built here: a record named with @, words that link, ⌘Z, an event from a message, and deletions in the firm's log.
+
+### Calls made for this slice
+
+- **A record named in a message is a chip that holds its kind and its id, and never its name.** @ offers people first, then clients, matters, documents and events by name, of those the writer may open. Each reader sees what the record is called now. Someone who may not open it reads "Matter not available", and "[matter]" where only a line of the message is shown: a reply's line, notifications, Drafts & sent, search and an export. A pasted link to a record still unfolds into a card.
+- **A record that was picked never goes out by its name,** wherever in the message it is. Under an address it's the link's words, by the name each reader may see. In code and inside an address, where there are no chips, it goes by its kind. One that was deleted, or closed to its writer, between the pick and the send is a chip all the same: who may open it is asked when it's read. A name someone types out themselves stays as they typed it.
+- **A topic and a status take no records.** Everyone reads those as they're typed, so @ doesn't offer clients, matters, documents or events in `/topic`, `/status` and `/invite`, and one picked before the command was typed is refused, with why.
+- **A message that's new shows in the sidebar, wherever you are in its conversation.** Marking everything read goes as far as the sidebar's own reading, so what came since stays new.
+- **A search finds a message by what its chips' records are called now,** for whoever may open them. To anyone else the chip says nothing, whether they look for the name or leave it out with a minus.
+- **A client that was merged into another is that one** to a chip, to a link's card and to a search, for whoever may open it: its name, and where it leads. Restored, it's itself again.
+- **Words link with ⌘⇧U or the toolbar,** and are written `[words](address)`. Only http and https addresses link.
+- **The field holds its own text,** so ⌘Z takes back a run of typing, a toolbar mark, a completion or an emoji in one go. What's typed before the page is ready is kept, after the draft if there is one.
+- **After you send, the keyboard goes back to what you just sent,** not to the message it was on before.
+- **Deleting a message is in the firm's log** when the channel is one its client, matter or whole firm can read: who deleted whose, and where, never what it said. One in a private channel or a direct message is not, because the log's readers would learn that something was said there. Edits stay in the message's own history.
+- **An event from a message goes on its channel's matter.** In a channel the whole firm can read, it goes on the one matter the message names. Otherwise it goes on none, and takes none of the message's words. The names of other records are left out of its title and a task's, which people who can't open those records may read.
+- **What's read in one window clears in your others** within about three seconds.
+- **Your own message can be marked unread too,** a note to yourself for instance, as in Slack. What you write is never new to you, so the message you marked is kept with what you set for the conversation (`channel_prefs.unread_from`), and counts until you've read past it. A reply of yours in a thread too: the thread is read when it's next opened.
+- **What's marked unread in one window is unread in your others,** where the conversation may be open: the New line is there too, and what comes next doesn't read it.
+- **⌘K finds archived channels,** a closed matter's among them, after the ones that are open.
+- **Whether a conversation is open to you is asked once for each,** in the database, and not once for each message. At 1,000 clients, 2,000 matters and 211,000 messages the numbers on every page took 47 seconds and take 0.3; the sidebar took 16 and takes 0.3; Threads took 32 and takes 0.4; a search took 2 to 7 and takes 0.3 to 1.9.
+- **The four checks behind every read of a matter or a client** (`live_cover`, `live_grant`, `can_read_matter`, `can_read_client`) are the same rules in plpgsql, whose plans are kept. Agreed with Clients, whose they are: a change to them there has to stay in plpgsql.
+- **The names Messages offers are read once** for search, # and @ together, beside the page and not before it.
+- **Before the migration has run,** Activity says it's on its way, the rail has no numbers, and a search finds no channel by its name. Everything else works as in Slice 4.
+
+### Tasks
+
+- [x] **Task 1, the words (pure).** `packages/core/src/messages/`: links around words and records as chips in `markup.ts`, `body.ts` and `links.ts`.
+- [x] **Task 2, the database.** Five files, so that none holds one busy table while it waits for another: `messages_records.sql` (`message_records` and what fills it), `messages_marked_unread.sql`, `messages_sidebar.sql`, `messages_indexes.sql` and `messages_reading.sql` (`message_search`, `activity_found` and `message_badges`, each asking once for each conversation; `my_reads_mark`; the line in the firm's log). Then `access_checks_keep_their_plan.sql`. Tests: `packages/db/test/messages-records.test.ts` and `access-checks.test.ts`.
+- [x] **Task 3, the server.** `server/messages/chips.ts` (records by name for the person reading), and what reads through it. Test: `chips.test.ts`.
+- [x] **Task 4, typing.** `typing.tsx`: one field for the composer and the edit box, with the toolbar, completion, links and ⌘Z.
+- [x] **Task 5, names and records on screen.** `names.tsx`, `record-previews.tsx`, and Create event in a message's menu.
+- [ ] **Task 6, acceptance in the browser.** `e2e/messages-acceptance.spec.ts`, and the side-by-side review below.
+
+### Side by side with Slack: the blueprint's Small list
+
+| What it asks for | In Spector | Browser tests (`e2e/messages-…`) |
+| --- | --- | --- |
+| Unread state | Bold, with a number for mentions and direct messages; the New line; Jump to unread, which can also mark it read | `frame`, `history` |
+| Grouping | What one person says within 5 minutes is under one name | `history` |
+| Timestamps | The time beside the message you point at or are on; the full date on the time | `acceptance` |
+| Edited | "(edited)", which opens what it said before, for its author, owners and admins | `history`, `records` |
+| Date dividers | Today, Yesterday and dates, at the top while you scroll | `history` |
+| Hover actions | Your three quick reactions, any other, reply in thread and save for later; the rest under More. From the keyboard too, and by holding on a phone | `composer`, `threads`, `phone` |
+| Reactions | With counts, and who reacted when you point at one | `composer` |
+| Composer | Enter sends, Shift+Enter starts a line, ↑ edits your last message, and each conversation and thread keeps its draft | `post`, `composer`, `threads` |
+| Formatting | Bold, italic, strikethrough, links, lists, quotes and code, from the toolbar, by key or typed | `composer`, `acceptance` |
+| Autocomplete | @ for people and for clients, matters, documents and events, which become chips; : for emoji; # for channels | `composer`, `acceptance` |
+| Typing and presence | Who's typing, a dot for active or away, and a status with an emoji and when it ends | `live`, `views` |
+| Link previews | A link to a client, matter, document, event or invoice unfolds into a card for those who may open it. The first three open beside the conversation, the others on their own page | `composer` |
+| Sidebar sections | They close, and conversations are dragged into sections of your own, or moved there from a menu | `sidebar` |
+| Keys | ⌘K, ⌥↑ and ⌥↓, Esc and ⌘⇧A, with 29 others on the sheet (⌘/) | `acceptance`, one step for each |
+| Copy link | In every message's menu | `composer`, `history` |
+| Pins and topic | Pin to the conversation, with a tab of pins; the topic is set from the header | `composer` |
+
+From the Medium list, one thing isn't here: a time entry from a message, which the blueprint has "with billing" (see OPEN-ITEMS).
 
 ## Acceptance list (demo)
 

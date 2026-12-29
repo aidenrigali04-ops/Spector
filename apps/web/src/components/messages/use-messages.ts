@@ -18,6 +18,8 @@ export interface Place {
   canPost: boolean;
   /** Its matter is on legal hold: nothing in it can be deleted. */
   onHold?: boolean;
+  /** The matter it's the channel of. */
+  matterId?: string | null;
 }
 
 export const isDirectPlace = (p: Pick<Place, "kind"> | undefined): boolean => Boolean(p && isDirect(p.kind));

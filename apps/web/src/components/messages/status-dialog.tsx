@@ -2,7 +2,7 @@
 
 import { STATUS_LASTS, STATUS_PRESETS, statusClearsAt, whenDue, type StatusLasts } from "@spector/core/messages";
 import { Smile } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Button, Dialog, Field, Input, Select } from "@/components/ui";
 import { setStatus } from "@/server/messages/people-actions";
 import { EmojiPicker } from "./emoji-picker";
@@ -19,12 +19,13 @@ export function StatusDialog({ current, timeZone, onClose, onCloseAutoFocus }: {
   const [lasts, setLasts] = useState<StatusLasts | "until">(current.clearsAt ? "until" : "always");
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  const words = useRef<HTMLInputElement>(null);
   const set = Boolean(current.emoji || current.text);
   const save = async (to: { emoji: string; text: string }) => {
     setBusy(true);
-    const words = to.text.trim();
+    const said = to.text.trim();
     const clearsAt = lasts === "until" ? (current.clearsAt ?? null) : statusClearsAt(lasts, new Date(), timeZone);
-    const r = await setStatus({ emoji: to.emoji || (words ? WORDS_ALONE : ""), text: words, clearsAt }).catch(offline("Your status wasn't saved."));
+    const r = await setStatus({ emoji: to.emoji || (said ? WORDS_ALONE : ""), text: said, clearsAt }).catch(offline("Your status wasn't saved."));
     setBusy(false);
     if (r.ok) onClose();
     else setProblem(r.error);
@@ -37,6 +38,11 @@ export function StatusDialog({ current, timeZone, onClose, onCloseAutoFocus }: {
     <Dialog
       open
       onOpenChange={(o) => !o && onClose()}
+      // Opened from a menu, which takes the focus back as it closes, it would otherwise start at the emoji.
+      onOpenAutoFocus={(e) => {
+        e.preventDefault();
+        words.current?.focus();
+      }}
       onCloseAutoFocus={onCloseAutoFocus}
       title="Set a status"
       footer={
@@ -64,9 +70,9 @@ export function StatusDialog({ current, timeZone, onClose, onCloseAutoFocus }: {
           }
         />
         <Input
+          ref={words}
           aria-label="Status"
           placeholder="What’s your status?"
-          autoFocus
           maxLength={100}
           value={text}
           onChange={(e) => setText(e.target.value)}

@@ -29,10 +29,10 @@ interface Held {
 
 export type ThreadStart = Pick<ThreadPage, "hasOlder" | "following" | "readAt">;
 
-const heldFrom = (replies: readonly MessageRow[], { hasOlder, following, readAt }: ThreadStart, me: string): Held => ({
+const heldFrom = (replies: readonly MessageRow[], { hasOlder, following, readAt }: ThreadStart): Held => ({
   first: hasOlder ? (replies[0] ?? null) : null,
   following,
-  news: following ? firstUnreadReply(replies, readAt, me) : null,
+  news: following ? firstUnreadReply(replies, readAt) : null,
   left: false,
 });
 
@@ -41,9 +41,9 @@ const heldFrom = (replies: readonly MessageRow[], { hasOlder, following, readAt 
  * own; this knows how far back the thread is loaded, whether you follow it and how far you've read.
  */
 export function useThread(channelId: string, rootId: string, start: ThreadStart | null, box: RefObject<ComposerHandle | null>, toEnd: () => void) {
-  const { me, rows, learn, say } = useMessages();
+  const { rows, learn, say } = useMessages();
   const { reload } = useLive();
-  const [held, setHeld] = useState(() => start && heldFrom(rows.filter((r) => r.threadParentId === rootId), start, me.id));
+  const [held, setHeld] = useState(() => start && heldFrom(rows.filter((r) => r.threadParentId === rootId), start));
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const readTo = useRef(start?.readAt ?? null);
@@ -61,9 +61,9 @@ export function useThread(channelId: string, rootId: string, start: ThreadStart 
       learn(page.messages, page.authors);
       readTo.current = page.readAt;
       setProblem(null);
-      setHeld(heldFrom(page.messages.slice(1), page, me.id));
+      setHeld(heldFrom(page.messages.slice(1), page));
     },
-    [learn, me.id],
+    [learn],
   );
   const showEarlier = async () => {
     if (!first) return;
@@ -81,9 +81,9 @@ export function useThread(channelId: string, rootId: string, start: ThreadStart 
     const before = readTo.current;
     if (before && !isAfter(newest.createdAt, before)) return;
     readTo.current = newest.createdAt;
-    // Replying reads the thread. Offline, it isn't read yet: it is the next time it's looked at.
-    if (newest.authorId !== me.id) void readThread(newest.id).then(reload).catch(() => void (readTo.current = before));
-  }, [following, left, newest, me.id, reload]);
+    // Offline, it isn't read yet: it is the next time it's looked at.
+    void readThread(newest.id).then(reload).catch(() => void (readTo.current = before));
+  }, [following, left, newest, reload]);
   const follow = async () => {
     const to = !following;
     const set = (on: boolean) => setHeld((h) => h && { ...h, following: on });
@@ -114,7 +114,11 @@ export function useThread(channelId: string, rootId: string, start: ThreadStart 
   // Whoever replies follows the thread, and is reading it.
   const send = (m: Outgoing) => {
     setHeld((h) => h && { ...h, left: false });
-    void list.send(m).then((stored) => stored && setHeld((h) => h && { ...h, following: true }));
+    void list.send(m).then((stored) => {
+      if (!stored) return;
+      readTo.current = stored.createdAt;
+      setHeld((h) => h && { ...h, following: true });
+    });
   };
   return { root, replies, held, following, busy, problem, setProblem, begin, showEarlier, seen, follow, list, send };
 }

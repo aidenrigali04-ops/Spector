@@ -71,7 +71,7 @@ const people = [
 const listed = (id: string, name: string, more: Partial<ListedChannel> = {}): ListedChannel => ({ id, name, kind: "open", about: null, record: null, members: 2, joined: false, archived: false, ...more });
 const channel = (more: Partial<ChannelView> = {}): ChannelView => ({
   ...{ id: "c1", kind: "open", name: "vendor-ndas", title: "#vendor-ndas", topic: "Redlines due Friday", description: null, record: null },
-  ...{ createdAt: "2026-12-21T15:00:00Z", createdBy: "Dana Okafor", archivedAt: null, memberCount: 2, canPost: true, joined: true, manages: true, ready: true },
+  ...{ createdAt: "2026-12-21T15:00:00Z", createdBy: "Dana Okafor", archivedAt: null, memberCount: 2, canPost: true, joined: true, manages: true },
   ...{ members: [{ id: "dana", name: "Dana Okafor" }, { id: "priya", name: "Priya Natarajan" }] as ChannelView["members"], mine: { notify: null, muted: false, sectionId: null } },
   ...{ lastReadMessageId: null, mergedLine: null, hold: null, limit: null, privateLimit: null },
   ...more,
@@ -346,14 +346,11 @@ describe("a channel's details", () => {
     expect(await asks({})).not.toContain("deleted");
   });
 
-  it("offers to join what you aren't in, and has only what's there before the database is ready", async () => {
+  it("offers to join what you aren't in", async () => {
     await show(<Details of={channel({ joined: false, manages: false, mine: null })} at="settings" />);
     await click(button("Join channel"));
     expect(server.joinChannel).toHaveBeenCalledWith("c1");
     expect(shell.notify.mock.lastCall![0]).toBe("You joined #vendor-ndas");
-    await show(<Details of={channel({ ready: false, manages: false })} />);
-    expect(all('[role="tab"]').map(text)).toEqual(["About", expect.stringContaining("Members")]);
-    expect(button("Leave channel")).toBeUndefined();
   });
 
   it("closes with Esc, and gives a direct message its people and its settings", async () => {

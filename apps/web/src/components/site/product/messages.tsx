@@ -33,11 +33,15 @@ const QUESTIONS: PageQuestion[] = [
   },
   {
     q: "What if somebody deletes a message?",
-    a: "A line stays in its place and says a message was deleted. You can delete your own, and an owner or admin can delete anyone’s. The firm keeps what it said.",
+    a: "A line stays in its place and says a message was deleted. You can delete your own, and an owner or admin can delete anyone’s. The firm keeps what it said for as long as it keeps its messages.",
+  },
+  {
+    q: "How long are messages kept?",
+    a: "For good, unless your firm sets a limit. An owner or admin can choose one, from 30 days to 10 years, for matters’ channels, the firm’s other channels and direct messages, each on its own. While a matter is on legal hold, nothing in its channel can be deleted.",
   },
   {
     q: "Can office chat come up in a lawsuit?",
-    a: "Yes. The other side can ask for chat the way they ask for email, so write as if a judge may read it. Your firm can show what was said, when, and what was changed later.",
+    a: "Yes. The other side can ask for chat the way they ask for email, so write as if a judge may read it. Your firm can show what was said, when, and what was changed later. An owner or admin can put the matter on legal hold, and export its channel with the files in it.",
   },
 ];
 

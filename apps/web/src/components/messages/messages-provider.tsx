@@ -5,11 +5,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { setTaskDone } from "@/app/(paper)/(app)/clients/task-actions";
 import { deleteMessage, editMessage, pin, react, setTyping } from "@/server/messages/actions";
 import type { Author } from "@/server/messages/history";
-import type { ComposerData } from "@/server/messages/panels";
 import { remindMe, saveForLater } from "@/server/messages/thread-actions";
 import { usedEmoji, useEmojiPrefs } from "./emoji-prefs";
 import { useLive } from "./live";
 import { MessageDialogs } from "./message-dialogs";
+import { useNames } from "./names";
 import { useOutbox } from "./outbox";
 import { useRecordPreviews } from "./record-previews";
 import { useClock } from "./use-clock";
@@ -32,7 +32,6 @@ export interface MessagesProviderProps {
   now: string;
   /** Every conversation the messages are in. Their changes come live. */
   places: Place[];
-  channels: ComposerData["channels"];
   messages: MessageRow[];
   authors: Author[];
   /** The database's time just before the messages were read. What changes after it is the live stream's to bring. */
@@ -46,7 +45,7 @@ export interface MessagesProviderProps {
   children: React.ReactNode;
 }
 
-export function MessagesProvider({ me, canModerate, timeZone, now: loadedAt, places, channels: linked, messages, authors, asOf, onOpenThread, onSent, onClosed, children }: MessagesProviderProps) {
+export function MessagesProvider({ me, canModerate, timeZone, now: loadedAt, places, messages, authors, asOf, onOpenThread, onSent, onClosed, children }: MessagesProviderProps) {
   const [held, setHeld] = useState<MessageRow[]>(messages);
   const [names, setNames] = useState<ReadonlyMap<string, string>>(() => new Map([me, ...authors].map((a) => [a.id, a.name])));
   const [said, setSaid] = useState<Record<string, string>>({});
@@ -172,7 +171,9 @@ export function MessagesProvider({ me, canModerate, timeZone, now: loadedAt, pla
     setHeld((all) => all.map((m) => (m.id === id ? { ...m, body: { type: "doc", content: [] }, bodyText: "", deletedAt: at, changedAt: at } : m)));
   };
 
-  const channels = useMemo(() => new Map(linked.map((c) => [c.name, c.id])), [linked]);
+  const { names: firm } = useNames();
+  // Where two go by one name, the one that isn't archived.
+  const channels = useMemo(() => new Map(firm?.channels.toReversed().map((c) => [c.name, c.id])), [firm]);
   const previews = useRecordPreviews(rows);
   const { recent } = useEmojiPrefs();
   const quick = useMemo(() => quickReactions(recent), [recent]);

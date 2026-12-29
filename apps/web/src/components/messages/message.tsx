@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  namedText,
   composeMessage,
   dividerLabel,
   lastReplyLabel,
@@ -9,6 +10,7 @@ import {
   messageTime,
   reactionShortcut,
   repliesLabel,
+  textOf,
   toMarkup,
   whenDue,
   type MessageRow,
@@ -21,6 +23,8 @@ import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { Avatar, Button, Checkbox, Tip } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import { scrollWithin } from "@/lib/scroll-within";
+import type { ComposerData } from "@/server/messages/panels";
+import { composerFor } from "@/server/messages/thread-actions";
 import type { Outgoing } from "./composer";
 import { MessageSheet, MessageTools, useHeld, type ActionsProps } from "./message-actions";
 import { MessageBody } from "./message-body";
@@ -28,6 +32,7 @@ import { MessageFiles } from "./message-files";
 import { PersonCard } from "./person-card";
 import { useTouch } from "./phone";
 import { RecordCard, recordHrefs } from "./record-previews";
+import { Formatting, Suggestions, useTyping } from "./typing";
 import { isDirectPlace, useMessages, type Asking } from "./use-messages";
 
 /** What a message needs of its list. */
@@ -88,6 +93,9 @@ export function useList(
       return Promise.resolve(null);
     }
     const clientMsgId = crypto.randomUUID();
+    const first = alsoInChannel ? rows.find((r) => r.id === thread) : undefined;
+    // The keyboard goes to what's just been sent, and not back to the message it was on before.
+    setVisited(null);
     return post({
       id: `pending-${clientMsgId}`,
       channelId,
@@ -95,13 +103,14 @@ export function useList(
       authorKind: "member",
       kind: "message",
       ...composeMessage(typed),
+      records: typed.mentions.flatMap(({ id, kind, name, label }) => (kind ? { kind, id, title: name ?? label } : [])),
       typed,
       clientMsgId,
       createdAt: "",
       editedAt: null,
       deletedAt: null,
       files,
-      ...(thread ? { threadParentId: thread, alsoInChannel, parentText: alsoInChannel ? (rows.find((r) => r.id === thread)?.bodyText.slice(0, 140) ?? null) : null } : {}),
+      ...(thread ? { threadParentId: thread, alsoInChannel, parentText: first ? textOf(first).slice(0, 140) : null } : {}),
     });
   };
   const editLast = () => {
@@ -254,10 +263,10 @@ export function Message({
                 className="flex max-w-full gap-1 rounded-sm text-xs text-muted outline-none hover:text-ink focus-visible:ring-2 focus-visible:ring-ring"
               >
                 <span className="shrink-0">Replied to a thread{m.parentText ? ":" : ""}</span>
-                <span className="truncate text-cta-ink">{m.parentText}</span>
+                <span className="truncate text-cta-ink">{m.parentChips ? namedText(m.parentChips.body, m.parentChips.records, m.parentText ?? "") : m.parentText}</span>
               </button>
             )}
-            <MessageBody body={m.body} me={me.id} channels={channels} />
+            <MessageBody body={m.body} me={me.id} channels={channels} records={m.records} />
             {m.editedAt ? (
               m.authorId === me.id || canModerate ? (
                 <button
@@ -404,35 +413,39 @@ function TaskCard({ message, task: t }: { message: MessageRow; task: MessageTask
   );
 }
 
-function EditBox({ message, onSave, onCancel }: { message: MessageRow; onSave: (typed: Typed) => void; onCancel: () => void }) {
-  const [{ text: initial, mentions }] = useState(() => toMarkup(message.body));
-  const [text, setText] = useState(initial);
+/** A message's text, to change where it stands. It's typed as a new one is. */
+function EditBox({ message: m, onSave, onCancel }: { message: MessageRow; onSave: (typed: Typed) => void; onCancel: () => void }) {
+  const { place } = useMessages();
+  const [typed, setTyped] = useState(() => toMarkup(m.body, new Map(m.records?.map((r) => [r.id, r.title]))));
+  const { text } = typed;
+  const typing = useTyping({ typed, onTyped: setTyped, data: useNamed(m.channelId), wide: !m.threadParentId && !isDirectPlace(place(m.channelId)) });
+  const { field } = typing;
   const touch = useTouch();
-  const ref = useRef<HTMLTextAreaElement>(null);
   const ready = Boolean(text.trim()) && text.length <= MESSAGE_LIMIT;
-  const save = () => ready && onSave({ text, mentions });
+  const save = () => ready && onSave(typed);
   useEffect(() => {
-    const el = ref.current;
+    const el = field.current;
     if (!el) return;
     el.focus();
     el.setSelectionRange(el.value.length, el.value.length);
-  }, []);
+  }, [field]);
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (typing.onKeyDown(e)) return;
     if (e.key === "Escape") {
       e.preventDefault();
       onCancel();
-    } else if (e.key === "Enter" && !e.shiftKey && !touch && !e.nativeEvent.isComposing && e.keyCode !== 229) {
+    } else if (e.key === "Enter" && !e.shiftKey && !touch) {
       e.preventDefault();
       save();
     }
   };
   return (
-    <div className="mt-1 rounded-md border border-line-strong bg-card p-2">
+    <div className="relative mt-1 rounded-md border border-line-strong bg-card p-2">
+      <Suggestions typing={typing} />
+      <Formatting typing={typing} className="-mx-1 -mt-1 mb-0.5" />
       <textarea
-        ref={ref}
+        {...typing.props}
         aria-label="Edit message"
-        value={text}
-        onChange={(e) => setText(e.target.value)}
         onKeyDown={onKeyDown}
         rows={Math.min(8, text.split("\n").length)}
         className="w-full resize-none bg-transparent text-[15px] text-ink outline-none max-md:text-[16px]"
@@ -447,6 +460,22 @@ function EditBox({ message, onSave, onCancel }: { message: MessageRow; onSave: (
       ) : (
         <p className="mt-1 text-xs text-muted">Enter to save, Esc to cancel</p>
       )}
+      {typing.dialog}
     </div>
   );
+}
+
+/** Whom @ offers in a conversation, once they're known. */
+function useNamed(channelId: string): Pick<ComposerData, "people"> {
+  const [data, setData] = useState<Pick<ComposerData, "people">>({ people: [] });
+  useEffect(() => {
+    let here = true;
+    void composerFor(channelId)
+      .then((r) => here && r.ok && setData(r.data))
+      .catch(() => undefined);
+    return () => {
+      here = false;
+    };
+  }, [channelId]);
+  return data;
 }
