@@ -826,9 +826,28 @@ Four PRs: the **settings page**, the **firm's lists** (expense types and flat fe
 - Four of the local firm's entries on the Bellhaven dispute start with codes.
 - **Tests.** `packages/db/test/time-codes.test.ts`, `packages/core/src/billing/codes.test.ts`, `apps/web/src/server/billing/task-codes.test.ts` and `apps/web/src/components/billing/time-sheet.test.tsx`. Browser: `local-run-task-codes` (4).
 
+**Sales tax: calls made**
+
+- **Off until a firm adds a rate.** Most states don't tax legal services; Hawaii, New Mexico and South Dakota do. Spector never says what is taxable or at what rate: the firm does.
+- **A rate** has a name the client reads ("New Mexico gross receipts tax"), a percentage to four decimals (Hawaii passes on 4.712%), and a note on where it applies, for the firm. Owners and admins keep them in Settings, Invoicing, Sales tax. One can be added to new invoices by default.
+- **One rate on an invoice, or none,** in the editor's Tax row. A new draft starts with the default. A client in another state often owes none, so None is one click.
+- **Every line is taxed unless it's marked Not taxed,** from the line's menu. States differ on reimbursed expenses, so Spector doesn't guess.
+- **The sum:** the taxed lines, less their share of the discount, times the rate, rounded once to the cent. A firm that writes everything down to nothing owes no tax on it.
+- **An invoice keeps its own copy** of the rate's name and percentage. When the rate changes, a draft that has the old one says so and offers the new one, as hourly rates do. An issued invoice never changes.
+- **A removed rate** stays on the drafts and invoices that have it, and can't be chosen again. Removing has Undo.
+- **A credit note's amounts include tax,** so what is typed is what the client gets back. The note says how much of it is tax. Crediting an invoice in full credits its tax to the cent.
+- **Fees are before tax** on the Overview and in budgets, and a credit's tax doesn't count against them.
+- **The invoice export** gains the taxable amount, the tax, its name, and the tax credited, which is what a firm needs to file. A LEDES file has tax as an expense line, by its name, as it does today.
+
 **Sales tax: tasks**
 
-- [ ] **Tax rates:** a name, a percentage and where it applies, kept by the firm; picked on an invoice, with lines that aren't taxed marked. Tax shows on the invoice, its PDF and payment page, its credit notes, the exports and the LEDES file. A rate changed later doesn't change an issued invoice.
+- [ ] **Core:** a percentage read from what is typed and written back; totals with tax. Cases in `money-cases.json`, a half cent and a discount among them, which the database runs too.
+- [ ] **Database:** `tax_rates` with its two functions, audit lines and RLS; the rate's copy, the taxable amount and each line's mark on an invoice; totals at saving and finalizing; copies, revisions and split lines keep it; a credit note's tax; fees before tax; the pay page.
+- [ ] **Settings:** the Sales tax tab.
+- [ ] **The editor:** the Tax row, the line's mark, and the notice when a rate has changed.
+- [ ] **Where the client reads it:** the invoice page, its PDF, the payment page, and the credit note's page and PDF.
+- [ ] **Exports:** the four columns, and the name in the LEDES file.
+- [ ] **Browser spec:** add a rate, bill a draft with one line not taxed, change the rate, credit part of it, export, and remove the rate.
 
 ## Slices 2 to 7, outlined
 
