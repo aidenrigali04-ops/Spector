@@ -6,6 +6,7 @@
  * until a person marks it completed (or canceled).
  */
 import { zonedParts, zonedTime } from "../crm/time";
+import { searchQuery, wordsIn } from "../messages/search";
 
 export const MEETING_STATES = ["scheduled", "completed", "canceled"] as const;
 export type MeetingState = (typeof MEETING_STATES)[number];
@@ -292,6 +293,18 @@ export function parseMeetingsAddress(params: Record<string, string | string[] | 
   const into = one(params.in);
   if (into === "shared" || into === "mine" || into === "unfiled") return { folder: { kind: into }, q };
   return { folder: { kind: "home" }, q };
+}
+
+/** The most words a search looks for; the rest are left out. */
+const MAX_TERMS = 12;
+
+/** What a search looks for, each word or "phrase in quotes" for Postgres' to_tsquery: a meeting has every one of them, in its title or its notes. */
+export function meetingTerms(q: string): string[] {
+  return [...q.slice(0, MAX_MEETING_SEARCH).matchAll(/"([^"]*)"|[^\s"]+/g)]
+    .map((m) => ({ key: null, value: m[1] ?? m[0], quoted: m[1] !== undefined, not: false }))
+    .filter((p) => wordsIn(p.value).length > 0)
+    .slice(0, MAX_TERMS)
+    .map((p) => searchQuery([p])!);
 }
 
 /** Home's address for a folder, keeping nothing else. */
