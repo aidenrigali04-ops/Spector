@@ -1,6 +1,6 @@
 # Hand-off: module owners
 
-Dec 21, 2026; last brought up to date Dec 28, 2026, late evening Pacific. Replaces the Dec 15 hand-off.
+Dec 21, 2026; last brought up to date Dec 29, 2026, just after midnight Pacific. Replaces the Dec 15 hand-off.
 
 This is for the engineers building Spector on their own computers. Each engineer owns one or more **modules** (M0 to M8). An owner finishes every slice on the module's list, one pull request per slice, and coordinates with the other owners through GitHub. This file covers:
 
@@ -40,39 +40,32 @@ The product is built as modules, each modeled on a product people already know. 
 
 ## Right now
 
-Dec 28, late evening Pacific, after #320 merged. The newest migration on `main`, and on the live database, is `20261228001019_refunds.sql`. Merge desk keeps this section. Where it disagrees with a module's own lines below, this one is newer, and `gh pr list` is newer still.
+Dec 29, just after midnight Pacific, after #331 merged. The newest migration on `main`, and on the live database, is `20261228001550_billing_runs.sql`. Merge desk keeps this section. Where it disagrees with a module's own lines below, this one is newer, and `gh pr list` is newer still.
 
-**Waiting to merge, in this order.** Merge desk hands out the migration numbers. A PR that isn't in by its turn may get a later one.
+**Merged since the last update:** Docs AI's first two parts (#317, #326), a client's credit (#322), disputes (#327), receipts over 1 MB (#328), Messages' acceptance (#299), quick conflict searches (#329), held updates (#330), Meetings found from anywhere (#319), meetings shared with a client (#321) and billing runs (#331). All of it is live, except that Docs AI is switched off there.
+
+**Open pull requests:**
 
 | PR | What it brings | Migration | Waits on |
 | --- | --- | --- | --- |
-| #322 | Invoicing 4c: money kept as a client's credit, used on their next invoice | `20261228001020` | Its base moving to `main`, then CI |
-| #299 | Messages Slice 7: acceptance, records named with @, and quick reads at a large firm | `20261228001031` to `001036` | A speed comparison with `main` on a quiet computer. **It merges alone:** nothing else goes in until its six migrations have run |
-| #317 | Docs AI, first part: ask about the open document. Also the pattern every AI slice follows | `20261228001028` | Its turn. It's ready, and goes before #299 if that takes long |
-| #319 | Meetings R5: found and opened from anywhere | At its turn | #299, and four help articles' tests to run again |
-| #321 | Meetings R4: a meeting shared with its client, with a recap | At its turn | #319 |
+| #332 | Ask Spector in a document answers from the firm's records. This is the one records reader every product's AI uses | None | Its browser tests, then Ready |
 | #278 | Our own copy of the court opinions | At its turn | The owner: it needs a second database. It conflicts with `main`; leave it alone until then |
 
 **Being built, with no pull request yet.** "Local" means it's only on the owner's computer.
 
 | Module | What | Where | State |
 | --- | --- | --- | --- |
-| M1 | A conflict search that stays quick after an import | Local | In progress. Takes `20261228001027` |
-| M1 | An update held for review is sent only by an attorney | Local | Built; its test and browser runs are left. Takes `20261228001038` |
-| M1 | Firm setup 4b: the read-only Viewer level, in five parts | Local, `firm-setup/viewer-v3` | Parts 1 and 2 (the matter; documents and records) built. Part 3 (dates and the case) drafted. Parts 4 (agreements, portal, mail, invoices, workflows) and 5 (messages, chat, turning it on) not started. Nobody can be given the level until part 5 |
-| M3 | Messages Slice 6 (AI), three pull requests | `messages/slice6-ai` | Asking in a conversation, a thread's summary and Catch me up built on recordings. Answers from a search started. Left: action items, and Spector opening inside Messages |
-| M4 | Docs AI: Spector on what's selected (Task 37) | `docs/ai-selection` | Reviewed; its pull request is next |
-| M4 | AI reads the firm's records: one shared part, for Docs and Messages first | Local | Started. Everything that writes waits for it |
+| M1 | Firm setup 4b: the read-only Viewer level, in five parts | Local, `firm-setup/viewer-v3` | Parts 1 to 3 (the matter; documents and records; dates and the case) built, as `20261228001551` to `001553`. Parts 4 (agreements, portal, mail, invoices, workflows) and 5 (messages, chat, turning it on) not started. Nobody can be given the level until part 5 |
+| M3 | Messages Slice 6 (AI), now one pull request | `messages/slice6-ai` | Asking in a conversation, a thread's summary and Catch me up built on recordings. Next, the firm's records in Ask, through #332's reader. Left after that: action items, and Spector opening inside Messages. A migration, if it needs one, takes `20261228001555` |
 | M4 | Docs AI: findings (Task 38) | Local, `docs/ai-findings` | Parked until the writing tasks are in |
-| M5 | Invoicing 4d: simulated disputes | Local, `invoices/slice4d-disputes` | Built; its browser tests have never run, and it needs a review |
-| M5 | An expense receipt over about 1 MB fails to upload, though the page allows 10 MB | Not started | A known bug on the live site. A small fix of its own, after 4d |
+| M5 | Invoicing 5b: the Overview | Local | In progress, no migration. Then budgets and retainer requests, as `20261228001554` |
 
 **Not started:**
 
-- **M5:** Slice 5 (likely billing runs, then the Overview and exports, then budgets, retainer requests and settings), Slice 6 (AI), Slice 7 (acceptance), then Agreements' fee tables and payments. Another session may take the fee tables, if it tells the M5 owner.
+- **M5:** the rest of Slice 5 (exports; budgets and retainer requests; billing settings), Slice 7 (acceptance), Slice 6 (AI), then Agreements' fee tables and payments. Another session may take the fee tables, if it tells the M5 owner.
 - **M1:** Clients' AI slice, after the Viewer level.
 - **M3:** Meetings' AI slice, in two pull requests (asking about a meeting and its summary; action items and the client recap), and posting a meeting to its matter's channel.
-- **AI owner:** the rest of Docs' list below, then the AI slices of Agreements, Calendar and Review Tables.
+- **AI owner:** in Docs, in this order: Help me write, Draft with AI, Proofread, findings, Smart fill, Translate, handing work on through chat's cards, and a side-by-side with Gemini in Google Docs. Agreements comes right after Docs' writing tasks, then Calendar and Review Tables.
 - **The connector:** the review panel, `find_authorities` and the demo test (see its section below).
 - **Nobody yet:** Case Review.
 
@@ -89,9 +82,9 @@ The writing features (Help me write, Draft with AI, Proofread) and every other m
 
 ## Where each module stands
 
-Last brought up to date on Dec 28 by Merge desk, after #320 merged. What's open and what's next is under "Right now" above; this part says what each module holds and what the next person needs to know. Unfinished work is on the 🌿 branches and 🔄 pull requests below, each with what's left to do. The table of [PLAN.md §6](../PLAN.md) has the module-level done-when for each one.
+Last brought up to date on Dec 29 by Merge desk, after #331 merged. What's open and what's next is under "Right now" above; this part says what each module holds and what the next person needs to know. Unfinished work is on the 🌿 branches and 🔄 pull requests below, each with what's left to do. The table of [PLAN.md §6](../PLAN.md) has the module-level done-when for each one.
 
-**At a glance (Dec 28):**
+**At a glance (Dec 29):**
 
 | Module | Status | Next |
 | --- | --- | --- |
@@ -100,7 +93,7 @@ Last brought up to date on Dec 28 by Merge desk, after #320 merged. What's open 
 | **M2. Calendar** | ✅ Every slice merged | Nothing open |
 | **M3. Messages** | ✅ Slices 1 to 5 (live channels; the composer; threads, direct messages, Activity, Later and tasks; search, history and holds; channels and the sidebar) and 7 (acceptance) | Slice 6 (AI), in progress |
 | **M4. Docs** | ✅ Every slice but the AI one merged | Slice 8 (AI) |
-| **M5. Invoicing** | ✅ Slices 1 to 3 and 4a to 4c merged. 🔄 Slice 4d | Slices 5 and 7; Slice 6 (AI) follows 5. Email needs a mail provider. |
+| **M5. Invoicing** | ✅ Slices 1 to 4 and 5a (billing runs) merged | The rest of Slice 5, then 7; Slice 6 (AI) follows 5. Email needs a mail provider. |
 | **M6. Agreements and the portal** | ✅ Slices 1 to 27 and the client portal merged | Fee tables and payments |
 | **M7. Meetings** | Slices 1 to 5 and R1 to R5 merged | Post to the matter's channel. Transcription, live AI and Zoom wait for the owner |
 | **M8. Review Tables** | ✅ Every slice merged | Nothing open |
@@ -146,11 +139,11 @@ Transcription, recording, Zoom, Gmail and Outlook still wait: they need other pr
 
 **Key:** ✅ merged · 🔄 open pull request · 🌿 branch with work, no pull request yet (a few are still only on the owner's computer; those say so) · ⬜ not started · 🔒 waits on something
 
-**Who's on what (Dec 28).** A session that finishes its own list takes the next unowned work. What each one is on this minute is under "Right now".
+**Who's on what (Dec 29).** A session that finishes its own list takes the next unowned work. What each one is on this minute is under "Right now".
 
-- **The M1 owner session** (it also took over the M6 owner session's list): the conflict search, held updates, the Viewer level, then Clients' AI slice.
-- **The M3 owner session** (Messages and Meetings): #299, #319, #321, then the AI slices of Messages and Meetings.
-- **The M5 owner session:** Invoicing's Slices 4 to 7, then fee tables and payments in Agreements.
+- **The M1 owner session** (it also took over the M6 owner session's list): the Viewer level, then Clients' AI slice.
+- **The M3 owner session** (Messages and Meetings): the AI slices of Messages, then Meetings.
+- **The M5 owner session:** Invoicing's Slices 5 to 7, then fee tables and payments in Agreements.
 - **The AI owner session:** the shared pattern, Docs' Slice 8, then the AI slices of Agreements, Calendar and Review Tables, in that order. It reviews every other module's AI pull request.
 - **The connector** is built by a session of its own. Ask the owner before you start on it.
 - **Merge desk:** merges ready pull requests, pushes their migrations, checks the live site after each, and keeps this file.
@@ -500,6 +493,7 @@ Then start the next slice from the newest `main`. Work on one slice at a time.
 
   Many files are split over several machines. Each has its own server, page reader and seeded database, on Linux and in UTC, as the live site is.
 - **Read a part as soon as it ends:** its notes on the run's page give the counts ("Results") and name every skipped test ("Skipped"). A test that skipped itself proves nothing. The full logs open when the whole run is done, and a failed part keeps its traces for three days.
+- **A browser run can get stuck before it starts** (twice on the night of Dec 28). If it's still `queued` after about five minutes, and `gh run view <id> --json jobs` lists no jobs, cancel it and start another.
 - **A failure that `main` has too isn't yours.** Run the same file with `-f branch=main` to find out. The six that failed on `main` on Dec 28 are fixed (#324). In that same fix, the closing statement's table fits its page on Windows.
 - **Every run is listed under `main`,** whatever branch it tests. Note the run's number when you start it: the branch is only in the run's log.
 - Left out, because a shared machine's timings mean nothing: `docs-performance` and `messages-speed`. Run those on a quiet computer.
@@ -524,8 +518,8 @@ Then start the next slice from the newest `main`. Work on one slice at a time.
 
 - Several owners add migrations at once, so the last two digits of a version are your module's code: M0 `00`, M1 `10`, M2 `20`, M3 `30`, M4 `40`, M5 `50`, M6 `60`, M7 `70`, M8 `80`, and work outside M0–M8 (such as S) `90`. For a second file in the same slice, use the next number (`11`, `12`).
 - Take the newest version on `main`, add at least one to the minutes, and end it with your code. If the newest is `20261224003910`, the M2 owner writes `20261224004020_<name>.sql`.
-- If `main` gains a newer file before yours merges, rename yours after it and leave its contents alone. When several pull requests with migrations are waiting, Merge desk gives each its number at its turn, so nobody renames twice.
-- **No new number is needed for a new kind of AI use:** once #317 is in, the work log takes any name of the form `<product>_<what it does>`.
+- If `main` gains a newer file before yours merges, rename yours after it and leave its contents alone. When several pull requests with migrations are waiting, Merge desk gives each its number at its turn, so nobody renames twice. Numbers may leave gaps: only the order matters. The live database refuses a file older than its newest, so a finished pull request may go ahead of an unfinished one, and the other takes a later number.
+- **No new number is needed for a new kind of AI use:** the work log takes any name of the form `<product>_<what it does>`.
 - Never edit a file that has been merged. Every new table needs row-level security and a test in `packages/db/test/`.
 
 **Locks.** A migration that changes tables people are using takes them all at the start, or none of them yet. One after another, it can deadlock with somebody at work, and Postgres stops one of the two.
@@ -659,6 +653,7 @@ grep -lE "function (public|private)\.agreement_sign\(" supabase/migrations/*.sql
   - When a query looks up one record for each row, use `cross join lateral (select … where r.id = x.client_id offset 0)`.
   - To see it in a test: `analyze` while the tables are nearly empty, add the rows, then ask. `packages/db/test/steady-access.test.ts` does, and counts blocks instead of seconds.
 - **Two rows written one after the other can carry the same time.** The in-memory database's clock ticks in whole milliseconds, so a test that asks what came after something has to wait a few milliseconds in between.
+  `messages-sidebar.test.ts` waits 5 of them and still failed once on GitHub ("leaves what came after they looked", Dec 28), most likely because that computer's clock stepped back. It passed when run again.
 - **A test about a limit "in 15 minutes" fails when the clock crosses the quarter hour.** Fix the date in the test: `vi.useFakeTimers({ toFake: ["Date"] })`.
 - **Known flakes that pass when run alone:**
   - the conflict-search speed test in `packages/db/test/crm.test.ts`
