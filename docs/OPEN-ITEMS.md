@@ -1402,6 +1402,7 @@ Built: `case_index_*` tables, the loader (`pnpm --filter @spector/db case-index`
 - A client or matter is found by its name only when it's written with capitals ("What does Ridgeway owe?"). In small letters it isn't, and the answer is about the document's own client. Choosing one with @ (Task 39) settles it.
 - The records are up to 28,000 characters: the latest of each kind, and the parts of long texts that bear on the question. What was left out is said. A search over all of a matter's documents is the chat's.
 - What's read of the calendar runs to about two months ahead.
+- The chat has its own reader (`server/chat/firm-context.ts`): it gives a repeating event by its first date and says so, where `server/ai/records.ts` gives the next ones. Moving the chat onto the shared reader is a slice of its own.
 - Headers and footers aren't read, so "The document doesn't say" can miss a term that's only there. Read them, or say they weren't.
 - A small count in words ("three ways to end it") isn't checked against the text unless a unit follows it ("three days"): it's as often the answer's own count.
 - An answer arrives whole, not word by word: its points are checked against the text before any is shown.

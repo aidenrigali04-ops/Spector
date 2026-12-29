@@ -46,13 +46,16 @@ The lists in steps 1, 3, 5 and 8 are shared. Add your product's lines together, 
 A feature that needs more than what's open (whose file it is, what they agreed to, what they owe, what's coming up) uses one reader. Don't write a second.
 
 - **The read** is `firmRecords` in `apps/web/src/server/ai/records.ts`. Give it what the thing is filed to (`scopes`), the person's words (`words`), and the questions before them (`earlier`). It reads that client and matter, and any client or matter the words name: the client, its people, the matter with its parties and team, facts, agreements, offers, invoices and unbilled time, the calendar, tasks, activity, meetings, pages and documents. It reads as the person asking, so a wall, a limited document or billing they can't see is simply absent.
+- **What a name brings.** A client that's named, or that something is filed to directly, brings its three latest matters that aren't closed, and its invoices on any matter, closed ones too. A matter brings its client, not the client's other matters. At most eight clients and matters are read at once.
+- **As it stands.** A document or its words are read without what someone only suggested, and the record says there are suggestions. A repeating event gives its next dates. A canceled meeting isn't read.
+- **What fits.** All of it together is at most 28,000 characters. When there's more, the client and matter stay, then what holds most of the words.
 - **Never read:** a client's settlement instructions, counsel's notes on an offer, private meeting notes, mail, messages.
 - **Declined clients** are left out before anything of theirs is read. Pass the `clientIds` that come back to `runAiFeature`, with those of what's open.
 - **`notRead`** says what it went without, in sentences for the person: a client who declined, a name two clients share, a list cut short, a read that failed. Show it (`NotRead`). It never hints at what the person can't open.
 - **In the prompt:** `theRecords` says what they are, and `recordsBlock` numbers them on from the passages. Pass it every tag your prompt uses, so none can be written inside a record. `today` comes back in the firm's own time zone.
 - **In the answer:** give `reading()` the records as its fourth argument. A point then rests on passages, on records, or on both, and its numbers are checked against either. `RecordLinks` draws the links.
 - **An answer that used records is for the person who asked.** Others in a conversation or on a shared document may not be able to open them. Never offer to post or save it for others.
-- What it says is copied from the record by code wherever a value goes into a text (a name, an amount, a date). The model chooses which record, never the figure.
+- In what's written, code checks each figure, date, section number and quotation against its source and marks what isn't there. A name is only as right as the model's reading of it. Where a value fills a blank by itself, code copies it from the record: the model chooses which record, never the figure.
 
 ## Accept, or undo
 
