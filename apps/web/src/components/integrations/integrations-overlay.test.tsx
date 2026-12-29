@@ -126,7 +126,7 @@ describe("connecting a tool that is turned on", () => {
   });
 
   it("offers to keep up to date what came from the one that's connected, and stops when it's disconnected", async () => {
-    const read = vi.fn(async () => ({ on: true, stopped: null, checkedAt: null, changed: 0, waiting: null }));
+    const read = vi.fn(async () => ({ on: true, stopped: null, checkedAt: null, changed: 0, waiting: null, differing: null }));
     act(() => root!.render(<IntegrationsButton tools={{ ...server, updates: { hubspot: { read, keep: vi.fn(), look: vi.fn() } } }} />));
     server.statuses.mockResolvedValueOnce({ hubspot: { on: true, connection: { account: null, expired: false } } });
     await open();

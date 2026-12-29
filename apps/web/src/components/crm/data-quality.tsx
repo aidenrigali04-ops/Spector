@@ -4,11 +4,10 @@ import { QUIET_LEAD_DAYS, yearDate, type FormatRule } from "@spector/core";
 import { clsx } from "clsx";
 import { ChevronDown } from "lucide-react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { DropdownMenu } from "radix-ui";
 import { useState } from "react";
 import { dismissIssue, undoDismissIssue, type IssueInput } from "@/app/(paper)/(app)/clients/data-quality-actions";
-import type { SaveInput, SaveResult } from "@/app/(paper)/(app)/clients/property-actions";
 import type { ContactRole } from "@/server/crm/client-record";
 import type { DataQuality, FormatRow, QualityObject, RoleRow, StaleRow } from "@/server/crm/data-quality";
 import { ProductLogo } from "../brand/logos";
@@ -16,7 +15,8 @@ import { useShell } from "../shell/shell-context";
 import { TopBarCrumbs } from "../shell/top-bar-crumbs";
 import { Button, EmptyState, floating, menuItem, Skeleton, TabPanel, Tabs, TBody, TD, TH, THead, Table } from "../ui";
 import { CleanupPanel, useCleanup } from "./cleanup";
-import { Actions, OFFLINE, RecordLink, save } from "./data-quality-parts";
+import { Actions, OFFLINE, putBack, RecordLink, save, useEdits, type Refused } from "./data-quality-parts";
+import { differenceText, HubspotPanel } from "./hubspot-differences";
 import { useClientListHref } from "./list-memory";
 import { PROPERTIES } from "./properties";
 import { recordHref } from "./record-actions";
@@ -26,10 +26,11 @@ import { ROLE_LABEL } from "./record-parts";
  * The data quality list (Task 33c), as HubSpot's data quality tools: formatting fixes, people at a client with
  * no role, and clients gone quiet. Each row is a suggestion: Accept saves it as an edit (refused if the record
  * changed since the list was read), Dismiss keeps it off the list for the firm while the value stays the same.
- * Both have Undo. Cleanup, where it's on, is what Spector proposes when asked to look (cleanup.tsx).
+ * Both have Undo. Where clients came from HubSpot, what differs from it has a tab (hubspot-differences.tsx). Cleanup,
+ * where it's on, is what Spector proposes when asked to look (cleanup.tsx).
  */
 
-type Tab = "formatting" | "roles" | "stale" | "cleanup";
+type Tab = "formatting" | "roles" | "stale" | "hubspot" | "cleanup";
 
 const RULE: Record<FormatRule, string> = { spacing: "spacing", capitals: "capitals", email_case: "email case", phone_format: "phone format" };
 const ROLES = Object.keys(ROLE_LABEL) as ContactRole[];
@@ -88,32 +89,32 @@ function renamed(f: FormatRow, name: string, was: string, value: string): string
   return name;
 }
 
-/** Puts a row back where it was in the list as read. */
-function putBack<T>(list: T[], row: T, order: (row: T) => number): T[] {
-  return list.includes(row) ? list : [...list, row].sort((a, b) => order(a) - order(b));
-}
+const NONE: never[] = [];
 
 export function DataQualityList({ data, now, timeZone, looks = false }: { data: DataQuality; now: string; timeZone: string; /** Whether Spector can look for more (`clients-cleanup`). */ looks?: boolean }) {
   const router = useRouter();
   const { notify } = useShell();
   const [seen, setSeen] = useState(data);
-  const [formatting, setFormatting] = useState(data.formatting);
   const [roles, setRoles] = useState(data.roles);
   const [stale, setStale] = useState(data.stale);
-  const [tab, setTab] = useState<Tab>("formatting");
+  // A link here may name the tab it's for. One followed again after they've left that tab opens it again.
+  const show = useSearchParams().get("show");
+  const [shown, setShown] = useState(show);
+  const [tab, setTab] = useState<Tab>(show === "hubspot" && data.hubspot ? "hubspot" : "formatting");
+  if (show !== shown) {
+    setShown(show);
+    if (show === "hubspot" && data.hubspot) setTab("hubspot");
+  }
   const cleanup = useCleanup();
-  const [busy, setBusy] = useState(false);
   // Names fixed since the list was read, by "object:id", so every row shows the record as it's now called.
   const [names, setNames] = useState<Record<string, string>>({});
   // A fresh read of the list is the truth.
   if (data !== seen) {
     setSeen(data);
     setNames({});
-    setFormatting(data.formatting);
     setRoles(data.roles);
     setStale(data.stale);
   }
-  const fixOrder = (f: FormatRow) => data.formatting.findIndex((x) => fixKey(x) === fixKey(f));
   const roleOrder = (r: RoleRow) => data.roles.findIndex((x) => x.id === r.id);
   const staleOrder = (s: StaleRow) => data.stale.findIndex((x) => x.id === s.id);
   const named = (object: QualityObject, id: string, name: string) => names[`${object}:${id}`] ?? name;
@@ -126,7 +127,7 @@ export function DataQualityList({ data, now, timeZone, looks = false }: { data: 
     });
 
   /** A refused save, said plainly; one that changed since the list was read sends the page to read it again. */
-  const refused = (result: SaveResult | null, what: string) => {
+  const refused: Refused = (result, what) => {
     if (!result) return notify(OFFLINE, { tone: "danger" });
     if (result.ok) return;
     if (result.reason === "changed") {
@@ -158,64 +159,17 @@ export function DataQualityList({ data, now, timeZone, looks = false }: { data: 
     });
   };
 
-  const accept = async (f: FormatRow) => {
-    const what = `the ${label(f).toLowerCase()} on ${named(f.object, f.id, f.name)}`;
-    setFormatting((list) => list.filter((x) => x !== f));
-    const result = await save({ object: f.object, id: f.id, property: f.property, expected: f.from, value: f.to });
-    if (!result?.ok) {
-      if (result?.ok === false && result.reason === "changed") return refused(result, what);
-      setFormatting((list) => putBack(list, f, fixOrder));
-      return refused(result, what);
-    }
-    rename(f, f.from, f.to);
-    notify(`Fixed ${what}`, {
-      undo: {
-        run: async () => {
-          const back = await save({ object: f.object, id: f.id, property: f.property, expected: result.value, value: f.from });
-          if (!back?.ok) return false;
-          rename(f, f.to, f.from);
-          setFormatting((list) => putBack(list, f, fixOrder));
-          return true;
-        },
-        done: "Put back",
-      },
-    });
-  };
-
-  const acceptAll = async () => {
-    if (busy) return;
-    setBusy(true);
-    const fixed: { f: FormatRow; value: unknown }[] = [];
-    let changed = 0;
-    for (const f of formatting) {
-      const result = await save({ object: f.object, id: f.id, property: f.property, expected: f.from, value: f.to });
-      if (result?.ok) fixed.push({ f, value: result.value });
-      else if (result?.ok === false && result.reason === "changed") changed += 1;
-    }
-    setBusy(false);
-    const done = new Set(fixed.map(({ f }) => f));
-    setFormatting((list) => list.filter((f) => !done.has(f)));
-    for (const { f } of fixed) rename(f, f.from, f.to);
-    if (changed) router.refresh();
-    if (!fixed.length) return notify(changed ? "These values changed since this list was read. The list has been read again." : OFFLINE, { tone: "danger" });
-    const counted = `Fixed ${fixed.length} ${fixed.length === 1 ? "value" : "values"}`;
-    notify(changed ? `${counted}. ${changed} changed since this list was read and ${changed === 1 ? "was" : "were"} left as ${changed === 1 ? "it was" : "they were"}.` : counted, {
-      undo: {
-        run: async () => {
-          let all = true;
-          for (const { f, value } of fixed) {
-            const back = await save({ object: f.object, id: f.id, property: f.property, expected: value as SaveInput["expected"], value: f.from });
-            if (back?.ok) {
-              rename(f, f.to, f.from);
-              setFormatting((list) => putBack(list, f, fixOrder));
-            } else all = false;
-          }
-          return all;
-        },
-        done: "Put back",
-      },
-    });
-  };
+  const formatting = useEdits(
+    data.formatting,
+    { what: (f) => `the ${label(f).toLowerCase()} on ${named(f.object, f.id, f.name)}`, one: (what) => `Fixed ${what}`, many: (n) => `Fixed ${n} ${n === 1 ? "value" : "values"}` },
+    refused,
+    (f, was, now) => rename(f, String(was), String(now)),
+  );
+  const hubspot = useEdits(
+    data.hubspot ?? NONE,
+    { what: (d) => differenceText(d, named(d.object, d.id, d.name)), one: (what) => `Took HubSpot's for ${what}`, many: (n) => `Took HubSpot's for ${n} ${n === 1 ? "detail" : "details"}` },
+    refused,
+  );
 
   const addRole = async (r: RoleRow, role: ContactRole) => {
     const name = named("person", r.id, r.name);
@@ -266,11 +220,15 @@ export function DataQualityList({ data, now, timeZone, looks = false }: { data: 
   return (
     <Tabs
       value={tab}
-      onValueChange={setTab}
+      onValueChange={(to) => {
+        setTab(to);
+        if (show) window.history.replaceState(null, "", window.location.pathname);
+      }}
       aria-label="Data quality"
-      className="px-4 py-3 md:px-6"
+      // On a phone the tabs scroll sideways, where there are more than fit.
+      className="px-4 py-3 max-sm:[&>[role=tablist]]:edge-fade max-sm:[&>[role=tablist]]:overflow-x-auto max-sm:[&>[role=tablist]]:overflow-y-hidden max-sm:[&>[role=tablist]]:[scrollbar-width:none] max-sm:[&_[role=tab]]:mb-0 max-sm:[&_[role=tab]]:shrink-0 md:px-6"
       tabs={[
-        { value: "formatting", label: "Formatting", count: formatting.length },
+        { value: "formatting", label: "Formatting", count: formatting.rows.length },
         {
           value: "roles",
           // Short on a phone, so four stand side by side.
@@ -291,15 +249,16 @@ export function DataQualityList({ data, now, timeZone, looks = false }: { data: 
           ),
           count: stale.length,
         },
+        ...(data.hubspot ? [{ value: "hubspot" as const, label: "HubSpot", count: hubspot.rows.length }] : []),
         ...(looks ? [{ value: "cleanup" as const, label: "Cleanup", count: cleanup.kept?.items.length }] : []),
       ]}
     >
       <TabPanel value="formatting" className="flex flex-col gap-2 pt-3">
-        {formatting.length ? (
+        {formatting.rows.length ? (
           <>
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="text-sm text-muted">Names, emails and phone numbers written in a way the firm&apos;s records don&apos;t usually write them.</p>
-              <Button size="sm" variant="primary" loading={busy} onClick={() => void acceptAll()}>
+              <Button size="sm" variant="primary" loading={formatting.busy} onClick={() => void formatting.takeAll()}>
                 Accept all
               </Button>
             </div>
@@ -318,7 +277,7 @@ export function DataQualityList({ data, now, timeZone, looks = false }: { data: 
                 </tr>
               </THead>
               <TBody>
-                {formatting.map((f) => {
+                {formatting.rows.map((f) => {
                   const name = named(f.object, f.id, f.name);
                   return (
                     <tr key={fixKey(f)}>
@@ -338,7 +297,7 @@ export function DataQualityList({ data, now, timeZone, looks = false }: { data: 
                       <TD className="hidden text-sm text-ink-2 md:table-cell">{rulesText(f.rules)}</TD>
                       <TD className="text-right">
                         <Actions>
-                          <Button size="sm" onClick={() => void accept(f)} aria-label={`Accept the ${label(f)} fix for ${name}`}>
+                          <Button size="sm" onClick={() => void formatting.take(f)} aria-label={`Accept the ${label(f)} fix for ${name}`}>
                             Accept
                           </Button>
                           <Button
@@ -348,8 +307,8 @@ export function DataQualityList({ data, now, timeZone, looks = false }: { data: 
                             onClick={() =>
                               void dismiss(
                                 { object: f.object, id: f.id, issue: `format:${f.property}`, value: f.from },
-                                () => setFormatting((list) => list.filter((x) => x !== f)),
-                                () => setFormatting((list) => putBack(list, f, fixOrder)),
+                                () => formatting.remove(f),
+                                () => formatting.restore(f),
                                 `Dismissed the ${label(f).toLowerCase()} fix for ${name}`,
                               )
                             }
@@ -506,6 +465,12 @@ export function DataQualityList({ data, now, timeZone, looks = false }: { data: 
           </EmptyState>
         )}
       </TabPanel>
+
+      {data.hubspot ? (
+        <TabPanel value="hubspot" className="flex flex-col gap-2 pt-3">
+          <HubspotPanel edits={hubspot} named={(d) => named(d.object, d.id, d.name)} dismiss={dismiss} more={more(data.limited.hubspot)} />
+        </TabPanel>
+      ) : null}
 
       {looks ? (
         <TabPanel value="cleanup" className="flex flex-col gap-2 pt-3">

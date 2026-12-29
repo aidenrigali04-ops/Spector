@@ -166,6 +166,32 @@ describe("a change in HubSpot", () => {
     expect(await c.here()).toMatchObject({ phone: tel("0777"), industry: null });
   });
 
+  it("still comes to one whose formatting was tidied, and what somebody changed is theirs to choose", async () => {
+    const c = await company();
+    const { id } = await c.here();
+    const differing = async () => (await readUpdates(who(), { differing: true }))!.differing?.n ?? 0;
+    const before = await differing();
+    // As accepting Data quality's fix leaves it.
+    await edit(id, "phone", `(617) ${200 + n}-0100`);
+    expect(await differing()).toBe(before);
+    c.there({ phone: tel("0199") });
+    expect(await look()).toEqual({ changed: 1 });
+    expect((await c.here()).phone).toBe(tel("0199"));
+    // Another number is somebody's own: it's counted, and HubSpot's next change leaves it.
+    await edit(id, "phone", tel("0777"));
+    expect(await differing()).toBe(before + 1);
+    c.there({ phone: tel("0200") });
+    expect(await look()).toEqual({ changed: 0 });
+    // Taking HubSpot's, its changes come in again.
+    await edit(id, "phone", tel("0200"));
+    expect(await differing()).toBe(before);
+    c.there({ phone: tel("0201") });
+    expect(await look()).toEqual({ changed: 1 });
+    expect((await c.here()).phone).toBe(tel("0201"));
+    // Only the switch counts them: it reads every record that came in.
+    expect((await readUpdates(who()))!.differing).toBeNull();
+  });
+
   it("isn't put back after an Undo, until it changes there again", async () => {
     const c = await company();
     c.there({ phone: tel("0199") });

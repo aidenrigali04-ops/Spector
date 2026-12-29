@@ -14,7 +14,7 @@ export type Done = { ok: true } | { ok: false; message: string };
 const Issue = z.object({
   object: z.enum(["client", "person"]),
   id: z.uuid(),
-  issue: z.string().regex(/^(format:[a-z_]+|roles|stale)$/),
+  issue: z.string().regex(/^(format:[a-z_]+|hubspot:(properties\.)?[a-z][a-z0-9_]{0,39}|roles|stale)$/),
   value: z.json(),
 });
 export type IssueInput = z.input<typeof Issue>;
