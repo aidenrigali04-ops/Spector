@@ -1143,7 +1143,8 @@ What Google Docs has and Docs leaves out, and why. None of it is on the blueprin
 
 - Online payment (Stripe's keys): `law-firm-credit-card-processing`, `engagement-letter-automation`, and the first question on `/product/invoices`.
 - Email (`SPECTOR_SMTP_URL`): the same question on `/product/invoices`, the lines that say to send the PDF yourself (`law-firm-billing-guidelines`, `ledes-billing`, `retainer-invoice`), and the lines that say the firm sends the signing link itself (`docusign-for-lawyers`, `legal-client-onboarding`, `offer-letter`, `independent-contractor-agreement`).
-- Trust accounting or LEDES files: `best-legal-ai`, `law-firm-billing-software`, `ledes-billing`, `law-firm-billing-guidelines`, `iolta-accounting`, `trust-account-reconciliation`, `evergreen-retainer`, `attorney-retainer-fee`, `virtual-law-firm`, `retainer-invoice`.
+- Task codes on time entries: `grep -rn "task codes" apps/web/content/library` finds the seven pages that say a LEDES file goes out without them.
+- Trust accounting: `best-legal-ai`, `law-firm-billing-software`, `law-practice-management-software`, `clio-alternatives`, `mycase-alternatives`, `iolta-accounting`, `trust-account-reconciliation`, `evergreen-retainer`, `attorney-retainer-fee`, `virtual-law-firm`, `retainer-invoice`.
 - Client sign-in: `client-portal-for-law-firms`. Live calendar sync: `google-workspace-for-lawyers`, `microsoft-365-vs-google-workspace-for-lawyers`.
 - AI drafting or AI edits in Docs: `/features/ai-contract-drafting`, `spellbook-ai-pricing`. Chat that reads the calendar or invoices: `/features/ai-legal-assistant`.
 - Single sign-on, SOC 2, retention rules: `/ai-for-law-firms`, and "Not yet" in `components/site/ai/shell.tsx`.
