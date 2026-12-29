@@ -8,8 +8,8 @@ import { Button, Dialog, Input } from "../ui";
 
 /*
  * A party's other names: a person's maiden name, a company's trading name. They belong to the person
- * or client (so every matter sees them), or to the organization named only on this matter. When a
- * party joins after conflicts are cleared, the recheck compares these names too.
+ * or client (so every matter sees them), or to the organization named only on this matter. A conflict
+ * search looks for them and finds by them, and so does the recheck of a party who joins after conflicts are cleared.
  */
 
 const FAILED: Record<Exclude<AliasResult, { ok: true }>["reason"], string> = {
@@ -58,7 +58,7 @@ export function PartyAliases({ party, open, onOpenChange }: { party: MatterParty
       open={open}
       onOpenChange={onOpenChange}
       title={`Also known as`}
-      description={`Other names for ${party.name}. A conflicts recheck compares them too.`}
+      description={`Other names for ${party.name}. Conflict searches use them too.`}
       footer={
         <Button variant="secondary" onClick={() => onOpenChange(false)}>
           Done

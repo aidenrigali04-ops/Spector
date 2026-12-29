@@ -1,3 +1,4 @@
+import { recordKind, WORD_FILE, type RecordFileType } from "@/lib/record-files";
 import type { BadgeTone } from "../ui";
 
 /*
@@ -26,11 +27,21 @@ export const PAGE_QUALITY: Record<PageQuality, { label: string; tone: BadgeTone 
 
 export const isFlagged = (q: PageQuality) => q === "low_confidence" || q === "unreadable";
 
-export const TEXT_SOURCE: Record<"layer" | "ocr" | "none", string> = {
-  layer: "From the PDF's text",
-  ocr: "Transcribed from the page image",
-  none: "No text",
-};
+/** Where a page's text is from. */
+export function textSource(source: "layer" | "ocr" | "none", type: RecordFileType): string {
+  if (source === "layer") return `From the ${recordKind(type)}'s text`;
+  return source === "ocr" ? "Transcribed from the page image" : "No text";
+}
+
+/** How a record's pages were read: "12 pages · 9 from the PDF's text · 3 transcribed from the image". */
+export function readingSummary(r: { type: RecordFileType; pageCount: number; pagesText: number | null; pagesOcr: number | null }): string {
+  const pages = plural(r.pageCount, "page");
+  if (r.type === WORD_FILE) return `${pages} from the Word file's text`;
+  const parts = [`${r.pagesOcr ?? 0} transcribed from the image`];
+  // A photo has no text of its own to read.
+  if (r.type === "application/pdf") parts.unshift(`${r.pagesText ?? 0} from the PDF's text`);
+  return [pages, ...parts].join(" · ");
+}
 
 export function formatBytes(n: number): string {
   if (n < 1024) return `${n} B`;

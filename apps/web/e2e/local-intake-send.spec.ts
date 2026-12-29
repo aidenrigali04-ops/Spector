@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { openAsleep } from "./asleep";
 import { AUTH_STATE, expectAccessible, expectHydrated } from "./docs-support";
 
 /*
@@ -53,6 +54,20 @@ test("Dana creates a client and sends the form", async ({ browser }) => {
   await expect(page.getByRole("heading", { level: 1, name: NAME })).toBeVisible();
   await page.reload();
   await expect(page.getByRole("region", { name: "Waiting for Leah's answers" })).toContainText("Dana Okafor made a link to the intake form");
+  await context.close();
+});
+
+test("what Leah types before the page works is kept", async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const page = await context.newPage();
+  const wake = await openAsleep(page, link);
+  const need = page.getByLabel("What do you need help with?");
+  await need.fill("The heat has been off.");
+  await page.getByRole("button", { name: "Continue" }).click();
+  wake();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Who else is involved?");
+  await page.getByRole("button", { name: "Back" }).click();
+  await expect(need).toHaveValue("The heat has been off.");
   await context.close();
 });
 

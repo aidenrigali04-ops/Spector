@@ -1,4 +1,4 @@
-import { FONTS, PALETTE } from "./fonts";
+import { FONTS, PAGE_FONT_FAMILY, PALETTE } from "./fonts";
 import { STYLE_SIZES, type NamedStyle } from "./format";
 
 /*
@@ -74,7 +74,7 @@ function sizeOf(value: unknown): number | null {
 }
 
 function fontOf(value: unknown): string | null | undefined {
-  if (value === null) return null;
+  if (value === null || value === PAGE_FONT_FAMILY) return null;
   return typeof value === "string" && STYLE_FONTS.includes(value) ? value : undefined;
 }
 

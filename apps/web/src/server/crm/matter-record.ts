@@ -270,7 +270,10 @@ export const getMatterRecord = cache(async (id: string): Promise<MatterRecord | 
                      else json_build_object('first_name', pe.first_name, 'last_name', pe.last_name, 'title', pe.title, 'company', pe.company) end as people,
                 coalesce((select json_agg(json_build_object('id', a.id, 'alias', a.alias) order by a.created_at, a.id)
                           from public.name_aliases a
-                          where a.person_id = mp.person_id or a.client_id = mp.client_id or a.party_id = mp.id), '[]'::json) as aliases
+                          where a.person_id = mp.person_id or a.client_id = mp.client_id
+                             -- An organization's names are the same in each role it's had on the matter (private.same_party).
+                             or a.party_id = any (array(select o.id from public.matter_parties o
+                                                        where o.matter_id = mp.matter_id and o.organization_folded = mp.organization_folded))), '[]'::json) as aliases
          from public.matter_parties mp
          left join public.clients c on c.id = mp.client_id
          left join public.people pe on pe.id = mp.person_id

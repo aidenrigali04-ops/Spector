@@ -48,12 +48,12 @@ Last brought up to date on Dec 28 by Merge desk, after #291 merged, when the new
 | **M1. Clients and matters** | Mostly merged, with Firm setup Slice 4 (#217) and merges (#229) | 🌿 Ten more, as one stack of pull requests: O5, Firm setup Slice 5 and eight follow-ups |
 | **M2. Calendar** | ✅ Every slice merged | Nothing open |
 | **M3. Messages** | ✅ Slices 1 to 5 (live channels; the composer; threads, direct messages, Activity, Later and tasks; search, history and holds; channels and the sidebar) | Slice 7, then Slice 6 (AI) |
-| **M4. Docs** | Slices 1 to 7 and 9 merged. 🌿 The small issues of Slice 3 are built | Those, then Slice 8 (AI) |
+| **M4. Docs** | ✅ Every slice but the AI one merged | Slice 8 (AI) |
 | **M5. Invoicing** | ✅ Slices 1 to 3 merged (what the owner asked for first) | Slices 4, 5 and 7 are held; Slice 6 (AI) comes after 5. Email needs a mail provider. |
 | **M6. Agreements and the portal** | ✅ Slices 1 to 27 and the client portal merged | Fee tables and payments |
 | **M7. Meetings** | Slices 1 to 5 and R1 to R3 merged | R5, then R4 |
 | **M8. Review Tables** | ✅ Every slice merged | Nothing open |
-| **S. Site and directory** | ✅ S1 to S27 merged. 🌿 S28 | Finish S28. About waits for the owner. |
+| **S. Site and directory** | ✅ S1 to S28 merged | About waits for the owner. |
 
 Open issues: #221, #184, #151, #145.
 
@@ -76,7 +76,7 @@ Transcription, recording, Zoom, Gmail and Outlook still wait: they need other pr
 
 - **The M3 owner session:** issue #192, Messages Slice 7, S28, then M7's R5, then R4.
 - **The M1 owner session** (it takes over the M6 owner session's list): M1's stack of ten pull requests: O5, Firm setup Slice 5 and eight follow-ups.
-- **The AI owner session (owner, Dec 28):** Docs' last finished pull request (Slice 3's small issues), then every module's AI slice, starting with Docs.
+- **The AI owner session (owner, Dec 28):** every module's AI slice, starting with Docs.
 - **The client onboarding session:** finished on Dec 28. All seven parts of the portal redesign have merged.
 - **Held for the owner, not assigned:** M5's Slices 4, 5 and 7, fee tables, About, Firm setup's read-only Viewer level, Case Review, and opening the articles to Google.
 
@@ -119,9 +119,11 @@ Transcription, recording, Zoom, Gmail and Outlook still wait: they need other pr
 - ✅ O5: closing a matter (`ops/o5-closing`, migration `20261228000510_closing_a_matter.sql`): a checklist read from every product, exceptions with a reason, one closing however many presses, and reopening. **Work of a new kind that should hold up a closing belongs in `private.closing_items`, and its rows among those `public.close_matter` locks.** What was decided is under Slice 5 in [o-firm-operations.md](o-firm-operations.md).
 - ✅ Intake form: a web inquiry becomes a lead (#122)
 - ✅ Firm setup Slices 1 to 3: the firm profile, the brand kit (#64) and guided setup (#68). Their small deferred items are at the end of [phase-1-brand-kit.md](phase-1-brand-kit.md) and [phase-1-guided-setup.md](phase-1-guided-setup.md).
-- ✅ Firm setup Slice 4: shares and access requests (#217, migration `20261224012310_access_shares.sql`, renamed from `005810` to sort after main's newest when it merged). Matter and client shares with end days, Ask for access from a matter's link or a conflict result, one-click approve or decline, and Settings → Access (requests, your shares, and the owner's and admins' "Who can see what" review). Deferred to a Slice 4b: the read-only Viewer level (needs write rules on other modules' tables) and notifying the lead of a request.
-- 🌿 Firm setup Slice 5: documents and search. Next in the same stack (migrations `20261228000610` and `20261228000710`).
-- 🌿 Eight follow-ups on top of them, in the same stack, with migrations up to `20261228001410`. The stack merges from the bottom, one pull request at a time, each migration pushed before the next merges. It was built on Messages Slice 4's old versions: when it's rebased, every one of its migrations is renumbered after main's newest then (Slice 4's are `20261228000130` and `000131`).
+- ✅ Firm setup Slice 4: shares and access requests (#217, migration `20261224012310_access_shares.sql`, renamed from `005810` to sort after main's newest when it merged). Matter and client shares with end days, Ask for access from a matter's link or a conflict result, one-click approve or decline, and Settings → Access (requests, your shares, and the owner's and admins' "Who can see what" review). Slice 4b's first half is built too (`firm-setup/slice4b-request-notices`, migration `20261228000910_access_notices.sql`): the lead is told of a request, and whoever asked is told the answer. Still to do in 4b: the read-only Viewer level (needs write rules on other modules' tables).
+- ✅ Whoever something waits on is told (`clients/told-what-waits`, migration `20261228001010_told_what_waits.sql`): a package's approver and whoever asked hear from each other, a closing check reaches whoever it's given to, and a matter's new lead hears of the requests for access waiting on it. **A new kind of notice that isn't a mention, an assignment or a follow inserts its own row and asks `private.hears` first;** `private.notify` counts any kind it doesn't know as a follow.
+- ✅ Firm setup Slice 5: documents and search (`firm-setup/slice5-documents`, migrations `20261228000610_record_search.sql` and `20261228000710_record_kinds.sql`): records found by what their pages say on a matter, across the firm and in ⌘K, and Word files, photos and scans as records beside PDFs. **A new kind of record goes in three places that have to agree:** `RECORD_TYPES` in `packages/db`, `lib/record-files.ts`, and the check, storage path and bucket in a migration. **What somebody searches for never goes in an address:** search routes are POSTs. **Whatever quotes a record reads `evidence_pages.text`, never `unshown`,** which holds a Word file's deletions, comments and hidden words. What was decided is under "As built (Slice 5)" in [phase-1-firm-setup.md](phase-1-firm-setup.md).
+- ✅ Conflict searches read other names (`clients/other-names-in-conflicts`, migration `20261228000810_other_names_in_conflicts.sql`): a person, client or organization is found by any name it goes by, and the hit says which. A matter's own search asks about its client's and parties' other names, and a name they get later (added, changed, or a merged record's) asks for another search. **What a search looks for in a name is `private.searched_words`;** only a name with the same words as one it asked about asks for nothing. An organization has a row for each role it's had on a matter, and its names are read from all of them (`private.same_party`).
+- 🌿 Follow-ups on top of it, in the same stack, with migrations up to `20261228001410`. The stack merges from the bottom, one pull request at a time, each migration pushed before the next merges.
 
 ### M2. Calendar
 
@@ -190,7 +192,7 @@ Restarted on Dec 23. Slice 1 comes first, then Slice 2 is rebased on it.
 - ✅ Slices 1 and 2: home and the editor
 - ✅ Slice 3: legal numbering, styles, tables, pages, headers and footers, footnotes (#110, #135), the table of contents (#139), spelling with a legal dictionary and the firm's words (#144), and images (#146)
 - ✅ The old-tab guard (#109) and kept text that's never deleted when someone else saves first (#126)
-- 🌿 The small issues put off during Slice 3 ([m4-docs-footnotes.md](m4-docs-footnotes.md), "Small issues put off"). Built, on top of Slice 9; the AI owner ships it.
+- ✅ The small issues put off during Slice 3 (no migration; [m4-docs.md](m4-docs.md), Task 35). What's left of them is in OPEN-ITEMS under "From Docs, the small issues of Slice 3".
 - ✅ Slice 4, comments (Task 20): comments on documents, with their history (#148)
 - ✅ Slice 4, @mentions and Assign to (4b) (#169, migration `20261224005440_document_comment_mentions.sql`). Its open items are in OPEN-ITEMS under "From Docs @mentions and Assign to".
 - ✅ Slice 4, Suggesting and Viewing modes (4c) (#165, no migration). Its open items are in OPEN-ITEMS under "From Docs Suggesting and Viewing".
@@ -202,7 +204,7 @@ Restarted on Dec 23. Slice 1 comes first, then Slice 2 is rebased on it.
 - ✅ Slice 7: Word, PDF and print (#160, no migration). Its open items are in OPEN-ITEMS under "From Docs Word, PDF and print".
 - ✅ Slice 9: acceptance, and what the side-by-side with Google Docs found missing (no migration). Its open items are in OPEN-ITEMS under "From Docs acceptance".
 - ✅ Two fixes the browser tests on Linux found: Ctrl+Shift+Z redoes on Windows and Linux, as Ctrl+Y does, and a menu opened just after another closed stays open (no migration).
-- ⬜ Slice 8: AI in Docs. The AI owner's, after those three.
+- ⬜ Slice 8: AI in Docs. The AI owner's, next.
 - The owner has a short private list of other Docs follow-ups. Ask for it.
 
 ### M5. Invoicing
@@ -272,10 +274,7 @@ The public site: the landing page, sign-up, lawyer and intern profiles, the dire
 - ✅ **The sample firm's chat is the real one** (S27, #216, no migration): `/try` has the product's own chat box, and its answers claim only what the real chat can do. It's on the screen in less than half the time.
   - While gating it, the "Book a call…" example lost a click made as the page loaded. The server draws the sample from its own day, so that sentence named another weekday there, and the examples were keyed by their text. They're now keyed by what each one does (`function-tiles.tsx`).
   - Still open from its notes: `docs-comments.spec.ts:81` failed once on a production build (a comment 40 px from its words; the test allows 24). It passed in the full dev-server run, and nobody has checked a production build of `main`.
-- 🌿 **Nothing typed or pressed early is lost** (S28, `site/keeps-early`, `wip`, no migration, no PR). The M3 owner session took it up again on Dec 25. On a slow connection a page can be typed in before its scripts are here, and then the words are wiped: on the live site, everything typed in the Contact letter and the billable-hours calculator. `components/shell/keeps-early.tsx` keeps words, choices, presses and sent forms, and does them again once the page is awake. It's around the public pages, sign-in, onboarding and `/try`.
-  - Passed: its unit tests, and three of its four browser tests (`local-early.spec.ts`).
-  - Left: the fourth. A question sent early on `/help` opens the wrong answer, because the press is made again before the list has caught up with the words (`useDeferredValue` in `help/lookup.tsx`). Let the press wait until it has. The citation checker's part of that test hasn't run yet.
-  - Then: its row in the plan, the full checks, and a try on the intake, signing and payment pages, which clients open on their phones.
+- ✅ **Nothing typed or pressed early is lost** (S28, `site/keeps-early-main`, no migration): on a slow connection, what someone types, chooses or presses before a page's scripts are here is kept and done once they are. It's on the public pages, sign-in, onboarding, `/try`, and the intake, signing and payment pages. **A new page with something to type in needs its own `<KeepsEarly>`: the site's frames bring it, the layout around a page can't stand in for it, and a part inside a `<Suspense>` needs one inside that `<Suspense>`.** The workspace's own pages don't have it yet (OPEN-ITEMS).
 - ✅ **A consultation request sent before the page's scripts load is answered** (#223, `fix/consultation-form`, no migration). `form-without-scripts.test.ts` keeps every form in the app to the same rule: a component that keeps an action's answer binds nothing as it's drawn. What the action needs goes in the form.
 - ⬜ **About**: waits for the owner's story and names.
 - ✅ **Advertising rules** (S7, #212, `site/ad-rules`, migration `20261224012090_advertising_rules.sql`): notes under a lawyer's words, and a firm's, while they write, a look before publishing, the sentences some states ask for, and every published version of a lawyer's page kept to print.

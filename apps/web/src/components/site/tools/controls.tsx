@@ -2,6 +2,7 @@
 
 import { clsx } from "clsx";
 import { useId, useState, type ReactNode } from "react";
+import { flushSync } from "react-dom";
 import { fits, LIMITS } from "./hours";
 
 /** A number that can be typed. What's half typed stays in the box until it makes sense. */
@@ -25,13 +26,21 @@ export function NumberBox({ kind, value, onChange, label, before, after, classNa
           aria-invalid={bad}
           aria-describedby={bad ? `${id}-bad` : undefined}
           onFocus={(e) => {
-            setDraft(String(value));
+            if (draft !== null) return;
             const box = e.currentTarget;
-            requestAnimationFrame(() => box.select());
+            const plain = String(value);
+            // Without its comma, and selected in the same moment: what's typed next takes its place, however soon.
+            flushSync(() => setDraft(plain));
+            box.select();
+            // A press sets the caret after this, so it's selected once more, unless something has been typed.
+            requestAnimationFrame(() => {
+              if (box.value === plain) box.select();
+            });
           }}
           onChange={(e) => {
             const typed = e.target.value.replace(/[^\d]/g, "").slice(0, 5);
-            setDraft(typed);
+            // Left before the page was awake, and typed again for them now (KeepsEarly): it's done with, as on leaving it.
+            setDraft(e.target === document.activeElement ? typed : null);
             const n = Number.parseFloat(typed);
             if (fits(kind, n)) onChange(n);
           }}

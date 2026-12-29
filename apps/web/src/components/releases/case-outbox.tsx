@@ -14,6 +14,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, useTransition } from "react";
 import { approversFor, releaseAction } from "@/app/(paper)/(app)/matters/[id]/outbox/actions";
+import { scrollWithin } from "@/lib/scroll-within";
 import type { Approver, MatterDocument, MatterFact, OutboxMatter, Release, ReleaseInput } from "@/server/releases";
 import { useShell } from "../shell/shell-context";
 import { Badge, Button, Callout, Checkbox, Dialog, EmptyState, Field, Input, Select, Skeleton, Textarea, type BadgeTone } from "../ui";
@@ -72,6 +73,11 @@ function useStep(matterId: string) {
 
 export function CaseOutbox({ matter, documents, facts, releases, viewerId, timeZone }: Props) {
   const [creating, setCreating] = useState(false);
+  // A notice opens the page at its package. The page arrives after its address, so the browser had nothing to go to.
+  useEffect(() => {
+    const at = window.location.hash.slice(1);
+    if (at.startsWith("release-")) scrollWithin(document.getElementById(at)?.closest("article"));
+  }, []);
   const when = (iso: string | null) =>
     iso ? new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeStyle: "short", timeZone }).format(new Date(iso)) : "";
   return (
@@ -160,7 +166,7 @@ function ReleaseCard({
   };
 
   return (
-    <article aria-labelledby={`release-${r.id}`} className="rounded-md border border-line bg-card p-4">
+    <article aria-labelledby={`release-${r.id}`} className="scroll-mt-4 rounded-md border border-line bg-card p-4">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
           <h2 id={`release-${r.id}`} className="text-base font-semibold text-ink">

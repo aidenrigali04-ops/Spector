@@ -1,6 +1,7 @@
 import { clsx } from "clsx";
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { KeepsEarly } from "@/components/shell/keeps-early";
 import { siteButton } from "../buttons";
 import { H2, SECTION_Y, Shell, Soft } from "../heading";
 import { SiteFooter } from "../site-footer";
@@ -15,7 +16,7 @@ import { SITE_LINKS, START_TRIAL } from "../links";
 /** What every product page shares: the bar, the footer and what search engines read. The rest is each page's own. */
 export function ProductPage({ slug, questions, hero, children }: { slug: ProductSlug; questions: PageQuestion[]; hero: ReactNode; children: ReactNode }) {
   return (
-    <>
+    <KeepsEarly page>
       <SiteTheme />
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: productJsonLd(slug, questions) }} />
       <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[var(--z-overlay)] focus:rounded-md focus:bg-paper focus:px-3 focus:py-2 focus:shadow-raise">
@@ -27,7 +28,7 @@ export function ProductPage({ slug, questions, hero, children }: { slug: Product
         <div className="site-body">{children}</div>
       </main>
       <SiteFooter />
-    </>
+    </KeepsEarly>
   );
 }
 

@@ -6,6 +6,7 @@ import { Suspense } from "react";
 import { LawyerResults, LawyersSkeleton } from "@/components/directory/lawyer-results";
 import { isSearching, LawyerSearch, Situations } from "@/components/directory/lawyer-search";
 import { SitePage } from "@/components/directory/site-page";
+import { KeepsEarly } from "@/components/shell/keeps-early";
 import { FIND_AREAS } from "@/components/site/find/areas";
 import { Drawer } from "@/components/site/find/drawer";
 import { NobodyYet } from "@/components/site/find/nobody-yet";
@@ -52,7 +53,9 @@ export default function LawyersPage({ searchParams }: PageProps<"/lawyers">) {
           </Link>
         </p>
         <Suspense fallback={<LawyersSkeleton />}>
-          <Results searchParams={searchParams} />
+          <KeepsEarly>
+            <Results searchParams={searchParams} />
+          </KeepsEarly>
         </Suspense>
       </Shell>
       <section aria-labelledby="first-title" className="pb-20 md:pb-28">

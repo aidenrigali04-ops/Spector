@@ -311,6 +311,21 @@ test.describe("tables, as Dana Okafor", () => {
     await expect
       .poll(async () => Math.round(secondBefore - (await second.boundingBox())!.width))
       .toBeGreaterThanOrEqual(70);
+    // The next one moves with the border while it's dragged, not only on release.
+    const held = (await first.boundingBox())!;
+    const grip = held.x + held.width - 2;
+    await page.mouse.move(held.x + 10, held.y + held.height / 2);
+    await page.mouse.move(grip, held.y + held.height / 2, { steps: 4 });
+    await expect(body(page).locator(".column-resize-handle").first()).toBeAttached();
+    await page.mouse.down();
+    await page.mouse.move(grip - 30, held.y + held.height / 2, { steps: 6 });
+    const dragged = (await first.boundingBox())!;
+    const beside = (await second.boundingBox())!;
+    expect(Math.abs(held.width - dragged.width - 30)).toBeLessThan(6);
+    expect(Math.abs(beside.x - (dragged.x + dragged.width))).toBeLessThan(2);
+    expect(Math.abs((await tableBox())!.width - text.width)).toBeLessThan(2);
+    await page.mouse.move(grip, held.y + held.height / 2, { steps: 6 });
+    await page.mouse.up();
     // The table is still the text's width: it never runs into the margin.
     expect(Math.abs((await tableBox())!.width - text.width)).toBeLessThan(2);
 

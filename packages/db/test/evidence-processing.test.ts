@@ -7,7 +7,10 @@ import {
   getRecord,
   highestRecordPage,
   knownRecordPages,
+  removeRecord,
+  restoreRecord,
   SEED,
+  startRecordProcessing,
   writeRecordPages,
   type SpectorDb,
 } from "../src";
@@ -42,14 +45,22 @@ beforeAll(async () => {
 }, 120_000);
 
 describe("claiming a record", () => {
-  it("claims a queued record, resumes one already processing, and refuses one that is ready or removed", async () => {
+  it("claims a queued record, resumes one already processing, and refuses one that is ready", async () => {
     expect(await claimRecordProcessing(db, first)).toMatchObject({ id: first, matterId: ridgeway, sha256: "1".repeat(64) });
     expect(await claimRecordProcessing(db, first)).toMatchObject({ id: first }); // resumed after a crash
     await pg.query("update public.evidence_files set status = 'ready' where id = $1", [first]);
     expect(await claimRecordProcessing(db, first)).toBeNull();
-    await pg.query("update public.evidence_files set removed_at = now() where id = $1", [second]);
-    expect(await claimRecordProcessing(db, second)).toBeNull();
     expect(await claimRecordProcessing(db, "0badc0de-0000-4000-8000-000000000000")).toBeNull();
+  });
+
+  it("reads one that was removed before its turn came, so it's whole when somebody puts it back", async () => {
+    expect(await startRecordProcessing(db, second)).toMatchObject({ id: second });
+    expect(await removeRecord(db, danaM, second)).toBe("ok");
+    expect(await claimRecordProcessing(db, second)).toMatchObject({ id: second });
+    await writeRecordPages(db, second, [{ pageNo: 1, text: "Knee X-ray, 03/12/2025.", textSource: "layer", quality: "ok", imageHash: "dddddddddddddddd" }]);
+    await finishRecordProcessing(db, second);
+    expect(await restoreRecord(db, danaM, second)).toBe("ok");
+    expect(await getRecord(db, danaM, second)).toMatchObject({ status: "ready", pageCount: 1, removedAt: null });
   });
 });
 

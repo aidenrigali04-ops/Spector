@@ -18,7 +18,7 @@ const DANA = { userId: SEED.people.dana, firmId: SEED.firmId, firmName: SEED.fir
 vi.mock("server-only", () => ({}));
 vi.mock("next/cache", async (original) => ({ ...(await original<typeof import("next/cache")>()), refresh: () => {} }));
 vi.mock("@/lib/db", () => ({ firmDbOn: () => true, firmDbFromEnv: async () => db }));
-vi.mock("@/lib/member", () => ({ currentMember: async () => DANA, requireMember: async () => DANA }));
+vi.mock("@/lib/member", () => ({ currentMember: async () => DANA, requireMember: async () => DANA, foundationOn: () => true }));
 
 const { getViewerOrNull } = await import("./viewer");
 const { inquiriesForClient } = await import("./intake");
@@ -30,6 +30,7 @@ const { reviewPart } = await import("@/app/(paper)/(app)/clients/follow-through-
 const { matterClosing } = await import("./crm/closing");
 const { closeMatter } = await import("@/app/(paper)/(app)/matters/[id]/closing/actions");
 const { moveMatter } = await import("@/app/(paper)/(app)/matters/actions");
+const { findOnPages, findRecords } = await import("./crm/records");
 
 const MIGRATIONS = fileURLToPath(new URL("../../../../supabase/migrations/", import.meta.url));
 const INQUIRY = "00000000-0000-4000-8000-0000000be401";
@@ -167,8 +168,8 @@ describe("a matter on either side of the client portal's requests", () => {
   }, 120_000);
 });
 
-describe("a matter's closing before its migration", () => {
-  it("its page says it's on its way, and its stage closes it as before", async () => {
+describe("a matter's closing, and the search of its records, before their migrations", () => {
+  it("their pages say they're on their way, and its stage closes it as before", async () => {
     const now = db!;
     const older = await before("closing_a_matter");
     try {
@@ -189,6 +190,8 @@ describe("a matter's closing before its migration", () => {
       const [open, closed] = [await stage("open"), await stage("closed")];
       expect(await moveMatter({ id: SEED.matters.contractDispute, stageId: closed, expectedStageId: open })).toEqual({ ok: true });
       expect(await moveMatter({ id: SEED.matters.contractDispute, stageId: open, expectedStageId: closed })).toEqual({ ok: true });
+      expect(await findRecords("lumbar", {})).toBe("not_yet");
+      expect(await findOnPages("00000000-0000-4000-8000-0000000be4ff", "lumbar", 1)).toBe("not_yet");
     } finally {
       db = now;
       await older.close();

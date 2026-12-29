@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { KeepsEarly } from "@/components/shell/keeps-early";
 import { ORG } from "@/components/site/blog/seo";
 import { Closing } from "@/components/site/closing";
 import { Hero } from "@/components/site/hero";
@@ -52,7 +53,7 @@ const about = () => {
 
 export default function LandingPage() {
   return (
-    <>
+    <KeepsEarly page>
       <SiteTheme />
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: about() }} />
       <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[var(--z-overlay)] focus:rounded-md focus:bg-paper focus:px-3 focus:py-2 focus:shadow-raise">
@@ -74,6 +75,6 @@ export default function LandingPage() {
         </div>
       </main>
       <SiteFooter />
-    </>
+    </KeepsEarly>
   );
 }

@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { openLocalDb, seedLocalFirm, SEED, type SpectorDb } from "@spector/db";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Notice } from "./notifications";
+import type { Notice, NoticeKey } from "./notifications";
 
 /**
  * Notifications as the rail reads and marks them: against a local Postgres on disk with the seeded firm
@@ -31,7 +31,7 @@ vi.mock("@/server/viewer", async () => {
   };
 });
 
-const { cursorOf, inbox, keyOfCursor, notificationPreferences, unreadCount } = await import("./notifications");
+const { cursorOf, inbox, keyOfCursor, NoticeKeySchema, notificationPreferences, unreadCount } = await import("./notifications");
 const actions = await import("@/app/(paper)/(app)/notification-actions");
 const preferences = await import("@/app/(paper)/(app)/settings/notifications/actions");
 const { GET } = await import("@/app/api/notifications/route");
@@ -472,6 +472,118 @@ describe("the intake form", () => {
     expect(Date.parse(booked!.inquiry!.booked!.at)).toBe(Date.parse("2027-01-05T14:30:00Z"));
     await db!.asServer((q) => q.query("update public.events set deleted_at = now() where id = $1", [event]));
     expect((await inbox({ unread: true }))[0]!.inquiry!.booked).toBeNull();
+  });
+});
+
+describe("asking for access", () => {
+  const { leaseRenewal } = SEED.matters;
+  const ask = (who: string, matter: string, note: string) => db!.asMember(who, (q) => q.query("select public.request_matter_access($1, $2)", [matter, note]));
+  const answer = (matter: string, approve: boolean) =>
+    db!.asMember(dana, (q) =>
+      q.query("select public.decide_access_request(r.id, $2) from public.access_requests r where r.matter_id = $1 and r.status = 'pending'", [matter, approve]),
+    );
+
+  it("tells the lead who asks and why, and whoever asked what came of it", async () => {
+    await ask(sam, leaseRenewal, "Covering the Pier 4 closing\nwhile Priya is out");
+    expect(await inbox({ unread: true })).toEqual([
+      expect.objectContaining({
+        kind: "access_request", actorName: "Sam Reyes", recordName: "Bellhaven lease renewal", href: "/settings/access", read: false,
+        access: { answer: null, why: "Covering the Pier 4 closing" },
+      }),
+    ]);
+    await answer(leaseRenewal, true);
+    // Dealt with, so it's read, and only that.
+    expect(await inbox({ unread: true })).toEqual([]);
+    expect(await inbox({ unread: false })).toEqual([expect.objectContaining({ kind: "access_request", read: true })]);
+    expect(await as(sam, () => inbox({ unread: true }))).toEqual([
+      expect.objectContaining({ kind: "access_answer", actorName: "Dana Okafor", recordName: "Bellhaven lease renewal", href: `/matters/${leaseRenewal}`, access: { answer: "approved", why: "Covering the Pier 4 closing" } }),
+    ]);
+  });
+
+  it("names neither the matter nor who said no when it's declined, and each request is its own notice", async () => {
+    await ask(priya, ridgewayAcquisition, "Diligence binder index");
+    await answer(ridgewayAcquisition, false);
+    const [notice, ...rest] = await as(priya, () => inbox({ unread: true }));
+    expect(rest).toEqual([]);
+    expect(notice).toMatchObject({ kind: "access_answer", object: null, recordId: null, recordName: null, href: "/settings/access", access: { answer: "declined", why: "Diligence binder index" } });
+    expect(JSON.stringify(notice)).not.toMatch(/Ridgeway|Dana/);
+    expect(JSON.stringify(notice)).not.toContain(ridgewayAcquisition);
+    // Marked by its request, like any other.
+    await as(priya, () => actions.markRead(notice!.key));
+    expect(await as(priya, unreadCount)).toBe(0);
+  });
+});
+
+describe("a kind of notice this server doesn't know", () => {
+  it("is named, and marked read, like the ones it does", async () => {
+    const key = { kind: "from_a_newer_migration", object: null, actor: dana, at: "2026-12-08T14:59:00+00:00" };
+    expect(NoticeKeySchema.safeParse(key)).toEqual({ success: true, data: key });
+    expect(keyOfCursor(cursorOf(key as NoticeKey))).toEqual(key);
+    for (const kind of ["", "a kind", 7, null]) expect(NoticeKeySchema.safeParse({ ...key, kind }).success).toBe(false);
+    // One of them among the notices shown doesn't stop the others from being marked.
+    await db!.asMember(priya, (q) => q.query("select public.request_matter_access($1)", [ridgewayAcquisition]));
+    const shown = await inbox({ unread: true });
+    expect(shown).toHaveLength(1);
+    expect(await actions.markAllRead({ shown: [key as NoticeKey, shown[0]!.key], after: null })).toEqual({ ok: true });
+    expect(await unreadCount()).toBe(0);
+  });
+});
+
+describe("what waits on someone", () => {
+  it("a package opens the outbox at itself, with what whoever asked or decided wrote", async () => {
+    const release = await db!.asMember(priya, async (q) => {
+      const { rows: doc } = await q.query<{ id: string }>("select id from public.documents where matter_id = $1 and deleted_at is null limit 1", [contractDispute]);
+      const { rows: made } = await q.query<{ id: string }>("select public.create_release($1, 'advice', 'Demand letter', 'Ask for the deposit', $2) as id", [contractDispute, doc[0]!.id]);
+      await q.query("select public.set_release_recipients($1, $2::jsonb)", [made[0]!.id, JSON.stringify([{ name: "Ada Moss", address: "ada@bellhaven.example" }])]);
+      await q.query("select public.request_release_approval($1, $2, 'Ready for you')", [made[0]!.id, dana]);
+      return made[0]!.id;
+    });
+    expect(await inbox({ unread: true })).toEqual([
+      expect.objectContaining({
+        kind: "release", actorName: "Priya Natarajan", recordName: "Bellhaven contract dispute", href: `/matters/${contractDispute}/outbox#release-${release}`,
+        release: { title: "Demand letter", outcome: "asked", note: "Ready for you" },
+      }),
+    ]);
+    await db!.asMember(dana, async (q) => {
+      const { rows: state } = await q.query<{ s: { fingerprint: string } }>("select public.release_state($1) as s", [release]);
+      await q.query("select public.decide_release($1, false, $2, 'Name the clause')", [release, state[0]!.s.fingerprint]);
+    });
+    expect(await unreadCount()).toBe(0);
+    expect(await as(priya, () => inbox({ unread: true }))).toEqual([
+      expect.objectContaining({ kind: "release", actorName: "Dana Okafor", release: { title: "Demand letter", outcome: "changes", note: "Name the clause" } }),
+    ]);
+
+    // Asked and answered again, each notice quotes its own round, and nothing once those words are gone.
+    const packages = async () => (await inbox({ unread: false })).map((n) => n.release);
+    await db!.asMember(priya, (q) => q.query("select public.request_release_approval($1, $2, 'The clause is in')", [release, dana]));
+    expect(await packages()).toEqual([
+      { title: "Demand letter", outcome: "asked", note: "The clause is in" },
+      { title: "Demand letter", outcome: "asked", note: null },
+    ]);
+    await db!.asMember(dana, async (q) => {
+      const { rows: state } = await q.query<{ s: { fingerprint: string } }>("select public.release_state($1) as s", [release]);
+      await q.query("select public.decide_release($1, true, $2, 'Good to go')", [release, state[0]!.s.fingerprint]);
+    });
+    expect(await as(priya, packages)).toEqual([
+      { title: "Demand letter", outcome: "approved", note: "Good to go" },
+      { title: "Demand letter", outcome: "changes", note: null },
+    ]);
+  });
+
+  it("a check on a closing opens the matter's closing page", async () => {
+    const pier = await db!.asServer(async (q) => {
+      const { rows } = await q.query<{ id: string }>(
+        `insert into public.matters (workspace_id, client_id, name, access, status, conflicts_status, conflicts_checked_at, engagement_status, practice_area, fee_terms, created_by)
+         values ($1, $2, 'Bellhaven pier closing', 'open', 'open', 'cleared', now(), 'signed', 'Litigation', 'hourly', $3) returning id`,
+        [SEED.firmId, bellhaven, dana],
+      );
+      return rows[0]!.id;
+    });
+    const { rows: given } = await db!.asMember(dana, (q) => q.query("select public.give_closing_check($1, 'closing_letter', $2) as answer", [pier, priya]));
+    expect(given).toEqual([{ answer: { saved: true } }]);
+    expect(await as(priya, () => inbox({ unread: true }))).toEqual([
+      expect.objectContaining({ kind: "closing_check", actorName: "Dana Okafor", recordName: "Bellhaven pier closing", href: `/matters/${pier}/closing`, closing: { check: "closing_letter" } }),
+    ]);
   });
 });
 

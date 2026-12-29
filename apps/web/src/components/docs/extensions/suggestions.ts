@@ -494,10 +494,13 @@ function settle(state: EditorState, which: Which, accept: boolean): Transaction 
   const goes = accept ? deletion : insertion;
   const tr = state.tr;
   state.doc.descendants((node, pos) => {
-    if (markOf(node, goes, which)) {
+    const gone = markOf(node, goes, which);
+    if (gone) {
       const { pos: from, deleted } = tr.mapping.mapResult(pos);
       if (deleted) return false;
-      tr.delete(from, runEnd(tr.doc, from + node.nodeSize, goes, which));
+      // Only as far as this suggestion goes: a word taken out at the end of a paragraph and another at the start of the
+      // next, one by one, don't take the break between them out.
+      tr.delete(from, runEnd(tr.doc, from + node.nodeSize, goes, one({ id: gone.attrs.id as string, by: (gone.attrs.by as string | null) ?? null })));
       return false;
     }
     const kept = markOf(node, stays, which);

@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { AuthPage } from "@/app/(paper)/(auth)/sign-in/screens";
+import { KeepsEarly } from "@/components/shell/keeps-early";
 import { SignUpGate } from "./screens";
 
 export const metadata: Metadata = { title: "Create account", robots: { index: false } };
@@ -10,7 +11,9 @@ export default function SignUpPage({ searchParams }: PageProps<"/sign-up">) {
   return (
     <AuthPage>
       <Suspense fallback={null}>
-        <SignUpGate searchParams={searchParams} />
+        <KeepsEarly>
+          <SignUpGate searchParams={searchParams} />
+        </KeepsEarly>
       </Suspense>
     </AuthPage>
   );

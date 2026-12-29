@@ -1,7 +1,7 @@
 import { locateOccurrences } from "@spector/core";
 import type { SpectorDb } from "../types";
 import { isUuid } from "./clients";
-import { isRlsRefusal, pgCode, type Actor } from "./errors";
+import { isRlsRefusal, pgCode, pgConstraint, type Actor } from "./errors";
 
 /**
  * A matter's records (track D, slice 1): files the firm received, kept as immutable originals with their text page
@@ -18,6 +18,11 @@ export type RecordStatus = "queued" | "processing" | "ready" | "failed";
 export type PageTextSource = "layer" | "ocr" | "none";
 export type PageQuality = "ok" | "low_confidence" | "unreadable" | "blank" | "duplicate";
 
+export const WORD_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+/** What a record's file can be: a PDF, a Word file, a photo or a scan. It's kept as the firm received it. */
+export const RECORD_TYPES = ["application/pdf", WORD_TYPE, "image/jpeg", "image/png", "image/tiff"] as const;
+export type RecordType = (typeof RECORD_TYPES)[number];
+
 /** The database's limits. */
 export const RECORD_NAME_MAX = 300;
 export const RECORD_MAX_BYTES = 200 * 1024 * 1024;
@@ -29,6 +34,7 @@ export interface RecordRow {
   name: string;
   sha256: string;
   bytes: number;
+  type: RecordType;
   storagePath: string;
   kind: RecordKind;
   /** YYYY-MM-DD. */
@@ -59,6 +65,8 @@ export interface RecordPage {
   /** Which reading of the page `text` is: 1 as first read, one more for each correction. */
   textRevision: number;
   rotation: 0 | 90 | 180 | 270;
+  /** What the file holds here and the page doesn't show: a Word file's deleted, moved and hidden words, and comments. */
+  unshown: string | null;
   duplicateOfPageNo: number | null;
   /** The page of another record this page repeats, when it isn't on the same record. */
   duplicateOfFileId: string | null;
@@ -69,6 +77,8 @@ export type FileRecordResult =
   | { outcome: "filed"; id: string; storagePath: string }
   | { outcome: "duplicate"; existingId: string }
   | { outcome: "invalid" }
+  /** This kind of file can't be filed until its migration has run (minutes after the code that asks goes live). */
+  | { outcome: "not_yet" }
   | { outcome: "not_allowed" };
 
 export type RecordChange = "ok" | "not_allowed";
@@ -83,7 +93,7 @@ const day = (v: Date | string | null): string | null =>
 
 const SELECT_RECORD = `
   select f.id::text as id, f.matter_id::text as "matterId", f.name, f.sha256, f.bytes::bigint as bytes,
-         f.storage_path as "storagePath", f.kind, f.received_on::text as "receivedOn", f.document_date::text as "documentDate",
+         f.content_type as type, f.storage_path as "storagePath", f.kind, f.received_on::text as "receivedOn", f.document_date::text as "documentDate",
          f.status, f.failure, f.page_count as "pageCount", f.pages_text as "pagesText", f.pages_ocr as "pagesOcr",
          f.pages_flagged as "pagesFlagged", f.processed_at as "processedAt", f.uploaded_by::text as "uploadedById",
          coalesce(p.display_name, '') as "uploadedByName", f.created_at as "createdAt", f.updated_by::text as "updatedById",
@@ -146,6 +156,7 @@ export async function listRecordPages(db: SpectorDb, m: Actor, fileId: string): 
     q.query<RecordPage>(
       `select p.id::text as id, p.page_no as "pageNo", p.text, p.text_source as "textSource", p.quality,
               p.quality_reason as "qualityReason", p.text_revision as "textRevision", p.rotation,
+              to_jsonb(p) ->> 'unshown' as unshown, -- the column arrives just after the code that reads it
               case when d.file_id = p.file_id then d.page_no end as "duplicateOfPageNo",
               case when d.file_id <> p.file_id then d.file_id::text end as "duplicateOfFileId",
               p.image_path as "imagePath"
@@ -164,17 +175,20 @@ export async function listRecordPages(db: SpectorDb, m: Actor, fileId: string): 
 /**
  * Files a record on a matter before its bytes are uploaded. The database picks the storage path; the server
  * signs an upload to it, and processing checks the uploaded bytes against `sha256` before reading a page.
+ * `type` is the kind of file it is; a PDF, when it isn't said.
  */
 export async function fileRecord(
   db: SpectorDb,
   m: Actor,
   matterId: string,
-  input: { name: string; sha256: string; bytes: number },
+  input: { name: string; sha256: string; bytes: number; type?: RecordType },
 ): Promise<FileRecordResult> {
   const name = input.name.trim();
+  const type = input.type ?? "application/pdf";
   if (
     !name ||
     name.length > RECORD_NAME_MAX ||
+    !RECORD_TYPES.includes(type) ||
     !SHA256.test(input.sha256) ||
     !Number.isInteger(input.bytes) ||
     input.bytes < 1 ||
@@ -187,10 +201,10 @@ export async function fileRecord(
     const r = await db.asMember(m.userId, (q) =>
       q.query<{ id: string; storagePath: string }>(
         `insert into public.evidence_files (matter_id, name, sha256, bytes, content_type, storage_path, uploaded_by)
-         select $1, $2, $3, $4, 'application/pdf', '', $5
+         select $1, $2, $3, $4, $7, '', $5
          where exists (select 1 from public.matters where id = $1 and workspace_id = $6)
          returning id::text as id, storage_path as "storagePath"`,
-        [matterId, name, input.sha256, input.bytes, m.userId, m.firmId],
+        [matterId, name, input.sha256, input.bytes, m.userId, m.firmId, type],
       ),
     );
     const row = r.rows[0];
@@ -206,6 +220,7 @@ export async function fileRecord(
       if (existing.rows[0]) return { outcome: "duplicate", existingId: existing.rows[0].id };
       return { outcome: "not_allowed" };
     }
+    if (pgConstraint(err) === "evidence_files_content_type_check") return { outcome: "not_yet" };
     if (refused(err)) return { outcome: "not_allowed" };
     throw err;
   }
@@ -287,6 +302,7 @@ export interface RecordToProcess {
   matterId: string;
   sha256: string;
   bytes: number;
+  type: RecordType;
   storagePath: string;
 }
 
@@ -298,7 +314,7 @@ export async function startRecordProcessing(db: SpectorDb, id: string): Promise<
       `update public.evidence_files set status = 'processing', failure = null
        where id = $1 and status = 'queued' and removed_at is null
        returning id::text as id, workspace_id::text as "workspaceId", matter_id::text as "matterId", sha256,
-                 bytes::bigint as bytes, storage_path as "storagePath"`,
+                 bytes::bigint as bytes, content_type as type, storage_path as "storagePath"`,
       [id],
     ),
   );
@@ -312,6 +328,8 @@ export interface PageToWrite {
   textSource: PageTextSource;
   quality: PageQuality;
   qualityReason?: string;
+  /** What the file holds here and the page doesn't show, kept apart from what the page says. */
+  unshown?: string;
   rotation?: 0 | 90 | 180 | 270;
   /** 16 hex characters: a perceptual hash of the page image, for duplicate detection. */
   imageHash?: string;
@@ -329,9 +347,9 @@ export async function writeRecordPages(db: SpectorDb, fileId: string, pages: Pag
     for (const p of [...pages].sort((a, b) => a.pageNo - b.pageNo)) {
       await q.query(
         `insert into public.evidence_pages
-           (file_id, workspace_id, matter_id, page_no, text, text_source, quality, quality_reason, rotation, image_hash, image_path, duplicate_of)
+           (file_id, workspace_id, matter_id, page_no, text, text_source, quality, quality_reason, rotation, image_hash, image_path, duplicate_of${p.unshown ? ", unshown" : ""})
          select $1, f.workspace_id, f.matter_id, $2, $3, $4, $5, $6, $7, $8, $9,
-                 coalesce($10::uuid, (select d.id from public.evidence_pages d where d.file_id = $1 and d.page_no = $11))
+                 coalesce($10::uuid, (select d.id from public.evidence_pages d where d.file_id = $1 and d.page_no = $11))${p.unshown ? ", $12" : ""}
          from public.evidence_files f where f.id = $1`,
         [
           fileId,
@@ -345,6 +363,7 @@ export async function writeRecordPages(db: SpectorDb, fileId: string, pages: Pag
           p.imagePath ?? null,
           p.duplicateOfPageId ?? null,
           p.duplicateOfPage ?? null,
+          ...(p.unshown ? [p.unshown] : []),
         ],
       );
     }
@@ -403,17 +422,17 @@ export async function deleteRecordForClosure(db: SpectorDb, id: string): Promise
 }
 
 /**
- * Claims a queued record for processing, or resumes one already processing (a crashed or retried run).
- * Null when it is missing, removed, ready or failed.
+ * Claims a queued record for processing, or resumes one already processing (a crashed or retried run). One that was
+ * removed is read too: nothing would start it again once it's put back. Null when it is missing, ready or failed.
  */
 export async function claimRecordProcessing(db: SpectorDb, id: string): Promise<RecordToProcess | null> {
   if (!isUuid(id)) return null;
   const r = await db.asServer((q) =>
     q.query<Omit<RecordToProcess, "bytes"> & { bytes: number | string }>(
       `update public.evidence_files set status = 'processing', failure = null
-       where id = $1 and status in ('queued', 'processing') and removed_at is null
+       where id = $1 and status in ('queued', 'processing')
        returning id::text as id, workspace_id::text as "workspaceId", matter_id::text as "matterId", sha256,
-                 bytes::bigint as bytes, storage_path as "storagePath"`,
+                 bytes::bigint as bytes, content_type as type, storage_path as "storagePath"`,
       [id],
     ),
   );
@@ -472,8 +491,13 @@ export interface RecordPageHit {
   score: number;
 }
 
-/** `about` as an OR of its English lexemes, so a few right words match without every word; null when none. */
-const PAGE_QUERY = `nullif(replace(plainto_tsquery('english', $3)::text, ' & ', ' | '), '')::tsquery`;
+/**
+ * `about` as an OR of its English lexemes, so a few right words match without every word; null when none. It's read as
+ * a page's words are (small letters, no accents, every mark a space), with common words left out.
+ */
+const PAGE_QUERY = `nullif(replace(plainto_tsquery('english', regexp_replace(private.fold(normalize($3, NFKC)), '[^[:alnum:]]|[ʻʼ]', ' ', 'g'))::text, ' & ', ' | '), '')::tsquery`;
+/** What a word counts for, by its weight (D, C, B, A): less where the page prints it another way (private.all_words). */
+const PAGE_RANK = `ts_rank('{0.1,0.01,0.01,0.1}', p.search, ${PAGE_QUERY})`;
 
 /**
  * The matter's record pages that best match `about`, best first. Only pages a person could rely on are found:
@@ -485,7 +509,7 @@ export async function searchRecordPages(db: SpectorDb, m: Actor, matterId: strin
   const r = await db.asMember(m.userId, (q) =>
     q.query<RecordPageHit>(
       `select p.id::text as "pageId", f.id::text as "fileId", f.name as "fileName", p.page_no as "pageNo", p.quality, p.text_revision as revision, p.text,
-              ts_rank(p.search, ${PAGE_QUERY})::float8 as score
+              ${PAGE_RANK}::float8 as score
        from public.evidence_pages p
        join public.evidence_files f on f.id = p.file_id
        where p.matter_id = $1 and p.workspace_id = $2 and f.removed_at is null and f.status = 'ready'
@@ -787,4 +811,146 @@ export async function passageRepeats(db: SpectorDb, m: Actor, asked: readonly Pa
     }
   }
   return out;
+}
+
+// ───────────────────────────── member: finding records (Firm setup slice 5) ─────────────────────────────
+
+export const RECORD_SEARCH_MAX = 200;
+/** How many records one answer holds, at most. */
+export const RECORD_SEARCH_PAGE = 20;
+
+/** No more than a search reads, cut after a whole word: a page doesn't say half of one. */
+const searchable = (words: string): string => {
+  const w = words.trim();
+  return w.length > RECORD_SEARCH_MAX ? w.slice(0, RECORD_SEARCH_MAX + 1).replace(/\S+$/, "") || w.slice(0, RECORD_SEARCH_MAX) : w;
+};
+
+/**
+ * One question to the search, as the member. A server has three connections, so no search keeps one for long: the
+ * database stops it after five seconds (SQLSTATE 57014). PGlite takes the setting and stops nothing.
+ */
+const ask = <T>(db: SpectorDb, m: Actor, sql: string, params: unknown[]): Promise<T | undefined> =>
+  db.asMember(m.userId, async (q) => {
+    await q.query("set local statement_timeout = '5s'");
+    return (await q.query<{ found: T }>(sql, params)).rows[0]?.found;
+  });
+
+/** Words from a page, in order; `found` where they are what was searched for. */
+export type FoundWords = { text: string; found: boolean }[];
+
+export interface FoundRecord {
+  id: string;
+  name: string;
+  status: RecordStatus;
+  /** The record's name holds the words; its pages may too. */
+  byName: boolean;
+  /** How many of its pages have the words. */
+  pages: number;
+  matter: { id: string; number: string; name: string };
+  client: { id: string; name: string };
+  /** The pages that fit best, three at most. `unshown`: the words are in what the file holds beside the page, not on it. */
+  best: { page: number; quality: PageQuality; unshown: boolean; words: FoundWords }[];
+}
+
+export interface RecordSearch {
+  /** Every record found, and every page: more than `records` when there is another screen of them. */
+  total: number;
+  pages: number;
+  /** What the search couldn't cover: pages nobody could read, and records that aren't read yet or couldn't be. */
+  unread: { pages: number; waiting: number; failed: number };
+  records: FoundRecord[];
+}
+
+export interface FoundSpan {
+  start: number;
+  end: number;
+}
+
+/** A text from the search and the places in it, counted as the database counts: in whole characters. */
+interface Placed {
+  text: string;
+  places: [start: number, end: number][];
+}
+
+/** The places as offsets in a JavaScript text, first to last; those that touch are one. */
+function spansIn({ text, places }: Placed): FoundSpan[] {
+  // Some characters count as two here (an emoji, a rare letter): only a text with one of them has to be walked through.
+  let offsets: number[] | null = null;
+  if (/[\u{10000}-\u{10ffff}]/u.test(text)) {
+    offsets = [0];
+    for (const c of text) offsets.push(offsets.at(-1)! + c.length);
+  }
+  const spans: FoundSpan[] = [];
+  for (const [from, to] of [...places].sort((a, b) => a[0] - b[0] || a[1] - b[1])) {
+    const [start, end] = offsets ? [offsets[from]!, offsets[to]!] : [from, to];
+    const last = spans.at(-1);
+    if (last && start <= last.end) last.end = Math.max(last.end, end);
+    else spans.push({ start, end });
+  }
+  return spans;
+}
+
+/** The cuts of a page around what was found, as one line of words. */
+function foundWords(cuts: Placed[]): FoundWords {
+  const words: FoundWords = [];
+  const add = (text: string, found: boolean) => void (text && words.push({ text, found }));
+  for (const [i, cut] of cuts.entries()) {
+    if (i > 0) add(" … ", false);
+    let at = 0;
+    for (const s of spansIn(cut)) {
+      add(cut.text.slice(at, s.start), false);
+      add(cut.text.slice(s.start, s.end), true);
+      at = s.end;
+    }
+    add(cut.text.slice(at), false);
+  }
+  return words;
+}
+
+/**
+ * The records whose pages say the words, or whose name does: on every matter the member can open, or on one. What is
+ * behind a wall is never counted, so the answer is the same as if it weren't there.
+ */
+export async function searchRecords(
+  db: SpectorDb,
+  m: Actor,
+  words: string,
+  where: { matterId?: string; skip?: number; limit?: number } = {},
+): Promise<RecordSearch> {
+  if (!words.trim() || (where.matterId !== undefined && !isUuid(where.matterId))) return { total: 0, pages: 0, unread: { pages: 0, waiting: 0, failed: 0 }, records: [] };
+  type Best = Omit<FoundRecord["best"][number], "words"> & { around: Placed[] };
+  type Raw = Omit<RecordSearch, "records"> & { records: (Omit<FoundRecord, "best"> & { best: Best[] })[] };
+  const found = await ask<Raw>(db, m, `select public.search_records($1, $2, $3, $4, $5) as found`, [
+    m.firmId,
+    searchable(words),
+    where.matterId ?? null,
+    where.skip ?? 0,
+    where.limit ?? RECORD_SEARCH_PAGE,
+  ]);
+  const { records, ...rest } = found!;
+  return { ...rest, records: records.map((x) => ({ ...x, best: x.best.map(({ around, ...b }) => ({ ...b, words: foundWords(around) })) })) };
+}
+
+export interface FoundInRecord {
+  /** Every page of the record with the words, in order. */
+  pages: number[];
+  /** The reading of the page asked for that the places are in; null when the record hasn't got that page. */
+  revision: number | null;
+  /** Where they are on the page asked for, as offsets in its text. */
+  spans: FoundSpan[];
+  /** Where they are in what the file holds beside that page. */
+  unshown: FoundSpan[];
+}
+
+/** Where the words are inside one record. Null when the member can't open it, or it was removed. */
+export async function findInRecord(db: SpectorDb, m: Actor, recordId: string, words: string, pageNo: number): Promise<FoundInRecord | null> {
+  if (!isUuid(recordId)) return null;
+  type Raw = { pages: number[]; revision?: number; text?: Placed | null; unshown?: Placed | null } | null;
+  const found = await ask<Raw>(db, m, `select public.find_in_record($1, $2, $3) as found`, [
+    recordId,
+    searchable(words),
+    Number.isInteger(pageNo) ? Math.min(Math.max(pageNo, 1), RECORD_MAX_PAGES) : null,
+  ]);
+  if (!found) return null;
+  return { pages: found.pages, revision: found.revision ?? null, spans: found.text ? spansIn(found.text) : [], unshown: found.unshown ? spansIn(found.unshown) : [] };
 }

@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { KeepsEarly } from "@/components/shell/keeps-early";
 import Link from "next/link";
 import { siteButton } from "@/components/site/buttons";
 import { ClaimHero, ClaimOutcomes, HowToClaim } from "@/components/site/claim-sections";
@@ -54,7 +55,7 @@ const QUESTIONS: Question[] = [
 /** /claim: the pitch to lawyers (S1), built like the landing page. Its button starts sign-up in claim mode. */
 export default function ClaimPage() {
   return (
-    <>
+    <KeepsEarly page>
       <SiteTheme />
       <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[var(--z-overlay)] focus:rounded-md focus:bg-paper focus:px-3 focus:py-2 focus:shadow-raise">
         Skip to content
@@ -93,6 +94,6 @@ export default function ClaimPage() {
         </div>
       </main>
       <SiteFooter />
-    </>
+    </KeepsEarly>
   );
 }

@@ -4,6 +4,13 @@ export function pgCode(err: unknown): string | undefined {
   return typeof code === "string" ? code : undefined;
 }
 
+/** The constraint a failed query broke, when it broke one. The hosted driver calls it `constraint_name`, PGlite `constraint`. */
+export function pgConstraint(err: unknown): string | undefined {
+  const e = err as { constraint_name?: unknown; constraint?: unknown } | null;
+  const name = e?.constraint_name ?? e?.constraint;
+  return typeof name === "string" ? name : undefined;
+}
+
 export function pgMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }

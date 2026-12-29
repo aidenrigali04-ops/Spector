@@ -377,7 +377,7 @@ describe("a record quote on a doubtful scan (D, Slice 3)", () => {
 
   it("a member's comparison with the image lifts the doubt, and the report says so", () => {
     const r = row({ ...SPAN, quality: "low_confidence" }, page({ comparisons: [{ start: 0, end: 60, outcome: "matches" }] })).row;
-    expect(r).toMatchObject({ status: "Verified", reason: expect.stringContaining("A member compared the passage with the page image.") });
+    expect(r).toMatchObject({ status: "Verified", reason: expect.stringContaining("A member compared the passage with the original page.") });
     expect(row(SPAN, page({ quality: "ok", comparisons: [{ start: 10, end: 52, outcome: "differs" }] })).row).toMatchObject({
       status: "Needs review",
       reason: expect.stringContaining("found the text differs"),

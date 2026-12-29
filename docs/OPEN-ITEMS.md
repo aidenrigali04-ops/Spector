@@ -497,7 +497,6 @@ The shell's screens (Clients, Matters, the pipeline board, settings, the record 
 - A matter can be stranded by its evidence: when a hit is hidden from every current member (its record or matter is walled from everyone on this matter's side, or the only member who could see it has left), nobody can search again or clear, since both need someone who sees every hit. Anyone with the say can still mark it a conflict. Today the way out is to put a member of this matter's team on the team of the walled matter the hit is on. A better one (say, an audited search run by the server at an owner's request) is the owner's call.
 - Minor findings left:
   - A stage save moves matters into the stage picked without checking what that stage requires (`move_matter` checks). Matters missing a required property should go to the first stage kept, as matters that can't open do.
-  - Renaming a party's person or client doesn't mark the matter's last search stale. A trigger on their name changes could.
   - Constants live in two places: the party roles (`matters/actions.ts` and `record-parts.tsx`), the searched roles (`record-parts.tsx` and `private.searched_role`), the requirable properties (`stage-actions.ts` and core), and `party-sheet.tsx` has its own `fold`.
   - `matter-record.tsx` is reflowed, and the record pages moved to container queries in the same PR. The layout change belongs in its own PR.
 
@@ -534,7 +533,7 @@ The shell's screens (Clients, Matters, the pipeline board, settings, the record 
 - **The form opens whenever the brand is published.** There is no switch to keep it closed; a firm that doesn't want one simply doesn't share the link. A setting may be wanted before go-live.
 - **A lead from the form is created by the firm's owner** (`created_by`), because the inquirer has no account. Its source says "Intake form" and its trail says the form added it.
 - **A taken name gets a mark** ("Marla Quince (web inquiry)"), because a firm's client names are unique (`client_name_free`). The inquiry keeps the name as given. Staff merge or rename once they know who it is.
-- **Nobody is told about a new inquiry.** It lands as a lead with a "Conflict check to review" panel. A notification or a Leads filter for unreviewed inquiries is a later slice's call.
+- **Leads has no filter for inquiries whose conflict check waits.** The firm's owners and admins, and whoever takes its consultations, are told of each inquiry (2026-12-28).
 - **Spam guard is a hidden field and thirty inquiries an hour per firm.** Vercel BotID on the form waits for go-live.
 - **The form lives at `/intake/<portal address>`**, and the portal at `/portal/<portal address>` (Slice 3). Neither has a host of its own.
 
@@ -601,16 +600,13 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 
 
 - **Approval before anything leaves (ops/o1-release-approval, O slice 1, 2026-12-20), follow-ups:**
-  - The approver isn't told in Spector when asked, and the requester isn't told the answer. Agreements' `approval` notification needs a release target first. Until then the matter's Outbox shows "asked you to approve it".
   - No firm-wide view of packages waiting for my approval: the outbox is per matter, linked from the matter record's header.
-  - No Playwright spec for the outbox flow. The DB test and the web server test cover it end to end below the page.
+  - The browser walk (`local-told.spec.ts`) makes a package, asks for approval and asks for changes. Approving, handing off and recording what came of it are tested below the page only.
   - A pending request can only be taken back by editing the package (which voids it). Agreements' withdraw (which restores the prior decision) wasn't carried over.
 
 ### From O Firm operations, slice 6 (conflicts when parties change; 2026-12-20)
 
 - The board's conflicts badge doesn't show a hold: a held matter is still Cleared, and the badge only shows before clearing. Showing it means recreating `matter_index` with `conflicts_on_hold`. The record's Conflicts card shows the hold, and moving a held matter to Open lists conflicts as its blocker.
-- Aliases feed the recheck's comparison only. `conflict_search` still matches names alone; aliases join it with the conflicts engine (Phase 3).
-- Adding an alias to a party already on a cleared matter doesn't ask the reviewer. Only a party joining the search does.
 - Aliases are edited from a party's menu on the matter. The person and client records don't have an alias editor yet.
 - The reviewer's notice goes out whatever the member's notification settings are. It has no switch of its own.
 
@@ -1002,6 +998,17 @@ What Google Docs has and Docs leaves out, and why. None of it is on the blueprin
 - A comment on words whose capitals were changed in Suggesting loses its words when the suggestion is accepted, as with any suggested replacement: the comment is on the struck text. The comments panel still shows it.
 - Rejecting a change of capitals over text a colleague had suggested takes their suggestion out with it: the suggestions library really replaces suggested text, so there's nothing of theirs left to go back to. Undo brings it back.
 
+### From Docs, the small issues of Slice 3 (M4, 2026-12-25)
+
+- Justified text loses its justification on the line before a page's end, when the page ends inside a paragraph.
+- The space after a Title, a Subtitle, a rule or a heading can differ by a few pixels when a page ends there.
+- Zoom lays out the whole document again and can shift the view.
+- An edit's own pages can wait for the half-second pause when an older layout is still on its way, and typing in a block that a page starts inside measures once more a key.
+- Lists pasted from Word: "Article I", "1.01" and a list that starts at "(a)" stay as typed text, and "1)" becomes "1.". Nobody has pasted from a real Word yet.
+- A list dragged in from Word and dropped in the middle of a line can lose its first number: the caret is looked at, not the place it's dropped.
+- Two people's suggested deletions that meet over a paragraph's end: Accept all leaves the paragraphs apart. One person's join them.
+- A table column dragged very narrow, after the page was made wider, can jump wider when it's let go.
+
 ### From S, Slice 18 (legal templates; 2026-12-23)
 
 **For the lawyer who reads the library.** Every template is at `/legal-templates/<slug>`. All 683 law links were opened in December 2026 except Delaware's code site and one USCIS policy page, which refuse automatic checks. The Texas, Florida, California, New York and federal figures on the linked pages were read against the law's own text.
@@ -1133,7 +1140,8 @@ What Google Docs has and Docs leaves out, and why. None of it is on the blueprin
 
 - **Retake the pictures when the chat box, an answer or a sample document changes its look:** `node scripts/build-library-shots.mjs <site> [name…]` in `apps/web` takes the article library's five and Pricing's two (`try-ask`, `try-ask-m`). Their captions say what the screen shows, so read those too.
 - **Recorded answers go stale by themselves.** When the real chat learns to read something more (the calendar, invoices), or its writing changes, the sample's 51 answers don't. `data/answers.ts` and `data/texts.ts` are read again then.
-- **A button on the workspace's own pages, pressed before the page works, still does nothing.** Only Send in the chat box and the sample firm's first page keep it. `KeepsPress` (`components/try/early.tsx`) can go around another page the server draws whole.
+- **A button on the workspace's own pages, pressed before the page works, still does nothing.** Only Send in the chat box keeps it. The public pages, sign-in, onboarding, `/try` and a firm's intake, signing and payment pages have `KeepsEarly` (S28, `components/shell/keeps-early.tsx`), and it can go around a workspace page too, inside the `<Suspense>` that holds it.
+- **The client portal's pages don't have it.** Their forms are sent without the page's scripts, words and all, so nothing typed is lost. Only Show password and the switch between signing in and joining do nothing when pressed early.
 
 ### From S, Slice 7 (advertising rules; 2026-12-24)
 
@@ -1212,7 +1220,7 @@ Fixed in the same change: a "case: point" list is checked point by point; a Rese
 ### From M1, Slice 4 (shares and access requests; 2026-12-24)
 
 - **No view-only share.** The only level is member, which reads and works on a matter as its team does. A Viewer level needs write rules on every module's tables (Slice 4b).
-- **Nobody is told about a request.** It waits in Settings → Access for the matter's lead, and the person who asked sees the answer there. A notification comes with Slice 4b.
+- **A request can outlive its reason.** When whoever asked gets in another way (they're added to the team, or the matter opens to the firm), or the matter is deleted, the request stays waiting until somebody answers it.
 
 ### From M6, Slice 27 (after an engagement is signed; 2026-12-25)
 
@@ -1264,7 +1272,6 @@ Fixed in the same change: a "case: point" list is checked point by point; a Rese
 - **There's no undoing a merge.** Restoring the merged record brings it back with its own values and without what moved, as before.
 - **The sheet counts what the person merging can see.** Someone who can't see billing isn't told that invoices or rates move, though they do.
 - **The inquiries list says a consultation isn't booked** to everyone but the attorney who takes it, when that attorney can't open the client the inquiry was merged into: the event is private to them (`server/intake.ts` reads it as the person looking). It could say one is booked, without the time.
-- **The conflict search doesn't read other names.** Only a matter's conflicts recheck does. A merged client is found by its old name while it's in Recently deleted, and by a recheck after that. The search should read `name_aliases` too, and say which name matched.
 - **Something saved on a matter at the very moment its client is merged can land under the merged client.** The save waits for the merge, then keeps the client it read before it. A trigger that reads the matter's client again after the wait would close it (`portal_invite` does this).
 
 ### From chat reads the firm's records, slice 1 (2026-12-27)
@@ -1315,6 +1322,39 @@ Built: `case_index_*` tables, the loader (`pnpm --filter @spector/db case-index`
 ### From O, Slice 5 (closing a matter; 2026-12-25)
 
 - **Money held for the client is a question, not a reading,** until Invoicing keeps trust balances. Then it belongs in `private.closing_items`, and the question goes.
-- **Nobody is told when a closing check is given to them.** They see their name on the matter's closing page.
 - **Suggested tasks nobody has accepted or skipped aren't on the list.** They're offers, not promises, so a matter closes with them (`workflow_proposals`).
 - **Nobody can open a walled matter once everyone on its team has left the firm,** or put someone on its team. A task or a promise about its client's contact, on another matter, can't be finished or deleted then either. It doesn't hold up that matter's closing: a lawyer can leave it open, under a label that says nobody can open it.
+
+### From Firm setup, Slice 5 (documents and search; 2026-12-25)
+
+- **Words that stand partly on a page and partly in what the file holds beside it aren't found together** ("rent deposit", when only a deleted clause says "deposit"). Each of them finds the page by itself.
+- **A word inside a Chinese or Japanese sentence isn't found,** since nothing stands between the words there. Every character could be kept as a word of its own.
+- **A quote with "the" or "of" in it reads the text of long pages,** those that say the word over 255 times (about 15,000 characters, the most a page of a Word file holds). A hundred of them take about a second, so a matter with some 500 reaches the five-second limit. Keeping such a page's words in parts would settle them by the index.
+- **A page of over about 100,000 characters can be too much for the index** when nearly every word on it is different and long, as in a page of Chinese or Japanese lines that each end in a number. Postgres refuses to keep it, and the record fails.
+- **An iPhone's HEIC photo is refused,** with how to save it as a JPEG. The file chooser asks for JPEGs, so an iPhone should make them by itself; nobody has tried it on one. `pi-heif` in `services/verify` would read HEIC.
+- **Several photos of one document are several records.** Nothing joins them into one.
+- **A very wide picture is shrunk to 2,576 dots across,** the most the page reader takes as it is, so the small print of a wide spreadsheet's picture may be lost. A long one is cut into pages instead; a wide one isn't.
+- **A scan that shows fewer than 20 letters counts as a page nobody could read** (`MIN_OCR_CHARS` in `packages/brain/src/evidence/ingest.ts`): a photo of an exhibit sticker, a sheet with only a stamped number. Its page is flagged, and a search counts it among the pages it couldn't look at.
+- **A record that couldn't be read has no "Try again".** It has to be removed and added again.
+- **The Word reader was checked against the file format's rules, not against Word.** Numbers of lists, page breaks and which page has which header haven't been compared with Word's own printout. A number only Word can work out is marked "[Number]" and flags its page.
+- **A shape drawn over words doesn't take them out of a Word page's text.** Where a shape lies isn't worked out, so the words under a black box are read, with "[Drawing]" next to them. Words in the color of their highlight, their shading or the paper are told beside the page. White words stay in the text when something wide and colored is drawn behind their page, since they may stand on it.
+- **A Word page has no picture beside its text.** Whoever has to see the layout opens the original.
+- **Chat doesn't read a Word page's deletions and comments,** so it can't answer "what did they take out of the lease?". They're shown beside the page and found by the search.
+- **A quote with a word that a line breaks in two isn't marked on its page.** The search finds the word, but `locateOccurrences` (`packages/core/src/review/passage.ts`) looks for the letters without the break.
+- **Words in a photo or a scan are found only when a model has transcribed them.** Until then its page says it couldn't be read, and every search counts it.
+- **Old Word files (.doc), .rtf, spreadsheets and emails can't be records.** They have to be saved as PDFs first.
+- **Search knows English endings only** ("sprained" finds "sprain"). In another language a word is found as it's written, or by its start.
+
+### From M1, other names in conflict searches (2026-12-25)
+
+- **A new name for someone on a cleared matter doesn't ask the conflicts reviewer.** The matter stays Cleared and says to search again. Only a new party puts it on hold.
+- **A matter's last search lists all of a hit's other names,** not only the one that matched. What's kept of a search is ids, so nothing leaks past a wall.
+- **A client who's a person has two records,** the client and the contact. A name added to the contact isn't asked about in that client's matters. One added to the client is.
+- **A record that was merged into another is still listed beside it** where a name is searched before there's a matter (a new client, an inquiry), marked as deleted. A matter's own search leaves it out when it went into the matter's client or a party.
+- **Each other name of a client or party is one more search** when a matter is searched.
+- **Two people who add a party to the same matter in the same instant can deadlock,** and one of them has to add it again. `private.reopen_conflicts` takes the matter `for update` when both hold it `for key share` already; `for no key update` wouldn't wait there.
+
+### From M1, whoever something waits on is told (2026-12-25)
+
+- **Nobody is told that they cover a matter, or that one was shared with them without their asking.** Both work from the moment they're given, and show in Settings.
+- **A task's reminder still tells no one.** It needs a scheduled job.
