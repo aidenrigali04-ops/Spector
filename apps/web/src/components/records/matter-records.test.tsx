@@ -9,6 +9,7 @@ import { WORD_FILE } from "@/lib/record-files";
 const listMatterRecords = vi.fn();
 const fileMatterRecord = vi.fn();
 const startMatterRecord = vi.fn();
+const readMatterRecordAgain = vi.fn();
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }), usePathname: () => "/matters/m1" }));
 vi.mock("@/app/(paper)/(app)/matters/[id]/records/actions", () => ({
   listMatterRecords: (...a: unknown[]) => listMatterRecords(...a),
@@ -16,6 +17,7 @@ vi.mock("@/app/(paper)/(app)/matters/[id]/records/actions", () => ({
   startMatterRecord: (...a: unknown[]) => startMatterRecord(...a),
   removeMatterRecord: vi.fn(),
   restoreMatterRecord: vi.fn(),
+  readMatterRecordAgain: (...a: unknown[]) => readMatterRecordAgain(...a),
 }));
 vi.mock("./records-review", () => ({ RecordsReview: () => null }));
 
@@ -31,6 +33,7 @@ beforeEach(() => {
   listMatterRecords.mockResolvedValue([]);
   fileMatterRecord.mockResolvedValue({ ok: true, id: "r1", uploadUrl: "https://storage.example/put" });
   startMatterRecord.mockResolvedValue({ ok: true });
+  readMatterRecordAgain.mockResolvedValue({ ok: true });
   vi.stubGlobal(
     "fetch",
     vi.fn(async (url: string, init: RequestInit) => {
@@ -47,12 +50,15 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-async function show() {
+async function show(over: Partial<Parameters<typeof MatterRecords>[0]> = {}) {
   const host = document.body.appendChild(document.createElement("div"));
   root = createRoot(host);
-  await act(async () => root!.render(<MatterRecords matterId="m1" readOnly={false} timeZone="America/New_York" />));
+  await act(async () => root!.render(<MatterRecords matterId="m1" access="open" aiDeclined={false} readOnly={false} timeZone="America/New_York" {...over} />));
   return host;
 }
+const button = (name: RegExp) => [...document.querySelectorAll("button")].find((b) => name.test(b.textContent ?? ""));
+const press = (name: RegExp) => act(async () => button(name)!.click());
+const ROW = { id: "a", name: "ER visit.pdf", type: "application/pdf", bytes: 2048, status: "ready", failure: null, pageCount: 3, pagesText: 1, pagesOcr: 0, pagesFlagged: 2, pagesUnread: 0, createdAt: "2026-03-05T10:00:00Z", uploadedByName: "Dana Hale", removedAt: null };
 
 /** jsdom's files have no arrayBuffer of their own. */
 function file(name: string, start: number[], type = ""): File {
@@ -108,5 +114,96 @@ describe("adding records", () => {
     ]);
     const host = await show();
     expect([...host.querySelectorAll("tbody tr")].map((tr) => tr.querySelector("td")!.textContent)).toEqual(["Lease.docxWord file · 2 KB", "faxScan · 2 KB"]);
+  });
+});
+
+describe("what Spector keeps, and who can open it", () => {
+  const notice = (host: HTMLElement) => host.querySelector("details")!;
+
+  it("is open before a matter's first record, and a line to open after", async () => {
+    const host = await show();
+    expect(notice(host).open).toBe(true);
+    expect(notice(host).textContent).toContain("neither removing a record nor closing the matter deletes it");
+    act(() => root!.unmount());
+    listMatterRecords.mockResolvedValue([ROW]);
+    expect(notice(await show()).open).toBe(false);
+  });
+
+  it("says who, by who can open this matter", async () => {
+    for (const [access, who] of [
+      ["open", "Everyone at the firm"],
+      ["team", "This matter's team, the firm's owners and admins, and anyone covering the matter or given access to it."],
+      ["walled", "Only this matter's team. No one else at the firm, admins included."],
+    ] as const) {
+      expect(notice(await show({ access })).textContent).toContain(who);
+      act(() => root!.unmount());
+      document.body.innerHTML = "";
+    }
+  });
+
+  it("says a scan is read by AI, or that it isn't for a client who declined; and isn't there for somebody who can't add one", async () => {
+    expect(notice(await show()).textContent).toContain("An AI model reads scanned pages and photos");
+    act(() => root!.unmount());
+    document.body.innerHTML = "";
+    const declined = notice(await show({ aiDeclined: true })).textContent;
+    expect(declined).toContain("scanned pages and photos are kept but not read");
+    expect(declined).not.toContain("An AI model reads");
+    act(() => root!.unmount());
+    document.body.innerHTML = "";
+    expect((await show({ readOnly: true })).querySelector("details")).toBeNull();
+  });
+});
+
+describe("reading a record again", () => {
+  const FAILED = { ...ROW, status: "failed", failure: "Spector couldn't finish reading this record.", pageCount: null };
+
+  it("says a scanned page is a paid reading before it starts, and starts nothing until that's agreed to", async () => {
+    listMatterRecords.mockResolvedValue([FAILED]);
+    const host = await show();
+    expect(host.textContent).toContain(FAILED.failure);
+    await press(/^Try again to read ER visit/);
+    expect(document.querySelector("[role=dialog]")!.textContent).toContain("Each scanned page is a paid reading.");
+    expect(readMatterRecordAgain).not.toHaveBeenCalled();
+    await press(/^Cancel$/);
+    expect(readMatterRecordAgain).not.toHaveBeenCalled();
+    await press(/^Try again to read ER visit/);
+    await press(/^Try again$/);
+    expect(readMatterRecordAgain).toHaveBeenCalledExactlyOnceWith("a");
+    expect(document.querySelector("[role=dialog]")).toBeNull();
+    expect(host.textContent).toContain("Spector is reading ER visit.pdf again.");
+  });
+
+  it("starts at once for a Word file, which no AI reads, and says what went wrong", async () => {
+    listMatterRecords.mockResolvedValue([{ ...FAILED, type: WORD_FILE, name: "Lease.docx" }]);
+    readMatterRecordAgain.mockResolvedValue({ ok: false, message: "This record was removed, or you no longer have access to it." });
+    const host = await show();
+    await press(/^Try again to read Lease/);
+    expect(readMatterRecordAgain).toHaveBeenCalledExactlyOnceWith("a");
+    expect(host.querySelector("[role=alert]")!.textContent).toBe("This record was removed, or you no longer have access to it.");
+  });
+
+  it("isn't offered where it can't help, or to somebody who only looks", async () => {
+    listMatterRecords.mockResolvedValue([{ ...FAILED, failure: "The file is not a readable PDF." }]);
+    const host = await show();
+    expect(host.textContent).toContain("The file is not a readable PDF.");
+    expect(button(/Try again/)).toBeUndefined();
+    act(() => root!.unmount());
+    listMatterRecords.mockResolvedValue([FAILED, { ...ROW, id: "b", pagesUnread: 2 }]);
+    await show({ readOnly: true });
+    expect(button(/Try again|Read 2 pages/)).toBeUndefined();
+  });
+
+  it("offers the pages left unread for the client's choice, and says why they were", async () => {
+    listMatterRecords.mockResolvedValue([{ ...ROW, pagesUnread: 2, failure: "Spector couldn't read the pages that were left." }]);
+    const host = await show();
+    expect(host.textContent).toContain("2 pages not read while the client declined AI use");
+    expect(host.textContent).toContain("Spector couldn't read the pages that were left.");
+    await press(/^Read 2 pages of ER visit/);
+    const dialog = document.querySelector("[role=dialog]")!.textContent;
+    expect(dialog).toContain("These pages weren't read because the client had declined AI use.");
+    expect(dialog).toContain("Each page is a paid reading.");
+    expect(dialog).toContain("Until it's done, search, chat and reviews leave this record out.");
+    await press(/^Read 2 pages$/);
+    expect(readMatterRecordAgain).toHaveBeenCalledExactlyOnceWith("a");
   });
 });

@@ -3,7 +3,8 @@ import { MATTER_STATUS_OPTIONS, type Condition, type FilterWords, type MatterFac
 import { describe, expect, it } from "vitest";
 import { buildClientsFiltersCases } from "../../scripts/features/clients-filters";
 import { FEATURE_EVALS } from ".";
-import { ClientsFiltersCase, filtersAt, loadClientsFiltersCases, scoreClientsFiltersCase } from "./clients-filters";
+import { ClientsFiltersCase, loadClientsFiltersCases, scoreClientsFiltersCase } from "./clients-filters";
+import { filtersAt } from "./clients-filters-firm";
 
 /** The cases and their scoring, on answers written here. What the model makes of the words is a live run's to measure. */
 

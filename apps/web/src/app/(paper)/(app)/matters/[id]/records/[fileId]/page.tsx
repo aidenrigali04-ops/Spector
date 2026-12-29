@@ -6,15 +6,19 @@ import { Suspense } from "react";
 import { RecordLoadError, RecordSkeleton } from "@/components/crm/record-frame";
 import { ViewOnlyBanner } from "@/components/crm/view-only-banner";
 import { FindBar, FindProvider, FoundPages, PageText, UnshownText, ViewerLink } from "@/components/records/find-in-record";
+import { PageImage } from "@/components/records/page-image";
 import { PageReading } from "@/components/records/page-reading";
 import { PassageChoice, type PassagePlace } from "@/components/records/passage-choice";
+import { ReadAgain } from "@/components/records/read-again";
 import { isFlagged, PAGE_QUALITY, passageSpan, plural, readingSummary, RECORD_STATUS, textSource } from "@/components/records/record-copy";
 import { Badge, Callout, FOCUS_RING } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import { errorSummary } from "@/lib/error-summary";
 import { evidenceStore } from "@/lib/evidence-storage";
 import { firmContext, tryLoad } from "@/lib/firm";
+import { canReadAgain, DECLINED_PAGE } from "@/lib/record-reasons";
 import { isShownAsTaken, WORD_FILE, type RecordFileType } from "@/lib/record-files";
+import { matterClientDeclinedAi } from "@/server/ai/consent";
 import { viewOnly } from "@/server/crm/view-only";
 import { getViewer } from "@/server/viewer";
 
@@ -50,11 +54,14 @@ async function RecordViewer({ params, searchParams }: PageProps<"/matters/[id]/r
       listPageComparisons(db, member, fileId),
       listPageCorrections(db, member, fileId),
     ]);
-    return { record, pages, comparisons, corrections, timeZone: (await getViewer()).firm.timezone };
+    // Left unread for the client's choice about AI, and theirs to be read now that it's another.
+    const unread = record.status === "ready" ? pages.filter((p) => p.quality === "unreadable" && p.qualityReason === DECLINED_PAGE).length : 0;
+    const canBeRead = unread > 0 && !(await matterClientDeclinedAi(db, member.firmId, record.matterId)) ? unread : 0;
+    return { record, pages, comparisons, corrections, canBeRead, timeZone: (await getViewer()).firm.timezone };
   });
   if (!loaded.ok) return <RecordLoadError what="matter" />;
   if (!loaded.value) notFound();
-  const { record, pages, comparisons, corrections, timeZone } = loaded.value;
+  const { record, pages, comparisons, corrections, canBeRead, timeZone } = loaded.value;
   const viewed = await viewOnly("matter", id);
 
   const flagged = pages.filter((p) => isFlagged(p.quality));
@@ -120,8 +127,19 @@ async function RecordViewer({ params, searchParams }: PageProps<"/matters/[id]/r
       </header>
 
       {record.status !== "ready" ? (
-        <Callout tone={record.status === "failed" ? "danger" : "info"} title={RECORD_STATUS[record.status].label}>
+        <Callout
+          tone={record.status === "failed" ? "danger" : "info"}
+          title={RECORD_STATUS[record.status].label}
+          action={record.status === "failed" && !viewed && !record.removedAt && canReadAgain(record.failure) ? <ReadAgain record={record} /> : undefined}
+        >
           {record.status === "failed" ? record.failure : "Spector is still reading this record's pages."}
+        </Callout>
+      ) : canBeRead > 0 ? (
+        <Callout
+          title={`${plural(canBeRead, "page")} not read while the client declined AI use.`}
+          action={viewed || record.removedAt ? undefined : <ReadAgain record={record} pages={canBeRead} />}
+        >
+          {record.failure}
         </Callout>
       ) : null}
 
@@ -339,15 +357,26 @@ function PageView({
       <div className={cn("grid gap-4", shows === "both" && "lg:grid-cols-2")}>
         <figure className={cn("flex flex-col gap-1", shows === "text" && "hidden")}>
           {word ? null : imageUrl ? (
-            // A signed, short-lived link to a private image: not one for the image optimizer to fetch and cache.
-            // eslint-disable-next-line @next/next/no-img-element
-            <img src={imageUrl} alt={`Image of page ${page.pageNo}`} className="w-full rounded-sm border border-line bg-white" />
+            <PageImage
+              key={page.id}
+              record={fileId}
+              pageNo={page.pageNo}
+              revision={page.textRevision}
+              // Hidden, it asks for nothing.
+              ownText={page.textSource === "layer" && shows !== "text"}
+              src={imageUrl}
+              passages={marks}
+              lead={lead}
+              alone={shows === "image"}
+            />
           ) : (
-            <div className="flex aspect-[8.5/11] items-center justify-center rounded-sm border border-line text-sm text-muted">
-              The page image isn&apos;t available.
-            </div>
+            <>
+              <div className="flex aspect-[8.5/11] items-center justify-center rounded-sm border border-line text-sm text-muted">
+                The page image isn&apos;t available.
+              </div>
+              <figcaption className="text-xs text-muted">The page as it is in the record.</figcaption>
+            </>
           )}
-          <figcaption className="text-xs text-muted">The page as it is in the record.</figcaption>
         </figure>
         <div className={cn("flex min-w-0 flex-col gap-3", shows === "image" && "hidden", word && "max-w-3xl")}>
           {page.text ? (
@@ -358,7 +387,7 @@ function PageView({
             </p>
           )}
           <p className="text-xs text-muted">
-            The text Spector uses for this page{page.textRevision > 1 ? `, as corrected (version ${page.textRevision})` : ""}.
+            The text Spector uses for this page{corrections.some((c) => c.text) ? `, as corrected (version ${page.textRevision})` : ""}.
             {word ? " Page numbers can differ from the ones Word shows." : null}
           </p>
           {page.unshown ? <UnshownText text={page.unshown} /> : null}

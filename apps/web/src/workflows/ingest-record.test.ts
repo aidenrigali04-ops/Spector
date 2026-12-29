@@ -6,6 +6,7 @@ const steps = {
   claimRecordStep: vi.fn(),
   readBatchStep: vi.fn(),
   readWordStep: vi.fn(),
+  readUnreadStep: vi.fn(),
   finishRecordStep: vi.fn(),
   failRecordStep: vi.fn(async (_input: unknown, reason = "Spector couldn't read this record.") => reason),
 };
@@ -20,6 +21,7 @@ beforeEach(() => {
   steps.claimRecordStep.mockResolvedValue({ claim, next: 1, word: false });
   steps.readWordStep.mockReset();
   steps.readBatchStep.mockReset();
+  steps.readUnreadStep.mockReset().mockResolvedValue({ ok: true, after: null });
 });
 
 describe("ingestRecordWorkflow", () => {
@@ -57,5 +59,44 @@ describe("ingestRecordWorkflow", () => {
     expect(await ingestRecordWorkflow(input)).toMatchObject({ outcome: "failed" });
     expect(steps.failRecordStep).toHaveBeenCalledTimes(2);
     expect(steps.finishRecordStep).not.toHaveBeenCalled();
+  });
+
+  describe("asked for a second time", () => {
+    const LEFT = "Spector couldn't read the pages that were left.";
+
+    it("goes on with a record that failed, then takes the pages left unread, batch after batch", async () => {
+      steps.claimRecordStep.mockResolvedValueOnce({ claim, next: 51, word: false });
+      steps.readBatchStep.mockResolvedValueOnce({ ok: true, pageCount: 90, next: 101 });
+      steps.readUnreadStep.mockResolvedValueOnce({ ok: true, after: 40 }).mockResolvedValueOnce({ ok: true, after: null });
+      expect(await ingestRecordWorkflow({ ...input, again: "record" })).toEqual({ outcome: "ready", pages: 90 });
+      expect(steps.readUnreadStep.mock.calls.map((c) => c[2])).toEqual([0, 40]);
+      expect(steps.finishRecordStep).toHaveBeenCalledWith({ ...input, again: "record" }, null);
+      // At first there are none to take: nothing is asked for.
+      steps.readUnreadStep.mockClear();
+      steps.readBatchStep.mockResolvedValueOnce({ ok: true, pageCount: 1, next: 51 });
+      await ingestRecordWorkflow(input);
+      expect(steps.readUnreadStep).not.toHaveBeenCalled();
+    });
+
+    it("never fails a record that was ready, whatever happens: what's left is said beside it", async () => {
+      const ready = { ...input, again: "pages" as const };
+      steps.claimRecordStep.mockResolvedValue({ claim, next: 4, word: false });
+      expect(await ingestRecordWorkflow(ready)).toEqual({ outcome: "ready", pages: 3 });
+      steps.readUnreadStep.mockResolvedValueOnce({ ok: false, reason: "The limit was reached." });
+      await ingestRecordWorkflow(ready);
+      steps.readUnreadStep.mockRejectedValueOnce(new Error("Step exceeded max retries"));
+      await ingestRecordWorkflow(ready);
+      steps.claimRecordStep.mockRejectedValueOnce(new Error("Step exceeded max retries"));
+      await ingestRecordWorkflow(ready);
+      expect(steps.finishRecordStep.mock.calls.map((c) => c[1])).toEqual([null, "The limit was reached.", LEFT, LEFT]);
+      expect(steps.readBatchStep).not.toHaveBeenCalled();
+      expect(steps.failRecordStep).not.toHaveBeenCalled();
+    });
+
+    it("a record that failed and fails again says why", async () => {
+      steps.readBatchStep.mockResolvedValueOnce({ ok: false, reason: "Spector couldn't finish reading this record." });
+      expect(await ingestRecordWorkflow({ ...input, again: "record" })).toMatchObject({ outcome: "failed" });
+      expect(steps.readUnreadStep).not.toHaveBeenCalled();
+    });
   });
 });

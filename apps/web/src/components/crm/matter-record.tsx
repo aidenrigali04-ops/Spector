@@ -258,7 +258,7 @@ export function MatterRecordView({
             </TabPanel>
           )}
           <TabPanel value="records" className="pt-5">
-            <MatterRecords matterId={matter.id} readOnly={readOnly} timeZone={timeZone} />
+            <MatterRecords matterId={matter.id} access={matter.access} aiDeclined={client.aiConsent === false} readOnly={readOnly} timeZone={timeZone} />
           </TabPanel>
           <TabPanel value="discovery" className="pt-5">
             <MatterDiscovery

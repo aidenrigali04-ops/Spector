@@ -163,7 +163,13 @@ export function PageReading({
       ) : null}
       {corrections.length > 0 ? (
         <ul aria-label="Corrections to the text" className="flex flex-col gap-2 text-sm text-ink-2">
-          {corrections.map((c) => (
+          {corrections.map((c) =>
+            // With no text before it, it wasn't a correction but the page's first reading, some time after the others.
+            c.text === "" ? (
+              <li key={c.revision}>
+                {c.byName || "A member"} had this page read · {day(c.at)} · Before that: {c.reason}
+              </li>
+            ) : (
             <li key={c.revision}>
               {c.byName || "A member"} corrected the text · {day(c.at)} · {c.reason}
               <details className="mt-1">
@@ -171,7 +177,8 @@ export function PageReading({
                 <pre className="mt-1 max-h-60 overflow-y-auto rounded-sm border border-line bg-card p-2 font-sans whitespace-pre-wrap text-ink">{c.text}</pre>
               </details>
             </li>
-          ))}
+            ),
+          )}
         </ul>
       ) : null}
     </section>
