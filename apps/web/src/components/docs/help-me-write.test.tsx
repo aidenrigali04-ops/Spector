@@ -9,7 +9,8 @@ import { TooltipProvider } from "../ui";
 import { DOC_EXTENSIONS } from "./doc-body";
 import { replaceDocument } from "./extensions/document";
 import { acceptAllSuggestions, Suggesting, suggestionsIn } from "./extensions/suggestions";
-import { CHANGE_LABEL, HELP_ME_WRITE, HelpMeWrite, REQUEST_LABEL, type WriteControl } from "./help-me-write";
+import { CHANGE_LABEL } from "./ask-fields";
+import { HELP_ME_WRITE, HelpMeWrite, REQUEST_LABEL, type WriteControl } from "./help-me-write";
 
 /*
  * Help me write's card: what's sent, what comes back and how it's changed, and that only "Suggest it" changes the
@@ -128,6 +129,20 @@ describe("a request", () => {
     expect(editor.state.doc.eq(before)).toBe(true);
   });
 
+  it("made elsewhere is written at once for the place it's for, whatever was open here", async () => {
+    says(wrote("An older draft."));
+    await show();
+    await ask("Something else");
+    says(wrote("A late charge is due."));
+    await caretAt(BLANK);
+    await act(async () => control.current!.open({ request: "A late fee clause", picks: [{ kind: "client", id: "c1", label: "Bellhaven" }], at: 5 }));
+    expect(sent()).toEqual({ request: "A late fee clause", after: 0, picks: [{ kind: "client", id: "c1" }] });
+    expect(written()!.textContent).toBe("A late charge is due.");
+    expect(card()!.textContent).not.toContain("of 2");
+    await click("Suggest it");
+    expect(words()).toBe("Rent is due monthly.|A late charge is due.||Signed.");
+  });
+
   it("goes in as one suggestion where it was asked for, and the next one starts empty", async () => {
     says(wrote("A late charge is due."));
     await show();
@@ -180,8 +195,10 @@ describe("a request", () => {
     says(wrote("One."));
     await show();
     await ask("A late fee clause");
+    expect(control.current!.holds()).toBe(true);
     await press(card()!, "Escape");
     expect(card()).toBeNull();
+    expect(control.current!.holds()).toBe(false);
     expect(onReturn).toHaveBeenCalledOnce();
     await act(async () => control.current!.open());
     expect(field(REQUEST_LABEL).value).toBe("A late fee clause");

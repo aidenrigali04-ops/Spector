@@ -1,0 +1,31 @@
+[
+  {
+    "when": "30 days",
+    "on": "notice prior to the end of the",
+    "passages": ["Tenant shall give at least 30 days' written notice prior to the end of the Extension Term."]
+  },
+  {
+    "when": "shorter",
+    "on": "at least 30 days' written notice",
+    "passages": ["Tenant shall give 30 days' written notice before the Extension Term ends."]
+  },
+  {
+    "when": "what our time costs",
+    "on": "notice prior to the end of the",
+    "passages": ["Tenant shall give written notice prior to the end of the Extension Term. Our time on the notice is billed at $450 per hour."],
+    "from": ["currently $450 per hour"]
+  },
+  {
+    "when": "late fee clause",
+    "on": "notice prior to the end of the",
+    "can": false,
+    "newText": true,
+    "why": "That's a new clause after this one, not a change to it."
+  },
+  {
+    "when": "is this usual",
+    "on": "notice prior to the end of the",
+    "can": false,
+    "why": "That's a question about the paragraph, not a change to it. Ask it beside the document instead."
+  }
+]

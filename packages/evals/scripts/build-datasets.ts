@@ -50,6 +50,7 @@ import { dirname } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { buildDocsReadCases } from "./features/docs-read";
+import { buildDocsChangeCases } from "./features/docs-change";
 import { buildDocsRewriteCases } from "./features/docs-rewrite";
 import { buildDocsWriteCases } from "./features/docs-write";
 import { buildMeetingsReadCases } from "./features/meetings-read";
@@ -2294,6 +2295,7 @@ export function writeFeatureSets(): void {
   const sets = {
     "docs-read": buildDocsReadCases(),
     "docs-rewrite": buildDocsRewriteCases(),
+    "docs-change": buildDocsChangeCases(),
     "docs-write": buildDocsWriteCases(),
     "messages-read": buildMessagesReadCases(),
     "messages-catch-up": buildMessagesCatchUpCases(),

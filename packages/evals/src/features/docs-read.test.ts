@@ -39,12 +39,39 @@ describe("the Docs assistant's cases", () => {
     const scored = await run.run({
       generate: async (req) => {
         prompts.push(JSON.stringify(req.user));
-        return { data: req.schema.parse({ found: true, points: [{ text: "It runs two years, then renews for one-year terms unless someone gives sixty days' notice.", passages: [3] }] }), usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0 }, servedByFallback: false };
+        return { data: req.schema.parse({ found: true, points: [{ text: "It runs two years, then renews for one-year terms unless someone gives sixty days' notice.", passages: [3] }], todo: "answer", request: "", at: [] }), usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0 }, servedByFallback: false };
       },
     });
     expect(scored).toMatchObject({ pass: true });
     expect(prompts).toHaveLength(1);
     expect(prompts[0]).toContain("How long does it run, and does it renew?");
+  });
+});
+
+describe("scoring what's handed on", () => {
+  const at = (c: DocsReadCase, ...words: string[]) => passagesOf(c.content).filter((p) => words.some((w) => p.text.includes(w))).map(({ index, label, text }) => ({ index, label, text }));
+
+  it("wants a change for every passage it's to, and no other", () => {
+    const both = byId("doc-do-change-both");
+    const change = (...words: string[]) => scoreDocsReadCase(both, { status: "to_do", todo: "change", request: both.question!, at: at(both, ...words) });
+    expect(change("Invoices are due", "pay each invoice").pass).toBe(true);
+    expect(change("Invoices are due").why).toContain("not for: pay each invoice");
+    expect(change("Invoices are due", "pay each invoice", "The initial term").why).toContain("for another place: the initial term");
+    expect(scoreDocsReadCase(both, { status: "to_do", todo: "write", request: both.question!, at: [] }).pass).toBe(false);
+    expect(scoreDocsReadCase(both, { status: "not_in_document" }).why).toContain("was to be handed on");
+  });
+
+  it("wants new text for its place, a follow-up said in full, and a question answered", () => {
+    const after = byId("doc-do-write-after");
+    const write = (c: DocsReadCase, request: string, ...words: string[]) => scoreDocsReadCase(c, { status: "to_do", todo: "write", request, at: at(c, ...words) });
+    expect(write(after, after.question!, "terminate without cause").pass).toBe(true);
+    expect(write(after, after.question!, "The initial term").pass).toBe(false);
+    expect(write(after, after.question!).why).toContain("not for: anywhere");
+    const next = byId("doc-do-follow-up");
+    const carve = (request: string) => scoreDocsReadCase(next, { status: "to_do", todo: "change", request, at: at(next, "total liability") });
+    expect(carve("Carve gross negligence out of the limit on liability").pass).toBe(true);
+    expect(carve("Carve out gross negligence too").why).toContain("the request doesn't say");
+    expect(write(byId("doc-do-should-we"), "Add a late charge").why).toContain("a question, handed on");
   });
 });
 

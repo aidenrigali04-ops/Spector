@@ -10,8 +10,10 @@ import {
   upgradeLegacyIndents,
   type DocJSON,
   type DocStyles,
+  type DocToDo,
   type PageSetup,
   type PassageLink,
+  type RewriteTarget,
   type ShortcutId,
 } from "@spector/core/docs";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
@@ -56,8 +58,9 @@ import { useCommentSurface } from "./comment-surface";
 import { acceptAllSuggestions, rejectAllSuggestions } from "./extensions/suggestions";
 import { ModeMenu } from "./mode-menu";
 import { PhoneCommentButton, PhoneMenu } from "./phone-menu";
-import { goToPassage } from "./go-to-passage";
+import { goToPassage, goToSpot, spotsOfPassages, spotsOfTargets } from "./go-to-passage";
 import { spotsOf, targetsAt, wordsAt } from "./rewrite-selection";
+import type { Brought } from "../ai/bring-in";
 import type { AssistantSubject } from "./assistant-panel";
 import type { WriteControl } from "./help-me-write";
 import type { SelectionControl } from "./selection-spector";
@@ -353,6 +356,7 @@ export function DocEditor({
   const [subject, setSubject] = useState<AssistantSubject | null>(null);
   const selectionSpector = useRef<SelectionControl>(null);
   const helpMeWrite = useRef<WriteControl>(null);
+  const writeFor = useCallback((asked: Parameters<WriteControl["open"]>[0]) => helpMeWrite.current?.open(asked), []);
   const wide = useIsWide();
   // View > Mode (Editing, Suggesting, Viewing), and Tools > Review suggested edits.
   const [pickedMode, changeMode] = useState<DocMode>("editing");
@@ -770,6 +774,36 @@ export function DocEditor({
     if (there) beforeAssistant.current = null;
     return there;
   }, []);
+
+  /** Asked for beside the page, and done in the text by the cards that write there. What to say when it can't be, else null. */
+  const openToDo = (todo: DocToDo, on: readonly RewriteTarget[] | null, picks: readonly Brought[], pressed: boolean): string | null => {
+    const now = editor.current;
+    const writing = todo.todo === "write";
+    if (!(writing ? write : rewrite)) return "Spector answers questions here. It can't write in the document yet.";
+    if (!now || !writable) return "You can't edit this document right now, so nothing can be put in it.";
+    if (phone) return "On a phone, Spector answers questions here. For new text or a change, open the document on a computer.";
+    if (!pressed && (helpMeWrite.current?.holds() || selectionSpector.current?.holds()))
+      return "There's something open in the document already. Finish with it first, or put this in its place.";
+    const spots = on ? spotsOfTargets(now.state.doc, on) : spotsOfPassages(now.state.doc, todo.at);
+    if (!spots) return "The words this is for have changed or moved since Spector read them. Ask again for the document as it is now.";
+    headers.current?.close();
+    // Covering the page, it gives way to it, and the card has the keyboard.
+    beforeAssistant.current = null;
+    if (!wide) setAssistantOpen(false);
+    const { request } = todo;
+    if (writing) {
+      // Nowhere in particular: where the caret is.
+      const at = spots.at(-1)?.to ?? now.state.selection.to;
+      goToSpot(now, { from: at, to: at }, false);
+      selectionSpector.current?.putAway();
+      helpMeWrite.current?.open({ request, picks, at });
+    } else {
+      if (spots[0]) goToSpot(now, spots[0], false);
+      helpMeWrite.current?.putAway();
+      selectionSpector.current?.change({ request, picks, spots, found: !on });
+    }
+    return null;
+  };
 
   // The comments: beside the page where the desk has room for a card beside it, else in a panel. Anyone who can
   // read the document comments on it, editing or not; not in the trash.
@@ -1392,6 +1426,8 @@ export function DocEditor({
             settle={settle}
             onRead={catchUp}
             onGoTo={showPassage}
+            writes={(write || rewrite) && !readOnly && !phone}
+            onToDo={openToDo}
             asked={assistantAsks}
             subject={subject}
             modal={!wide}
@@ -1407,6 +1443,8 @@ export function DocEditor({
           control={selectionSpector}
           canRewrite={rewrite && writable}
           onAsk={ui.askSelection}
+          onWrite={write && writable ? writeFor : null}
+          onGoTo={showPassage}
           quiet={phone || headerEditor !== null}
           author={viewer}
           settle={settle}

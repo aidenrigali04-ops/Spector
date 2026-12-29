@@ -1,5 +1,5 @@
-import { reporterCitations, type AiRecord } from "@spector/core";
-import { NEEDED, neededIn, plainPassage, WRITE_BLOCKS_MAX, WRITE_CHANGES_MAX, WRITE_DRAFT_MAX, WRITE_REQUEST_MAX, WRITTEN_KINDS, writtenText, type DocWriting, type WrittenBlock } from "@spector/core/docs";
+import type { AiRecord } from "@spector/core";
+import { neededIn, plainPassage, WRITE_BLOCKS_MAX, WRITE_CHANGES_MAX, WRITE_DRAFT_MAX, WRITE_REQUEST_MAX, WRITTEN_KINDS, writtenText, type DocWriting, type WrittenBlock } from "@spector/core/docs";
 import { z } from "zod";
 import { escapeText } from "../../citecheck/prompts/escape";
 import { AUTHORITY_MARK, NEEDED_MARK } from "../../conversation/matter-draft";
@@ -8,7 +8,7 @@ import { BRAIN_PROFILES } from "../../profiles";
 import { buildSystemLayers, type SystemLayer } from "../../prompt";
 import { BrainError, type StructuredModel } from "../../providers/types";
 import { firstRecord, RECORD_TAGS, recordLink, recordPassages, recordsBlock, theRecords } from "../records";
-import { notInPassages } from "./checks";
+import { unbacked } from "./checks";
 import { docGiven, THE_DOCUMENT, type DocReadInput } from "./read";
 
 /**
@@ -102,10 +102,6 @@ function wordsOf(kind: WrittenBlock["kind"], raw: string): string | null {
   return OWN_TAG.test(words) ? null : scrubIdentityLeaks(words.replace(ESCAPED, "<"), "auto");
 }
 
-/** Where new text names a term it defines ("a late charge (the “Late Charge”)", "“Goods” means"): its own words, quoted from nowhere. */
-const TERM = "[\"“]\\p{Lu}[^\"”]{0,60}[\"”]";
-const DEFINES = new RegExp(`\\((?:[\\p{L},]+\\s+){0,4}${TERM}(?:,?\\s+(?:and|or)\\s+(?:the\\s+)?${TERM})*\\)|${TERM}(?=,?\\s+(?:means?|shall mean|has the meaning|refers to|includes)(?!\\p{L}))`, "gu");
-
 /** What holds up of what came back. */
 export function checkWriting(raw: RawWriting, input: Pick<DocWriteInput, "passages" | "request" | "redo" | "records">): DocWriting {
   if (!raw.can) return { status: "declined", why: scrubIdentityLeaks(raw.why.replace(/\s+/g, " ").trim(), "auto").slice(0, 300) || "That couldn't be written. Try asking for it another way." };
@@ -113,8 +109,8 @@ export function checkWriting(raw: RawWriting, input: Pick<DocWriteInput, "passag
   const first = firstRecord(input.passages);
   const given = [...input.passages, ...recordPassages(records, first)];
   const byIndex = new Map(given.map((p) => [p.index, p]));
-  // What they asked for is theirs to state, and so is today's date. What an earlier draft said isn't: it's checked again.
-  const theirs = plainPassage(-1, [input.request, ...earlierIn(input.redo), input.redo?.change ?? "", input.records?.today ?? ""].join("\n"));
+  // What they asked for is theirs to state. What an earlier draft said isn't: it's checked again.
+  const theirs = plainPassage(-1, [input.request, ...earlierIn(input.redo), input.redo?.change ?? ""].join("\n"));
   const blocks: WrittenBlock[] = [];
   const named = new Set<number>();
   const unsure = new Set<string>();
@@ -127,13 +123,7 @@ export function checkWriting(raw: RawWriting, input: Pick<DocWriteInput, "passag
     blocks.push({ kind: block.kind, text: words });
     const from = [...new Set(block.from)].flatMap((n) => byIndex.get(n) ?? []);
     for (const p of from) named.add(p.index);
-    // A blank says what's missing in its own words.
-    const said = words.replace(NEEDED, " ").replace(DEFINES, (term) => term.replace(/["“”]/g, " "));
-    const sources = [theirs, ...from];
-    // What's only suggested was read too, and is often what this same person had written a moment ago.
-    for (const what of notInPassages(said, sources, given, { suggested: true })) unsure.add(what);
-    const cited = sources.flatMap((p) => reporterCitations([...p.runs, ...p.notes.flat()].map((r) => r.text).join("")));
-    for (const citation of reporterCitations(said)) if (!cited.includes(citation)) unsure.add(citation);
+    for (const what of unbacked(words, [theirs, ...from], given, { today: input.records?.today })) unsure.add(what);
   }
   if (!blocks.length) return { status: "unusable" };
   const used = [...named].map((n) => byIndex.get(n)!);

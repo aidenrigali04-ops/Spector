@@ -1,16 +1,15 @@
 "use client";
 
-import { WRITE_BLOCKS_MAX, WRITE_CHANGES_MAX, WRITE_PICKS_MAX, WRITE_REQUEST_MAX, type DocWriting, type PassageLink, type WrittenBlock } from "@spector/core/docs";
+import { WRITE_BLOCKS_MAX, WRITE_CHANGES_MAX, type DocWriting, type PassageLink, type WrittenBlock } from "@spector/core/docs";
 import type { Editor } from "@tiptap/core";
 import type { Transaction } from "@tiptap/pm/state";
 import { clsx } from "clsx";
-import { ArrowUp, ChevronLeft, ChevronRight } from "lucide-react";
-import { useCallback, useEffect, useImperativeHandle, useRef, useState, type KeyboardEvent, type Ref } from "react";
-import { BringIn, BroughtIn, type Brought } from "../ai/bring-in";
-import { NotRead, RecordLinks } from "../ai/record-links";
+import { useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
+import type { Brought } from "../ai/bring-in";
+import { NotRead } from "../ai/record-links";
 import { SpectorMark } from "../brand/logos";
-import { Button, FOCUS_RING, IconButton } from "../ui";
-import { PassageButton } from "./passage-button";
+import { Button } from "../ui";
+import { Asked, CameFrom, DraftFooter, READS_THE_FILE, RequestField, Which } from "./ask-fields";
 import { boxOf, FLOATING, GAP, SpectorCard, useFloatingSpot } from "./spector-card";
 import { blanksIn, blockAt, carried, labelsAt, suggestWriting } from "./write-at";
 
@@ -22,8 +21,11 @@ import { blanksIn, blockAt, carried, labelsAt, suggestWriting } from "./write-at
 
 export const HELP_ME_WRITE = "Help me write";
 export const REQUEST_LABEL = "What to write";
-export const CHANGE_LABEL = "What to change";
-const SUGGEST_IT = "Suggest it";
+/** The line a place is in, as far as the place: the card opens under it, from the line's start. */
+const lineTo = (editor: Editor, to: number) => {
+  const $to = editor.state.doc.resolve(to);
+  return { from: $to.parent.isTextblock ? $to.start() : to, to };
+};
 const OFFLINE = "Spector couldn't be reached. Check your connection and try again.";
 const NO_PLACE = "This can't go in there. Click where it should go, then open Help me write again.";
 const PLACE_GONE = "The document changed, and the place this was for isn't there any more. Click where it should go, then open Help me write again.";
@@ -34,8 +36,12 @@ const SAYS: Record<Exclude<DocWriting["status"], "written" | "declined">, string
 };
 
 export interface WriteControl {
-  /** Opens it at the caret (Insert > Help me write). */
-  open: () => void;
+  /** Opens it at the caret (Insert > Help me write), or with a request made elsewhere, for the place it's for: that one is written at once. */
+  open: (asked?: { request: string; picks: readonly Brought[]; at: number }) => void;
+  /** Puts it away for another card. What it asks and its drafts are there when it's opened again. */
+  putAway: () => void;
+  /** Whether it's open with something in it that another request would take the place of. */
+  holds: () => boolean;
 }
 
 export interface HelpMeWriteProps {
@@ -97,20 +103,6 @@ export function HelpMeWrite({ editor, docId, control, canWrite, quiet, settle, o
     [],
   );
 
-  const start = useCallback(() => {
-    if (!editor || editor.isDestroyed) return;
-    at.current = editor.state.selection.to;
-    setNote(null);
-    setReading(false);
-    setOpen(true);
-    // Open already: back to what it asks.
-    requestAnimationFrame(() => {
-      field.current?.focus({ preventScroll: true });
-      field.current?.select();
-    });
-  }, [editor]);
-  useImperativeHandle(control, () => ({ open: start }), [start]);
-
   const stop = () => {
     running.current?.abort();
     running.current = null;
@@ -122,8 +114,9 @@ export function HelpMeWrite({ editor, docId, control, canWrite, quiet, settle, o
     onReturn();
   };
 
-  const write = async (ask: Ask) => {
-    if (!editor || busy || !ask.request.trim()) return;
+  /** `afresh`: asked for from elsewhere, so it isn't another draft of what's here. */
+  const write = async (ask: Ask, afresh = false) => {
+    if (!editor || (busy && !afresh) || !ask.request.trim()) return;
     if (at.current === null) return setNote({ text: PLACE_GONE, notRead: [] });
     const controller = new AbortController();
     running.current = controller;
@@ -153,7 +146,7 @@ export function HelpMeWrite({ editor, docId, control, canWrite, quiet, settle, o
       const notRead = body?.notRead ?? [];
       if (writing.status !== "written") return done(writing.status === "declined" ? writing.why : SAYS[writing.status], notRead);
       // A new request starts over; the same one again, or a change to it, keeps the drafts before.
-      const before = reading ? drafts : [];
+      const before = reading && !afresh ? drafts : [];
       setDrafts([...before, { ...writing, notRead, ask }]);
       setShown(before.length);
       setReading(true);
@@ -162,6 +155,35 @@ export function HelpMeWrite({ editor, docId, control, canWrite, quiet, settle, o
       done(OFFLINE);
     }
   };
+
+  const start = (place = editor?.state.selection.to) => {
+    if (!editor || editor.isDestroyed || place === undefined) return;
+    at.current = place;
+    setNote(null);
+    setReading(false);
+    setOpen(true);
+    // Open already: back to what it asks.
+    requestAnimationFrame(() => {
+      field.current?.focus({ preventScroll: true });
+      field.current?.select();
+    });
+  };
+  useImperativeHandle(control, () => ({
+    open: (asked) => {
+      start(asked?.at);
+      if (!asked) return;
+      stop();
+      setRequest(asked.request);
+      setPicks(asked.picks);
+      setDrafts([]);
+      void write({ request: asked.request, picks: asked.picks }, true);
+    },
+    putAway: () => {
+      stop();
+      setOpen(false);
+    },
+    holds: () => open && (busy || drafts.length > 0 || request.trim() !== ""),
+  }));
 
   const draft = drafts[shown];
   const accept = () => {
@@ -176,7 +198,7 @@ export function HelpMeWrite({ editor, docId, control, canWrite, quiet, settle, o
   };
 
   if (!editor) return null;
-  if (!open) return quiet || !canWrite ? null : <LineButton editor={editor} onOpen={start} />;
+  if (!open) return quiet || !canWrite ? null : <LineButton editor={editor} onOpen={() => start()} />;
   const asking = !reading || !draft;
   return (
     <SpectorCard
@@ -185,7 +207,7 @@ export function HelpMeWrite({ editor, docId, control, canWrite, quiet, settle, o
       working={busy}
       closeLabel="Close"
       aside={asking || drafts.length < 2 ? null : <Which shown={shown} of={drafts.length} disabled={busy} onShow={setShown} />}
-      anchor={() => (at.current === null ? null : boxOf(editor, [{ from: at.current, to: at.current }]))}
+      anchor={() => (at.current === null ? null : boxOf(editor, [lineTo(editor, at.current)]))}
       focus={field}
       onClose={close}
       footer={
@@ -208,7 +230,18 @@ export function HelpMeWrite({ editor, docId, control, canWrite, quiet, settle, o
       }
     >
       {asking ? (
-        <Request field={field} request={request} onRequest={setRequest} picks={picks} onPicks={setPicks} busy={busy} onWrite={() => void write({ request, picks })} />
+        <RequestField
+          field={field}
+          label={REQUEST_LABEL}
+          placeholder="Say what to write, like “a late fee clause, 5% after ten days”"
+          hint={READS_THE_FILE}
+          request={request}
+          onRequest={setRequest}
+          picks={picks}
+          onPicks={setPicks}
+          busy={busy}
+          onSend={() => void write({ request, picks })}
+        />
       ) : (
         <Written
           key={`${shown} of ${drafts.length}`}
@@ -266,97 +299,6 @@ function LineButton({ editor, onOpen }: { editor: Editor; onOpen: () => void }) 
 
 /* ───────────────────────────── asking ───────────────────────────── */
 
-const FIELD =
-  "w-full resize-none rounded-md border border-line-strong bg-paper px-3 text-base leading-[22px] text-ink outline-none placeholder:text-faint [field-sizing:content] focus:border-cta focus:shadow-[0_0_0_3px_var(--focus-halo)] md:text-sm";
-/** Enter sends, ⇧Enter is a new line; one that picks a word while writing in another script does neither. */
-const sends = (e: KeyboardEvent, send: () => void) => {
-  if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing) return;
-  e.preventDefault();
-  send();
-};
-
-function Request({
-  field,
-  request,
-  onRequest,
-  picks,
-  onPicks,
-  busy,
-  onWrite,
-}: {
-  field: React.RefObject<HTMLTextAreaElement | null>;
-  request: string;
-  onRequest: (request: string) => void;
-  picks: readonly Brought[];
-  onPicks: (picks: readonly Brought[]) => void;
-  busy: boolean;
-  onWrite: () => void;
-}) {
-  const [picking, setPicking] = useState(false);
-  /** Where the @ was typed: what's picked is named there. */
-  const typed = useRef<number | null>(null);
-  const caret = useRef<number | null>(null);
-  return (
-    <div className="flex flex-col gap-2">
-      <textarea
-        ref={field}
-        aria-label={REQUEST_LABEL}
-        placeholder="Say what to write, like “a late fee clause, 5% after ten days”"
-        value={request}
-        rows={3}
-        maxLength={WRITE_REQUEST_MAX}
-        readOnly={busy}
-        onChange={(e) => {
-          const { value, selectionStart: end } = e.target;
-          const at = end - 1;
-          if (value.length === request.length + 1 && value[at] === "@" && !/\S/.test(value[at - 1] ?? "") && picks.length < WRITE_PICKS_MAX) {
-            typed.current = at;
-            setPicking(true);
-          }
-          onRequest(value);
-        }}
-        onKeyDown={(e) => sends(e, onWrite)}
-        className={clsx(FIELD, "max-h-48 min-h-[62px] py-2")}
-      />
-      <div className="flex items-start gap-2">
-        <BringIn
-          open={picking}
-          onOpenChange={(open) => {
-            if (open) typed.current = null;
-            setPicking(open);
-          }}
-          picked={picks}
-          max={WRITE_PICKS_MAX}
-          disabled={busy}
-          onPick={(pick) => {
-            const at = typed.current;
-            onPicks([...picks, pick]);
-            if (at !== null && request[at] === "@") {
-              onRequest(`${request.slice(0, at)}${pick.label}${request.slice(at + 1)}`.slice(0, WRITE_REQUEST_MAX));
-              caret.current = at + pick.label.length;
-            }
-            setPicking(false);
-          }}
-          onCloseAutoFocus={(e) => {
-            e.preventDefault();
-            const end = caret.current;
-            caret.current = null;
-            field.current?.focus({ preventScroll: true });
-            if (end !== null) field.current?.setSelectionRange(end, end);
-          }}
-        />
-        <div className="min-w-0 flex-1 self-center">
-          {picks.length ? (
-            <BroughtIn picked={picks} onRemove={busy ? undefined : (id) => onPicks(picks.filter((p) => p.id !== id))} />
-          ) : (
-            <p className="text-xs text-muted">Spector reads this document and its client&apos;s file. Bring in another with @.</p>
-          )}
-        </div>
-      </div>
-    </div>
-  );
-}
-
 function AskFooter({ busy, canWrite, ready, hasDraft, onStop, onWrite, onDraft }: { busy: boolean; canWrite: boolean; ready: boolean; hasDraft: boolean; onStop: () => void; onWrite: () => void; onDraft: () => void }) {
   if (busy)
     return (
@@ -380,22 +322,6 @@ function AskFooter({ busy, canWrite, ready, hasDraft, onStop, onWrite, onDraft }
 }
 
 /* ───────────────────────────── what came back ───────────────────────────── */
-
-function Which({ shown, of, disabled, onShow }: { shown: number; of: number; disabled: boolean; onShow: (index: number) => void }) {
-  return (
-    <span className="flex items-center text-xs text-muted">
-      <IconButton label="The draft before" size="sm" disabled={disabled || shown === 0} onClick={() => onShow(shown - 1)}>
-        <ChevronLeft aria-hidden />
-      </IconButton>
-      <span className="tabular-nums">
-        {shown + 1} of {of}
-      </span>
-      <IconButton label="The next draft" size="sm" disabled={disabled || shown === of - 1} onClick={() => onShow(shown + 1)}>
-        <ChevronRight aria-hidden />
-      </IconButton>
-    </span>
-  );
-}
 
 function Written({
   editor,
@@ -431,12 +357,9 @@ function Written({
   }, [editor]);
   return (
     <div className="flex flex-col gap-3">
-      <p className="flex items-start gap-2 text-xs text-muted">
-        <span className="line-clamp-2 min-w-0 flex-1 break-words">{draft.ask.request}</span>
-        <button type="button" disabled={dim} onClick={onAskAgain} className={clsx("shrink-0 rounded-sm text-cta-ink underline-offset-2 hover:underline disabled:text-faint", FOCUS_RING)}>
-          Change the request
-        </button>
-      </p>
+      <Asked disabled={dim} onChange={onAskAgain}>
+        {draft.ask.request}
+      </Asked>
       <div data-written="" className={clsx("flex flex-col gap-2 rounded-md border border-line bg-paper px-3 py-2.5 leading-[1.6] break-words", dim && "opacity-60")}>
         {draft.blocks.map((block, i) => {
           const words = blanksIn(block.text).map((part, k) =>
@@ -466,69 +389,8 @@ function Written({
       {draft.cut ? <p className="text-xs text-muted">This is the first {WRITE_BLOCKS_MAX} paragraphs of it. Ask for the rest as a request of its own.</p> : null}
       {draft.needed.length ? <p className="text-xs text-chip-warn-ink">Left blank for you: {draft.needed.join(", ")}</p> : null}
       {draft.unsure.length ? <p className="text-xs text-chip-warn-ink">Check these. They aren&apos;t in what you asked for or in what this is from: {draft.unsure.join(", ")}</p> : null}
-      {draft.from.length || draft.records.length ? (
-        <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
-          From
-          {draft.from.map((link) => (
-            <PassageButton key={link.index} link={link} onGoTo={onGoTo} />
-          ))}
-          <RecordLinks records={draft.records} />
-        </p>
-      ) : null}
+      <CameFrom from={draft.from} records={draft.records} onGoTo={onGoTo} />
       <NotRead notRead={draft.notRead} />
-    </div>
-  );
-}
-
-function DraftFooter({ busy, canWrite, onSuggest, onStop, onChange, onAgain }: { busy: boolean; canWrite: boolean; onSuggest: () => void; onStop: () => void; onChange: (change: string) => void; onAgain: () => void }) {
-  const [change, setChange] = useState("");
-  if (busy)
-    return (
-      <Button size="sm" onClick={onStop}>
-        Stop
-      </Button>
-    );
-  const send = () => {
-    if (change.trim()) onChange(change.trim());
-  };
-  return (
-    <div className="flex min-w-0 flex-1 flex-col gap-2.5">
-      <form
-        className="flex items-end gap-1.5"
-        onSubmit={(e) => {
-          e.preventDefault();
-          send();
-        }}
-      >
-        <textarea
-          aria-label={CHANGE_LABEL}
-          placeholder="Say what to change, like “add a grace period”"
-          value={change}
-          rows={1}
-          maxLength={WRITE_REQUEST_MAX}
-          onChange={(e) => setChange(e.target.value)}
-          onKeyDown={(e) => sends(e, send)}
-          className={clsx(FIELD, "max-h-24 flex-1 py-1.5")}
-        />
-        <Button type="submit" aria-label="Send" title="Send" size="icon" className="mb-0.5" disabled={!change.trim() || !canWrite}>
-          <ArrowUp aria-hidden />
-        </Button>
-      </form>
-      <div className="flex flex-wrap items-center gap-2">
-        <Button variant="primary" size="sm" disabled={!canWrite} onClick={onSuggest}>
-          {SUGGEST_IT}
-        </Button>
-        <Button size="sm" disabled={!canWrite} onClick={() => onChange("Make it shorter.")}>
-          Shorter
-        </Button>
-        <Button size="sm" disabled={!canWrite} onClick={() => onChange("Make it more formal.")}>
-          More formal
-        </Button>
-        <Button size="sm" disabled={!canWrite} onClick={onAgain}>
-          Try again
-        </Button>
-      </div>
-      <p className="text-xs text-muted">{canWrite ? "Goes in as your suggestion, to accept or reject." : "You can't edit this document right now."}</p>
     </div>
   );
 }

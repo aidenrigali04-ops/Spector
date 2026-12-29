@@ -1,7 +1,8 @@
 import { WRITTEN_KINDS } from "@spector/core/docs";
 import { z } from "zod";
 import { FixtureFeatureModel, readRecording, type RecordedReply } from "../fixture";
-import type { RawReading } from "../reading";
+import type { RawChange } from "./change";
+import type { RawDocAnswer } from "./read";
 import type { RawRewrite } from "./rewrite";
 import type { RawWriting } from "./write";
 
@@ -14,10 +15,15 @@ const RecordedReading = z.object({
   /** The question; null for a summary. */
   question: z.string().nullable(),
   when: z.string(),
-  found: z.boolean(),
-  points: z.array(z.object({ text: z.string(), from: z.array(z.string()) })),
+  found: z.boolean().default(false),
+  points: z.array(z.object({ text: z.string(), from: z.array(z.string()) })).default([]),
+  /** What it asks to be done, and words of the passages where. */
+  todo: z.enum(["answer", "write", "change"]).default("answer"),
+  at: z.array(z.string()).default([]),
+  request: z.string().default(""),
 });
 export type RecordedReading = z.infer<typeof RecordedReading>;
+type Recorded = z.input<typeof RecordedReading>;
 
 const plain = (s: string) => s.replace(/\s+/g, " ").trim().toLowerCase();
 
@@ -38,14 +44,15 @@ function passagesIn(user: string): { n: number; heading: boolean; text: string }
 const recordsIn = (user: string) =>
   [...user.slice(Math.max(0, user.lastIndexOf("</document>"))).matchAll(/^<record n="(\d+)" kind="\w+" title="([^"]*)" of="[^"]*">([\s\S]*?)<\/record>$/gm)].map((m) => ({ n: Number(m[1]), text: `${m[2]} ${m[3]}` }));
 
-export function recordedReadings(recordings: readonly RecordedReading[]): { docs_ask: RecordedReply; docs_summarize: RecordedReply } {
-  const reply = (user: string, question: string | null): RawReading | null => {
+export function recordedReadings(recordings: readonly Recorded[]): { docs_ask: RecordedReply; docs_summarize: RecordedReply } {
+  const reply = (user: string, question: string | null): RawDocAnswer | null => {
     const passages = passagesIn(user);
     const has = (words: string) => passages.filter((p) => plain(p.text).includes(plain(words)));
     const recorded = recordings.find((r) => (r.question === null ? question === null : question !== null && plain(r.question) === plain(question)) && has(r.when).length > 0);
     if (!recorded) return null;
     const held = (words: string) => [...has(words), ...recordsIn(user).filter((r) => plain(r.text).includes(plain(words)))].slice(0, 1).map((h) => h.n);
-    return { found: recorded.found, points: recorded.points.map((p) => ({ text: p.text, passages: p.from.flatMap(held) })) };
+    const { found = false, points = [], todo = "answer", at = [], request = "" } = recorded;
+    return { found, points: points.map((p) => ({ text: p.text, passages: p.from.flatMap(held) })), todo, request, at: at.flatMap(held) };
   };
   return {
     docs_ask: (user) => {
@@ -56,25 +63,27 @@ export function recordedReadings(recordings: readonly RecordedReading[]): { docs
   };
 }
 
+const ANSWERS = { found: true, todo: "answer", request: "", at: [] } satisfies Partial<RawDocAnswer>;
+
 /** A question about a selection nobody recorded: the first sentence selected, pointing to the passage it's in. Else none. */
-function selectedStandIn(user: string): RawReading | null {
+function selectedStandIn(user: string): RawDocAnswer | null {
   const about = /<selected>([\s\S]*?)<\/selected>\n<question>/.exec(user.slice(user.lastIndexOf("</document>")))?.[1];
   const line = about && untagged(about.split("\n")[0]!);
   const from = line && passagesIn(user).find((p) => plain(p.text).includes(plain(line)));
-  return from ? { found: true, points: [{ text: (FIRST_SENTENCE.exec(line)?.[0] ?? line).slice(0, 300), passages: [from.n] }] } : null;
+  return from ? { ...ANSWERS, points: [{ text: (FIRST_SENTENCE.exec(line)?.[0] ?? line).slice(0, 300), passages: [from.n] }] } : null;
 }
 
 const STAND_IN_POINTS = 5;
 const FIRST_SENTENCE = /^[\s\S]*?[.!?](?=\s|$)/;
 
 /** The first sentence of the first few paragraphs, each pointing to its own: a shape to look at, not a summary. */
-function standIn(user: string): RawReading {
+function standIn(user: string): RawDocAnswer {
   const points = passagesIn(user)
     .filter((p) => !p.heading && p.text.length > 40)
     .slice(0, STAND_IN_POINTS)
     .map((p) => ({ text: (FIRST_SENTENCE.exec(p.text)?.[0] ?? p.text).slice(0, 300), passages: [p.n] }));
   const first = passagesIn(user)[0];
-  return { found: true, points: points.length ? points : first ? [{ text: first.text, passages: [first.n] }] : [] };
+  return { ...ANSWERS, points: points.length ? points : first ? [{ text: first.text, passages: [first.n] }] : [] };
 }
 
 /**
@@ -105,23 +114,49 @@ export function recordedRewrites(recordings: readonly RecordedRewrite[]): Record
   return (user): RawRewrite | null => {
     const at = user.lastIndexOf("<rewrite how=");
     const how = /^<rewrite how="(\w+)">/.exec(user.slice(at))?.[1];
-    const given = [...user.slice(at).matchAll(/^<passage n="(\d+)">([\s\S]*?)<\/passage>$/gm)].map((m) => ({
-      n: Number(m[1]),
-      text: m[2]!.replace(/<keep n="(\d+)">[^<]*<\/keep>/g, '<keep n="$1"/>'),
-    }));
+    const given = stretchesIn(user.slice(at));
     if (!how || !given.length) return null;
     const recorded = recordings.find((r) => r.how === how && given.some((g) => plain(g.text).includes(plain(r.when))));
     if (!recorded) return { can: true, why: "", passages: given.map((g) => ({ n: g.n, text: SWAPS.reduce((words, [from, to]) => words.replace(from, to), g.text) })) };
     if (!recorded.can) return { can: false, why: recorded.why, passages: [] };
-    return {
-      can: true,
-      why: "",
-      passages: given.map((g, i) => {
-        const keeps = g.text.match(/<keep n="\d+"\/>/g) ?? [];
-        let k = 0;
-        return { n: g.n, text: (recorded.passages[i] ?? g.text).replace(/<keep\/>/g, () => keeps[k++] ?? "") };
-      }),
-    };
+    return { can: true, why: "", passages: withKeeps(given, recorded.passages) };
+  };
+}
+
+/**
+ * A recorded change to a selection, asked for in one's own words (`packages/evals/fixtures/features/docs-change.json`):
+ * for a request that has the words in `when`, on a selection, or a draft of it, that has those in `on`.
+ */
+const RecordedChange = RecordedRewrite.omit({ how: true }).extend({
+  on: z.string(),
+  newText: z.boolean().default(false),
+  /** The passages and records its facts are from, by words they hold. */
+  from: z.array(z.string()).default([]),
+});
+export type RecordedChange = z.infer<typeof RecordedChange>;
+
+/** Each stretch's recorded words, with what the stretch keeps where `<keep/>` stands. */
+const withKeeps = (given: readonly { n: number; text: string }[], passages: readonly string[]) =>
+  given.map((g, i) => {
+    const keeps = g.text.match(/<keep n="\d+"\/>/g) ?? [];
+    let k = 0;
+    return { n: g.n, text: (passages[i] ?? g.text).replace(/<keep\/>/g, () => keeps[k++] ?? "") };
+  });
+
+/** The stretches in `within`, each with its kept things as the reply writes them. */
+const stretchesIn = (within: string) =>
+  [...within.matchAll(/^<passage n="(\d+)">([\s\S]*?)<\/passage>$/gm)].map((m) => ({ n: Number(m[1]), text: m[2]!.replace(/<keep n="(\d+)">[^<]*<\/keep>/g, '<keep n="$1"/>') }));
+
+export function recordedChanges(recordings: readonly RecordedChange[]): RecordedReply {
+  return (user): RawChange | null => {
+    const last = (tag: string) => user.slice(user.lastIndexOf(`<${tag}>`) + tag.length + 2, user.lastIndexOf(`</${tag}>`));
+    const ask = plain(last("ask"));
+    const given = stretchesIn(user.includes("\n<draft>\n") ? last("draft") : last("selection"));
+    const recorded = recordings.find((r) => ask.includes(plain(r.when)) && given.some((g) => plain(g.text).includes(plain(r.on))));
+    if (!recorded) return null;
+    const all = [...passagesIn(user), ...recordsIn(user)];
+    const from = recorded.from.flatMap((words) => all.filter((x) => plain(x.text).includes(plain(words))).slice(0, 1).map((x) => x.n));
+    return { can: recorded.can, why: recorded.why, newText: recorded.newText, passages: recorded.can ? withKeeps(given, recorded.passages) : [], from };
   };
 }
 
@@ -153,18 +188,21 @@ export function recordedWritings(recordings: readonly RecordedWriting[]): Record
 
 export const loadRecordedReadings = (): RecordedReading[] => z.array(RecordedReading).parse(readRecording("docs-read"));
 export const loadRecordedRewrites = (): RecordedRewrite[] => z.array(RecordedRewrite).parse(readRecording("docs-rewrite"));
+export const loadRecordedChanges = (): RecordedChange[] => z.array(RecordedChange).parse(readRecording("docs-change"));
 export const loadRecordedWritings = (): RecordedWriting[] => z.array(RecordedWriting).parse(readRecording("docs-write"));
 
 /** What answers the Docs features on a local copy. Reads the recordings on first use. */
 export function docsFixtureModel(): FixtureFeatureModel {
   let readings: ReturnType<typeof recordedReadings> | undefined;
   let rewrites: RecordedReply | undefined;
+  let changes: RecordedReply | undefined;
   let writings: RecordedReply | undefined;
   const read = () => (readings ??= recordedReadings(loadRecordedReadings()));
   return new FixtureFeatureModel({
     docs_ask: (user) => read().docs_ask(user),
     docs_summarize: (user) => read().docs_summarize(user),
-    docs_rewrite: (user) => (rewrites ??= recordedRewrites(loadRecordedRewrites()))(user),
+    // One of the menu's ways, or their own words.
+    docs_rewrite: (user) => (user.includes("\n<ask>") ? (changes ??= recordedChanges(loadRecordedChanges())) : (rewrites ??= recordedRewrites(loadRecordedRewrites())))(user),
     docs_write: (user) => (writings ??= recordedWritings(loadRecordedWritings()))(user),
   });
 }
