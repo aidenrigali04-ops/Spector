@@ -16,3 +16,28 @@ export function readReturn(href: string): { tool: string; result: ConnectResult;
   url.searchParams.delete("result");
   return { tool, result, rest: `${url.pathname}${url.search}${url.hash}` };
 }
+
+const LEFT = "spector:integrations:left";
+
+/**
+ * Remembers, in this tab only, that the member left for a tool's own consent screen. Some of those screens have no
+ * Cancel, so the way out is the browser's Back, which tells Spector nothing.
+ */
+export function rememberLeft(tool: string): void {
+  try {
+    sessionStorage.setItem(LEFT, tool);
+  } catch {
+    // Storage can be off (private windows, policies); coming back is then just the page as it was.
+  }
+}
+
+/** The tool they left for and came back from. Told once. */
+export function takeLeft(): string | null {
+  try {
+    const tool = sessionStorage.getItem(LEFT);
+    sessionStorage.removeItem(LEFT);
+    return tool;
+  } catch {
+    return null;
+  }
+}
