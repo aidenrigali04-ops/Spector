@@ -1,4 +1,8 @@
 import type { ChangeProposal } from "../answer";
+import { addDays } from "../calendar/week";
+import { zonedParts } from "../crm/time";
+import { daySaid } from "../messages/spector";
+import { dayNamed } from "./findings";
 import type { PassageLink } from "./passages";
 
 /*
@@ -117,6 +121,19 @@ export const withoutClock = (words: string): string =>
     .replace(/\s*,?\s*(?:\b(?:at|from|by)\s+)?(?:\b\d{1,2}(?::[0-5]\d)?\s*[ap]\.?\s?m\b\.?|\b(?:[01]?\d|2[0-3]):[0-5]\d\b|\b(?:noon|midday)\b)/gi, " ")
     .replace(/\s+/g, " ")
     .trim();
+
+/**
+ * The day that words for when come to: the person's own counted from `now`, and a passage's (`inText`) only as it's
+ * written there, since "within ten days" in a document starts from something it doesn't say. Null when they name none.
+ */
+export function workDay(when: { words: string; inText: string | null } | null, now: Date, timeZone: string): string | null {
+  if (!when) return null;
+  const words = withoutClock(when.words);
+  const written = dayNamed(words, when.inText ?? words);
+  if (written || when.inText !== null) return written;
+  if (/\byesterday\b/i.test(words)) return addDays(zonedParts(now, timeZone).date, -1);
+  return daySaid(words, now.toISOString(), timeZone);
+}
 
 const IN_WORDS: Record<string, number> = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8 };
 const FIGURE = "(\\d{1,4}(?:\\.\\d{1,2})?|\\.\\d{1,2})\\s*-?\\s*";

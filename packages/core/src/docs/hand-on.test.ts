@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ChangeProposal } from "../answer";
-import { asksToHandOn, clockSaid, minutesSaid, sameWork, withoutClock } from "./hand-on";
+import { asksToHandOn, clockSaid, minutesSaid, sameWork, withoutClock, workDay } from "./hand-on";
 
 describe("what asks for work to be handed on", () => {
   it.each([
@@ -98,4 +98,26 @@ it("a card holds only what can be made", () => {
   expect(ChangeProposal.safeParse({ ...task, title: "  " }).success).toBe(false);
   expect(ChangeProposal.safeParse({ ...task, day: "Friday" }).success).toBe(false);
   expect(ChangeProposal.safeParse({ kind: "log_time", title: "", on, day: "2027-01-08", minutes: 2000 }).success).toBe(false);
+});
+
+describe("the day that words for when come to", () => {
+  // A Tuesday, still Monday evening in Los Angeles.
+  const now = new Date("2027-03-16T03:00:00Z");
+  const day = (words: string, inText: string | null = null, zone = "America/New_York") => workDay({ words, inText }, now, zone);
+
+  it("counts the person's own words from now, on the firm's clock, and reads the time of day off them", () => {
+    expect(day("tomorrow")).toBe("2027-03-16");
+    expect(day("yesterday")).toBe("2027-03-14");
+    expect(day("on Friday from 2 to 3 pm")).toBe("2027-03-19");
+    expect(day("by April 2, 2027")).toBe("2027-04-02");
+    expect(day("tomorrow", null, "Asia/Tokyo")).toBe("2027-03-17");
+  });
+
+  it("takes a document's day only where it's written, and never counts one", () => {
+    const text = "Buyer shall object no later than April 9, 2027, and Seller shall answer within ten days after that.";
+    expect(day("no later than April 9, 2027", text)).toBe("2027-04-09");
+    expect(day("within ten days after that", text)).toBeNull();
+    expect(day("tomorrow", "Seller shall deliver the books tomorrow.")).toBeNull();
+    expect(workDay(null, now, "America/New_York")).toBeNull();
+  });
 });

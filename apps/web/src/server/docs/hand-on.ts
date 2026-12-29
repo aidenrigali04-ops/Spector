@@ -1,8 +1,8 @@
 import "server-only";
 import type { FoundHandOn, FoundWork, SaidWords } from "@spector/brain";
-import { addDays, zonedParts } from "@spector/core";
-import { clockSaid, dayNamed, minutesSaid, sameWork, withoutClock, type HandOn, type HandOnItem, type HandOnProposal } from "@spector/core/docs";
-import { daySaid, named } from "@spector/core/messages";
+import { zonedParts } from "@spector/core";
+import { clockSaid, minutesSaid, sameWork, workDay, type HandOn, type HandOnItem, type HandOnProposal } from "@spector/core/docs";
+import { named } from "@spector/core/messages";
 import type { Queryable } from "@spector/db";
 import { formatDay } from "@/lib/billing";
 import { row, rows } from "../sql";
@@ -82,22 +82,12 @@ function assignee(who: SaidWords | null, people: readonly Person[]): { is: Perso
   return { is: me, note: who.inText === null ? `Nobody at the firm is called “${who.words}”. Choose who it's for.` : null };
 }
 
-/** The day the words come to: theirs counted from now, the document's as it's written. */
-function dayFor(when: SaidWords | null, { now, timeZone }: Pick<HandOnContext, "now" | "timeZone">): string | null {
-  if (!when) return null;
-  const words = withoutClock(when.words);
-  const written = dayNamed(words, when.inText ?? words);
-  if (written || when.inText !== null) return written;
-  if (/\byesterday\b/i.test(words)) return addDays(zonedParts(now, timeZone).date, -1);
-  return daySaid(words, now.toISOString(), timeZone);
-}
-
 function item(found: FoundWork, context: HandOnContext): HandOnItem | { cant: string } {
   const { doc, people, templates, channel, now, timeZone } = context;
   const today = zonedParts(now, timeZone).date;
   const on = { clientId: doc.client.id, matterId: doc.matter?.id ?? null, name: (doc.matter ? doc.matter.title || doc.matter.number : doc.client.name).slice(0, 300) };
   const notes: string[] = [];
-  const day = dayFor(found.when, context);
+  const day = workDay(found.when, now, timeZone);
   const gone = day !== null && day < today;
   /** Why there's no day on the card, when words said something of one. */
   const noDay = () => {
