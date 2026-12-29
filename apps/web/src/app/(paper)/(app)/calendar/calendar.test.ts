@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { addDays, followDay, parseRule, ruleText, timedAt, viewDays, weekDays, withDefaults } from "@spector/core";
 import { openLocalDb, seedLocalFirm, SEED, type SpectorDb } from "@spector/db";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { startClockAt } from "@/test/clock";
 
 /**
  * The week as the calendar page reads it, and the calendar list's actions: against a local Postgres on disk with
@@ -14,6 +15,10 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 
 // A save, a move and their reads take seconds here under load (a busy CI runner, the whole gate at once).
 vi.setConfig({ testTimeout: 20_000 });
+
+// Always the same Monday. The seeded month is laid out by weekday and the tests count days from today, so on some
+// weekdays a test's event met a seeded one: on Wednesdays, Sam's closing call was at the hour a test says is free.
+startClockAt("2026-12-28T15:00:00Z");
 
 let db: SpectorDb | null = null;
 const { dana, sam, priya } = SEED.people;
@@ -961,13 +966,13 @@ describe("changing a repeating event", () => {
   });
 
   it("two changes to one occurrence at once: the second says the event just changed, and saves nothing", async () => {
-    const id = await weekly("Docket review", 4);
+    const id = await weekly("Exhibit call", 4);
     raced.on = true;
     expect(await actions.moveEvent(id, at(11, 13, 14), { scope: "this", at: tenAM(11).startsAt })).toEqual({ ok: false, message: "This event just changed. Reload to see it." });
-    expect(await seen("Docket review", 11)).toEqual([{ title: "Docket review", startsAt: tenAM(11).startsAt }]);
+    expect(await seen("Exhibit call", 11)).toEqual([{ title: "Exhibit call", startsAt: tenAM(11).startsAt }]);
     // Tried again, it saves.
     expect(await actions.moveEvent(id, at(11, 13, 14), { scope: "this", at: tenAM(11).startsAt })).toMatchObject({ ok: true });
-    expect(await seen("Docket review", 11)).toEqual([{ title: "Docket review", startsAt: at(11, 13, 14).startsAt }]);
+    expect(await seen("Exhibit call", 11)).toEqual([{ title: "Exhibit call", startsAt: at(11, 13, 14).startsAt }]);
   });
 
   /** A weekly rule as the Repeat menu writes it, on the weekday of `days` after today. */

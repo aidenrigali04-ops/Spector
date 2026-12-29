@@ -55,7 +55,7 @@ Last brought up to date on Dec 28 by Merge desk, after #291 merged, when the new
 | **M8. Review Tables** | ✅ Every slice merged | Nothing open |
 | **S. Site and directory** | ✅ S1 to S27 merged. 🌿 S28 | Finish S28. About waits for the owner. |
 
-Open issues: #192 (two calendar tests in `apps/web` fail on some days of the month, on `main` too), #221, #184, #151, #145.
+Open issues: #221, #184, #151, #145.
 
 **AI slices (owner, Dec 28: open, with one owner).** The live site already has its model key, live chat and a spend cap. In this order, one or more pull requests each:
 
