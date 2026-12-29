@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { docsFixtureModel } from "@spector/brain";
-import { bodyText, draftedSection, type DocAnswer, type DocJSON, type DocOutlining, type DocProof, type DocReading, type DocRewrite, type DocWriting, type DraftOutline } from "@spector/core/docs";
+import { bodyText, draftedSection, type DocAnswer, type DocFindings, type DocJSON, type DocOutlining, type DocProof, type DocReading, type DocRewrite, type DocWriting, type DraftOutline } from "@spector/core/docs";
 import { memberOf, openLocalDb, SEED, seedLocalFirm, type LocalDb, type MemberRow } from "@spector/db";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { misspelledFor } from "./misspelled";
@@ -29,6 +29,7 @@ const { POST: REWRITE } = await import("@/app/api/docs/[id]/rewrite/route");
 const { POST: WRITE } = await import("@/app/api/docs/[id]/write/route");
 const { POST: DRAFT } = await import("@/app/api/docs/[id]/draft/route");
 const { POST: PROOFREAD } = await import("@/app/api/docs/[id]/proofread/route");
+const { POST: FINDINGS } = await import("@/app/api/docs/[id]/findings/route");
 
 const { dana } = SEED.people;
 const ORIGIN = "http://localhost:3000";
@@ -111,6 +112,26 @@ const proofread = async (id: string, body: unknown = {}, headers: Record<string,
   );
   return { status: res.status, cache: res.headers.get("cache-control"), body: (await res.json()) as { proof?: DocProof; revision?: number; error?: string } };
 };
+const LEASE: DocJSON = {
+  type: "doc",
+  content: [
+    p("This lease is between Bellhaven Marine Supply Inc. (the “Tenant”) and Harbor Point LLC (the “Landlord”) for the ground floor of the warehouse (the “Storage Area”)."),
+    p("Tenant shall pay a deposit of $18,000 no later than April 15, 2031."),
+    p("Lessee shall give Landlord notice by October 31, 2035 to extend the term."),
+    p("Landlord shall return the deposit within thirty days after the term ends."),
+  ],
+};
+const find = async (id: string, body: unknown, headers: Record<string, string> = { origin: ORIGIN }) => {
+  const res = await FINDINGS(
+    new Request(`${ORIGIN}/api/docs/${id}/findings`, { method: "POST", headers: { host: "localhost:3000", ...headers }, body: JSON.stringify(body) }),
+    { params: Promise.resolve({ id }) } as never,
+  );
+  return { status: res.status, cache: res.headers.get("cache-control"), body: (await res.json()) as { findings?: DocFindings; revision?: number; error?: string } };
+};
+/** A version of a document, as it was then. */
+const versionOf = async (id: string, content: DocJSON) =>
+  (await db.asServer((q) => q.query<{ id: string }>("insert into public.document_versions (workspace_id, document_id, title, content, author_id) values ($1, $2, 'Lease', $3::jsonb, $4) returning id", [SEED.firmId, id, JSON.stringify(content), dana]))).rows[0]!.id;
+
 /** Every call logged for these features, whoever's, the newest first. */
 const logged = async () =>
   (
@@ -632,6 +653,76 @@ describe("proofreading", () => {
     vi.stubEnv("SPECTOR_AI_FEATURES", "docs-read,docs-rewrite");
     expect((await proofread(id)).status).toBe(404);
     expect(await logged()).toHaveLength(before);
+  });
+});
+
+describe("what's found in a document", () => {
+  it("is its terms, counted and with what's wrong with them, and its dates, read by code", async () => {
+    const id = await newDoc(LEASE);
+    as("dana");
+    const before = (await logged()).length;
+    const { status, cache, body } = await find(id, { kind: "terms" });
+    expect({ status, cache, revision: body.revision }).toEqual({ status: 200, cache: "private, no-store", revision: 0 });
+    expect(body.findings).toMatchObject({
+      status: "terms",
+      terms: [{ term: "Tenant", uses: 1 }, { term: "Landlord", uses: 2 }, { term: "Storage Area", uses: 0 }],
+      loose: [{ term: "Lessee", meant: "Tenant", used: [{ index: 2 }] }],
+    });
+    expect((await find(id, { kind: "dates" })).body.findings).toMatchObject({
+      status: "dates",
+      dates: [{ date: "2031-04-15", from: { index: 1 } }, { date: "2035-10-31", from: { index: 2 } }, { date: null, from: { index: 3 } }],
+    });
+    const all = await logged();
+    expect(all.slice(0, all.length - before).map((r) => [r.purpose, r.memberId, r.matterId])).toEqual([
+      ["docs_dates", dana, SEED.matters.contractDispute],
+      ["docs_terms", dana, SEED.matters.contractDispute],
+    ]);
+  });
+
+  it("is what changed since one of its own versions, and nothing is asked when nothing did", async () => {
+    const now: DocJSON = { ...LEASE, content: LEASE.content!.map((block, i) => (i === 1 ? p("Tenant shall pay a deposit of $18,000 no later than April 15, 2031. It is held in trust.") : block)) };
+    const id = await newDoc(now);
+    as("dana");
+    const { body } = await find(id, { kind: "changes", version: await versionOf(id, LEASE) });
+    expect(body.findings).toMatchObject({ status: "changes", points: [{ what: "The $18,000 deposit is now to be held in trust.", changes: [{ n: 1, at: { index: 1 } }], unsure: [] }], rest: [] });
+    const before = (await logged()).length;
+    expect((await find(id, { kind: "changes", version: await versionOf(id, now) })).body.findings).toEqual({ status: "none" });
+    expect((await find(await newDoc({ type: "doc", content: [{ type: "paragraph" }] }), { kind: "terms" })).body.findings).toEqual({ status: "empty" });
+    // Another document's version isn't one of this one's.
+    const other = await versionOf(await newDoc(LEASE), LEASE);
+    expect(await find(id, { kind: "changes", version: other })).toMatchObject({ status: 404, body: { error: "That version isn't available any more. Pick another one." } });
+    expect(await logged()).toHaveLength(before);
+  });
+
+  it("is for whoever may open the document, from Spector, with a client who hasn't declined AI use", async () => {
+    const id = await newDoc(LEASE);
+    const walled = await newDoc(LEASE, { client: SEED.clients.ridgeway, matter: SEED.matters.ridgewayAcquisition });
+    const theirs = await versionOf(walled, LEASE);
+    const before = (await logged()).length;
+    expect((await find(id, { kind: "terms" })).status).toBe(401);
+    as("priya");
+    expect((await find(walled, { kind: "terms" })).status).toBe(404);
+    expect((await find(walled, { kind: "changes", version: theirs })).status).toBe(404);
+    expect((await find(id, { kind: "changes", version: theirs })).status).toBe(404);
+    as("dana");
+    expect((await find(await newDoc(LEASE, { trashed: true }), { kind: "terms" })).status).toBe(404);
+    expect((await find(id, { kind: "terms" }, { origin: "https://elsewhere.example" })).status).toBe(403);
+    for (const body of [{}, { kind: "names" }, { kind: "changes" }, { kind: "changes", version: "latest" }, { kind: "terms", version: theirs }]) expect((await find(id, body)).status).toBe(400);
+    await db.asServer((q) => q.query("update public.clients set ai_consent = false where id = $1", [SEED.clients.bellhaven]));
+    try {
+      for (const body of [{ kind: "terms" }, { kind: "dates" }, { kind: "changes", version: await versionOf(id, AMENDMENT) }]) expect(await find(id, body)).toMatchObject({ status: 403, body: { error: AI_DECLINED_COPY } });
+    } finally {
+      await db.asServer((q) => q.query("update public.clients set ai_consent = null where id = $1", [SEED.clients.bellhaven]));
+    }
+    vi.stubEnv("SPECTOR_FIXTURE_MODE", "");
+    vi.stubEnv("SPECTOR_AI_FEATURES", "docs-read,docs-proofread");
+    expect((await find(id, { kind: "terms" })).status).toBe(404);
+    expect(await logged()).toHaveLength(before);
+    // Someone who can only look at it may still have it read.
+    vi.unstubAllEnvs();
+    vi.stubEnv("SPECTOR_FIXTURE_MODE", "true");
+    as("priya");
+    expect((await find(await onlyToLookAt(), { kind: "dates" })).status).toBe(200);
   });
 });
 

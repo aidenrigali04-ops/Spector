@@ -1,1 +1,26 @@
-[]
+[
+  {
+    "kind": "terms",
+    "when": "Lessee shall give Landlord notice by October 31, 2035",
+    "terms": [
+      { "term": "Tenant", "meaning": "Bellhaven Marine Supply Inc." },
+      { "term": "Landlord", "meaning": "Harbor Point LLC" },
+      { "term": "Storage Area", "meaning": "The ground floor of the warehouse" }
+    ],
+    "loose": [{ "term": "Lessee", "meant": "Tenant" }]
+  },
+  {
+    "kind": "dates",
+    "when": "Lessee shall give Landlord notice by October 31, 2035",
+    "dates": [
+      { "words": "no later than April 15, 2031", "what": "Tenant must pay the $18,000 deposit." },
+      { "words": "by October 31, 2035", "what": "Tenant must give Landlord notice to extend the term." },
+      { "words": "within thirty days after the term ends", "what": "Landlord must return the deposit." }
+    ]
+  },
+  {
+    "kind": "changes",
+    "when": "It is held in trust.",
+    "points": [{ "text": "The $18,000 deposit is now to be held in trust.", "from": ["It is held in trust."] }]
+  }
+]

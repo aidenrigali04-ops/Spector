@@ -247,7 +247,7 @@ function AddToCalendar({ date: { date, what, words }, doc }: { date: DateFinding
       href={`/calendar/event/new?${params}`}
       target="_blank"
       rel="noopener"
-      aria-label={`Add ${words} to the calendar, in a new tab`}
+      aria-label={`Add to calendar: ${words} (opens a new tab)`}
       className="rounded-sm text-xs text-cta-ink underline-offset-2 hover:underline"
     >
       Add to calendar

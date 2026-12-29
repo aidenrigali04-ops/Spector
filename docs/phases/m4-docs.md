@@ -815,7 +815,14 @@ Built on the pattern in [ai-slices.md](ai-slices.md), one pull request a task. O
     - Up to 30,000 characters are read at a time. A longer document says so, with Proofread the rest.
     - What Spector drafted and nobody has read stays marked: a fixed slip isn't a reading.
     - 16 eval cases (`docs-proofread.jsonl`): slips planted in letters, contracts and briefs, two documents with nothing wrong, and things that only look wrong (names, Latin, British spelling, quoted messages, odd figures, an instruction inside the text).
-- **Task 38: findings.** Defined terms, dates (Add to calendar, confirmed) and Compare versions, each linked. Then the document against the records: an amount, a date or a name that differs from the agreement, the invoice, the calendar or the client's own page, linked to both. The first part is built and parked on a branch.
+- **Task 38: findings.** Defined terms, dates (Add to calendar, confirmed) and Compare versions, each linked. Then the document against the records: an amount, a date or a name that differs from the agreement, the invoice, the calendar or the client's own page, linked to both.
+  - **First part, built (2026-12-29): terms, dates and what changed.** No migration. Its switch is `docs-findings`, and it's in Ask Spector's panel, so `docs-read` has to be on too. The checks against the records are next.
+    - **Three buttons over the question box:** Defined terms, Dates, and What changed, which asks since which version. The answer is one more in the panel, every line a link to its place in the text. Nothing in the document changes.
+    - **Defined terms** puts what to check first: a word used as if it were defined (with the term it may stand for), a term defined twice, and a term that's never used. Then each term, what it covers and how often it's used. The model names them; code finds the definitions and counts, so "never used" is a count and not an opinion.
+    - **Dates** lists each date, deadline and period by the document's own words, with what happens then. Code reads the day. One written out with its year, and still to come, has Add to calendar: the calendar's new-event page in a new tab, filled in as an all-day deadline on the document's matter, for the person to look over and save. "Thirty days after closing" is listed and has no day, since nobody has worked it out.
+    - **What changed** compares the text with an earlier version. Code finds the changed paragraphs and only those are sent, so a long document costs little. What Spector says is checked against the words before and after, and a change it says nothing about is listed under Also changed.
+    - A number or a quotation that isn't in the text a line points to is marked "Check against the text", as in the panel's answers.
+    - 16 eval cases (`docs-findings.jsonl`).
 - **Smart fill** for merge fields: the value copied from the record by code, with where it's from.
 - **Task 41: Translate,** into a new document.
 - **Task 44: hand work on.** A date, task, agreement, time entry or message from the document, on the chat's own cards, each confirmed by the person.
