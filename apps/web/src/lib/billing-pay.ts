@@ -1,4 +1,4 @@
-import type { LineKind, PaymentDestination, PaymentMethod, PaymentStatus } from "@spector/core";
+import type { LineKind, PaymentDestination, PaymentMethod, PaymentStatus, RefundStatus } from "@spector/core";
 
 /*
  * What the screens of getting paid (M5, slice 3a) read: an invoice's payments, the firm's Payments list, and the
@@ -20,6 +20,28 @@ export interface InvoicePayment {
   failureMessage: string | null;
   createdByName: string | null;
   createdAt: string;
+  /** What has gone back to the client from it, on its way or arrived. */
+  refundedCents: number;
+}
+
+/** Money given back from one payment, as the firm sees it. */
+export interface InvoiceRefund {
+  id: string;
+  paymentId: string;
+  creditNoteId: string | null;
+  amountCents: number;
+  status: RefundStatus;
+  method: PaymentMethod;
+  fromAccount: PaymentDestination;
+  /** A transfer from trust goes back into trust. */
+  toTrust: boolean;
+  /** The firm's own record. */
+  reason: string | null;
+  reference: string | null;
+  refundedOn: string;
+  settlesOn: string | null;
+  failureMessage: string | null;
+  createdByName: string | null;
 }
 
 /** A row of the Payments list: a payment with the invoice it paid. */
@@ -28,6 +50,8 @@ export interface PaymentListRow extends InvoicePayment {
   invoiceNumber: string | null;
   clientName: string;
   matterName: string;
+  /** Refunds of it the client's bank refused, still to be sent another way. */
+  refundNotSentCents: number;
 }
 
 export interface PaymentsSummary {
@@ -39,6 +63,9 @@ export interface PaymentsSummary {
   feesThisMonthCents: number;
   /** Into trust this month (retainers and advances). */
   intoTrustThisMonthCents: number;
+  /** Refunded this month, by the day it was refunded; and how much of it came out of trust. */
+  refundedThisMonthCents: number;
+  refundedFromTrustThisMonthCents: number;
 }
 
 /** What a payment page shows of its invoice: the client-facing fields only. */
@@ -81,6 +108,8 @@ export interface PayView {
     rateCents: number;
     amountCents: number;
   }[];
+  /** What went back to the client. One their bank refused is still on its way to them. */
+  refunds: { method: PaymentMethod; status: "pending" | "succeeded"; amountCents: number; refundedOn: string; cardLast4: string | null; toTrust: boolean }[];
   payments: { method: PaymentMethod; status: PaymentStatus; amountCents: number; receivedOn: string; cardLast4: string | null; settlesOn: string | null }[];
 }
 

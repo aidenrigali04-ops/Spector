@@ -1,16 +1,19 @@
 "use client";
 
-import { CREDIT_REASON_LABELS, CREDIT_REASONS, creditableByLine, formatMoney, parseMoney, type CreditReason } from "@spector/core";
+import { allocateRefund, CREDIT_REASON_LABELS, CREDIT_REASONS, creditableByLine, formatMoney, parseMoney, paymentMethodLabel, refundableCents, type CreditReason } from "@spector/core";
 import { useRouter } from "next/navigation";
 import { useMemo, useState, useTransition } from "react";
 import { issueCreditNote, sendCreditNote, type CreditNoteInput } from "@/app/(paper)/(app)/invoices/correction-actions";
 import { formatDay, type CreditNote, type InvoiceDetail } from "@/lib/billing";
+import { paymentLabel, type InvoicePayment } from "@/lib/billing-pay";
 import { useShell } from "../shell/shell-context";
 import { Button, Callout, Checkbox, Field, Input, Segmented, Sheet, Textarea } from "../ui";
+import { firmSends, REFUND_REFERENCE, refundedText } from "./refund-sheet";
 
 /*
  * Issue credit note (M5, slice 4a), after Stripe's: pick the lines and how much of each, or another amount; say why
- * (for the firm) and what the client should read; see what the invoice comes to before issuing it.
+ * (for the firm) and what the client should read; see what the invoice comes to before issuing it. What it takes past
+ * the amount owed was already paid, so it goes back to the client (slice 4b), from the newest payment first.
  */
 
 /** An amount as it is typed: "1,250.00", without the dollar sign the field already shows. */
@@ -22,6 +25,7 @@ export function IssueCreditNote({
   onCloseAutoFocus,
   invoice,
   notes,
+  refundable,
   processingCents,
   emailOn,
 }: {
@@ -30,6 +34,8 @@ export function IssueCreditNote({
   onCloseAutoFocus?: (event: Event) => void;
   invoice: InvoiceDetail;
   notes: CreditNote[];
+  /** Payments with something left to give back, newest first. */
+  refundable: InvoicePayment[];
   /** Bank transfers on their way: that part is already covered. */
   processingCents: number;
   emailOn: boolean;
@@ -42,10 +48,10 @@ export function IssueCreditNote({
       onCloseAutoFocus={onCloseAutoFocus}
       width={560}
       title="Issue credit note"
-      description={`${invoice.number ?? "Invoice"} · ${invoice.clientName} · ${formatMoney(owed)} owed`}
+      description={`${invoice.number ?? "Invoice"} · ${invoice.clientName} · ${owed > 0 ? `${formatMoney(owed)} owed` : "nothing owed"}`}
     >
       {/* Mounted with the sheet, so each opening starts clean and with its own key. */}
-      <CreditForm invoice={invoice} notes={notes} owed={owed} processingCents={processingCents} emailOn={emailOn} close={() => onOpenChange(false)} />
+      <CreditForm invoice={invoice} notes={notes} refundable={refundable} owed={owed} processingCents={processingCents} emailOn={emailOn} close={() => onOpenChange(false)} />
     </Sheet>
   );
 }
@@ -53,6 +59,7 @@ export function IssueCreditNote({
 function CreditForm({
   invoice,
   notes,
+  refundable,
   owed,
   processingCents,
   emailOn,
@@ -60,6 +67,7 @@ function CreditForm({
 }: {
   invoice: InvoiceDetail;
   notes: CreditNote[];
+  refundable: InvoicePayment[];
   owed: number;
   processingCents: number;
   emailOn: boolean;
@@ -76,6 +84,8 @@ function CreditForm({
   const to = invoice.recipients.filter((r) => r.kind === "to");
   const canEmail = emailOn && to.length > 0;
   const [email, setEmail] = useState(canEmail);
+  /** The number of each check or wire the firm sends back, by its payment. */
+  const [references, setReferences] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
 
@@ -96,6 +106,10 @@ function CreditForm({
   const other = otherAmount.trim() === "" ? 0 : parseMoney(otherAmount);
   const amounts = lines.filter((l) => l.id in picked).map((l) => ({ ...l, cents: parseMoney(picked[l.id]!) }));
   const total = amounts.reduce((sum, l) => sum + (l.cents ?? 0), 0) + (other ?? 0);
+  // Past what is owed, the client has already paid it: that part goes back.
+  const canReturn = refundable.reduce((sum, p) => sum + refundableCents(p), 0);
+  const refundCents = Math.max(0, total - owed);
+  const parts = allocateRefund(refundable, refundCents) ?? [];
 
   const problem = (): string | null => {
     for (const l of amounts) {
@@ -106,7 +120,8 @@ function CreditForm({
     if (other > 0 && otherFor.trim() === "") return "Say what the other amount is for.";
     if (other === 0 && otherFor.trim() !== "") return "Enter the other amount, or clear what it is for.";
     if (total <= 0) return "Choose a line to credit, or enter another amount.";
-    if (total > owed) return `That's more than the ${formatMoney(owed)} still owed.`;
+    if (total > owed + canReturn)
+      return canReturn > 0 ? `That's more than this invoice can give back: ${formatMoney(owed + canReturn)}, counting what was paid.` : `That's more than the ${formatMoney(owed)} still owed.`;
     return null;
   };
 
@@ -123,6 +138,7 @@ function CreditForm({
         ...amounts.map((l) => ({ invoiceLineId: l.id, description: l.line.description.trim(), amountCents: l.cents! })),
         ...(other ? [{ invoiceLineId: null, description: otherFor.trim(), amountCents: other }] : []),
       ],
+      refunds: parts.map((p) => ({ ...p, reference: (references[p.paymentId] ?? "").trim() })),
     };
     start(async () => {
       const r = await issueCreditNote(invoice.id, key, input);
@@ -131,7 +147,7 @@ function CreditForm({
       close();
       if (sent && !sent.ok) notify(`${r.number} was issued, but not emailed. ${sent.message}`, { tone: "danger" });
       else if (sent && !sent.sent) notify(`${r.number} was issued. The mail server didn't take the email yet; Spector will try again.`, { tone: "danger" });
-      else notify(sent ? `${r.number} issued and emailed` : `${r.number} issued`);
+      else notify(`${r.number} issued${sent ? " and emailed" : ""}${r.refund ? `. ${refundedText(r.refund)}` : ""}`);
       router.refresh();
     });
   };
@@ -219,10 +235,49 @@ function CreditForm({
         </p>
       )}
 
+      {parts.length > 0 ? (
+        <section aria-labelledby="credit-refund" className="flex flex-col gap-2">
+          <h3 id="credit-refund" className="text-sm font-medium text-ink">
+            Goes back to the client
+          </h3>
+          <ul className="flex flex-col divide-y divide-line rounded-md border border-line">
+            {parts.map((part) => {
+              const p = refundable.find((x) => x.id === part.paymentId)!;
+              const label = paymentLabel(p, paymentMethodLabel);
+              return (
+                <li key={p.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2.5 text-sm">
+                  <span className="min-w-0 flex-1">
+                    <span className="text-ink">{label}</span>
+                    <span className="block text-xs text-muted">
+                      {[`Received ${formatDay(p.receivedOn)}`, p.destination === "trust" ? "out of trust" : p.method === "trust_transfer" ? "back to trust" : null, firmSends(p) ? "you send it" : null].filter(Boolean).join(" · ")}
+                    </span>
+                  </span>
+                  {firmSends(p) ? (
+                    <div className="w-36 shrink-0">
+                      <Input
+                        aria-label={`${REFUND_REFERENCE[p.method] ?? "Reference"} for the refund of ${label}`}
+                        placeholder={REFUND_REFERENCE[p.method] ?? "Reference"}
+                        inputSize="sm"
+                        maxLength={200}
+                        value={references[p.id] ?? ""}
+                        onChange={(e) => setReferences((was) => ({ ...was, [p.id]: e.target.value }))}
+                      />
+                    </div>
+                  ) : null}
+                  <span className="shrink-0 text-ink tabular-nums">{formatMoney(part.amountCents)}</span>
+                </li>
+              );
+            })}
+          </ul>
+          <p className="text-xs text-muted">Card and bank payments are refunded when you issue this. A card fee isn&apos;t returned. A credit note that refunds money can&apos;t be voided.</p>
+        </section>
+      ) : null}
+
       <dl className="flex flex-col gap-1.5 border-t border-line pt-3 text-sm" aria-live="polite">
         <Row label="Owed now" cents={owed} />
         <Row label="This credit note" cents={-total} />
-        <Row label="Owed after" cents={owed - total} strong />
+        {refundCents > 0 ? <Row label="Refunded to the client" cents={refundCents} /> : null}
+        <Row label="Owed after" cents={owed - total + refundCents} strong />
       </dl>
       {processingCents > 0 ? <p className="text-xs text-muted">A bank transfer of {formatMoney(processingCents)} is on its way, so that part isn&apos;t credited.</p> : null}
 

@@ -71,6 +71,21 @@ describe("billing's emails", () => {
     expect(settled.text).not.toContain("spector.example");
   });
 
+  it("a refund says how much, where to and when, what is due now, and asks for nothing on a void invoice", () => {
+    const refund = { kind: "refund" as const, amountCents: 40000, amountDueCents: 40000, refundTo: "Card ending 4242", pdfAttached: false };
+    const card = billingEmail(facts(refund));
+    expect(card.subject).toBe("Refund from Marrow & Lisle LLP: $400.00 on invoice ML-2026-0147");
+    expect(card.text).toContain("Your bank may take a few days to show it.");
+    expect(card.text).toContain("Refund: $400.00\nRefunded to: Card ending 4242\nInvoice: ML-2026-0147\nAmount now due: $400.00\nDue: Jan 22, 2027");
+    expect(card.text).toContain("https://spector.example/pay/abc");
+    expect(card.text).not.toContain("attached");
+    const bank = billingEmail(facts({ ...refund, amountDueCents: 0, payUrl: null, refundTo: "Your bank account", refundArrivesOn: "2026-12-21", creditNumber: "ML-2026-0147-CN-01" }));
+    expect(bank.text).toContain("It should reach your bank by Dec 21, 2026.");
+    expect(bank.text).toContain("Credit note: ML-2026-0147-CN-01\nAmount now due: $0.00");
+    const voided = billingEmail(facts({ ...refund, payUrl: null, invoiceVoid: true }));
+    expect(voided.text).not.toMatch(/due/i);
+  });
+
   it("an invoice sent after a credit note shows the credit, and one that replaces another says so", () => {
     expect(billingEmail(facts({ amountDueCents: 150000, creditedCents: 20000 })).text).toContain("Amount due: $1,500.00\nInvoice total: $1,700.00\nCredited: $200.00");
     expect(billingEmail(facts({ replacesNumber: "ML-2026-0140" })).text).toContain("It replaces invoice ML-2026-0140, which is void.");

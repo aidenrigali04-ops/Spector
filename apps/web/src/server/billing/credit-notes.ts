@@ -18,7 +18,8 @@ export async function readCreditNotesOn(q: Queryable, invoiceId: string): Promis
   if (!(await hasCreditNotes(q))) return [];
   const found = await rows<CreditNote>(
     q,
-    `select n.id::text as id, n.number, n.status, n.reason, n.note, n.total_cents::float8 as "totalCents", n.issued_on::text as "issuedOn",
+    `select n.id::text as id, n.number, n.status, n.reason, n.note, n.total_cents::float8 as "totalCents",
+            coalesce((to_jsonb(n) ->> 'refunded_cents')::float8, 0) as "refundedCents", n.issued_on::text as "issuedOn",
             (select p.display_name from public.profiles p where p.id = n.issued_by) as "issuedByName",
             n.void_reason as "voidReason", n.pdf_path is not null as "hasPdf",
             (select coalesce(jsonb_agg(jsonb_build_object('invoiceLineId', l.invoice_line_id, 'description', l.description, 'amountCents', l.amount_cents)
