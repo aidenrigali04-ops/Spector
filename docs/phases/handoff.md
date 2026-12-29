@@ -110,7 +110,7 @@ Dec 29, about 4:20 am Pacific, after #363 merged. The newest migration on `main`
 | `docs-write` | 18 | $0.25 |
 | `docs-draft` | 22 | $0.35 |
 | `docs-proofread` | 16 | $0.20 |
-| `docs-findings` | 16 | $0.25 |
+| `docs-findings` | 18 | $0.30 |
 | `messages-read`, `messages-catch-up`, `messages-search`, `messages-tasks` | 51 | $0.85 |
 | `meetings-read`, `meetings-tasks`, `meetings-recap` | 35 | $0.56 |
 

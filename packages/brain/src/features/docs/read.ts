@@ -99,7 +99,8 @@ export const docSummarySystemLayers = (): SystemLayer[] => layers(SUMMARY_PLAYBO
 const text = (s: string) => escapeText(s, TAGS);
 
 const TAG_OF = { added: "ins", removed: "del" } as const;
-const marked = (runs: readonly DocPassageRun[], tags: readonly string[] = TAGS) =>
+/** Words with what's only suggested in its tags. */
+export const marked = (runs: readonly DocPassageRun[], tags: readonly string[] = TAGS) =>
   runs.map((r) => (r.change ? `<${TAG_OF[r.change]}>${escapeText(r.text, tags)}</${TAG_OF[r.change]}>` : escapeText(r.text, tags))).join("");
 
 /**

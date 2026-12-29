@@ -1,18 +1,19 @@
 import { compareLines } from "./compare";
-import type { DocPassage, PassageLink } from "./passages";
+import type { DocPassage, DocPassageRun, PassageLink } from "./passages";
 
 /*
  * Findings in a document (Slice 8, Task 38): its defined terms, its dates, and what changed since an earlier version.
  * The model names things and says what they are; what can be counted or read is counted and read here, from the text:
- * where a term is defined and how often it's used, which day a written date is, and which paragraphs changed.
+ * where a term is defined and how often it's used, which day a written date is, and which paragraphs changed. The text
+ * is the document as it stands: words only suggested aren't in it yet, and words suggested out still are.
  */
 
 export const FINDING_KINDS = ["terms", "dates", "changes"] as const;
 export type FindingKind = (typeof FINDING_KINDS)[number];
 
 /** The most of each that one answer lists. */
-export const TERMS_MAX = 80;
-export const DATES_MAX = 80;
+export const TERMS_MAX = 200;
+export const DATES_MAX = 200;
 /** The most changed paragraphs one comparison reads. */
 export const CHANGES_MAX = 150;
 
@@ -22,7 +23,7 @@ export interface TermFinding {
   /** What it means, in a few words. */
   meaning: string;
   defined: PassageLink[];
-  /** How often the text uses it, where it's defined not counted. */
+  /** How often the text uses it, where it's defined and in headings not counted. */
   uses: number;
   /** Numbers and quoted words in it that the text it points to doesn't have. */
   unsure: string[];
@@ -43,6 +44,8 @@ export interface DateFinding {
   what: string;
   /** The day the words name (YYYY-MM-DD), read here and never by the model. Null for "thirty days after closing". */
   date: string | null;
+  /** The words are only suggested: the document doesn't say it yet. */
+  suggested?: true;
   from: PassageLink;
   /** Numbers and quoted words in it that the text it points to doesn't have. */
   unsure: string[];
@@ -56,52 +59,162 @@ export interface ChangeFinding {
 }
 
 export type DocFindings =
-  | { status: "terms"; terms: TermFinding[]; loose: LooseTerm[] }
-  | { status: "dates"; dates: DateFinding[] }
+  /** `dropped`: how many were left out, because the text doesn't bear them out or the list was full. */
+  | { status: "terms"; terms: TermFinding[]; loose: LooseTerm[]; dropped: number }
+  | { status: "dates"; dates: DateFinding[]; dropped: number }
   | { status: "changes"; points: ChangeFinding[]; /** Changed paragraphs no point is about. */ rest: DocChange[] }
   /** Nothing of the kind in it; for changes, the text is the same. */
   | { status: "none" }
   | { status: "empty" }
   | { status: "too_long" }
+  /** More changed than one comparison goes through. */
+  | { status: "too_many" }
   /** An answer came back, and nothing in it held up against the text. */
   | { status: "unbacked" }
   | { status: "refused" };
 
 const link = ({ index, label, text }: PassageLink): PassageLink => ({ index, label, text });
 const flat = (s: string) => s.replace(/\s+/g, " ").trim();
-const plain = (s: string) => s.replace(/[\\^$.*+?()[\]{}|/-]/g, "\\$&");
+/** Taken as letters in a pattern. A hyphen is one already, and can't be escaped in a "u" pattern. */
+const plain = (s: string) => s.replace(/[\\^$.*+?()[\]{}|/]/g, "\\$&");
+
+const read = (p: DocPassage, without: DocPassageRun["change"]) => [p.runs, ...p.notes].map((runs) => runs.filter((r) => r.change !== without).map((r) => r.text).join("")).join("\n");
+/** A passage's words and footnotes as the document stands: what's only suggested in isn't in it, and what's suggested out is. */
+export const asItStands = (p: DocPassage): string => read(p, "added");
+/** The same with every suggestion made. */
+export const asSuggested = (p: DocPassage): string => read(p, "removed");
 
 /* ───────────────────────────── terms ───────────────────────────── */
 
-/** The term as it's written in the text: whole words, any spacing, its possessive and simple plural too. */
-const termPattern = (term: string) =>
-  new RegExp(`(?<![\\p{L}\\p{N}])${flat(term).split(" ").map(plain).join("\\s+")}(?:e?s)?(?:['’]s?)?(?![\\p{L}\\p{N}])`, "gu");
+const spaced = (term: string) => flat(term).split(" ").map(plain).join("\\s+");
+const OPEN = "[\"“‘']";
+const CLOSE = "[,.]?[\"”’']";
+const quotedPattern = (term: string) => `${OPEN}${spaced(term)}${CLOSE}`;
+const ANY_QUOTED = `${OPEN}[^\"“”]{1,80}?${CLOSE}`;
 
-const MEANS = "(?:\\s*,)?\\s+(?:(?:shall|will)\\s+)?(?:means?|have|has|refers?\\s+to|includes?|is\\s+defined)\\b";
-
-/**
- * Whether `text` defines `term`: the term in quotation marks, and then "means" or the like, or inside brackets, as in
- * (the "Lease") and (together, "Rent"). A quoted word on its own doesn't define anything.
- */
-export function definesTerm(text: string, term: string): boolean {
-  const quoted = `["“]${flat(term).split(" ").map(plain).join("\\s+")}[,.]?["”]`;
-  return new RegExp(`${quoted}${MEANS}`, "u").test(text) || new RegExp(`\\([^()]{0,120}${quoted}[^()]{0,120}\\)`, "u").test(text);
+/** A word's singular and plural, as many as it might have: "Party" and "Parties", "Services" and "Service". */
+function numbers(word: string): string[] {
+  const plurals = (w: string) => (/[^aeiou]y$/i.test(w) ? [`${w.slice(0, -1)}ies`] : /(?:s|x|z|ch|sh)$/i.test(w) ? [`${w}es`] : [`${w}s`]);
+  const one = /ies$/i.test(word) ? [`${word.slice(0, -3)}y`] : /(?:s|x|z|ch|sh)es$/i.test(word) ? [word.slice(0, -2), word.slice(0, -1)] : /[^su]s$/i.test(word) ? [word.slice(0, -1)] : [];
+  return [word, ...plurals(word), ...one];
 }
 
-/** How often the text uses `term`, not counting the place each of `defined` defines it. */
-export function usesOf(term: string, passages: readonly DocPassage[], defined: readonly PassageLink[]): number {
+/** The term as it's written in the text: whole words, any spacing, one or many, its possessive, and all in capitals. */
+function termPattern(term: string): RegExp {
+  const parts = flat(term).split(" ");
+  const last = parts.pop()!;
+  const forms = (/\p{L}$/u.test(last) ? numbers(last) : [last]).map((w) => [...parts, w].join(" "));
+  const all = [...new Set(forms.flatMap((f) => [f, f.toUpperCase()]))].sort((a, b) => b.length - a.length);
+  return new RegExp(`(?<![\\p{L}\\p{N}])(?:${all.map(spaced).join("|")})(?:['’][sS]?)?(?![\\p{L}\\p{N}])`, "gu");
+}
+
+const MEANS = "(?:means?|refers?\\s+to|includes?|(?:has|have)\\s+the\\s+(?:following\\s+)?meanings?|(?:is|are)\\s+defined)\\b";
+/** Between a quoted term and what it means: other names for it, a bracket, and "as used in this Lease". */
+const BETWEEN = `(?:\\s*,?\\s*(?:and|or)\\s+(?:the\\s+)?${ANY_QUOTED})*(?:\\s*\\([^()]{0,120}\\))?(?:\\s*,?\\s*(?:as\\s+used|when\\s+used|as\\s+defined)?\\s*(?:herein|in\\s+th(?:is|ese)\\s+[\\p{L} ]{1,40}?))?(?:\\s*,)?\\s+(?:(?:shall|will)\\s+)?`;
+/** "Has the meaning set forth in Section 4.1", "is defined in the Lease": it's defined there, and not here. */
+const ELSEWHERE = /^(?:(?:has|have)\s+the\s+(?:following\s+)?meanings?(?!\s*:)|(?:is|are)\s+defined)[^.;]{0,80}?\b(?:in|by|under|above|below)\b/iu;
+/** What may stand in a bracket just before the term it gives: "(the", "(each, a", "(hereinafter referred to as the". */
+const LEADS = /(?:\b(?:the|this|these|those|an?|each|any|such|all|both|either|collectively|together|individually|jointly|severally|and|or|as|being|also|sometimes|hereinafter|hereafter|herein|called|known|referred\s+to|in\s+(?:such|its|that)\s+capacity)|[,:;])\s*$/iu;
+const OUTRIGHT = "(?:\\b(?:hereinafter|hereafter|(?:herein|hereinafter|hereafter)\\s+(?:called|known\\s+as|referred\\s+to\\s+as)|referred\\s+to\\s+(?:herein|hereinafter|hereafter|in\\s+this\\s+\\p{L}+)\\s+as)\\s*,?\\s+(?:the\\s+)?)";
+
+export interface Definition {
+  /** Where the definition ends in the text. */
+  end: number;
+  /** It says the meaning is in another place, or only names the term beside something: a definition when there's no other. */
+  weak: boolean;
+}
+
+/** Whether what stands in a bracket before a quoted term leads up to it, as in "Bellhaven and its affiliates, the". */
+function leadsUp(lead: string): boolean {
+  let rest = lead.trimEnd();
+  let comma = false;
+  for (let m = LEADS.exec(rest); m && m[0]; m = LEADS.exec(rest)) {
+    comma ||= /[,:;]/.test(m[0]);
+    rest = rest.slice(0, m.index).trimEnd();
+  }
+  return !rest || comma || /["”’']$/.test(rest);
+}
+
+/**
+ * Where `text` defines `term`: the term in quotation marks, and then "means" or the like; or inside brackets, as in
+ * (the "Lease") and (together, "Rent"); or after "hereinafter"; or at the start, before a colon. Null when it only
+ * mentions it: a quoted word on its own doesn't define anything, and neither does (as "Rent" is defined above).
+ */
+export function definitionIn(text: string, term: string): Definition | null {
+  const quoted = quotedPattern(term);
+  let weak: Definition | null = null;
+  for (const m of text.matchAll(new RegExp(quoted, "gu"))) {
+    const end = m.index + m[0].length;
+    const [before, after] = [text.slice(0, m.index), text.slice(end)];
+    const means = new RegExp(`^${BETWEEN}(?=${MEANS})`, "iu").exec(after);
+    // (as "Rent" is defined above)
+    if (means && /\bas\s+(?:the\s+)?$/iu.test(before)) continue;
+    if (means) {
+      const said = { end, weak: ELSEWHERE.test(after.slice(means[0].length)) };
+      if (!said.weak) return said;
+      weak ??= said;
+      continue;
+    }
+    if (new RegExp(`${OUTRIGHT}$`, "iu").test(before)) return { end, weak: false };
+    const open = before.lastIndexOf("(");
+    const inside = open >= 0 && !before.slice(open).includes(")") && after.includes(")");
+    if (inside && leadsUp(before.slice(open + 1)) && !/^\s*(?:(?:is|are|was|were)\b|(?:as\s+)?(?:used|defined)\b)/iu.test(after)) return { end, weak: false };
+    if (!before.trim() && /^\s*[:–—]\s*\S/u.test(after)) weak ??= { end, weak: true };
+  }
+  return weak;
+}
+export const definesTerm = (text: string, term: string): boolean => definitionIn(text, term) !== null;
+
+/**
+ * The passages that define `term`, as the document stands. Where one says what it means, those that only point there
+ * (an index of defined terms) aren't second definitions of it.
+ */
+export function definersOf(term: string, passages: readonly DocPassage[]): DocPassage[] {
+  const found = passages.flatMap((p) => {
+    const definition = definitionIn(asItStands(p), term);
+    return definition ? [{ p, weak: definition.weak }] : [];
+  });
+  const own = found.filter((f) => !f.weak);
+  if (own.length) return own.map((f) => f.p);
+  if (found.length) return [found[0]!.p];
+  // A table of definitions: the term in one cell, in quotation marks, and what it means in the next.
+  const whole = new RegExp(`^\\s*${quotedPattern(term)}\\s*$`, "u");
+  return passages.filter((p) => p.cell && whole.test(asItStands(p)) && passages.some((q) => q.cell && q.cell.table === p.cell!.table && q.cell.row === p.cell!.row && q.cell.column === p.cell!.column + 1)).slice(0, 1);
+}
+
+/** Whether the text puts `term` in quotation marks anywhere: then it may be defined in a way that isn't known here. */
+export const quotesTerm = (term: string, passages: readonly DocPassage[]): boolean => {
+  const pattern = new RegExp(quotedPattern(term), "u");
+  return passages.some((p) => pattern.test(asItStands(p)));
+};
+
+/** `text` without the longer terms that have `term` in them: "Base Rent" isn't a use of "Rent". */
+const without = (text: string, term: string, others: readonly string[]) => {
+  const own = termPattern(term);
+  return others
+    .filter((o) => flat(o).length > flat(term).length && (flat(o).match(own)?.length ?? 0) > 0)
+    .reduce((all, o) => all.replace(termPattern(o), (m) => " ".repeat(m.length)), text);
+};
+
+/**
+ * How often the text uses `term`: not in headings, not in what leads up to its definition, and not as part of one of
+ * the document's `others`, its other terms.
+ */
+export function usesOf(term: string, passages: readonly DocPassage[], defined: readonly PassageLink[], others: readonly string[] = []): number {
   const pattern = termPattern(term);
   const at = new Set(defined.map((d) => d.index));
   return passages.reduce((n, p) => {
-    const words = [p.text, ...p.notes.map((note) => note.map((r) => r.text).join(""))].join("\n");
-    return n + Math.max(0, (words.match(pattern)?.length ?? 0) - (at.has(p.index) ? 1 : 0));
+    if (p.kind === "heading") return n;
+    const text = asItStands(p);
+    const from = at.has(p.index) ? (definitionIn(text, term)?.end ?? text.length) : 0;
+    return n + (without(text, term, others).slice(from).match(pattern)?.length ?? 0);
   }, 0);
 }
 
-/** Where the text uses `term`, in order. */
-export const placesOf = (term: string, passages: readonly DocPassage[]): PassageLink[] => {
+/** Where the text uses `term`, in order, and not as part of one of its `others`. */
+export const placesOf = (term: string, passages: readonly DocPassage[], others: readonly string[] = []): PassageLink[] => {
   const pattern = termPattern(term);
-  return passages.filter((p) => p.text.search(pattern) >= 0).map(link);
+  return passages.filter((p) => without(asItStands(p), term, others).search(pattern) >= 0).map(link);
 };
 
 /* ───────────────────────────── dates ───────────────────────────── */
@@ -119,18 +232,42 @@ const FORMS: { form: RegExp; read: (m: RegExpExecArray) => [string, string, stri
   { form: /\b(\d{1,2})\/(\d{1,2})\/(\d{4})\b/g, read: (m) => [m[3]!, m[1]!, m[2]!] },
 ];
 
-/** The days written in `text` with their year, in order, as YYYY-MM-DD. One that isn't in the calendar is left out. */
-export function writtenDays(text: string): string[] {
-  const found: { at: number; day: string }[] = [];
+/** The days written in `text` with their year, in order, each with where it stands. One that isn't in the calendar is left out. */
+function daysIn(text: string): { at: number; end: number; day: string }[] {
+  const found: { at: number; end: number; day: string }[] = [];
   for (const { form, read } of FORMS)
     for (const m of text.matchAll(form)) {
       const [y, mon, d] = read(m as RegExpExecArray);
       const month = /^\d/.test(mon) ? Number(mon) : MONTHS.findIndex((name) => name.startsWith(mon.toLowerCase().slice(0, 3))) + 1;
       const at = new Date(Date.UTC(Number(y), month - 1, Number(d)));
       if (at.getUTCMonth() !== month - 1 || at.getUTCDate() !== Number(d)) continue;
-      found.push({ at: m.index, day: at.toISOString().slice(0, 10) });
+      found.push({ at: m.index, end: m.index + m[0].length, day: at.toISOString().slice(0, 10) });
     }
-  return found.sort((a, b) => a.at - b.at).map((f) => f.day);
+  return found.sort((a, b) => a.at - b.at);
+}
+
+/** The days written in `text` with their year, in order, as YYYY-MM-DD. */
+export const writtenDays = (text: string): string[] => daysIn(text).map((f) => f.day);
+
+const WEEKDAY = "(?:(?:mon|tues|wednes|thurs|fri|satur|sun)day,?\\s+)?";
+/** What may stand before a date that is itself the day: "no later than", "on or before", "effective as of". */
+const ON = new RegExp(`^(?:(?:on|by|at|the|due|until|till|through|from|starting|beginning|commencing|commences|begins|starts|effective|ending|ends|expires|expiring|dated|as\\s+of|(?:no|not)\\s+later\\s+than|on\\s+or\\s+(?:before|after))\\s+)*${WEEKDAY}$`, "iu");
+const TIME = /^(?:\s*,?\s*(?:at|by|before)?\s*(?:\d{1,2}(?::\d{2})?\s*(?:[ap]\.?\s?m\.?|o'clock)|noon|midnight)(?:\s*\(?[\p{Lu}][\p{L} ]{1,30}\)?)?)?\s*[.,;]?$/iu;
+/** What a day is counted from: "at least 180 days before", "the first anniversary of", "prior to". */
+const COUNTED = /(?:\b(?:hours?|days?|weeks?|months?|quarters?|years?|anniversar(?:y|ies))\b[^.;]{0,40}\b(?:before|after|of|from|following|preceding|prior\s+to)|(?<!\bon\s+or\s+)\b(?:before|after|following|preceding|prior\s+to))\s+(?:the\s+)?$/iu;
+
+/**
+ * The day `words` name, where they name one: the date itself, with "on" or "no later than" and the like. Null for a day
+ * that has to be worked out ("180 days before April 30, 2031"), for two days, and where `text`, which has the words in
+ * it, counts from the date.
+ */
+export function dayNamed(words: string, text: string): string | null {
+  const days = daysIn(words);
+  if (days.length !== 1) return null;
+  const { at, end, day } = days[0]!;
+  if (!ON.test(words.slice(0, at)) || !TIME.test(words.slice(end))) return null;
+  for (let from = text.indexOf(words); from >= 0; from = text.indexOf(words, from + 1)) if (COUNTED.test(text.slice(0, from))) return null;
+  return day;
 }
 
 /* ───────────────────────────── changes ───────────────────────────── */
@@ -138,28 +275,82 @@ export function writtenDays(text: string): string[] {
 /** One paragraph that isn't as it was. `at` is where to look in the document now: for one taken out, what's after it. */
 export interface DocChange {
   n: number;
+  /** Its words and its footnotes', as they stood then and stand now. */
   before: string | null;
   after: string | null;
+  /** The same words, in another place. */
+  moved?: true;
   /** The number printed beside it, now or before. */
   label: string | null;
   at: PassageLink | null;
 }
 
-const words = (s: string) => new Set(s.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []);
-/** Whether two paragraphs are one, reworded: they share at least half of the shorter one's words. */
-const sameParagraph = (a: string, b: string) => {
-  const [x, y] = [words(a), words(b)];
-  const shared = [...x].filter((w) => y.has(w)).length;
-  return shared > 0 && shared * 2 >= Math.min(x.size, y.size);
-};
+/** A change with both sides as they were read, suggestions marked, for the server to give and to check. */
+export interface ReadChange extends DocChange {
+  then: DocPassage | null;
+  now: DocPassage | null;
+  /** For a table's cell: the first cell of its row and the top cell of its column. */
+  cell?: string;
+}
 
-/** The paragraphs that changed from `before` to `now`, in the order of the document now. */
-export function changesBetween(before: readonly DocPassage[], now: readonly DocPassage[]): DocChange[] {
-  const lines = (passages: readonly DocPassage[]) => passages.map((p) => flat([p.text, ...p.notes.map((n) => n.map((r) => r.text).join(""))].join(" "))).join("\n");
+/** A paragraph's words with what's suggested marked: a suggestion made, taken up or turned down is a change too. */
+const MARK = { added: ["\u2045+", "+\u2046"], removed: ["\u2045-", "-\u2046"] } as const;
+function markedText(p: DocPassage): string {
+  const of = (runs: readonly DocPassageRun[]) => runs.map((r) => (r.change ? `${MARK[r.change][0]}${r.text}${MARK[r.change][1]}` : r.text)).join("");
+  return flat([of(p.runs), ...p.notes.map((n) => `\u2020${of(n)}`)].join(" "));
+}
+
+const wordsIn = (p: DocPassage) => new Set(asItStands(p).toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []);
+/** The least two paragraphs share for one to be the other, reworded. */
+const ALIKE = 0.5;
+/** How alike two paragraphs are, from 0 to 1: the words they share of all they have. A cell is itself, whatever is in it. */
+function alike(a: { p: DocPassage; words: Set<string> }, b: { p: DocPassage; words: Set<string> }): number {
+  const [x, y] = [a.p.cell, b.p.cell];
+  if (x && y) return x.table === y.table && x.row === y.row && x.column === y.column ? 1 : 0;
+  if (Boolean(x) !== Boolean(y)) return 0;
+  let shared = 0;
+  for (const word of a.words) if (b.words.has(word)) shared++;
+  return shared ? (2 * shared) / (a.words.size + b.words.size) : 0;
+}
+
+/** Which of `gone` each of `come` rewords, in order, so that together they're as alike as they can be. */
+function reworded(gone: readonly DocPassage[], come: readonly DocPassage[]): Map<number, number> {
+  const [g, c] = [gone, come].map((side) => side.map((p) => ({ p, words: wordsIn(p) }))) as [{ p: DocPassage; words: Set<string> }[], { p: DocPassage; words: Set<string> }[]];
+  const best = Array.from({ length: g.length + 1 }, () => new Float64Array(c.length + 1));
+  const like = g.map((a) => c.map((b) => alike(a, b)));
+  for (let i = g.length - 1; i >= 0; i--)
+    for (let j = c.length - 1; j >= 0; j--) best[i]![j] = Math.max(best[i + 1]![j]!, best[i]![j + 1]!, like[i]![j]! >= ALIKE ? like[i]![j]! + best[i + 1]![j + 1]! : 0);
+  const pairs = new Map<number, number>();
+  let [i, j] = [0, 0];
+  while (i < g.length && j < c.length) {
+    if (like[i]![j]! >= ALIKE && best[i]![j] === like[i]![j]! + best[i + 1]![j + 1]!) pairs.set(j++, i++);
+    else if (best[i]![j] === best[i]![j + 1]!) j++;
+    else i++;
+  }
+  return pairs;
+}
+
+/** What a cell's row and column are called, by their first cells. */
+function cellNames(p: DocPassage, passages: readonly DocPassage[]): string | undefined {
+  if (!p.cell) return undefined;
+  const { table, row, column } = p.cell;
+  const named = (r: number, c: number) => (r === row && c === column ? undefined : passages.find((q) => q.cell && q.cell.table === table && q.cell.row === r && q.cell.column === c));
+  return [named(row, 1), named(1, column)].flatMap((q) => (q ? [flat(asItStands(q))] : [])).join(", ") || undefined;
+}
+
+/**
+ * The paragraphs that changed from `before` to `now`, in the order of the document now. Null when more did than one
+ * comparison goes through: that's seen before any of them are matched up, which takes long for a document rewritten.
+ */
+export function changesBetween(before: readonly DocPassage[], now: readonly DocPassage[]): ReadChange[] | null {
   if (!before.length && !now.length) return [];
-  const { mine, theirs, same } = compareLines(lines(before), lines(now));
-  if (same) return [];
-  const out: Omit<DocChange, "n">[] = [];
+  const lines = (passages: readonly DocPassage[]) => passages.map(markedText).join("\n");
+  const compared = compareLines(lines(before), lines(now));
+  // No passages read as one empty line.
+  const [mine, theirs] = [before.length ? compared.mine : [], now.length ? compared.theirs : []];
+  if ([mine, theirs].some((side) => side.filter((l) => l.changed).length > CHANGES_MAX)) return null;
+
+  const out: { then: DocPassage | null; now: DocPassage | null; at: DocPassage | null }[] = [];
   let i = 0;
   let j = 0;
   while (i < before.length || j < now.length) {
@@ -167,21 +358,45 @@ export function changesBetween(before: readonly DocPassage[], now: readonly DocP
     const come: DocPassage[] = [];
     while (i < before.length && mine[i]!.changed) gone.push(before[i++]!);
     while (j < now.length && theirs[j]!.changed) come.push(now[j++]!);
-    // Within one stretch, each new paragraph goes with the first old one it rewords, in order.
+    const pairs = reworded(gone, come);
     let from = 0;
-    const next = now[j];
-    for (const p of come) {
-      const k = gone.findIndex((g, at) => at >= from && sameParagraph(g.text, p.text));
-      if (k >= 0) {
-        for (const g of gone.slice(from, k)) out.push({ before: g.text, after: null, label: g.label, at: link(p) });
-        out.push({ before: gone[k]!.text, after: p.text, label: p.label ?? gone[k]!.label, at: link(p) });
-        from = k + 1;
-      } else out.push({ before: null, after: p.text, label: p.label, at: link(p) });
-    }
-    const after = next ?? now[j - 1];
-    for (const g of gone.slice(from)) out.push({ before: g.text, after: null, label: g.label, at: after ? link(after) : null });
+    come.forEach((p, k) => {
+      const was = pairs.get(k);
+      if (was === undefined) return out.push({ then: null, now: p, at: p });
+      for (const g of gone.slice(from, was)) out.push({ then: g, now: null, at: p });
+      out.push({ then: gone[was]!, now: p, at: p });
+      from = was + 1;
+    });
+    const after = now[j] ?? now[j - 1] ?? null;
+    for (const g of gone.slice(from)) out.push({ then: g, now: null, at: after });
     if (i < before.length && !mine[i]!.changed) i++;
     if (j < now.length && !theirs[j]!.changed) j++;
   }
-  return out.map((c, n) => ({ n: n + 1, ...c }));
+
+  // One taken out here and put in there, word for word, was moved.
+  const moved = new Set<object>();
+  for (const change of out) {
+    if (!change.now || change.then) continue;
+    const words = markedText(change.now);
+    const was = out.find((c) => c.then && !c.now && !moved.has(c) && markedText(c.then) === words);
+    if (!was) continue;
+    moved.add(was);
+    change.then = was.then;
+  }
+  const changes = out.filter((c) => !moved.has(c));
+  if (changes.length > CHANGES_MAX) return null;
+  return changes.map((c, n) => {
+    const cell = cellNames(c.now ?? c.then!, c.now ? now : before);
+    return {
+      n: n + 1,
+      before: c.then && flat(asItStands(c.then)),
+      after: c.now && flat(asItStands(c.now)),
+      ...(c.then && c.now && markedText(c.then) === markedText(c.now) ? { moved: true as const } : {}),
+      label: c.now?.label ?? c.then?.label ?? null,
+      at: c.at && link(c.at),
+      then: c.then,
+      now: c.now,
+      ...(cell ? { cell } : {}),
+    };
+  });
 }

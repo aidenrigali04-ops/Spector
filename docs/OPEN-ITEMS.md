@@ -1488,6 +1488,9 @@ Built: `case_index_*` tables, the loader (`pnpm --filter @spector/db case-index`
 - Proofread's list is this visit's, as the panel's answers are.
 - Findings in a document read its text and footnotes, not headers and footers.
 - A date with no year ("March 3"), or one that has to be worked out ("thirty days after closing"), is listed with no Add to calendar.
+- What changed doesn't check which way a change went: "from $5,000 to $7,500" has both numbers whichever came first. The words before and after are a click away.
+- A defined term is found by the ways contracts usually define one. One defined another way is left out of the list, and counted as left out.
+- "Lease Year" counts as a use of "Lease" where the document defines neither it nor uses it as a term of its own.
 - Add to calendar doesn't know whether the date is on the calendar already. The checks against the records are to say so.
 - What changed compares with the last 15 versions and every named one. An older one without a name is in Version history.
 - The word before a document goes out can't hold the browser's own File > Print, and doesn't count a blank in a header or a footer.

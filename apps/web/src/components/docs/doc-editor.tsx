@@ -1533,7 +1533,7 @@ export function DocEditor({
                 : null
             }
             proofAsks={proofAsks}
-            findIn={findings ? { title: doc.title, matterId: doc.matter?.id ?? null, timeZone: firm.timezone } : null}
+            findIn={findings ? { title, matterId: doc.matter?.id ?? null, timeZone: firm.timezone } : null}
             modal={!wide}
             hidden={!assistantOpen}
             onClose={closeAssistant}

@@ -290,11 +290,11 @@ export function recordedFindings(recordings: readonly RecordedFindings[]): Recor
       return { dates: passages.flatMap((p) => (p.text.match(WRITTEN_DATE) ?? []).map((words) => ({ words, what: (FIRST_SENTENCE.exec(p.text)?.[0] ?? p.text).slice(0, 200), passage: p.n }))) };
     },
     docs_changes: (user): RawChanges => {
-      const changes = [...user.matchAll(/^<change n="(\d+)"[^>]*>(.*)<\/change>$/gm)].map((m) => ({ n: Number(m[1]), text: m[2]! }));
+      const changes = [...user.matchAll(/^<change n="(\d+)"([^>]*)>(.*)<\/change>$/gm)].map((m) => ({ n: Number(m[1]), moved: m[2]!.includes("moved="), text: untagged(m[3]!) }));
       const r = recorded("changes", user);
       if (r) return { found: true, points: r.points.map((p) => ({ text: p.text, passages: p.from.flatMap((words) => changes.filter((c) => plain(c.text).includes(plain(words))).map((c) => c.n)) })) };
-      const how = (text: string) => (!text.startsWith("<before>") ? "A paragraph was added." : text.includes("<after>") ? "A paragraph was reworded." : "A paragraph was taken out.");
-      return { found: true, points: changes.slice(0, STAND_IN_CHANGES).map((c) => ({ text: how(c.text), passages: [c.n] })) };
+      const how = ({ text, moved }: (typeof changes)[number]) => (moved ? "A paragraph was moved." : !text.startsWith("<before>") ? "A paragraph was added." : text.includes("<after>") ? "A paragraph was reworded." : "A paragraph was taken out.");
+      return { found: true, points: changes.slice(0, STAND_IN_CHANGES).map((c) => ({ text: how(c), passages: [c.n] })) };
     },
   };
 }
