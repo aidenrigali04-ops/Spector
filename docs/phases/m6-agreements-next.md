@@ -19,7 +19,7 @@
 | **25. A chat that stays with its agreement** | The AI panel's chat comes back on reload, and the chat page links to its agreement. **Built:** branch `agreements/slice25-kept-chat`, migration `20261224012560` | Phase D Slice 1 (both change `conversations`) |
 | 26. Send and sign, end to end (built) | A Playwright test sends an agreement and signs it as the client, on the local database | Nothing |
 | **27. Open the file after an engagement is signed** | Signing an engagement letter opens one onboarding checklist for the intake owner to confirm. **Built:** branch `agreements/onboarding`, migration `20261224012460` | Slice 24 |
-| **30. AI in Agreements** | Spector rewords, writes, checks and fills in a draft, each as a change the lawyer keeps or undoes. In five parts, below. Part 1 **built:** branch `agreements/ai-reword`, no migration | The shared AI pattern ([ai-slices.md](ai-slices.md)) |
+| **30. AI in Agreements** | Spector rewords, writes, checks and fills in a draft, each as a change the lawyer keeps or undoes. In five parts, below. Part 1 is #386, part 2 **built:** branch `agreements/ai-write`, no migration | The shared AI pattern ([ai-slices.md](ai-slices.md)) |
 | **28. Fee tables** | A draft or a template has a table of what the firm charges, with a total. **Built:** branch `agreements/fee-table`, no migration | Nothing |
 | **29. A retainer asked for in the agreement** | When the last person signs, the client is asked for the retainer, into trust, and pays it from the page they signed on. **Built:** branch `agreements/retainer-on-signing`, migration `20261228001568` | Slice 28, M5's retainer requests (#356) |
 
@@ -130,7 +130,7 @@
 What it does and never does is the owner's list under "AI slices" in [handoff.md](handoff.md). Asking about an agreement and summing it up are chat's, in the panel beside it (Slice 25). The parts, a pull request each:
 
 1. ✅ **Reword what's selected** (#386, switch `agreements-reword`): below.
-2. ⬜ **Write or add a clause,** the firm's own clauses word for word where it has one.
+2. ✅ **Write or add a clause,** the firm's own word for word where it has one (switch `agreements-write`): below.
 3. ⬜ **Spelling and grammar,** as in Docs.
 4. ⬜ **Improve it:** undefined terms, dates and amounts that disagree, broken cross-references, and clauses the template has that this one lacks.
 5. ⬜ **Fill it in** from the client, the matter and their records, after Docs' Smart fill.
@@ -148,9 +148,25 @@ What it does and never does is the owner's list under "AI slices" in [handoff.md
 - **"Use it" is an edit,** not a suggestion: an agreement has no suggestions. Only the words that change are touched, and one undo takes it back. When the text changed meanwhile, nothing goes in, and the words stay in the card to copy.
 - **What it reads:** the agreement as last saved, each value where the text has its variable, and what its fee tables say. For one's own words, the client's records too. A document brought in with @ is read if it's that client's, and the card says that it was.
 - **Values and fields are kept.** A reword that loses one, or moves it, isn't shown (`checkRewrite`). Figures it added or dropped are listed, and what nothing on file gives is a marked blank ("[NEEDED: the retainer]").
-- **A marked blank stops a send,** from the page, in bulk or from chat (`blanksLeft` in `packages/core/src/agreements/send.ts`). What's left to do names it, and its button selects it in the text.
+- **A marked blank stops a send,** from the page, in bulk or from chat (`blanksLeft` in `packages/core/src/agreements/blanks.ts`). So does an empty value or a signer's field that was written out as words, just as Spector reads it ("[Hourly rate]", "[Initials, for Jordan Pike to fill in]"). Other brackets don't: "[sic]", "[Exhibit A]", or "[date]" in a form that's attached. What's left to do names it, and its button selects it in the text.
 - **"More protective"** is of the side the firm drafts for: the firm itself in an engagement letter, never by taking a right from the client or limiting what the firm answers to them for.
 
 **Where the code is:** `packages/core/src/agreements/readable.ts` (an agreement as Docs' readers read it), `packages/brain/src/features/agreements/reword.ts`, `server/agreements/reading.ts` and `records.ts`, `components/agreements/reword-at.ts` and `reword-card.tsx`. The card is Docs' own (`components/docs/selection-spector.tsx`).
 
 **Tests:** `reword-route.test.ts` in `apps/web/src/server/agreements` (the route, and the three rules of the save), `reword-at.test.ts` and `reword-card.test.tsx` in `apps/web/src/components/agreements`, `records.test.ts` in `apps/web/src/server/ai`, eleven constructed cases (`features/agreements-reword.jsonl`), and `e2e/local-spector-agreement.spec.ts`.
+
+### Part 2: Write or add a clause
+
+- **Where:** the toolbar's Spector menu ("Write a clause…"), and the clause library beside the draft: "Write a clause with Spector", or "Write one with Spector" when a search finds nothing, which asks for what was searched.
+- **The library first.** Spector is given the library's clauses nearest to what was asked, the firm's own ahead of the starters, each by a number. When one fits as it stands, that clause is what goes in: its own content, with its variables and fields, as if it had been picked from the list. The model's copy of it is never used. The card says whose it is, word for word, and what was asked for that it doesn't say.
+- **A clause that nearly fits is written from,** and the card says which one. The "word for word" line goes once anything is changed. "Write a new one" sets the library's aside.
+- **A clause is never looked up by a name the model gives.** One that wasn't offered is no clause at all.
+- **What only stands for something else never goes in as words.** Spector reads an empty value as its name in brackets, and a signer's field as what it is. In text written from a clause, that value goes in as the variable itself, and so does one that's filled in, where the clause has it. A field's words are taken out, and the card names what the clause has that the text doesn't (a field, a fee table), since only a person places those.
+- **A change goes on from the clause it started from.** The card sends its id, the server reads it again as that person, and what the clause says isn't listed as something to check.
+- **A clause too long to send back** (over 40 paragraphs) can be used as it is. The card says to select the part to change once it's in.
+- **Where it goes:** after the paragraph the caret is in, or after its section when it brings a heading, which is made like the others' (a heading, or bold words that open the paragraph). Never among the signatures or after them. "Use it" is the lawyer's own edit, and one undo takes it back.
+- **What nothing on file gives is a marked blank,** and stops a send, as in part 1. A line to sign on isn't written: the card says that signatures are placed from the Fields tab.
+
+**Where the code is:** `packages/brain/src/features/agreements/write.ts`, `packages/core/src/agreements/written.ts` (a clause's lines, and what's written as an agreement's blocks) and `stand-ins.ts` (what a value and a field read as, and back), `server/agreements/clauses-to-offer.ts`, `app/api/agreements/[id]/write/route.ts`, `components/agreements/write-at.ts` and `write-card.tsx`. The card is Docs' own (`components/docs/help-me-write.tsx`).
+
+**Tests:** `write-route.test.ts` in `apps/web/src/server/agreements`, `write-at.test.ts` and `write-card.test.tsx` in `apps/web/src/components/agreements`, `write.test.ts` in the brain, `written.test.ts` in core, twelve constructed cases (`features/agreements-write.jsonl`), and `e2e/local-spector-agreement.spec.ts`.

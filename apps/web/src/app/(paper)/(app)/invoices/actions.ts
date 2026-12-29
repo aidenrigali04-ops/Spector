@@ -1,6 +1,6 @@
 "use server";
 
-import { LINE_KINDS, MAX_CENTS, MAX_TAX_PPM, parseTerms } from "@spector/core";
+import { LINE_KINDS, MAX_CENTS, MAX_TAX_PPM, parseTerms, type PrebillFinding } from "@spector/core";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import type { DraftInput } from "@/lib/billing";
@@ -9,6 +9,7 @@ import { clientCreditAvailableOn, hasClientCredit } from "@/server/billing/clien
 import { deliverDueEmail, emailOn } from "@/server/billing/email";
 import { readInvoiceOn } from "@/server/billing/invoice";
 import { storedInvoicePdf } from "@/server/billing/pdf";
+import { prebillCheckOn } from "@/server/billing/prebill";
 import { viewOnlyWords } from "@/server/crm/view-only";
 import { row, tryAsViewer, type DbError } from "@/server/sql";
 
@@ -216,6 +217,14 @@ export async function draftCredit(id: string): Promise<Done<{ cents: number }>> 
   const { data, error } = await tryAsViewer((q) => clientCreditAvailableOn(q, id));
   if (error) return refusal(error, "read a client's credit");
   return { ok: true, cents: data };
+}
+
+/** What the pre-bill check finds on a saved draft, read afresh for each review. */
+export async function checkDraft(id: string): Promise<Done<{ findings: PrebillFinding[] }>> {
+  if (!Id.safeParse(id).success) return { ok: false, message: GONE };
+  const { data, error } = await tryAsViewer((q) => prebillCheckOn(q, id));
+  if (error) return refusal(error, "check a draft");
+  return data ? { ok: true, findings: data } : { ok: false, message: GONE };
 }
 
 export async function voidInvoice(id: string, reason: string): Promise<Done> {

@@ -1,3 +1,4 @@
+import type { PrebillFinding } from "@spector/core";
 import type { Metadata } from "next";
 import { notFound, unstable_rethrow } from "next/navigation";
 import { connection } from "next/server";
@@ -19,6 +20,7 @@ import { ledesSetupOn, type LedesSetup } from "@/server/billing/exports";
 import { readInvoiceOn } from "@/server/billing/invoice";
 import { payLinkToken } from "@/server/billing/pay-link";
 import { readInvoicePaymentsOn, readInvoiceRefundsOn } from "@/server/billing/payments";
+import { prebillCheckOn } from "@/server/billing/prebill";
 import { viewOnly } from "@/server/crm/view-only";
 import { asViewer, row } from "@/server/sql";
 import { administers } from "@/server/viewer";
@@ -83,6 +85,17 @@ async function Loader({ params, searchParams }: Pick<PageProps<"/invoices/[id]">
   }
   // An invoice the reader can't see reads exactly as one that doesn't exist.
   if (!invoice) notFound();
+  // On its own, so a check that fails says so and the draft still opens.
+  let findings: PrebillFinding[] | null = [];
+  if (invoice.status === "draft") {
+    try {
+      findings = (await asViewer((q) => prebillCheckOn(q, id))) ?? [];
+    } catch (err) {
+      unstable_rethrow(err);
+      console.error("Couldn't check a draft:", err);
+      findings = null;
+    }
+  }
   const looks = await viewOnly("matter", invoice.matterId);
   return (
     <WithMember>
@@ -104,6 +117,7 @@ async function Loader({ params, searchParams }: Pick<PageProps<"/invoices/[id]">
           remindersOn={remindersOn}
           ledes={ledes}
           budget={budget}
+          findings={findings}
           administers={isAdmin}
         />
       </PageFrame>

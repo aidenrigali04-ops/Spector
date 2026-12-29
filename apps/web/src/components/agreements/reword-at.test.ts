@@ -114,12 +114,16 @@ describe("a reword whose value or field was swapped for another", () => {
 
 describe("a blank left in the text", () => {
   it("is selected to write over, past the values before it, and the text's start is shown when it's gone", () => {
-    markup("Fees.\n\n{{Client.Name}} pays [NEEDED: the retainer] by [NEEDED: the due date].");
+    markup("Fees.\n\n{{Client.Name}} pays [NEEDED: the retainer] by [NEEDED: the due date], at [Hourly rate]. [Initials, for Client to fill in]");
     const selected = () => editor.state.doc.textBetween(editor.state.selection.from, editor.state.selection.to);
     goToBlank(editor, "the due date");
     expect(selected()).toBe("[NEEDED: the due date]");
     goToBlank(editor, "the retainer");
     expect(selected()).toBe("[NEEDED: the retainer]");
+    goToBlank(editor, "Hourly rate");
+    expect(selected()).toBe("[Hourly rate]");
+    goToBlank(editor, "Initials from Client");
+    expect(selected()).toBe("[Initials, for Client to fill in]");
     goToBlank(editor, "the governing law");
     expect([selected(), editor.state.selection.from]).toEqual(["", 1]);
   });

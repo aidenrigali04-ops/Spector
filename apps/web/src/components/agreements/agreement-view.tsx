@@ -47,6 +47,7 @@ import type { AgreementDetail } from "@/server/agreements/queries";
 import type { ViewOnly } from "@/server/crm/view-only";
 import { ViewOnlyBanner } from "../crm/view-only-banner";
 import { goToSpot } from "../docs/go-to-passage";
+import type { WriteControl } from "../docs/help-me-write";
 import type { SelectionControl } from "../docs/selection-spector";
 import { useIsWide } from "../shell/use-layout";
 import { useShell } from "../shell/shell-context";
@@ -97,6 +98,7 @@ function goToFees(editor: Editor, problem: string) {
 }
 
 const RewordCard = dynamic(() => import("./reword-card").then((m) => m.RewordCard), { ssr: false });
+const WriteCard = dynamic(() => import("./write-card").then((m) => m.WriteCard), { ssr: false });
 
 const loadAiPanel = () => import("./ai-panel");
 const AiPanel = dynamic(loadAiPanel, {
@@ -122,6 +124,7 @@ export function AgreementView({
   justSigned = false,
   chatOn = false,
   canReword = false,
+  canWrite = false,
   openAi = false,
   keptChat,
 }: {
@@ -142,6 +145,8 @@ export function AgreementView({
   chatOn?: boolean;
   /** Spector can reword what's selected in a draft (its switch). */
   canReword?: boolean;
+  /** Spector can find or write a clause for a draft (its switch). */
+  canWrite?: boolean;
   /** Opened with Spector beside it (?ai=1). */
   openAi?: boolean;
   /** The reader's latest chat on it, still being read as the page opens: only Spector's panel waits for it. */
@@ -256,7 +261,17 @@ export function AgreementView({
     });
   };
   const { change, flush, settle } = saves;
+  /** Its text can be changed and saved now: not in its preview, nor once someone else's save or its sending stopped this one's. */
+  const editing = mode === "edit" && saves.status !== "stale" && saves.status !== "locked";
   const reword = useRef<SelectionControl>(null);
+  const writer = useRef<WriteControl>(null);
+  /** The card for a clause, where the caret is, or for a request made elsewhere: one card at a time, and on a narrow screen the tools step aside. */
+  const askForClause: WriteControl["open"] = (asked) => {
+    reword.current?.putAway();
+    if (!wide) setSheet(false);
+    setMode("edit");
+    requestAnimationFrame(() => writer.current?.open(asked));
+  };
   const { notify } = useShell();
   const router = useRouter();
   const page = useRef<HTMLElement>(null);
@@ -446,7 +461,15 @@ export function AgreementView({
                     show("clauses");
                     setClauseAsks((n) => n + 1);
                   }}
-                  onReword={canReword ? (style) => reword.current?.rewrite(style) : undefined}
+                  onReword={
+                    canReword
+                      ? (style) => {
+                          writer.current?.putAway();
+                          reword.current?.rewrite(style);
+                        }
+                      : undefined
+                  }
+                  onWrite={canWrite ? () => askForClause() : undefined}
                 />
               ) : (
                 <p className="px-1 text-sm text-ink-2">What the signers see: values filled in, fields to complete.</p>
@@ -563,7 +586,11 @@ export function AgreementView({
                     <FieldsPanel editor={editor} parties={parties} doc={doc} variables={a.variables} steps={partySteps} party={party} onParty={setParty} />
                   </TabPanel>
                   <TabPanel value="clauses">
-                    <ClausesPanel editor={editor} focused={clauseAsks} />
+                    <ClausesPanel
+                      editor={editor}
+                      focused={clauseAsks}
+                      onWrite={canWrite ? (request) => askForClause(request && editor ? { request, picks: [], at: editor.state.selection.to } : undefined) : undefined}
+                    />
                   </TabPanel>
                 </>
               ) : null}
@@ -607,10 +634,14 @@ export function AgreementView({
           values={saved.variables}
           editor={editor}
           control={reword}
-          editing={mode === "edit" && saves.status !== "stale" && saves.status !== "locked"}
+          editing={editing}
           readerId={reader.id}
           settle={settle}
+          onWrite={canWrite ? askForClause : null}
         />
+      ) : null}
+      {canWrite && draft && !covered ? (
+        <WriteCard agreement={saved} values={saved.variables} editor={editor} control={writer} editing={editing} settle={settle} />
       ) : null}
       {sending ? (
         <SendDialog

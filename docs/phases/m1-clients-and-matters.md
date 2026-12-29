@@ -1535,7 +1535,7 @@ The owner's plan has eight features. Each follows [ai-slices.md](ai-slices.md), 
 - [x] **6a. The Spector brief** (`clients-brief`, `clients/ai-brief`)
 - [x] **6b. Log from notes** (`clients-log`, `clients/ai-log`)
 - [x] **6c. Smart fill** (`clients-paste`, `clients/ai-fill`)
-- [ ] **6d. Draft a follow-up,** from the latest activity, as a draft on the record that's never sent (as Meetings' recap is), **and Next step:** what to do about a stalled matter, with the reason, made a task with one click.
+- [x] **6d. Draft a follow-up** (`clients-follow-up`) **and Next step** (`clients-next-step`, both `clients/ai-follow-up`)
 - [ ] **6e. Filters in words,** which build filters that are shown and can be changed, **and Cleanup:** duplicates, names that don't agree and missing roles, proposed in Data quality's review list. Nothing merges by itself.
 
 ### Task 55: The Spector brief
@@ -1569,6 +1569,16 @@ The owner's plan has eight features. Each follows [ai-slices.md](ai-slices.md), 
 - **What code decides** (`packages/brain/src/features/clients/paste.ts`): each value is read out of the words the model copied, by `features/fields.ts`. An address over several lines becomes one. The firm itself and its people are left out, by name or email, since their letterhead is on most of what's pasted.
 - **A client who declined AI use:** nothing can be pasted when adding a person to them. A text that names them, by any name they go by, their website, or an email of theirs or of a contact, isn't read, and the refusal says who. That's looked up as the person asking (`server/ai/consent.ts`), so nobody is told of a client they can't open.
 - **Tests:** the reading (`packages/brain`, 10), the route and the saves (`server/crm/paste.test.ts`, 10), the forms and Import (`components/crm/paste-fill.test.tsx`, 9), the eval's cases (12), each run through the feature's own call, with their scoring, and `e2e/local-smart-fill.spec.ts`.
+
+### Task 58: Draft a follow-up and Next step
+
+- **Draft a follow-up:** Email, on a client's or a person's page, opens a sheet to write in. "Draft it" writes what follows the latest call, meeting or note, with its subject. The message goes to the person's own mail app, or is copied, and they send it there: Spector sends nothing and keeps nothing. Where Spector can't draft (its switch is off, the client declined AI use, or the person can only view the client), Email is the link to the mail app it was.
+- **Words someone typed are never replaced,** even while the draft is being written: it waits to be put in.
+- **What it's written from** (`server/crm/follow-up.ts`): the latest activity, whose notes are the firm's, and what the client may see of their own file, through the shared reader's `clientReads`. Of that, the matter and the agreements and invoices they've been given. The last two updates that went to them are there for their tone. A pinned note isn't what happened last, and one marked as an offer, medical or strategy is never written from, which is said when it's the newest.
+- **What code decides** (`packages/brain/src/features/clients/follow-up.ts`): the model names the lines that read as the firm's own, and a paragraph that rests on one is dropped. So is a paragraph with a date, an amount or a quotation that what it rests on doesn't have, because a mark beside the draft isn't sent with it. The sheet lists the lines kept out and the figures taken out. The greeting and the sign-off are code's.
+- **Next step:** a matter past its stage's limit offers one on its page, in its preview and on its card on the board. It's one task and the reason, with the records that rests on. "Add as a task" makes it the person's own task in one press, with Undo, and "Change it first" opens it as a new task. When an open task already is that step, it says which and offers none.
+- **Where the matter stands** is worked out in code and given as a record: its stage and since when, the stage after it, and what the matter still needs to move there.
+- **Tests:** the two calls (`packages/brain`, 26), the reads and the routes (`server/crm/follow-up.test.ts`, 20), the sheet and the card (`components/crm/email-action.test.tsx`, 15, and `next-step.test.tsx`, 11), the evals' cases (17), each run through the feature's own call, with their scoring, and `e2e/local-follow-up.spec.ts`.
 
 ## Large imports and the conflict search (2026-12-29)
 
