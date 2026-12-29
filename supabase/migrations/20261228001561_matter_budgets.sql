@@ -13,7 +13,11 @@ begin
   perform set_config('lock_timeout', '100ms', true);
   for attempt in 1..200 loop
     begin
-      lock table public.matter_billing, public.notifications in access exclusive mode;
+      -- On Supabase, `create policy` takes the strongest lock there is on auth.users and other tables of its own.
+      create table private.first_policy ();
+      create policy first on private.first_policy using (true);
+      drop table private.first_policy;
+      lock table public.matter_billing, public.notifications, public.audit_events in access exclusive mode;
       lock table public.time_entries, public.invoices, public.matters in share row exclusive mode;
       perform set_config('lock_timeout', usual, true);
       return;
@@ -202,6 +206,16 @@ end;
 $$;
 revoke all on function public.matter_budget_set(uuid, bigint, bigint) from public, anon;
 grant execute on function public.matter_budget_set(uuid, bigint, bigint) to authenticated, service_role;
+
+-- Billing lines in the audit log are read by whoever sees billing, as the invoices and rates they are about.
+create policy audit_billing_select on public.audit_events as restrictive for select to authenticated
+  using (
+    case
+      when action !~ '^(billing|invoice|retainer)\.' then true
+      when matter_id is not null then private.can_see_invoice_on(workspace_id, matter_id)
+      else private.can_see_billing(workspace_id)
+    end
+  );
 
 -- Each change is on the audit log, on its matter.
 create or replace function private.audit_matter_budget()

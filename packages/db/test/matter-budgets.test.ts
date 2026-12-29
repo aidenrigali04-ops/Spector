@@ -1,5 +1,5 @@
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { SEED, type SpectorDb } from "../src";
+import { listActivity, SEED, type SpectorDb } from "../src";
 import { createTestDb, createUser, seedTestFirm, testSpectorDb, type TestPg } from "./harness";
 
 /**
@@ -164,6 +164,36 @@ describe("who sees and sets a budget", () => {
       { summary: "Set the fee budget to $12,500.50", matter: dispute, actor: bea },
       { summary: "Removed the fee budget", matter: dispute, actor: bea },
     ]);
+  });
+
+  it("shows billing lines in the audit log to whoever sees billing", async () => {
+    const before = (await pg.query<{ id: string }>("select coalesce(max(id), 0)::text as id from public.audit_events")).rows[0]!.id;
+    await set(dana, 1000_00, null);
+    // A rate for the matter, one for its client and the firm's own, and a LEDES file.
+    await run(dana, "select public.billing_set_rate($1, $2, null, $3, 41000, '2026-02-01')", [firmId, sam, dispute]);
+    await run(dana, "select public.billing_set_rate($1, $2, (select client_id from public.matters where id = $3), null, 42000, '2026-02-01')", [firmId, sam, dispute]);
+    await run(dana, "select public.billing_set_rate($1, $2, null, null, 43000, '2026-02-01')", [firmId, sam]);
+    const inv = await draft([fee(100_00)]);
+    await finalize(inv);
+    await run(dana, "select public.invoice_ledes_export($1, 'BELL-01', '7731')", [inv]);
+
+    const lines = async (who: string) =>
+      (await run<{ action: string; scope: string }>(who, `select distinct action, case when matter_id is not null then 'matter' when client_id is not null then 'client' else 'firm' end as scope
+         from public.audit_events where id > $1 and (action like 'billing.%' or action like 'invoice.%') order by 1, 2`, [before])).rows.map((l) => `${l.action} ${l.scope}`);
+    const all = ["billing.budget_set matter", "billing.rate_set client", "billing.rate_set firm", "billing.rate_set matter", "invoice.created matter", "invoice.exported matter", "invoice.finalized matter"];
+    expect(await lines(dana)).toEqual(all);
+    // The firm's own lines are an admin's, or whoever did it, as before.
+    expect(await lines(bea)).toEqual(all.filter((l) => !l.endsWith("firm")));
+    expect(await lines(sam)).toEqual(all.filter((l) => !l.endsWith("firm")));
+    expect(await lines(priya)).toEqual([]);
+
+    // On the matter's own activity too, where the rest of its lines stay.
+    const activity = async (userId: string) => (await listActivity(db, { userId, firmId } as Parameters<typeof listActivity>[1], dispute, 500)).map((a) => String(a.action));
+    const billing = (a: string) => /^(billing|invoice)\./.test(a);
+    const [hers, danas] = [await activity(priya), await activity(dana)];
+    expect(danas.filter(billing)).toEqual(expect.arrayContaining(["billing.budget_set", "billing.rate_set", "invoice.finalized", "invoice.exported"]));
+    expect(hers).toEqual(danas.filter((a) => !billing(a)));
+    expect(hers.length).toBeGreaterThan(0);
   });
 
   it("keeps a matter's LEDES codes, and exporting keeps the budget", async () => {

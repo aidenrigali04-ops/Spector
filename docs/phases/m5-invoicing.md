@@ -697,8 +697,9 @@ Two PRs: **budgets**, then **retainer requests**.
 - `private.matter_fees(matter)` adds the fees up for the whole matter, whoever's work set it off, so members can't ask it. `matter_budget(matter)` gives the budget and what is used to those who see the matter's billing.
 - The lead is told by `private.tell_budget`, from triggers that run when a change is committed. A rejected change tells nobody.
 - A draft's line counts the draft as it was last saved.
+- Billing lines in the audit log are read by whoever sees billing (`audit_billing_select`): `billing.`, `invoice.` and `retainer.` actions.
 - On a matter the reader can only view, the Billing section leaves out Not billed yet, since they could bill none of it.
-- **Tests.** `packages/core/src/billing/budget.test.ts` (2), `packages/db/test/matter-budgets.test.ts` (19), `apps/web/src/server/billing/budget.test.ts` (4), `apps/web/src/components/billing/matter-budget.test.tsx` (6), and one each in the record's and the notifications' tests. Browser: `local-run-budgets`.
+- **Tests.** `packages/core/src/billing/budget.test.ts` (2), `packages/db/test/matter-budgets.test.ts` (20), `apps/web/src/server/billing/budget.test.ts` (4), `apps/web/src/components/billing/matter-budget.test.tsx` (6), and one each in the record's and the notifications' tests. Browser: `local-run-budgets`.
 
 **Retainer requests: calls made**
 
