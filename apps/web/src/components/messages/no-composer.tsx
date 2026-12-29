@@ -30,7 +30,7 @@ export function NoComposer({ ref, onAsk, children }: { ref?: Ref<ComposerHandle>
           }}
         >
           <div className="flex items-center gap-2">
-            <Input ref={field} aria-label="Ask Spector about this conversation" placeholder="Ask Spector about this conversation" value={typed} maxLength={ASK_MAX} onChange={(e) => setTyped(e.currentTarget.value)} className="min-w-0 flex-1" />
+            <Input ref={field} aria-label="Ask Spector about this conversation" placeholder="Ask Spector a question" value={typed} maxLength={ASK_MAX} onChange={(e) => setTyped(e.currentTarget.value)} className="min-w-0 flex-1" />
             <Button type="submit" variant="primary" disabled={!typed.trim()}>
               Ask
             </Button>
