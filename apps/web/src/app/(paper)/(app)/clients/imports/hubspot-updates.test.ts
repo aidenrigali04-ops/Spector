@@ -8,7 +8,7 @@ import type { HubspotImportPart } from "@/server/crm/hubspot-import";
 
 /**
  * Keep up to date, against the real local database and a stand-in for HubSpot: what a change there does here, that nothing
- * somebody did in Spector is written over, and that it's one person's, once an hour, all or nothing.
+ * somebody did in Spector is written over, and that it's one person's, once an hour, all or nothing, there or away.
  */
 const { dana, sam } = SEED.people;
 let db: SpectorDb | null = null;
@@ -23,6 +23,8 @@ vi.mock("@/server/viewer", () => ({
 const hubspot = {
   account: "1",
   trouble: null as null | "expired" | "not_connected" | "failed",
+  /** A member whose own connection isn't the one above. */
+  theirs: new Map<string, { account?: string; trouble?: "failed" }>(),
   companies: new Map<string, Record<string, string>>(),
   contacts: new Map<string, Record<string, string>>(),
   asked: [] as { kind: string; properties: string[]; ids: string[]; since: string }[],
@@ -36,11 +38,14 @@ const hubspot = {
 };
 const property = (name: string, p: object = {}) => ({ name, label: name, type: "string", fieldType: "text", options: [], own: false, calculated: false, readOnly: false, money: false, ...p });
 vi.mock("@/lib/integrations/hubspot-reader", () => ({
-  withHubspotOf: async (_: unknown, read: (deps: unknown) => Promise<unknown>) => (hubspot.trouble ? { ok: false, why: hubspot.trouble } : { ok: true, data: await read({}) }),
+  withHubspotOf: async ({ userId }: { userId: string }, read: (deps: unknown) => Promise<unknown>) => {
+    const why = hubspot.theirs.get(userId)?.trouble ?? hubspot.trouble;
+    return why ? { ok: false, why } : { ok: true, data: await read({ userId }) };
+  },
 }));
 vi.mock("@/lib/integrations/hubspot", async (original) => ({
   ...(await original<typeof import("@/lib/integrations/hubspot")>()),
-  readAccount: async () => ({ id: hubspot.account, host: "app.hubspot.com" }),
+  readAccount: async ({ userId }: { userId: string }) => ({ id: hubspot.theirs.get(userId)?.account ?? hubspot.account, host: "app.hubspot.com" }),
   readProperties: async (_: unknown, kind: string) =>
     kind === "companies" ? [property("name"), property("phone"), property("industry"), property("lifecyclestage", { type: "enumeration" })] : [property("firstname"), property("lastname"), property("email"), property("phone")],
   readNew: async (_: unknown, kind: "companies" | "contacts", stages: string[], since: Date) => {
@@ -58,7 +63,7 @@ process.env.WORKOS_API_KEY = "sk_test_stand_in";
 process.env.SPECTOR_INTEGRATIONS = "hubspot";
 
 const { importFromHubspot } = await import("@/server/crm/hubspot-import");
-const { checkHubspot, readUpdates, setUpdates } = await import("@/server/crm/hubspot-updates");
+const { checkHubspot, checkHubspotForAll, readUpdates, setUpdates } = await import("@/server/crm/hubspot-updates");
 const { importHistory } = await import("@/server/crm/imports");
 const { inbox } = await import("@/server/notifications");
 const { HubspotError } = await import("@/lib/integrations/hubspot");
@@ -133,6 +138,7 @@ beforeEach(async () => {
   hubspot.companies.clear();
   hubspot.contacts.clear();
   hubspot.changedAt.clear();
+  hubspot.theirs.clear();
   vi.spyOn(console, "error").mockImplementation(() => {});
 });
 
@@ -350,6 +356,157 @@ describe("when it looks", () => {
     process.env.SPECTOR_INTEGRATIONS = "";
     try {
       expect([await look(), await readUpdates(who()), await setUpdates(who(), true)]).toEqual(["not_now", null, { ok: false, keeper: null }]);
+    } finally {
+      process.env.SPECTOR_INTEGRATIONS = "hubspot";
+    }
+    expect(hubspot.asked).toEqual([]);
+  });
+});
+
+describe("while nobody has Spector open", () => {
+  const NONE = { checked: 0, changed: 0, stopped: 0, failed: 0, waiting: 0 };
+  /** A run of the schedule: nobody is signed in. */
+  const run = async (time = 60_000) => {
+    const was = signedIn;
+    signedIn = "nobody";
+    try {
+      return await checkHubspotForAll(Date.now() + time);
+    } finally {
+      signedIn = was;
+    }
+  };
+
+  it("comes in as the member who turned it on, once an hour, whoever the schedule runs for", async () => {
+    const c = await company();
+    c.there({ phone: tel("0199") });
+    expect(await run()).toEqual({ ...NONE, checked: 1, changed: 1 });
+    expect((await c.here()).phone).toBe(tel("0199"));
+    expect(await one("select created_by as v from public.import_runs order by created_at desc limit 1")).toBe(dana);
+    // Looked at a moment ago, by this or by their own page.
+    c.there({ phone: tel("0200") });
+    expect(await run()).toEqual(NONE);
+    await later();
+    expect(await run()).toEqual({ ...NONE, checked: 1, changed: 1 });
+    await setUpdates(who(), false);
+    await later();
+    expect(await run()).toEqual(NONE);
+  });
+
+  it("tries one that has stopped once a day, and it carries on", async () => {
+    const c = await company();
+    c.there({ phone: tel("0199") });
+    hubspot.trouble = "expired";
+    expect(await run()).toEqual({ ...NONE, stopped: 1 });
+    hubspot.trouble = null;
+    await later();
+    expect(await run()).toEqual(NONE);
+    await q("update public.integration_updates set tried_at = now() - interval '25 hours'");
+    expect(await run()).toEqual({ ...NONE, checked: 1, changed: 1 });
+    expect(await row()).toMatchObject({ is_on: true, stopped: null });
+  });
+
+  /** Dana's and Sam's, each of an account of their own, Sam's left the longest. */
+  async function two() {
+    const danas = await company();
+    hubspot.theirs.set(dana, { account: hubspot.account });
+    signedIn = sam;
+    hubspot.account = `${hubspot.account}00`;
+    const sams = await company();
+    hubspot.theirs.set(sam, { account: hubspot.account });
+    for (const c of [danas, sams]) c.there({ industry: "Ferries" });
+    await q("update public.integration_updates set tried_at = now() - case when user_id = $1 then interval '3 hours' else interval '2 hours' end", [sam]);
+    return { danas, sams };
+  }
+
+  it("goes on to the next when one can't be read", async () => {
+    const { danas, sams } = await two();
+    hubspot.theirs.get(sam)!.trouble = "failed";
+    expect(await run()).toEqual({ ...NONE, checked: 1, changed: 1, failed: 1 });
+    expect([(await danas.here()).industry, (await sams.here()).industry]).toEqual(["Ferries", "Boats"]);
+    // Nothing is lost by it: the next one brings it.
+    delete hubspot.theirs.get(sam)!.trouble;
+    await later();
+    expect(await run()).toEqual({ ...NONE, checked: 2, changed: 1 });
+    expect((await sams.here()).industry).toBe("Ferries");
+  });
+
+  it("leaves those it has no time for to the next run, which takes the one left longest first", async () => {
+    const { danas, sams } = await two();
+    expect(await run(-1)).toEqual({ ...NONE, waiting: 2 });
+    expect(hubspot.asked).toEqual([]);
+    // Time runs out while the first is being read: that one is finished.
+    const now = vi.spyOn(Date, "now");
+    hubspot.meanwhile = async () => void now.mockReturnValue(new Date().getTime() + 3_600_000);
+    try {
+      expect(await run()).toEqual({ ...NONE, checked: 1, changed: 1, waiting: 1 });
+    } finally {
+      now.mockRestore();
+      hubspot.meanwhile = null;
+    }
+    expect([(await danas.here()).industry, (await sams.here()).industry]).toEqual(["Boats", "Ferries"]);
+    expect(await run()).toEqual({ ...NONE, checked: 1, changed: 1 });
+    expect((await danas.here()).industry).toBe("Ferries");
+  });
+
+  it("checks a member once when two run together", async () => {
+    await two();
+    const both = await Promise.all([run(), run()]);
+    expect([both[0]!.checked + both[1]!.checked, both[0]!.changed + both[1]!.changed]).toEqual([2, 2]);
+    expect(hubspot.asked.filter((a) => a.kind === "companies")).toHaveLength(2);
+  });
+
+  it("touches nothing the member can't open", async () => {
+    signedIn = sam;
+    const [open, walled] = [await company(), await company()];
+    await q("insert into public.matters (workspace_id, client_id, name, access, lead_id, created_by) values ($1, $2, 'Tern inquiry', 'walled', $3, $3)", [SEED.firmId, (await walled.here()).id, dana]);
+    for (const c of [open, walled]) c.there({ industry: "Ferries" });
+    expect(await run()).toEqual({ ...NONE, checked: 1, changed: 1 });
+    expect([(await open.here()).industry, (await walled.here()).industry]).toEqual(["Ferries", "Boats"]);
+    // HubSpot isn't asked about it either.
+    expect(hubspot.asked.flatMap((a) => a.ids)).toEqual([open.id]);
+  });
+
+  it("is over for somebody who has left the firm, even while HubSpot is being read", async () => {
+    const [kit, lee] = [crypto.randomUUID(), crypto.randomUUID()];
+    for (const id of [kit, lee]) {
+      await q("insert into auth.users (id, email) values ($1, $2)", [id, `${id}@example.com`]);
+      await q("insert into public.workspace_members (workspace_id, user_id, role) values ($1, $2, 'attorney')", [SEED.firmId, id]);
+    }
+    const leaves = (id: string) => q("delete from public.workspace_members where user_id = $1", [id]);
+    signedIn = kit;
+    const kits = await company();
+    kits.there({ industry: "Ferries" });
+    await leaves(kit);
+    expect(await run()).toEqual(NONE);
+    expect(hubspot.asked).toEqual([]);
+    signedIn = lee;
+    hubspot.account = `${hubspot.account}00`;
+    const lees = await company();
+    lees.there({ industry: "Ferries" });
+    hubspot.meanwhile = () => leaves(lee);
+    expect(await run()).toEqual(NONE);
+    expect(hubspot.asked).not.toEqual([]);
+    expect([(await kits.here()).industry, (await lees.here()).industry]).toEqual(["Boats", "Boats"]);
+  });
+
+  it("turns off the one of somebody who may no longer import, by the role they have now", async () => {
+    signedIn = sam;
+    await company();
+    await q("update public.workspace_members set role = 'paralegal' where user_id = $1", [sam]);
+    try {
+      expect(await run()).toEqual(NONE);
+      expect(await row(sam)).toMatchObject({ is_on: false, stopped: "not_allowed" });
+      expect(hubspot.asked).toEqual([]);
+    } finally {
+      await q("update public.workspace_members set role = 'attorney' where user_id = $1", [sam]);
+    }
+  });
+
+  it("asks nobody anything where HubSpot is off", async () => {
+    await company();
+    process.env.SPECTOR_INTEGRATIONS = "";
+    try {
+      expect(await run()).toEqual(NONE);
     } finally {
       process.env.SPECTOR_INTEGRATIONS = "hubspot";
     }
