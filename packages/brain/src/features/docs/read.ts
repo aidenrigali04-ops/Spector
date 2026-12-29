@@ -32,7 +32,8 @@ export const DOC_SUMMARY_MAX_POINTS = 10;
 
 const TAGS = [...RECORD_TAGS, "document", "p", "ins", "del", "note", "earlier", "asked", "answered", "selected", "question"] as const;
 
-const THE_DOCUMENT = `## The document
+/** What the model is told of the document it reads, for every feature that gives it one with `documentBlock`. */
+export const THE_DOCUMENT = `## The document
 - <document title="..."> holds the document the person has open. Each <p n="..."> is one passage: a paragraph, a heading, a list item or a table cell, in order. n is the passage's own number and is never shown to the person. label, where there is one, is the number printed beside it ("4.2", "(a)"). table, row and column, on a table's cells, are which table and where in it: a figure means what the first cell of its row and the top cell of its column say. Empty cells are left out.
 - <ins> holds words someone has suggested adding: they are not in the document yet. <del> holds words someone has suggested taking out: they still stand. Say so when a point depends on one.
 - <note> holds a footnote of the passage it is in.

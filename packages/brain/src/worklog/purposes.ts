@@ -37,6 +37,8 @@ export const WORK_PURPOSES = [
   "docs_summarize",
   /** Rewriting what's selected in a document, for the person to put in as a suggestion. */
   "docs_rewrite",
+  /** New text for a place in a document, for the person to put in as a suggestion. */
+  "docs_write",
   /** A call whose caller named no purpose. */
   "unspecified",
 ] as const;

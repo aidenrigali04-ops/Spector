@@ -63,10 +63,11 @@ const REPORTERS = [
 ];
 const CITATION_RE = new RegExp(String.raw`\b\d{1,4}\s+(?:${REPORTERS.join("|")})\s+\d{1,7}\b`, "g");
 
+/** The reporter citations in `text` ("550 U.S. 544"), as they're written. */
+export const reporterCitations = (text: string): string[] => text.match(CITATION_RE) ?? [];
+
 /** Approximate count of reporter citations, for the "Check N citations?" offer. */
-export function countCitations(text: string): number {
-  return text.match(CITATION_RE)?.length ?? 0;
-}
+export const countCitations = (text: string): number => reporterCitations(text).length;
 
 export const BRIEF_PASTE_MIN_CHARS = 1500;
 
