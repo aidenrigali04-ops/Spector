@@ -1,4 +1,6 @@
 export * from "./fixture";
+export * from "./fields";
+export * from "./noted-tasks";
 export * from "./reading";
 export * from "./records";
 export * from "./docs/change";
@@ -21,4 +23,5 @@ export * from "./meetings/recap";
 export * from "./meetings/recorded";
 export * from "./meetings/tasks";
 export * from "./clients/brief";
+export * from "./clients/log";
 export * from "./clients/recorded";

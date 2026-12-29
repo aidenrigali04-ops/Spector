@@ -96,6 +96,7 @@ export function timerMinutes(seconds: number): number {
   return Math.max(1, Math.ceil(seconds / 60));
 }
 
+/** The types every firm starts with, by the key an expense holds. A firm adds and renames its own (Settings, Invoicing). */
 export const EXPENSE_TYPES = ["filing_fee", "court_reporter", "courier", "copies", "travel", "expert", "other"] as const;
 export type ExpenseType = (typeof EXPENSE_TYPES)[number];
 

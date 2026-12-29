@@ -1,6 +1,6 @@
 "use client";
 
-import { EXPENSE_TYPES, WORK_STATE_LABELS, expenseTypeLabel, formatMoney, parseMoney, type ExpenseType } from "@spector/core";
+import { WORK_STATE_LABELS, formatMoney, parseMoney } from "@spector/core";
 import { clsx } from "clsx";
 import { Paperclip, Plus } from "lucide-react";
 import Link from "next/link";
@@ -8,6 +8,7 @@ import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { deleteExpense, saveExpense, type ExpenseInput } from "@/app/(paper)/(app)/invoices/time/actions";
 import { formatDay } from "@/lib/billing";
+import { expenseTypeName, type FirmExpenseType } from "@/lib/billing-lists";
 import { matterLabel, type TimeMatter, type WorkItem } from "@/lib/billing-time";
 import { RECEIPT_ACCEPT, RECEIPT_RULE, receiptToSend } from "@/lib/receipts";
 import { useShell } from "../shell/shell-context";
@@ -29,6 +30,7 @@ export function ExpensesList({
   today,
   items,
   matters,
+  types,
   viewer,
   seesBilling,
   administers,
@@ -38,6 +40,8 @@ export function ExpensesList({
   today: string;
   items: WorkItem[];
   matters: TimeMatter[];
+  /** The firm's expense types, the removed ones too: expenses can still have those. */
+  types: FirmExpenseType[];
   viewer: { id: string; name: string };
   seesBilling: boolean;
   administers: boolean;
@@ -106,7 +110,7 @@ export function ExpensesList({
                       <span className="font-medium">{i.description}</span>
                     </button>
                     <span className="ml-2 text-xs text-muted">
-                      {expenseTypeLabel(i.expenseType as ExpenseType)}
+                      {expenseTypeName(types, i.expenseType)}
                       {i.quantity && i.quantity > 1 ? ` · ${i.quantity} × ${formatMoney(i.rateCents)}` : ""}
                     </span>
                     {i.hasReceipt ? (
@@ -130,7 +134,7 @@ export function ExpensesList({
           </table>
         </div>
       )}
-      {sheet ? <ExpenseSheet key={sheet.expense?.id ?? "new"} expense={sheet.expense} matters={matters} today={today} viewer={viewer} administers={administers} onClose={() => setSheet(null)} /> : null}
+      {sheet ? <ExpenseSheet key={sheet.expense?.id ?? "new"} expense={sheet.expense} matters={matters} types={types} today={today} viewer={viewer} administers={administers} onClose={() => setSheet(null)} /> : null}
     </div>
   );
 }
@@ -159,6 +163,7 @@ async function sendWithReceipt(e: WorkItem | null, input: ExpenseInput | null, p
 function ExpenseSheet({
   expense: e,
   matters,
+  types,
   today,
   viewer,
   administers,
@@ -166,6 +171,7 @@ function ExpenseSheet({
 }: {
   expense: WorkItem | null;
   matters: TimeMatter[];
+  types: FirmExpenseType[];
   today: string;
   viewer: { id: string; name: string };
   administers: boolean;
@@ -179,7 +185,9 @@ function ExpenseSheet({
   const mine = !viewed && (e === null || e.personId === viewer.id || administers);
   const [matterId, setMatterId] = useState(e?.matterId ?? matters[0]?.id ?? "");
   const [day, setDay] = useState(e?.day ?? today);
-  const [type, setType] = useState<ExpenseType>((e?.expenseType as ExpenseType) ?? "filing_fee");
+  // One removed since stays a choice on the expense that has it.
+  const choices = types.filter((t) => !t.removed || t.key === e?.expenseType);
+  const [type, setType] = useState(e?.expenseType ?? (choices.find((t) => t.key === "filing_fee") ?? choices[0])?.key ?? "other");
   const [description, setDescription] = useState(e?.description ?? "");
   const [quantity, setQuantity] = useState(String(e?.quantity ?? 1));
   const [unit, setUnit] = useState(e ? (e.rateCents / 100).toFixed(2) : "");
@@ -277,10 +285,10 @@ function ExpenseSheet({
             <Field label="Date">{({ id }) => <Input id={id} type="date" value={day} onChange={(ev) => setDay(ev.target.value)} required />}</Field>
             <Field label="Type">
               {({ id }) => (
-                <NativeSelect id={id} value={type} onChange={(ev) => setType(ev.target.value as ExpenseType)}>
-                  {EXPENSE_TYPES.map((t) => (
-                    <option key={t} value={t}>
-                      {expenseTypeLabel(t)}
+                <NativeSelect id={id} value={type} onChange={(ev) => setType(ev.target.value)}>
+                  {choices.map((t) => (
+                    <option key={t.key} value={t.key}>
+                      {t.removed ? `${t.name} (removed)` : t.name}
                     </option>
                   ))}
                 </NativeSelect>

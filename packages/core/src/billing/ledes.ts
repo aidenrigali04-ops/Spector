@@ -37,7 +37,35 @@ export const LEDES_FIELDS = [
   "CLIENT_MATTER_ID",
 ] as const;
 
-/** UTBMS expense codes for the types Spector records. */
+/** UTBMS's expense codes, which a LEDES file gives each expense by. */
+export const LEDES_EXPENSE_CODES: readonly { code: string; label: string }[] = [
+  { code: "E101", label: "Copying" },
+  { code: "E102", label: "Outside printing" },
+  { code: "E103", label: "Word processing" },
+  { code: "E104", label: "Fax" },
+  { code: "E105", label: "Telephone" },
+  { code: "E106", label: "Online research" },
+  { code: "E107", label: "Delivery and messengers" },
+  { code: "E108", label: "Postage" },
+  { code: "E109", label: "Local travel" },
+  { code: "E110", label: "Out-of-town travel" },
+  { code: "E111", label: "Meals" },
+  { code: "E112", label: "Court fees" },
+  { code: "E113", label: "Subpoena fees" },
+  { code: "E114", label: "Witness fees" },
+  { code: "E115", label: "Deposition transcripts" },
+  { code: "E116", label: "Trial transcripts" },
+  { code: "E117", label: "Trial exhibits" },
+  { code: "E118", label: "Litigation support vendors" },
+  { code: "E119", label: "Experts" },
+  { code: "E120", label: "Private investigators" },
+  { code: "E121", label: "Arbitrators and mediators" },
+  { code: "E122", label: "Local counsel" },
+  { code: "E123", label: "Other professionals" },
+  { code: "E124", label: "Other" },
+];
+
+/** The codes of the types every firm starts with. */
 export const EXPENSE_CODES: Record<ExpenseType, string> = {
   filing_fee: "E112",
   court_reporter: "E115",
@@ -71,7 +99,8 @@ export interface LedesLine {
   description: string;
   taskCode: string | null;
   activityCode: string | null;
-  expenseType: ExpenseType | null;
+  /** An expense's UTBMS code; one with none goes out as Other. */
+  expenseCode: string | null;
   timekeeperId: string | null;
   timekeeperName: string | null;
 }
@@ -215,7 +244,7 @@ export function toLedes1998b(invoice: LedesInvoice): string {
         adjustmentCents: l.listCents === null ? 0 : l.amountCents - l.listCents,
         totalCents: l.amountCents,
         date,
-        expense: EXPENSE_CODES[l.expenseType ?? "other"],
+        expense: l.expenseCode ?? EXPENSE_CODES.other,
         description: l.description,
         unitCostCents: l.rateCents,
       });
