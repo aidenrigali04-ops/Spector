@@ -1,7 +1,7 @@
 /*
- * The words of a draft's time lines, checked before a client reads them (M5, Slice 6d): better words for the same work,
- * and what's left to the person. Shared by the call (packages/brain/src/features/invoices/narratives.ts), its route and
- * the sheet. Nothing here can change a line's hours, day, person or rate: there is no place for one.
+ * The words of a draft's time lines, or of one time entry, checked before a client reads them (M5, Slice 6d): better
+ * words for the same work, and what's left to the person. Shared by the call
+ * (packages/brain/src/features/invoices/narratives.ts), its routes and what shows it. Nothing here can change a line's hours, day, person or rate: there is no place for one.
  */
 
 /** As many lines as are read at once. */

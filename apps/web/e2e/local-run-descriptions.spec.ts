@@ -100,4 +100,36 @@ test.describe("Dana", () => {
     await page.getByRole("dialog", { name: "Delete this draft?" }).getByRole("button", { name: "Delete draft" }).click();
     await expect(page).toHaveURL(/\/invoices$/);
   });
+
+  test("has an entry's narrative checked in its form, before it's saved", async ({ page }) => {
+    await page.goto("/invoices/time");
+    const add = page.getByRole("button", { name: "New entry" }).first();
+    await expectHydrated(add);
+    await add.click();
+    const form = page.getByRole("dialog", { name: "New time entry" });
+    const words = form.getByRole("textbox", { name: "Narrative" });
+    const check = form.getByRole("button", { name: "Check narrative" });
+    await expect(check).toBeDisabled();
+    const matter = form.getByRole("combobox", { name: "Matter" });
+    await matter.selectOption(await matter.locator("option", { hasText: "Bellhaven contract dispute" }).getAttribute("value"));
+    await words.fill("TC w/ OC re MTC");
+    await check.focus();
+    await page.keyboard.press("Enter");
+    await expect(form.getByRole("status")).toHaveText("It could say the same more clearly.");
+    await expect(words).toHaveValue("TC w/ OC re MTC");
+    await expectAccessible(page);
+    await shot(page, "narrative");
+    await form.getByRole("button", { name: "Use", exact: true }).click();
+    await expect(words).toHaveValue("Telephone call with opposing counsel regarding motion to compel");
+    await form.getByRole("button", { name: "Undo", exact: true }).click();
+    await expect(words).toHaveValue("TC w/ OC re MTC");
+    await words.fill("Attention to file");
+    await expect(form.getByRole("status")).toHaveText("");
+    await check.click();
+    await expect(form).toContainText("It doesn't show a client what the work was.");
+    await page.setViewportSize({ width: 390, height: 844 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await expectAccessible(page);
+    await shot(page, "narrative-phone");
+  });
 });

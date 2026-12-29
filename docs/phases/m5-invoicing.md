@@ -937,7 +937,10 @@ Where it is: the call in `packages/brain/src/features/invoices/narratives.ts`, w
 
 **Second part: time that isn't on an invoice yet.**
 
-- [ ] The same check on one time entry, from its own form, before it's saved. A person checks only their own words, or those of an entry they may edit.
+- [x] The same check on one time entry, from its own form, before it's saved: "Check narrative" under the narrative. A person checks only their own words, or those of an entry they may edit. What was said goes as soon as the narrative says something else.
+- [x] `POST /api/billing/time/check`, with the matter and the words as typed. Nothing on file is read but whose matter it is, so it works the same for a paralegal, who sees no rates.
+
+Where it is: `CheckNarrative` in `components/billing/check-descriptions.tsx`, used by the entry's form in `time-sheet.tsx`. What proves it: the same test files and browser spec as the first part.
 
 ### 6e to 6g
 

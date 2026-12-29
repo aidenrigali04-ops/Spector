@@ -171,14 +171,18 @@ function summary({ findings, read, left }: Read): string {
   return `${of}. ${findings.length ? `${findings.length} to look at.` : read === 1 ? "It reads well." : "They read well."}`;
 }
 
-function Finding({ finding: f, state, onWords, onLine }: { finding: NarrativeFinding; state: "as read" | "used" | "changed"; onWords: (words: string) => void; onLine: () => void }) {
-  const notes = [
+/** What's left to the person, in words. */
+function notesOn(f: NarrativeFinding): string[] {
+  return [
     f.strategy ? `“${f.strategy.replace(/^[\s,;.–—-]+/, "")}” says what the firm thinks, and a bill can be read by others.${f.words !== null ? " The new words leave it out." : ""}` : null,
     f.block ? "More than one piece of work under one time. A client may ask for the time of each." : null,
     f.vague ? "It doesn't show a client what the work was." : null,
     f.dropped ? "Spector's new words didn't say the same work, so they aren't shown." : null,
-    state === "changed" ? "This line has changed since it was read." : null,
   ].filter((x) => x !== null);
+}
+
+function Finding({ finding: f, state, onWords, onLine }: { finding: NarrativeFinding; state: "as read" | "used" | "changed"; onWords: (words: string) => void; onLine: () => void }) {
+  const notes = [...notesOn(f), ...(state === "changed" ? ["This line has changed since it was read."] : [])];
   return (
     <li className="flex flex-col gap-1.5 py-3 text-sm first:pt-0">
       <div className="flex items-center justify-between gap-2">
@@ -208,5 +212,65 @@ function Finding({ finding: f, state, onWords, onLine }: { finding: NarrativeFin
         </p>
       ))}
     </li>
+  );
+}
+
+/**
+ * The same check on one time entry, in its form (M5, Slice 6d, second part): the narrative as it's typed, before it's
+ * saved. What was said goes as soon as the narrative says something else.
+ */
+export function CheckNarrative({ me, entryId, matterId, words, onWords, onNoMatter }: { me: string; entryId: string | null; matterId: string; words: string; onWords: (words: string) => void; onNoMatter: () => void }) {
+  const { asked, send, stop, dismiss } = useAsking<{ was: string }, { answer: NarrativesAnswer }>(`${me}:${entryId ?? "new"}:narrative`, (got) => (Array.isArray(got.findings) ? { answer: got as unknown as NarrativesAnswer } : null));
+  const gone = useRef(dismiss);
+  useEffect(() => {
+    gone.current = dismiss;
+  });
+  useEffect(() => () => gone.current(), []);
+
+  const now = words.trim();
+  const reply = asked?.reply;
+  const answer = reply?.status === "read" ? reply.answer : null;
+  const finding = answer?.findings[0] ?? null;
+  const used = finding !== null && finding.words !== null && now === finding.words;
+  const its = asked !== null && (now === asked.was || used);
+  const asking = its && reply?.status === "asking";
+  const said = !its ? "" : asking ? "Reading it." : reply?.status === "failed" ? reply.message : reply?.status === "stopped" ? "Stopped." : answer?.status === "refused" ? "Spector couldn't read this." : finding ? (finding.words ? "It could say the same more clearly." : "") : "It reads well.";
+  return (
+    <div className="flex flex-col gap-2 text-sm">
+      <div className="flex flex-wrap items-center gap-2">
+        <Button size="sm" variant="ghost" loading={asking} disabled={!now} onClick={() => (matterId ? void send({ was: now }, "/api/billing/time/check", { matterId, words: now }) : onNoMatter())}>
+          <Sparkles aria-hidden />
+          Check narrative
+        </Button>
+        {asking ? (
+          <Button size="sm" variant="ghost" onClick={stop}>
+            Stop
+          </Button>
+        ) : null}
+        <p role="status" className="min-w-0 text-ink-2">
+          {said}
+        </p>
+      </div>
+      {its && finding ? (
+        <div className="flex flex-col gap-1.5">
+          {finding.words !== null ? (
+            <div className="flex items-start justify-between gap-2">
+              <p className="min-w-0 border-l-2 border-cta pl-2 break-words text-ink">
+                <span className="sr-only">{used ? "Before: " : "New words: "}</span>
+                {used ? finding.was : finding.words}
+              </p>
+              <Button size="sm" variant={used ? "ghost" : "secondary"} onClick={() => onWords(used ? finding.was : finding.words!)}>
+                {used ? "Undo" : "Use"}
+              </Button>
+            </div>
+          ) : null}
+          {notesOn(finding).map((note) => (
+            <p key={note} className="text-ink-2">
+              {note}
+            </p>
+          ))}
+        </div>
+      ) : null}
+    </div>
   );
 }

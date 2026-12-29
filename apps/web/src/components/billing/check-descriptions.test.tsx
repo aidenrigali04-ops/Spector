@@ -3,7 +3,7 @@ import type { NarrativeFinding, NarrativesAnswer } from "@spector/core";
 import { act, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { CheckDescriptions } from "./check-descriptions";
+import { CheckDescriptions, CheckNarrative } from "./check-descriptions";
 
 /** "Check descriptions" on a draft, for each thing that can come back, and what using it does to the lines. All invented. */
 
@@ -152,5 +152,67 @@ describe("a draft's descriptions", () => {
     await press("Line 2: go to it");
     await frame();
     expect(document.activeElement).toBe(document.querySelector('[aria-label="Line 2 description"]'));
+  });
+});
+
+describe("a time entry's narrative", () => {
+  const noMatter = vi.fn();
+  function Form({ matterId }: { matterId: string }) {
+    const [words, setWords] = useState("Rev. lease");
+    return (
+      <>
+        <textarea value={words} onChange={(e) => setWords(e.target.value)} />
+        <CheckNarrative me="ines" entryId={`e${n}`} matterId={matterId} words={words} onWords={setWords} onNoMatter={noMatter} />
+      </>
+    );
+  }
+  const show = (matterId = "m1") => act(() => root.render(<Form matterId={matterId} />));
+  const said = () => document.querySelector("[role=status]")!.textContent;
+  const type = (words: string) =>
+    act(async () => {
+      const el = document.querySelector("textarea")!;
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(el, words);
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  const answers = (...findings: NarrativeFinding[]) => fetched.mockImplementationOnce(async () => Response.json(reply(findings, { read: 1 })));
+  const found = finding(1, { was: "Rev. lease", words: "Reviewed lease" });
+
+  it("is checked as it stands, and changes only when the new words are used", async () => {
+    answers(found);
+    await show();
+    await press("Check narrative");
+    expect(fetched).toHaveBeenCalledWith("/api/billing/time/check", expect.objectContaining({ body: JSON.stringify({ matterId: "m1", words: "Rev. lease" }) }));
+    expect(said()).toBe("It could say the same more clearly.");
+    expect(now()).toEqual(["Rev. lease"]);
+    await press("Use");
+    expect(now()).toEqual(["Reviewed lease"]);
+    await press("Undo");
+    expect(now()).toEqual(["Rev. lease"]);
+    // What was said was about other words.
+    await type("Rev. lease and notice");
+    expect(said()).toBe("");
+    expect(button("Use")).toBeUndefined();
+  });
+
+  it("says what's left to the person, that it reads well, and what went wrong", async () => {
+    answers(finding(1, { was: "Rev. lease", words: null, vague: true }));
+    await show();
+    await press("Check narrative");
+    expect(host.textContent).toContain("It doesn't show a client what the work was.");
+    answers();
+    await press("Check narrative");
+    expect(said()).toBe("It reads well.");
+    fetched.mockImplementationOnce(async () => Response.json({ error: "Spector couldn't check this. Try again." }, { status: 500 }));
+    await press("Check narrative");
+    expect(said()).toBe("Spector couldn't check this. Try again.");
+  });
+
+  it("asks for a matter first, and isn't asked about with nothing typed", async () => {
+    await show("");
+    await press("Check narrative");
+    expect(noMatter).toHaveBeenCalledTimes(1);
+    await type("  ");
+    expect(button("Check narrative")!.disabled).toBe(true);
+    expect(fetched).not.toHaveBeenCalled();
   });
 });

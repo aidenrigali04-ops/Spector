@@ -37,6 +37,7 @@ vi.mock("@spector/brain", async (importActual) => {
   };
 });
 const { POST } = await import("@/app/api/billing/invoices/[id]/descriptions/route");
+const { POST: CHECK } = await import("@/app/api/billing/time/check/route");
 
 const ORIGIN = "http://localhost:3000";
 const { firmId, clients } = SEED;
@@ -173,6 +174,50 @@ describe("a draft's descriptions", () => {
     expect((await ask(id, {}, { signal: AbortSignal.abort() })).status).toBe(499);
     vi.stubEnv("SPECTOR_FIXTURE_MODE", "false");
     expect((await ask(id)).status).toBe(404);
+    expect(asked).toEqual([]);
+  });
+});
+
+describe("one time entry's narrative", () => {
+  const check = async (body: unknown, { origin = ORIGIN, signal }: { origin?: string; signal?: AbortSignal } = {}) => {
+    const res = await CHECK(new Request(`${ORIGIN}/api/billing/time/check`, { method: "POST", headers: { host: "localhost:3000", origin }, body: JSON.stringify(body), signal }));
+    return { status: res.status, body: (await res.json()) as Partial<NarrativesAnswer> & { error?: string } };
+  };
+
+  it("is checked as it's typed, by whoever records time, and nothing is saved", async () => {
+    const entries = () => server<{ n: number }>("select count(*)::int as n from public.time_entries");
+    const was = await entries();
+    as("priya");
+    expect(await check({ matterId: contractDispute, words: " TC w/ OC re MTC " })).toEqual({
+      status: 200,
+      body: { status: "read", findings: [{ n: 1, was: "TC w/ OC re MTC", words: "Telephone call with opposing counsel regarding motion to compel", dropped: false, block: false, vague: false, strategy: null }], read: 1, after: null, left: 0 },
+    });
+    expect((await check({ matterId: contractDispute, words: "Reviewed exhibits" })).body.findings).toEqual([]);
+    expect(await entries()).toEqual(was);
+    expect((await logged())[0]).toEqual({ purpose: "invoices_narratives", memberId: SEED.people.priya, matterId: contractDispute, outcome: "ok" });
+  });
+
+  it("isn't read on a matter they can't open, for a client who declined AI, or without words", async () => {
+    as("sam");
+    expect(await check({ matterId: leaseRenewal, words: "TC w/ OC re MTC" })).toEqual({ status: 404, body: { error: "This matter isn't available." } });
+    await server("update public.clients set ai_consent = false where id = $1", [clients.bellhaven]);
+    try {
+      expect(await check({ matterId: contractDispute, words: "TC w/ OC re MTC" })).toMatchObject({ status: 403, body: { error: AI_DECLINED_COPY } });
+    } finally {
+      await server("update public.clients set ai_consent = null where id = $1", [clients.bellhaven]);
+    }
+    for (const body of [{ matterId: contractDispute, words: "  " }, { matterId: contractDispute, words: "x".repeat(2_001) }, { matterId: "", words: "Reviewed" }, { matterId: contractDispute, words: "Reviewed", hours: 2 }, null]) expect((await check(body)).status).toBe(400);
+    as(null);
+    expect((await check({ matterId: contractDispute, words: "Reviewed" })).status).toBe(401);
+    expect(asked).toEqual([]);
+  });
+
+  it("is off where the switch is off, from another site, and for one who stopped", async () => {
+    const body = { matterId: contractDispute, words: "TC w/ OC re MTC" };
+    expect((await check(body, { origin: "https://elsewhere.example" })).status).toBe(403);
+    expect((await check(body, { signal: AbortSignal.abort() })).status).toBe(499);
+    vi.stubEnv("SPECTOR_FIXTURE_MODE", "false");
+    expect((await check(body)).status).toBe(404);
     expect(asked).toEqual([]);
   });
 });
