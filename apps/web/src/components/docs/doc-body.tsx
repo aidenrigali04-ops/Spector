@@ -236,6 +236,8 @@ export interface DocBodyProps {
   textWidth: number;
   /** View > Mode: Suggesting marks each edit; Viewing shows the text with every suggestion accepted. */
   mode?: DocMode;
+  /** Whether something beside the text opens with it and has the keyboard, asked as the text would take it. */
+  keyboardElsewhere?: () => boolean;
 }
 
 function DocBody({
@@ -247,6 +249,7 @@ function DocBody({
   ui,
   textWidth,
   mode = "editing",
+  keyboardElsewhere,
 }: DocBodyProps) {
   const editableNow = useRef(editable);
   const modeNow = useRef(mode);
@@ -326,7 +329,8 @@ function DocBody({
       return content();
     },
     editable,
-    autofocus: editable ? "start" : false,
+    // Tiptap takes the keyboard a frame later, by when a panel that opens with the document may have it.
+    autofocus: editable && !keyboardElsewhere?.() ? "start" : false,
     // The editor loads in the browser only, so it can render at once.
     immediatelyRender: true,
     shouldRerenderOnTransaction: false,
@@ -363,10 +367,10 @@ function DocBody({
     if (editable && !focusedOnce.current) {
       focusedOnce.current = true;
       const active = document.activeElement;
-      if (!active || active === document.body)
+      if ((!active || active === document.body) && !keyboardElsewhere?.())
         editor.commands.focus("start", { scrollIntoView: false });
     }
-  }, [editor, editable, busy]);
+  }, [editor, editable, busy, keyboardElsewhere]);
 
   return (
     <>

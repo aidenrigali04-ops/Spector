@@ -46,8 +46,8 @@ test.describe("Draft with AI", () => {
 
     // The document opens empty, with the request to make beside it.
     const request = panel(page).getByRole("textbox", { name: "What to draft" });
-    await expect(request).toBeFocused();
     await expectLeaseSettled(page);
+    await expect(request).toBeFocused();
     await shot(page, "docs-draft-ask");
     await page.keyboard.type("A mutual confidentiality agreement with Coastline Freight");
     await page.keyboard.press("Enter");
