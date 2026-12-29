@@ -263,8 +263,8 @@ def read_places(data: bytes, page_no: int) -> PagePlaces:
 def printed_pages(
     data: bytes, first_page: int, last_page: int, seconds: float | None = None
 ) -> dict[int, str]:
-    """The number printed on each of pages ``first_page``..``last_page`` (1-based, inclusive) that has one, by the same
-    rule as when a page is opened. A page of a scan with a number stamped on it as text counts as any other. After
+    """The number printed on each of pages ``first_page``..``last_page`` (1-based, inclusive, clipped to the document) that
+    has one, by the same rule as when a page is opened. A page of a scan with a number stamped on it as text counts as any other. After
     ``seconds``, only those of the pages it got to."""
     until = None if seconds is None else time.monotonic() + seconds
     doc = open_pdf(data)
@@ -288,7 +288,7 @@ def printed_pages(
             no: _printed(
                 edges[no], [(by, edges[no + by]) for by in (-1, 1) if no + by in edges]
             )
-            for no in range(first_page, last_page + 1)
+            for no in range(first_page, min(last_page, len(doc)) + 1)
             # Its number rests on the pages beside it, so without one of them it may be another.
             if all(n in edges for n in (no - 1, no, no + 1) if n in read)
         }

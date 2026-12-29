@@ -171,6 +171,18 @@ def test_a_run_of_pages_is_numbered_as_the_whole_record_is():
     assert printed_pages(pdf, 7, 7) == {7: "SMITH 000007"}
 
 
+def test_a_batch_longer_than_the_record_still_has_its_numbers(caplog):
+    """The app asks for fifty pages at a time, whatever the record has."""
+    pdf = paged(*((f"Words {n}.", f"SMITH {n:06}") for n in range(1, 4)))
+    whole = {n: f"SMITH {n:06}" for n in range(1, 4)}
+    assert printed_pages(pdf, 1, 50) == whole
+    assert printed_pages(pdf, 3, 50) == {3: whole[3]}
+    assert printed_pages(pdf, 1, 50, 60) == whole
+    reading, _ = read_numbered_pages(pdf, 1, 50, False)
+    assert {p.page_no: p.printed_page for p in reading.pages} == whole
+    assert not caplog.records
+
+
 def test_the_number_comes_with_the_page_as_it_s_read():
     pdf = paged(("a", "SMITH 000122"), ("b", "SMITH 000123"))
     reading, images = read_numbered_pages(pdf, 1, 2, True)
