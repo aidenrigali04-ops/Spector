@@ -1,0 +1,250 @@
+import "server-only";
+import { DEFAULT_PAGE_SETUP, doc, downloadName, heading, numbered, para, type DocJSON } from "@spector/core/docs";
+import type { ConnectorLink } from "@spector/db";
+import { getRun, start } from "workflow/api";
+import { exportModel } from "@/server/docs/word/model";
+import { writeDocx } from "@/server/docs/word/write-docx";
+import { checkedWordWorkflow, type CheckedWordChange, type CheckedWordInput, type CheckedWordOutput } from "@/workflows/checked-word";
+import { DRAFT_NOT_FOUND_COPY } from "./draft";
+import { draftWordLink, draftWordUrl, type WordAnswer } from "./draft-word";
+import { ENDED, LINK_CAP_COPY, memberOfLink, POLL_MS, readConnectorCheck, RUN_ID, TOO_LONG_COPY, versionOf, type RunsDeps } from "./runs";
+
+/**
+ * `export_word` for a checked document: the text a check covered, as a Word file with the check's corrections
+ * as tracked changes the lawyer accepts or rejects in Word. The only corrections are the check's own fixes
+ * (a misquote, with the source's words); nothing else in the text is touched. Citations that are not Verified
+ * are listed on a last page.
+ *
+ * The assistant sends the text again with the check's id, and it must be the very text the check covered (the
+ * same version), so a correction is never laid over words the check did not read. The text waits in a run of its
+ * own, recorded for the link like a check, and is purged with it.
+ */
+export const WORD_UNAVAILABLE_COPY = "Spector couldn't make this Word file right now. Please try again.";
+export const NO_TEXT_COPY = "This id is not a Spector draft. To get a checked document as a Word file, send the check's id together with the full text that check covered.";
+export const CHECK_RUNNING_COPY = "This check is still running. Collect it with get_check first, then ask for the Word file.";
+export const CHECK_UNFINISHED_COPY = "This check did not finish, so there is no checked document to export. Check the text again with check_document.";
+export const wrongVersionCopy = (version: string | undefined) =>
+  `This is not the text that check covered${version ? ` (version ${version})` : ""}. Check this text with check_document, then export it with the new check's id.`;
+export const CHECK_NOTES_HEADING = "Spector's check (delete this page before the document is used)";
+const TITLE_MAX = 120;
+const DEFAULT_TITLE = "Checked draft";
+
+export type CheckedWordAnswer = WordAnswer | { kind: "checked-word"; id: string; url: string; title: string; version: string; changes: number; unplaced: number; flagged: number };
+
+export interface CheckedWordDeps {
+  runs: Pick<RunsDeps, "settings" | "counter" | "store" | "cancel" | "runs" | "now" | "sleep" | "reportUrl" | "maxBytes">;
+  /** Whether the run is a Word export's. */
+  isExport(runId: string): Promise<boolean>;
+  start(input: CheckedWordInput): Promise<string>;
+  output(runId: string): Promise<CheckedWordOutput | null>;
+}
+
+export function checkedWordDepsFromEnv(runs: RunsDeps): CheckedWordDeps {
+  return {
+    runs,
+    isExport: async (runId) => (await getRun(runId).workflowName).endsWith("checkedWordWorkflow"),
+    start: async (input) => (await start(checkedWordWorkflow, [input])).runId,
+    output: async (runId) => {
+      const value = (await getRun(runId).returnValue) as Partial<CheckedWordOutput> | null | undefined;
+      return value && value.kind === "checked-word" && typeof value.text === "string" ? (value as CheckedWordOutput) : null;
+    },
+  };
+}
+
+/* ---- where each correction goes ---- */
+
+export type Segment = { text: string; change?: "insertion" | "deletion" };
+const paragraphsOf = (text: string) => text.split(/\r?\n[ \t]*(?:\r?\n[ \t]*)+/).map((p) => p.trim()).filter(Boolean);
+const escaped = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+/** The quote as the text may hold it: any run of white space (a line's end, two spaces) for each of its own. */
+const finder = (quote: string) => new RegExp(quote.trim().split(/\s+/).map(escaped).join("\\s+"), "g");
+const words = (s: string) => s.split(/(\s+)/).filter((w) => w !== "");
+
+/** Only the words that differ are struck and put in: the words a misquote shares with its source stay as they are. */
+function difference(old: string, next: string): { before: string; gone: string; put: string; after: string } {
+  const a = words(old);
+  const b = words(next);
+  // White space is white space: a line's end in the text where the source has a space is no difference.
+  const same = (x: string, y: string) => x === y || (!x.trim() && !y.trim());
+  let head = 0;
+  while (head < a.length && head < b.length && same(a[head]!, b[head]!)) head++;
+  let tail = 0;
+  while (tail < a.length - head && tail < b.length - head && same(a[a.length - 1 - tail]!, b[b.length - 1 - tail]!)) tail++;
+  return { before: a.slice(0, head).join(""), gone: a.slice(head, a.length - tail).join(""), put: b.slice(head, b.length - tail).join(""), after: a.slice(a.length - tail).join("") };
+}
+
+export interface Placed {
+  /** The text's paragraphs, each as what stays, what goes and what comes in. */
+  paragraphs: Segment[][];
+  placed: number;
+  /** Corrections whose quote is not in the text exactly once, or runs into another: left for the lawyer's hand. */
+  unplaced: CheckedWordChange[];
+}
+
+/** Lays each correction over the one place its quote stands. A quote found nowhere, or twice, is never guessed at. */
+export function placeChanges(text: string, changes: readonly CheckedWordChange[]): Placed {
+  const paragraphs = paragraphsOf(text);
+  const spots: { p: number; at: number; end: number; put: Segment[] }[] = [];
+  const unplaced: CheckedWordChange[] = [];
+  for (const change of changes) {
+    const quote = change.replace.trim();
+    const hits = quote ? paragraphs.flatMap((body, p) => [...body.matchAll(finder(quote))].map((m) => ({ p, at: m.index, end: m.index + m[0].length, found: m[0] }))) : [];
+    const hit = hits.length === 1 ? hits[0]! : null;
+    const d = hit ? difference(hit.found, change.replaceWith.trim()) : null;
+    if (!hit || !d || (!d.gone && !d.put) || spots.some((s) => s.p === hit.p && s.at < hit.end && hit.at < s.end)) {
+      unplaced.push(change);
+      continue;
+    }
+    spots.push({ p: hit.p, at: hit.at, end: hit.end, put: [{ text: d.before }, { text: d.gone, change: "deletion" as const }, { text: d.put, change: "insertion" as const }, { text: d.after }].filter((s) => s.text) });
+  }
+  return {
+    paragraphs: paragraphs.map((body, p) => {
+      const out: Segment[] = [];
+      let at = 0;
+      for (const s of spots.filter((x) => x.p === p).sort((x, y) => x.at - y.at)) {
+        if (s.at > at) out.push({ text: body.slice(at, s.at) });
+        out.push(...s.put);
+        at = s.end;
+      }
+      if (at < body.length) out.push({ text: body.slice(at) });
+      return out;
+    }),
+    placed: spots.length,
+    unplaced,
+  };
+}
+
+/* ---- the file ---- */
+
+function paragraphOf(segments: readonly Segment[], at: string): DocJSON {
+  const nodes: DocJSON[] = [];
+  for (const s of segments) {
+    const marks = s.change ? [{ type: s.change, attrs: { author: "Spector", date: at } }] : undefined;
+    s.text.split(/\r?\n/).forEach((line, i) => {
+      if (i > 0) nodes.push({ type: "hardBreak" });
+      if (line) nodes.push({ type: "text", text: line, ...(marks ? { marks } : {}) });
+    });
+  }
+  return para(...nodes);
+}
+
+const quoted = (s: string) => `"${s.trim().replace(/\s+/g, " ")}"`;
+
+/** The checked text with its corrections as tracked changes, then what the check found on a page of its own. */
+export function checkedDocument(o: CheckedWordOutput): DocJSON {
+  const laid = placeChanges(o.text, o.changes);
+  return doc(
+    ...laid.paragraphs.map((p) => paragraphOf(p, o.at)),
+    { type: "pageBreak" },
+    heading(2, CHECK_NOTES_HEADING),
+    para(o.summary),
+    para(`This covers version ${o.version} of the text, and only that version. ${laid.placed === 0 ? "The check had no correction to make in the text." : `${laid.placed} ${laid.placed === 1 ? "quote is" : "quotes are"} corrected to the source's own words as tracked changes: accept or reject each one in Word's Review tab.`}`),
+    ...(laid.unplaced.length ? [heading(3, "Corrections Spector could not place in the text (make these by hand)"), numbered(laid.unplaced.map((c) => `${c.citation}: ${quoted(c.replace)} should read ${quoted(c.replaceWith)}`))] : []),
+    ...(o.flagged.length ? [heading(3, "Citations that are not Verified"), numbered(o.flagged.map((f) => `${f.citation}: ${f.status}.${f.reason ? ` ${f.reason}` : ""}`))] : []),
+    para(o.notice),
+  );
+}
+
+export async function checkedWordFile(o: CheckedWordOutput): Promise<{ bytes: Uint8Array; fileName: string }> {
+  const model = exportModel({ title: o.title, content: checkedDocument(o), pageSetup: DEFAULT_PAGE_SETUP });
+  return { bytes: await writeDocx(model, () => undefined), fileName: downloadName(o.title, "docx") };
+}
+
+/* ---- the tool ---- */
+
+const message = (text: string): CheckedWordAnswer => ({ kind: "message", text });
+
+/**
+ * `export_word`. With no text the id is a draft's (draft-word.ts). With text it is a finished check's, and the
+ * text must be the version that check covered.
+ */
+export async function exportWord(
+  deps: CheckedWordDeps & { drafts: Parameters<typeof draftWordLink>[0] },
+  link: ConnectorLink,
+  asked: { id: string; text: string | undefined; title: string | undefined },
+  origin: string,
+): Promise<CheckedWordAnswer> {
+  const text = typeof asked.text === "string" ? asked.text.trim() : "";
+  if (!text) {
+    const answer = await draftWordLink(deps.drafts, link, asked.id, origin);
+    return answer.kind === "message" && answer.text === DRAFT_NOT_FOUND_COPY ? message(NO_TEXT_COPY) : answer;
+  }
+  if (new TextEncoder().encode(text).byteLength > deps.runs.maxBytes) return message(TOO_LONG_COPY);
+
+  const check = await readConnectorCheck(deps.runs, link, asked.id);
+  if (check.kind === "message") return check;
+  const f = check.findings;
+  if (f.state === "running") return message(CHECK_RUNNING_COPY);
+  if (f.state !== "finished") return message(CHECK_UNFINISHED_COPY);
+  const version = versionOf(text);
+  if (check.version !== version) return message(wrongVersionCopy(check.version));
+
+  const title = (typeof asked.title === "string" ? asked.title : "").replace(/\s+/g, " ").trim().slice(0, TITLE_MAX) || DEFAULT_TITLE;
+  const input: CheckedWordInput = {
+    title,
+    text,
+    version,
+    checkId: asked.id,
+    summary: f.summary,
+    notice: f.notice,
+    changes: f.findings.flatMap((x) => (x.fix ? [{ citation: x.citation, replace: x.fix.replace, replaceWith: x.fix.replaceWith }] : [])),
+    flagged: f.findings.filter((x) => x.status !== "Verified").map((x) => ({ citation: x.citation, status: x.status, reason: x.reason })),
+    at: deps.runs.now().toISOString(),
+  };
+  const laid = placeChanges(text, input.changes);
+
+  let runId: string;
+  try {
+    // It holds a document for the retention window, so it is one of the link's runs for the day. No model is called.
+    const member = memberOfLink(link);
+    const counted = member ? deps.runs.counter(`member:${member.userId}`, deps.runs.settings.memberDailyRuns) : deps.runs.counter(link.id, deps.runs.settings.demoDailyRuns);
+    if (!(await counted.tryStart())) return message(LINK_CAP_COPY);
+    runId = await deps.start(input);
+  } catch {
+    // Never the error's own text: it could carry the document.
+    return message(WORD_UNAVAILABLE_COPY);
+  }
+  try {
+    await deps.runs.store.addRun(link.id, runId, deps.runs.now());
+  } catch {
+    await deps.runs.cancel(runId).catch(() => console.error(`Spector could not cancel unrecorded Word export ${runId}.`));
+    return message(WORD_UNAVAILABLE_COPY);
+  }
+  try {
+    // The link is given once the file can be made: the run has nothing to do but end.
+    const until = deps.runs.now().getTime() + deps.runs.settings.waitSeconds * 1000;
+    for (;;) {
+      const status = await deps.runs.runs.status(runId);
+      if (status === "completed") break;
+      if (status === null || ENDED.has(status)) return message(WORD_UNAVAILABLE_COPY);
+      const left = until - deps.runs.now().getTime();
+      if (left <= 0) break;
+      await deps.runs.sleep(Math.min(POLL_MS, left));
+    }
+  } catch {
+    return message(WORD_UNAVAILABLE_COPY);
+  }
+  return { kind: "checked-word", id: runId, url: draftWordUrl(origin, runId), title, version, changes: laid.placed, unplaced: laid.unplaced.length, flagged: input.flagged.length };
+}
+
+export function checkedWordText(a: Extract<CheckedWordAnswer, { kind: "checked-word" }>): string {
+  return [
+    `The Word file of "${a.title}" is ready: ${a.url}`,
+    "Give the lawyer this link as it is. It opens in the browser where they are signed in to Spector, or, for a free link, the browser where they made the link.",
+    a.changes === 0 ? `The file is the text that check covered (version ${a.version}). The check had no correction to lay over it.` : `The file is the text that check covered (version ${a.version}), with ${a.changes} ${a.changes === 1 ? "quote" : "quotes"} corrected to the source's own words as tracked changes for the lawyer to accept or reject in Word.`,
+    ...(a.unplaced ? [`${a.unplaced} ${a.unplaced === 1 ? "correction" : "corrections"} could not be placed in the text and ${a.unplaced === 1 ? "is" : "are"} listed on the file's last page to make by hand.`] : []),
+    ...(a.flagged ? [`${a.flagged} ${a.flagged === 1 ? "citation that is" : "citations that are"} not Verified ${a.flagged === 1 ? "is" : "are"} listed there too. Spector changed nothing else in the text.`] : ["Spector changed nothing else in the text."]),
+  ].join("\n");
+}
+
+/** The checked document `runId`, for a browser: one of `linkIds` must have asked for it. Anything else is null. */
+export async function checkedWordForBrowser(deps: Pick<CheckedWordDeps, "runs" | "isExport" | "output">, linkIds: readonly string[], runId: string): Promise<CheckedWordOutput | null> {
+  if (!RUN_ID.test(runId)) return null;
+  for (const id of new Set(linkIds)) {
+    if (!(await deps.runs.store.ownsRun(id, runId))) continue;
+    const status = await deps.runs.runs.status(runId);
+    if (status !== "completed" || !(await deps.isExport(runId))) return null;
+    return await deps.output(runId);
+  }
+  return null;
+}

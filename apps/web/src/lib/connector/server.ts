@@ -5,7 +5,8 @@ import type { ConnectorFinding, ConnectorFindings } from "@spector/core";
 import type { ConnectorLink } from "@spector/db";
 import { factsText, pickText, type DocumentAnswer } from "./document-check";
 import { DRAFT_UNAVAILABLE_COPY, draftText, type DraftAnswer } from "./draft";
-import { wordText, type WordAnswer } from "./draft-word";
+import { checkedWordText, WORD_UNAVAILABLE_COPY, type CheckedWordAnswer } from "./checked-word";
+import { wordText } from "./draft-word";
 import type { LinkState } from "./links";
 import { MATTER_UNAVAILABLE_COPY, matterText, type MatterAnswer } from "./matter-context";
 import type { ConnectorAnswer } from "./runs";
@@ -29,8 +30,8 @@ export interface ConnectorServerDeps {
   draft?(link: ConnectorLink, asked: { matter: string | undefined; kind: string; instructions: string | undefined }): Promise<DraftAnswer>;
   /** A draft that was still being written. */
   readDraft?(link: ConnectorLink, id: string): Promise<DraftAnswer>;
-  /** The link to a finished draft's Word file; left out, `export_word` is not offered. */
-  word?(link: ConnectorLink, id: string): Promise<WordAnswer>;
+  /** The link to a Word file: a finished draft's, or with `text` a finished check's document with its corrections tracked. Left out, `export_word` is not offered. */
+  word?(link: ConnectorLink, asked: { id: string; text: string | undefined; title: string | undefined }): Promise<CheckedWordAnswer>;
   /** The setup page's address, where an ended link's owner signs in. */
   connectUrl: string;
   /** Where a member makes a new link. */
@@ -50,7 +51,7 @@ export const DRAFT_DOCUMENT_DESCRIPTION =
   "Have Spector write a first draft of a document from a matter's own file. Give the matter's name or number, the kind of document (a demand letter, a status update to the client, a chronology) and what it should do. Spector writes only from the matter's facts, agreements, dates, notes and record, marks what the file does not give as a blank, and adds no case law of its own. If the result says the draft is still being written, call get_draft with its id. Run the final text through check_document before it is used.";
 export const GET_DRAFT_DESCRIPTION = "Collect a Spector draft that was still being written.";
 export const EXPORT_WORD_DESCRIPTION =
-  "Get a Spector draft as a Word file. Give the id of a finished draft from draft_document or get_draft. Returns a download link to give the lawyer: it opens in the browser where they are signed in to Spector, or where they made their free link. The file is the draft as Spector wrote it, with its blanks highlighted, not any change made in the conversation since.";
+  "Get a Word file from Spector. Returns a download link to give the lawyer: it opens in the browser where they are signed in to Spector, or where they made their free link. Two uses. (1) A Spector draft: give the id of a finished draft from draft_document or get_draft; the file is the draft as Spector wrote it, with its blanks highlighted. (2) A checked document: give the id of a finished check from check_document or get_check, together with the exact full text that check covered; the file is that text with Spector's quote corrections as tracked changes the lawyer accepts or rejects in Word, and the citations that are not Verified listed on a last page. If the text has changed since the check, check it again first.";
 export const FAILED_COPY = "Spector couldn't run this check right now. Please try again.";
 export const memberEndedCopy = (settingsUrl: string) => `This Spector link was turned off. Make a new one in Spector, under Settings, then Assistants: ${settingsUrl}`;
 export const demoEndedCopy = (connectUrl: string) => `Your ${DEMO_DAYS}-day Spector demo has ended. Sign in at Spector to keep checking: ${connectUrl}`;
@@ -96,8 +97,9 @@ function documentResult(answer: DocumentAnswer): ToolResult {
   };
 }
 
-function wordResult(answer: WordAnswer): ToolResult {
+function wordResult(answer: CheckedWordAnswer): ToolResult {
   if (answer.kind === "message") return say(answer.text);
+  if (answer.kind === "checked-word") return { content: [{ type: "text", text: checkedWordText(answer) }], structuredContent: { id: answer.id, url: answer.url, title: answer.title, version: answer.version, changes: answer.changes, unplaced: answer.unplaced, flagged: answer.flagged } };
   return { content: [{ type: "text", text: wordText(answer) }], structuredContent: { id: answer.id, url: answer.url, title: answer.title, version: answer.version } };
 }
 
@@ -235,10 +237,14 @@ export function buildConnectorServer(deps: ConnectorServerDeps): McpServer {
         {
           title: "Get a Spector draft as a Word file",
           description: EXPORT_WORD_DESCRIPTION,
-          inputSchema: { id: z.string().describe("The id of a finished Spector draft.") },
+          inputSchema: {
+            id: z.string().describe("The id of a finished Spector draft, or of a finished check."),
+            text: z.string().optional().describe("For a check's id only: the full text that check covered, exactly as it was sent."),
+            title: z.string().max(120).optional().describe("For a check's id only: the document's title, used as the file's name."),
+          },
           annotations: { readOnlyHint: true },
         },
-        ({ id }) => guarded("export_word", (link) => word(link, id), wordResult, DRAFT_UNAVAILABLE_COPY),
+        ({ id, text, title }) => guarded("export_word", (link) => word(link, { id, text, title }), wordResult, WORD_UNAVAILABLE_COPY),
       );
     }
   }

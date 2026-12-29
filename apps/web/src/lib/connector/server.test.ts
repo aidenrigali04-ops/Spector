@@ -248,7 +248,7 @@ describe("the connector's tools", () => {
   it("export_word is offered with the draft tools, read-only, and answers the file's link or one plain sentence", async () => {
     const draft = vi.fn(async () => ({ kind: "draft" as const, id: "wrun_d1", state: "running" as const }));
     const readDraft = vi.fn(async () => ({ kind: "message" as const, text: "x" }));
-    const word = vi.fn(async (_link: unknown, id: string) => (id === "wrun_d1" ? { kind: "word" as const, id, url: "https://spector.test/api/connector/drafts/wrun_d1/word", title: "Demand letter", version: "3f9a1c2b7d10" } : { kind: "message" as const, text: "This draft wasn't found." }));
+    const word = vi.fn(async (_link: unknown, { id }: { id: string }) => (id === "wrun_c1" ? { kind: "checked-word" as const, id: "wrun_w1", url: "https://spector.test/api/connector/drafts/wrun_w1/word", title: "Opposition", version: "aaaaaaaaaaaa", changes: 2, unplaced: 1, flagged: 3 } : id === "wrun_d1" ? { kind: "word" as const, id, url: "https://spector.test/api/connector/drafts/wrun_d1/word", title: "Demand letter", version: "3f9a1c2b7d10" } : { kind: "message" as const, text: "This draft wasn't found." }));
     // Without the draft tools there is no draft to export.
     expect((await (await connect({ word })).client.listTools()).tools.map((t) => t.name)).toEqual(["check_draft", "get_check"]);
     const { client, deps } = await connect({ draft, readDraft, word });
@@ -256,11 +256,17 @@ describe("the connector's tools", () => {
     expect(tools.map((t) => t.name)).toEqual(["check_draft", "get_check", "draft_document", "get_draft", "export_word"]);
     expect(tools[4]!.annotations?.readOnlyHint).toBe(true);
     const got = await client.callTool({ name: "export_word", arguments: { id: "wrun_d1" } });
-    expect(word).toHaveBeenCalledWith(LINK, "wrun_d1");
+    expect(word).toHaveBeenCalledWith(LINK, { id: "wrun_d1", text: undefined, title: undefined });
     expect(text(got)).toContain("https://spector.test/api/connector/drafts/wrun_d1/word");
     expect(text(got)).toContain("version 3f9a1c2b7d10");
     expect(got.structuredContent).toEqual({ id: "wrun_d1", url: "https://spector.test/api/connector/drafts/wrun_d1/word", title: "Demand letter", version: "3f9a1c2b7d10" });
     expect(text(await client.callTool({ name: "export_word", arguments: { id: "nope" } }))).toBe("This draft wasn't found.");
+    const checked = await client.callTool({ name: "export_word", arguments: { id: "wrun_c1", text: "The brief.", title: "Opposition" } });
+    expect(word).toHaveBeenCalledWith(LINK, { id: "wrun_c1", text: "The brief.", title: "Opposition" });
+    expect(text(checked)).toContain("2 quotes corrected to the source's own words as tracked changes");
+    expect(text(checked)).toContain("1 correction could not be placed");
+    expect(text(checked)).toContain("3 citations that are not Verified are listed there too");
+    expect(checked.structuredContent).toMatchObject({ id: "wrun_w1", changes: 2, unplaced: 1, flagged: 3 });
     expect(deps.log).toHaveBeenCalledWith(LINK, "export_word", true);
   });
 });
