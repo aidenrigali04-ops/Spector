@@ -50,6 +50,11 @@ export interface Look {
   highlight: string | null;
   /** A web, mail or phone link. */
   link: string | null;
+  /**
+   * A tracked change: text put in or taken out, by whom and when. Only a document made to carry its suggestions
+   * has one; a download rejects them first (asRejected), so its text never does.
+   */
+  revision?: { kind: "insert" | "delete"; author: string; date: string };
 }
 
 export type Piece =
@@ -280,6 +285,14 @@ function lookOf(ctx: Context, base: Look, marks: DocJSON["marks"]): Look {
         break;
       case "italic":
         look.italic = true;
+        break;
+      case "insertion":
+      case "deletion":
+        look.revision = {
+          kind: mark.type === "insertion" ? "insert" : "delete",
+          author: typeof a.author === "string" && a.author.trim() ? a.author.trim().slice(0, 80) : "Spector",
+          date: typeof a.date === "string" && !Number.isNaN(Date.parse(a.date)) ? new Date(a.date).toISOString() : new Date(0).toISOString(),
+        };
         break;
       case "underline":
         look.underline = true;

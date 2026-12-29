@@ -441,3 +441,41 @@ From the review of this slice (2026-12-28), fixed: a member link's secret in the
 drafts open through their sign-in only, which ends with their membership); a store that can't be reached answers
 a failure to try again, not "not found"; a blank holding a bracket of its own, or never closed, is highlighted,
 and the notes count the blanks actually marked.
+
+## Slice 4b as built (2026-12-28)
+
+`export_word` for a checked document: the text a check covered, with the check's corrections as tracked changes.
+
+- **What the assistant sends.** The id of a finished check and the full text that check covered. The text's
+  version (its hash) must equal the check's, so a correction is never laid over words the check did not read.
+  Changed text is refused with "check it again".
+- **What is changed.** Only the check's own fixes: a misquote, corrected to the source's words. Each is placed
+  where its quote stands exactly once in the text (white space may differ), and only the words that differ are
+  struck and put in. A quote found nowhere, twice, or overlapping another correction is not guessed at: it is
+  listed on the last page to make by hand. Nothing else in the text is touched.
+- **The file.** Word's own revisions (`w:ins`, `w:del`, author "Spector"), to accept or reject in the Review tab.
+  A last page gives the check's summary, the version, the corrections not placed, every citation that is not
+  Verified with its reason, and that Spector is not a citator. The Word writer learned tracked changes from the
+  editor's own `insertion` and `deletion` marks; File > Download still rejects suggestions first, so it is
+  unchanged.
+- **Where the text waits.** In a run of its own (`apps/web/src/workflows/checked-word.ts`) that does no work,
+  recorded in `connector_runs`: only its link reads it, the same download address and browser rule as a draft's
+  file, and the retention purge removes it. It counts as one of the link's runs for the day; no model is called.
+
+Not done, and known:
+
+- The text goes out as plain paragraphs: headings, footnotes and formatting of the lawyer's own file are not
+  kept, because the assistant can only send text. Tracked changes into the lawyer's own .docx need the file
+  uploaded in Spector's workspace.
+- The fact comparison's findings are not in the file.
+- No comments in the margin: a citation that is not Verified is listed on the last page, not marked in place.
+- The review panel (an MCP App) is not built.
+- `get_check` on an export's id reads as a check that did not finish (the run's kind is still not stored).
+
+From the review of this slice (2026-12-28), fixed: a tracked change keeps to one line (the source's own line ends
+are dropped, and a change across the text's line end is left for the lawyer's hand); a long title no longer
+fails the call; an export that could not be recorded has its text removed, not only stopped; a link is given
+only once the file can be made; the same correction from two findings is made once, and a quote already right is
+not listed as work to do. Deferred: a draft's or export's id sent with text reads as a check that did not
+finish; each export counts as a run with no reuse for the same check; the text is held twice in the run (input
+and output).

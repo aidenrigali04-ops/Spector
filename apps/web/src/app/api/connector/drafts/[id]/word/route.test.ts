@@ -6,6 +6,7 @@ const state = vi.hoisted(() => ({
   member: null as { userId: string; firmId: string } | null,
   seen: [] as string[][],
   draft: null as unknown,
+  checked: null as unknown,
 }));
 
 vi.mock("server-only", () => ({}));
@@ -21,6 +22,11 @@ vi.mock("@/lib/connector/runs", () => ({ runsDepsFromEnv: () => ({}) }));
 vi.mock("@/lib/connector/matter-sources", () => ({ matterContextDepsFromEnv: () => ({}) }));
 vi.mock("@/lib/connector/draft", () => ({ draftDepsFromEnv: () => ({}) }));
 vi.mock("@/server/docs/export", () => ({ EXPORT_TYPES: { docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" } }));
+vi.mock("@/lib/connector/checked-word", () => ({
+  checkedWordDepsFromEnv: () => ({}),
+  checkedWordForBrowser: async () => state.checked,
+  checkedWordFile: async () => ({ bytes: new Uint8Array([9]), fileName: "Checked draft.docx" }),
+}));
 vi.mock("@/lib/connector/draft-word", () => ({
   draftForBrowser: async (_d: unknown, linkIds: string[]) => {
     state.seen.push(linkIds);
@@ -33,7 +39,7 @@ vi.mock("@/lib/connector/draft-word", () => ({
 const { GET } = await import("./route");
 const ask = () => GET(new Request("https://spector.test/api/connector/drafts/wrun_d1/word"), { params: Promise.resolve({ id: "wrun_d1" }) });
 
-beforeEach(() => Object.assign(state, { on: true, cookie: undefined, member: null, seen: [], draft: { state: "done" } }));
+beforeEach(() => Object.assign(state, { on: true, cookie: undefined, member: null, seen: [], draft: { state: "done" }, checked: null }));
 
 describe("GET a draft's Word file", () => {
   it("is not found with the connector off, or for a browser with no link and nobody signed in", async () => {
@@ -70,6 +76,13 @@ describe("GET a draft's Word file", () => {
     Object.assign(state, { member: { userId: "u1", firmId: "f1" } });
     expect((await ask()).status).toBe(200);
     expect(state.seen).toEqual([["m-link-1", "m-link-2"]]);
+  });
+
+  it("answers a checked document's file when the id is not a draft's", async () => {
+    Object.assign(state, { cookie: "live", draft: null, checked: { kind: "checked-word" } });
+    const res = await ask();
+    expect(res.status).toBe(200);
+    expect(res.headers.get("Content-Disposition")).toContain("Checked draft.docx");
   });
 
   it("answers a failure without the error's text", async () => {

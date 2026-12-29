@@ -17,6 +17,8 @@ import {
   PageNumber,
   PageOrientation,
   Paragraph as WordParagraph,
+  DeletedTextRun,
+  InsertedTextRun,
   ShadingType,
   Tab,
   Table as WordTable,
@@ -172,6 +174,9 @@ function runOptions(look: Look) {
 /** How the writer reaches a picture's bytes. */
 export type ImageSource = (id: string) => WordImage | undefined;
 
+/** The tracked changes written so far, for their numbers; a file's start from one. */
+let revisions = 0;
+
 function runsOf(
   pieces: readonly Piece[],
   images: ImageSource,
@@ -189,7 +194,11 @@ function runsOf(
     const o = runOptions(piece.look);
     switch (piece.kind) {
       case "text":
-        run = new TextRun({ ...o, text: piece.text });
+        // A tracked change is Word's own revision, to accept or reject there. Its number is its place in the file.
+        if (piece.look.revision) {
+          const change = { ...o, text: piece.text, id: ++revisions, author: piece.look.revision.author, date: piece.look.revision.date };
+          run = piece.look.revision.kind === "insert" ? new InsertedTextRun(change) : new DeletedTextRun(change);
+        } else run = new TextRun({ ...o, text: piece.text });
         break;
       case "break":
         run = new TextRun({ ...o, break: 1 });
@@ -463,6 +472,7 @@ export function wordDocument(
   } = {},
 ): Document {
   const mode = options.mode ?? "word";
+  if (!options.body) revisions = 0;
   const styled = (id: keyof ExportModel["styleLooks"]) => styleRun(model.styleLooks[id]);
   const { header, footer, firstHeader, firstFooter, differentFirstPage } = model.headers;
   const portrait = {

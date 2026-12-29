@@ -2,6 +2,7 @@ import { attachmentHeader } from "@spector/core/docs";
 import { cookies } from "next/headers";
 import { unstable_rethrow } from "next/navigation";
 import { connection } from "next/server";
+import { checkedWordDepsFromEnv, checkedWordFile, checkedWordForBrowser } from "@/lib/connector/checked-word";
 import { draftDepsFromEnv } from "@/lib/connector/draft";
 import { draftForBrowser, draftWordFile } from "@/lib/connector/draft-word";
 import { linkDepsFromEnv, peekLink } from "@/lib/connector/links";
@@ -20,7 +21,8 @@ const answer = (body: unknown, status: number) => Response.json(body, { status, 
 export const maxDuration = 60;
 
 /**
- * The Word file of a draft the connector wrote (`export_word` answers this address). The address holds no secret:
+ * The Word file `export_word` answers the address of: a draft the connector wrote, or a checked document with its
+ * corrections as tracked changes. The address holds no secret:
  * the draft is read only for the browser whose cookie names the link that started it, or the signed-in member
  * who owns that link. It is opened from an assistant's conversation, so another site's link to it is expected;
  * it changes nothing.
@@ -48,8 +50,10 @@ export async function GET(request: Request, ctx: RouteContext<"/api/connector/dr
 
     const runs = runsDepsFromEnv(env, requestOrigin(request, env));
     const draft = await draftForBrowser(draftDepsFromEnv(env, runs, matterContextDepsFromEnv(env)), linkIds, id);
-    if (!draft) return answer({ error: "not_found" }, 404);
-    const file = await draftWordFile(draft);
+    // Not a draft: a checked document's export, or nothing of this browser's.
+    const checked = draft ? null : await checkedWordForBrowser(checkedWordDepsFromEnv(runs), linkIds, id);
+    if (!draft && !checked) return answer({ error: "not_found" }, 404);
+    const file = draft ? await draftWordFile(draft) : await checkedWordFile(checked!);
     return new Response(file.bytes as BodyInit, {
       status: 200,
       headers: {
@@ -63,7 +67,7 @@ export async function GET(request: Request, ctx: RouteContext<"/api/connector/dr
   } catch (err) {
     unstable_rethrow(err);
     // Never the error's own text in the answer: it could carry the draft.
-    console.error("[spector] Could not make a draft's Word file");
+    console.error("[spector] Could not make a connector Word file");
     return answer({ error: "failed" }, 500);
   }
 }
