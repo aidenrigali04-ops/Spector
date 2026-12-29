@@ -111,8 +111,10 @@ export function askedOf({ text, mentions }: Typed): string | null {
 const PARTS: readonly PointPart[] = ["asked", "decided", "open", "changed", "said"];
 export const PART_TITLES: Record<PointPart, string> = { asked: "Asked of you", decided: "Decided", open: "Still open", changed: "What changed", said: "Also said" };
 
-/** Words on one line, that notify no one: "@channel" in an answer is somebody's word for it, and not a call. */
-const quiet = (s: string) => s.replace(/\s+/g, " ").trim().replace(/@(?=(here|channel)\b)/g, "@\u2060");
+/** Words that notify no one: "@channel" in them is somebody's word for it, and not a call. */
+export const noCall = (s: string) => s.replace(/@(?=(here|channel)\b)/g, "@\u2060");
+/** The same, on one line. */
+const quiet = (s: string) => noCall(s.replace(/\s+/g, " ").trim());
 
 /** Before the figures and quotations of a point that aren't in what it rests on. */
 export const checkAgainst = (p: Pick<SaidPoint, "records">): string => `Check against ${p.records?.length ? "where it comes from" : "the messages"}`;

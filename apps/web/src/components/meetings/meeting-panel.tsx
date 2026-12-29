@@ -19,13 +19,13 @@ import type { MeetingSharing } from "@/server/meetings/share";
 import { MeetingForm } from "./meeting-form";
 import { ShareWithClient } from "./meeting-share";
 import { MeetingSpector, type MeetingAi, type NotesOnPage } from "./meeting-spector";
+import { PostToChannel } from "./post-to-channel";
 
 /*
- * The meeting's right panel (redesign R3): Spector on its notes, where it's filed, then what to do with it next. It opens in Docs as a
- * memo to file, its follow-up goes on Calendar with the same people and matter, and its client sees it in their portal,
- * recap and all, when someone shares it (R4). Posting to the matter's channel and logging time wait for Messages
- * channels and time entries, so they aren't offered. On a wide screen the panel sits beside the notes; on a narrow
- * one, under them.
+ * The meeting's right panel (redesign R3): Spector on its notes, where it's filed, then what to do with it next. It
+ * opens in Docs as a memo to file, its link goes to the matter's channel, its follow-up goes on Calendar with the same
+ * people and matter, and its client sees it in their portal, recap and all, when someone shares it (R4). Logging time
+ * from here isn't offered yet. On a wide screen the panel sits beside the notes; on a narrow one, under them.
  */
 export function MeetingPanel({
   meeting: m,
@@ -60,6 +60,7 @@ export function MeetingPanel({
           <h2 className={cn(HEADING, "mt-4")}>Share and move</h2>
           {sharing ? <ShareWithClient meeting={m} sharing={sharing} drafts={ai.recap} settle={notes.settle} now={now} actionClass={ACTION} subClass={SUB} /> : null}
           <OpenInDocs meeting={m} />
+          <PostToChannel meeting={m} actionClass={ACTION} subClass={SUB} />
           <FollowUp meeting={m} />
         </>
       )}
