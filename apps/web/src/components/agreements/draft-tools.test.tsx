@@ -10,7 +10,7 @@ import { DraftToolbar, SPECTOR_MENU } from "./draft-tools";
 
 vi.mock("@/app/(paper)/(app)/agreements/actions", () => ({ findClauses: vi.fn(async () => []), saveClause: vi.fn() }));
 
-const [onWrite, onReword] = [vi.fn(), vi.fn()];
+const [onWrite, onReword, onProofread] = [vi.fn(), vi.fn(), vi.fn()];
 let root: Root;
 let editor: Editor;
 
@@ -33,7 +33,7 @@ afterEach(() => {
   document.body.innerHTML = "";
 });
 
-const draw = (e: Editor | null, more: { onWrite?: () => void } = { onWrite }) =>
+const draw = (e: Editor | null, more: { onWrite?: () => void; onProofread?: () => void } = { onWrite, onProofread }) =>
   act(() =>
     root.render(
       <TooltipProvider>
@@ -66,10 +66,17 @@ describe("a draft's toolbar", () => {
     expect(onReword).toHaveBeenCalledExactlyOnceWith("shorter");
   });
 
-  it("is for rewording alone where Spector doesn't write clauses: off until something is selected", () => {
+  it("has Spector proofread the whole draft, with nothing selected", async () => {
+    draw(editor);
+    await open(SPECTOR_MENU);
+    act(() => item("Proofread it")!.click());
+    expect(onProofread).toHaveBeenCalledOnce();
+  });
+
+  it("has only what's on: rewording alone waits for a selection", async () => {
     draw(editor, {});
-    expect(button("Reword what's selected").disabled).toBe(true);
-    act(() => void editor.commands.setTextSelection({ from: 10, to: 16 }));
-    expect(button("Reword what's selected").disabled).toBe(false);
+    await open(SPECTOR_MENU);
+    expect([item("Write a clause…"), item("Proofread it")]).toEqual([undefined, undefined]);
+    expect(item("Shorter")!.getAttribute("aria-disabled")).toBe("true");
   });
 });

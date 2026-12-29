@@ -16,7 +16,8 @@ import { pieceBlock } from "./rewrite";
  * citation, quoted words, a blank or a known name, that changes a defined term, or that rewrites more than a slip. Of
  * the rest, only what code can tell is safe may be made together with others: a word the dictionary doesn't have put
  * right, a verb that agrees, a word typed twice, a small word or an end mark put in. Every other one waits for the
- * person to look at it by itself. Nothing changes in the document here.
+ * person to look at it by itself. Nothing changes in the document here. An agreement's draft is proofread by this too
+ * (AI in Agreements, part 3): its variables and signers' fields come as what is kept.
  */
 
 /** Bump on any change to the text below, and add a line to ../VERSIONS.md. */
@@ -392,23 +393,33 @@ export function checkProof(raw: RawProof, input: Pick<DocProofreadInput, "part" 
   return { status: "checked", fixes, next: input.part.next, skipped: input.part.skipped };
 }
 
-/** Proofreads one part of a document. Throws a `BrainError` when the call fails. */
-export async function proofread(input: DocProofreadInput, model: StructuredModel): Promise<DocProof> {
-  if (!input.part.pieces.length) return { status: "empty" };
+/** What the model is asked, for a document or an agreement: each names its own purpose where it asks. */
+function asking(input: DocProofreadInput) {
   const profile = BRAIN_PROFILES.lyxe;
+  return {
+    binding: profile.composer,
+    system: docProofreadSystemLayers(),
+    user: [`<document title="${escapeAttr(input.title)}">`, ...input.part.pieces.map((p) => pieceBlock(p, TAGS)), "</document>", "Proofread it."].join("\n"),
+    schema: RawProof,
+    maxTokens: profile.composerMaxTokens,
+    ...(input.signal ? { signal: input.signal } : {}),
+  };
+}
+
+async function checked(input: DocProofreadInput, ask: () => Promise<{ data: RawProof }>): Promise<DocProof> {
+  if (!input.part.pieces.length) return { status: "empty" };
   try {
-    const { data } = await model.generate({
-      binding: profile.composer,
-      system: docProofreadSystemLayers(),
-      user: [`<document title="${escapeAttr(input.title)}">`, ...input.part.pieces.map((p) => pieceBlock(p, TAGS)), "</document>", "Proofread it."].join("\n"),
-      schema: RawProof,
-      maxTokens: profile.composerMaxTokens,
-      ...(input.signal ? { signal: input.signal } : {}),
-      context: { ...input.context, purpose: "docs_proofread" },
-    });
-    return checkProof(data, input);
+    return checkProof((await ask()).data, input);
   } catch (err) {
     if (err instanceof BrainError && err.code === "refusal") return { status: "refused" };
     throw err;
   }
 }
+
+/** Proofreads one part of a document. Throws a `BrainError` when the call fails. */
+export const proofread = (input: DocProofreadInput, model: StructuredModel): Promise<DocProof> =>
+  checked(input, () => model.generate({ ...asking(input), context: { ...input.context, purpose: "docs_proofread" } }));
+
+/** The same for an agreement's draft, by the same rules. */
+export const proofreadAgreement = (input: DocProofreadInput, model: StructuredModel): Promise<DocProof> =>
+  checked(input, () => model.generate({ ...asking(input), context: { ...input.context, purpose: "agreements_proofread" } }));
