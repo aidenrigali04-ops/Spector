@@ -1528,6 +1528,16 @@ Built: `case_index_*` tables, the loader (`pnpm --filter @spector/db case-index`
 - Smart fill's list is this visit's, as the panel's answers are.
 - Smart fill takes "[Contact name]" under two parties as one blank, since it nearly always means the client's contact. The list shows every place it goes.
 - A line to write on with no words beside it is left as a signer's. A person fills it by hand.
+- Translate document has no language that's read from right to left (Arabic, Hebrew, Persian, Urdu): the editor, the PDF and the Word file lay out from left to right only.
+- A PDF can't show Armenian, Chinese, Hindi, Japanese, Korean, Polish, Russian, Ukrainian or Vietnamese: its fonts don't have the letters. The dialog says to download those as Word. The PDF download itself doesn't say so.
+- In a translated document, what Docs writes itself stays in English: a merge field that isn't filled, a date it puts in, "Page 1 of 3".
+- Docs has no spell check in another language. In a translated document the browser's is off too, and Proofread has every respelled word looked at.
+- Each part of a translation counts as one of the person's questions for the day. A document of 120,000 characters is about 15.
+- A translation isn't kept up with its original: a change there isn't carried over.
+- A translation compares its dates by month and by figure. Two dates in one paragraph that swapped months aren't caught, nor is an amount that swapped places with another.
+- What's still to be checked in a draft isn't carried to its translation. The dialog says to check it first.
+- If the reply is lost as the new document is made, trying again can make a second one. The dialog says to look for it first.
+- The translation cases check terms, figures, tags and what was kept. How well one reads needs somebody who knows the language.
 - Check the records reads a long agreement where it talks of the document's figures, and names it as read in part. It goes by the first 200 different words around them, so a very long document's later figures count for less.
 - Check the records leaves a time with no time zone to the person when the other side names one. The calendar's own times are in the firm's zone, and it doesn't say so to Spector.
 - Check the records doesn't compare an amount with a sum of others, or a date with one that has to be worked out.

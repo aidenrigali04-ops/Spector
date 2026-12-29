@@ -19,6 +19,8 @@ export const AI_FEATURES = [
   "docs-draft",
   /** Docs: Proofread, which lists a document's slips to fix. */
   "docs-proofread",
+  /** Docs: a document translated into a new one, from Tools > Translate document. */
+  "docs-translate",
   /** Messages: a question about the open conversation, and a thread's summary. */
   "messages-read",
   /** Messages: what's new since someone was last there, in one channel or all of them. */
