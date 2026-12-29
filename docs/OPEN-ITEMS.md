@@ -1656,6 +1656,7 @@ Built: `case_index_*` tables, the loader (`pnpm --filter @spector/db case-index`
 ### From M1, Filters in words and Cleanup (2026-12-29)
 
 - Filters in words says what the list shows, not how it's sorted or grouped: "biggest first" is said to be left out.
+- It names up to five parts of a request that it didn't use. A sixth isn't mentioned; "and more" at the end would say so.
 - On a phone the filters it makes are in the row that scrolls sideways, past the first ones. The line under them says what they were made from, and not each filter.
 - Cleanup finds two records by how their names look. A client on file under two unlike names, with nothing else in common, isn't found.
 - Two people of one last name whose first names look nothing alike ("Bob" and "Robert") are read together only at the same client.
