@@ -15,4 +15,5 @@ export * from "./budget";
 export * from "./tax";
 export * from "./prebill";
 export * from "./day";
+export * from "./day-words";
 export * from "./terms";

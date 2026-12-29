@@ -51,6 +51,8 @@ export const AI_FEATURES = [
   "agreements-proofread",
   /** Invoicing: a draft beside the billing terms of the agreement the client signed. */
   "invoices-prebill",
+  /** Invoicing: descriptions for a person's time, from what they did that day. */
+  "invoices-time",
   /** Clients: rough notes of a call or a meeting, written out as it's logged, with tasks and changes to accept. */
   "clients-log",
   /** Clients: a draft of the email that follows a call, a meeting or a note, for a person to change and send themselves. */

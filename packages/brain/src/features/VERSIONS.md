@@ -93,6 +93,10 @@ One line a version. A new version needs a live eval before it is on ([docs/phase
 
 - Docs' proofread and its version, on an agreement that's still a draft: its variables and its signers' fields come as what is kept, and its names on file are the client's, the matter's, the signers' and the draft's own values. It has cases of its own (`agreements-proofread`). Not run live yet.
 
+## Invoicing: descriptions for time (`invoices/day-words.ts`, `INVOICE_DAY_WORDS_PROMPT_VERSION`)
+
+- `2026-12-29.1`: first version. One call on the quick profile's composer: what a person did on one matter in a day, each thing with what it holds, in; a description of each, as the client will read it, out. Code drops one that names a length of time, money, or a figure, day, name or quotation its own thing doesn't have, or that says something was filed, served, sent or signed when the thing doesn't. Not run live yet.
+
 ## Invoicing: the agreement's terms (`invoices/terms.ts`, `INVOICE_TERMS_PROMPT_VERSION`)
 
 - `2026-12-29.2`: a limit on one kind of expense (travel, experts, copies) isn't a limit on any expense, so `whole` is false for it. Not run live yet.
