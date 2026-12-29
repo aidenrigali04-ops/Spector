@@ -8,15 +8,20 @@
 
 -- ───────────────────────────── 1. words ─────────────────────────────
 -- Saving a note waits while the words are read, so both tables are taken at once or not yet: holding one while waiting for
--- the other could stop someone's save, or this.
+-- the other could stop someone's save, or this. It waits a tenth of a second for each, then lets go of both and tries
+-- again, for half a minute or so: Postgres looks for a deadlock only after a second.
 do $$
+declare
+  usual text := current_setting('lock_timeout');
 begin
-  for attempt in 1..1500 loop
+  perform set_config('lock_timeout', '100ms', true);
+  for attempt in 1..200 loop
     begin
-      lock table public.meeting_sessions, public.meeting_notes in share mode nowait;
+      lock table public.meeting_sessions, public.meeting_notes in share mode;
+      perform set_config('lock_timeout', usual, true);
       return;
     exception when lock_not_available then
-      perform pg_sleep(0.02);
+      perform pg_sleep(0.05);
     end;
   end loop;
   raise exception 'Meetings is in use. Run this migration again.' using errcode = '55P03';
