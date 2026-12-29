@@ -199,6 +199,11 @@ export interface InvoiceExportRow {
   paidCents: number;
   creditedCents: number;
   clientCreditCents: number;
+  /** What the tax is on, the tax, its name, and how much of it credit notes gave back. */
+  taxableCents: number;
+  taxCents: number;
+  taxName: string | null;
+  taxCreditedCents: number;
   dueCents: number;
   createdOn: string;
 }
@@ -209,8 +214,15 @@ export function invoicesForExportOn(q: Queryable, firmId: string, timeZone: stri
     `select v.number, v.display_status as status, v.client_name as "clientName", v.matter_number as "matterNumber", v.matter_name as "matterName",
             v.issued_on::text as "issuedOn", v.due_on::text as "dueOn", v.total_cents::float8 as "totalCents", v.amount_paid_cents::float8 as "paidCents",
             coalesce((to_jsonb(v) ->> 'credited_cents')::float8, 0) as "creditedCents", coalesce((to_jsonb(v) ->> 'client_credit_cents')::float8, 0) as "clientCreditCents",
+            coalesce((t.of ->> 'taxable_cents')::float8, 0) as "taxableCents", coalesce((t.of ->> 'tax_cents')::float8, 0) as "taxCents", t.of ->> 'tax_name' as "taxName",
+            coalesce(t.credited, 0) as "taxCreditedCents",
             v.amount_due_cents::float8 as "dueCents", (v.created_at at time zone $${f.params.length + 1})::date::text as "createdOn"
-     from public.invoice_index v where ${f.where} and ${TAB_SQL[query.tab]}
+     from public.invoice_index v
+     cross join lateral (
+       select to_jsonb(i) as of, (select sum((to_jsonb(n) ->> 'tax_cents')::float8) from public.credit_notes n where n.invoice_id = i.id and n.status = 'issued') as credited
+       from public.invoices i where i.id = v.id
+     ) t
+     where ${f.where} and ${TAB_SQL[query.tab]}
      order by ${SORT_SQL[query.sort]} limit $${f.params.length + 2}`,
     [...f.params, timeZone, limit],
   );

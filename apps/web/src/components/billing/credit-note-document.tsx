@@ -1,4 +1,5 @@
 import { Document, Page, Text, View } from "@react-pdf/renderer";
+import { taxLabel } from "@spector/core";
 import { formatDay, type CreditNote, type InvoiceDetail } from "@/lib/billing";
 import { pdfMoney as money, pdfStyles as s } from "./pdf-styles";
 
@@ -8,8 +9,8 @@ import { pdfMoney as money, pdfStyles as s } from "./pdf-styles";
  */
 
 export interface CreditNoteDocData {
-  note: Pick<CreditNote, "number" | "note" | "totalCents" | "refundedCents" | "keptCents" | "creditBackCents" | "issuedOn" | "lines">;
-  invoice: Pick<InvoiceDetail, "number" | "issuedOn" | "totalCents" | "clientName" | "clientAddress" | "recipients" | "matterName" | "matterNumber" | "firm">;
+  note: Pick<CreditNote, "number" | "note" | "totalCents" | "taxCents" | "refundedCents" | "keptCents" | "creditBackCents" | "issuedOn" | "lines">;
+  invoice: Pick<InvoiceDetail, "number" | "issuedOn" | "tax" | "totalCents" | "clientName" | "clientAddress" | "recipients" | "matterName" | "matterNumber" | "firm">;
 }
 
 export function CreditNoteDocument({ data: { note, invoice } }: { data: CreditNoteDocData }) {
@@ -65,6 +66,12 @@ export function CreditNoteDocument({ data: { note, invoice } }: { data: CreditNo
         ))}
 
         <View style={s.totals} wrap={false}>
+          {note.taxCents > 0 ? (
+            <View style={s.totalRow}>
+              <Text>Includes {taxLabel(invoice.tax?.name ?? null, invoice.tax?.ppm ?? null)}</Text>
+              <Text>{money(note.taxCents)}</Text>
+            </View>
+          ) : null}
           <View style={s.due}>
             <Text style={s.dueText}>Total credit</Text>
             <Text style={s.dueText}>{money(note.totalCents)}</Text>

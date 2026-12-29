@@ -56,7 +56,7 @@ test.describe("Dana", () => {
     const file = await save(page, sheet);
     expect(file.suggestedFilename()).toMatch(/^Invoices – Draft – \d{4}-\d{2}-\d{2}\.csv$/);
     const [header, ...rows] = (await textOf(file)).trimEnd().split("\r\n");
-    expect(header).toBe("\uFEFFNumber,Status,Client,Matter number,Matter,Issued,Due,Total,Paid,Credited,Client credit used,Amount due,Created");
+    expect(header).toBe("\uFEFFNumber,Status,Client,Matter number,Matter,Issued,Due,Taxable amount,Tax,Tax name,Total,Paid,Credited,Tax credited,Client credit used,Amount due,Created");
     expect(rows).toHaveLength(said);
     for (const r of rows) expect(r).toMatch(/^,(Draft|[A-Z][a-z ]+),/);
     await toast(page, `Exported ${said} invoice`);

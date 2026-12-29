@@ -1,13 +1,13 @@
 "use client";
 
-import { billableMinutes, disputeIsOpen, formatHours, formatMoney, parseTerms, PAYMENT_METHODS, paymentMethodLabel, refundableCents, termsLabel, type LineKind, type PaymentMethod } from "@spector/core";
+import { billableMinutes, disputeIsOpen, formatHours, formatMoney, parseTerms, PAYMENT_METHODS, paymentMethodLabel, refundableCents, taxLabel, termsLabel, type LineKind, type PaymentMethod } from "@spector/core";
 import { ChevronDown } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { reviseInvoice } from "@/app/(paper)/(app)/invoices/correction-actions";
 import { approveInvoice, deleteInvoiceDraft, duplicateInvoice, markInvoiceUncollectible, pauseInvoiceReminders, requestInvoiceApproval, returnInvoice, voidInvoice, type Done } from "@/app/(paper)/(app)/invoices/actions";
-import { adjustmentText, writtenOffCents, formatDay, formatInstant, formatInstantDay, type CreditNote, type InvoiceDetail, type InvoiceEvent, type InvoiceLine } from "@/lib/billing";
+import { lineNote, writtenOffCents, formatDay, formatInstant, formatInstantDay, type CreditNote, type InvoiceDetail, type InvoiceEvent, type InvoiceLine } from "@/lib/billing";
 import { reminderStepText } from "@/lib/billing-email";
 import type { InvoiceDispute, InvoicePayment, InvoiceRefund } from "@/lib/billing-pay";
 import type { MatterBudget } from "@/server/billing/budget";
@@ -331,7 +331,7 @@ export function InvoicePage({
           return (
             <div key={kind} className="flex flex-col gap-1.5">
               <h3 className="text-sm font-medium text-ink">{title}</h3>
-              {kind === "time" ? <TimeLines lines={lines} increment={invoice.firm.timeIncrementMinutes} /> : <OtherLines lines={lines} label={title} />}
+              {kind === "time" ? <TimeLines lines={lines} increment={invoice.firm.timeIncrementMinutes} hasTax={invoice.tax !== null} /> : <OtherLines lines={lines} label={title} hasTax={invoice.tax !== null} />}
             </div>
           );
         })}
@@ -349,7 +349,7 @@ export function InvoicePage({
               cents={-invoice.discountCents}
             />
           ) : null}
-          {invoice.taxCents > 0 ? <Total label="Tax" cents={invoice.taxCents} /> : null}
+          {invoice.tax || invoice.taxCents > 0 ? <Total label={taxLabel(invoice.tax?.name ?? null, invoice.tax?.ppm ?? null)} cents={invoice.taxCents} /> : null}
           <Total label="Total" cents={invoice.totalCents} strong />
           {draft ? null : (
             <>
@@ -663,7 +663,7 @@ function Total({ label, cents, strong }: { label: string; cents: number; strong?
   );
 }
 
-function TimeLines({ lines, increment }: { lines: InvoiceLine[]; increment: number }) {
+function TimeLines({ lines, increment, hasTax }: { lines: InvoiceLine[]; increment: number; hasTax: boolean }) {
   return (
     <Table label="Professional services">
       <THead>
@@ -683,7 +683,7 @@ function TimeLines({ lines, increment }: { lines: InvoiceLine[]; increment: numb
             <TD className="whitespace-nowrap text-ink-2">{l.timekeeperName ?? "—"}</TD>
             <TD className="py-2 whitespace-pre-line">
               {l.description}
-              <Adjusted line={l} />
+              <Adjusted line={l} hasTax={hasTax} />
             </TD>
             <TD numeric>{formatHours(billableMinutes(l.minutes ?? 0, increment))}</TD>
             <TD numeric>{formatMoney(l.rateCents)}</TD>
@@ -695,7 +695,7 @@ function TimeLines({ lines, increment }: { lines: InvoiceLine[]; increment: numb
   );
 }
 
-function OtherLines({ lines, label }: { lines: InvoiceLine[]; label: string }) {
+function OtherLines({ lines, label, hasTax }: { lines: InvoiceLine[]; label: string; hasTax: boolean }) {
   return (
     <Table label={label}>
       <THead>
@@ -711,7 +711,7 @@ function OtherLines({ lines, label }: { lines: InvoiceLine[]; label: string }) {
           <tr key={i}>
             <TD className="py-2 whitespace-pre-line">
               {l.description}
-              <Adjusted line={l} />
+              <Adjusted line={l} hasTax={hasTax} />
             </TD>
             <TD numeric>{l.quantity ?? 1}</TD>
             <TD numeric>{formatMoney(l.rateCents)}</TD>
@@ -723,9 +723,9 @@ function OtherLines({ lines, label }: { lines: InvoiceLine[]; label: string }) {
   );
 }
 
-/** Under an adjusted line: what the client sees, then the firm's reason, which the client does not. */
-function Adjusted({ line }: { line: InvoiceLine }) {
-  const text = adjustmentText(line, formatMoney);
+/** Under an adjusted line, or one that isn't taxed: what the client sees, then the firm's reason, which the client does not. */
+function Adjusted({ line, hasTax }: { line: InvoiceLine; hasTax: boolean }) {
+  const text = lineNote(line, hasTax, formatMoney);
   if (!text) return null;
   return (
     <span className="mt-0.5 block text-xs text-muted">
