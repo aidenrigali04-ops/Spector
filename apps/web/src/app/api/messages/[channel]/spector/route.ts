@@ -28,6 +28,8 @@ const Ask = z.discriminatedUnion("kind", [
       question: z.string().trim().min(1).max(ASK_MAX),
       /** A record was picked in it with @: a chip hides its name from whoever may not open it, and these words don't. */
       namesRecord: z.boolean().default(false),
+      /** The firm's records aren't read for it, nor what was answered from them before it, so that it can be shared. */
+      onlyMessages: z.literal(true).optional(),
       earlier: z
         .array(z.object({ question: z.string().max(ASK_MAX), answer: z.string().max(EARLIER_ANSWER_MAX), kept: z.literal(true).optional() }).strict())
         .max(EARLIER_ASKED)
@@ -42,9 +44,9 @@ const FAILED = "Spector couldn't read the conversation. Try again.";
  * Ask Spector in a conversation, or for a thread's summary: { kind, thread, question, earlier } in, { reading, read,
  * share, filed, notRead } out (packages/brain/src/features/messages/read.ts). The messages are read here, as the person asking.
  * A question is answered from the firm's records too, on the client or matter the channel is about and those it names
- * (server/ai/records.ts); `notRead` is what of them wasn't read, and an answer that was given any isn't to share. The
- * answer goes to them alone: nothing is posted, nobody is told, and nothing is marked read. A conversation that isn't
- * open to them is as absent as one that isn't there.
+ * (server/ai/records.ts); `notRead` is what of them wasn't read. An answer that was given any isn't to share, so a
+ * question can be asked of the messages alone. The answer goes to them alone: nothing is posted, nobody is told, and
+ * nothing is marked read. A conversation that isn't open to them is as absent as one that isn't there.
  */
 export async function POST(request: Request, ctx: RouteContext<"/api/messages/[channel]/spector">) {
   if (!fromThisSite(request)) return answer({ error: "This can only be asked from Spector." }, 403);
@@ -60,13 +62,14 @@ export async function POST(request: Request, ctx: RouteContext<"/api/messages/[c
     const { clientId, matterId, named, leftOut, from, asOf, ...given } = conversation;
     const read = { from, to: asOf };
     // A thread's summary is what was said in it, and nothing else.
-    const db = ask.kind === "question" ? await firmDbFromEnv(process.env) : null;
+    const db = ask.kind === "question" && !ask.onlyMessages ? await firmDbFromEnv(process.env) : null;
+    const earlier = ask.kind === "question" ? ask.earlier.filter((e) => !(ask.onlyMessages && e.kept)) : [];
     const filed =
       db && ask.kind === "question"
         ? await firmRecords(db, member, {
             scopes: matterId ? [{ matterId }] : clientId ? [{ clientId }] : [],
             words: ask.question,
-            earlier: ask.earlier.map((e) => e.question),
+            earlier: earlier.map((e) => e.question),
           })
         : undefined;
     // Stopped while the records were read: that takes none of their questions for the day, and nor does having nothing
@@ -84,11 +87,11 @@ export async function POST(request: Request, ctx: RouteContext<"/api/messages/[c
       recorded: messagesFixtureModel,
       call: (model, context) => {
         const input = { ...given, context, signal: request.signal };
-        return ask.kind === "summary" ? summarizeThread(input, model) : askConversation({ ...input, question: ask.question, earlier: ask.earlier, records: filed }, model, ask.thread !== null);
+        return ask.kind === "summary" ? summarizeThread(input, model) : askConversation({ ...input, question: ask.question, earlier, records: filed }, model, ask.thread !== null);
       },
     });
     if (!run.ok) return answer({ error: run.message }, run.status);
-    const asked = ask.kind === "question" ? ask : { question: null };
+    const asked = ask.kind === "question" ? { ...ask, earlier } : { question: null };
     return answer({ ...about, reading: run.data, share: mayShare(run.data, named, { ...asked, records: filed?.records.length ?? 0 }) });
   } catch (err) {
     unstable_rethrow(err);
