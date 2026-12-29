@@ -206,6 +206,8 @@ export interface DocUi {
   proofread: (() => void) | null;
   /** Tools > Fill in the blanks with AI: what the records have for each is listed beside the page; null where that's off. */
   fillBlanks: (() => void) | null;
+  /** Tools > Translate document; null where it's off. */
+  translate: (() => void) | null;
   /** Rewrites what's selected, as a suggestion to look at first: one of the menu's ways, or with null in their own words. Null where that's off. */
   rewriteSelection: ((style: RewriteStyle | null) => void) | null;
   /** Explains what's selected, or takes a question about it, beside the page; null where Ask Spector is off. */
@@ -1193,6 +1195,12 @@ export const COMMANDS: Partial<Record<ShortcutId, DocCommand>> = {
       return ui.fillBlanks !== null;
     },
     isShown: (ui) => ui.fillBlanks !== null,
+    inHeader: "off",
+  },
+  // It makes another document, so one that can't be edited has it too, as Make a copy.
+  translate_document: {
+    ...fileAction((ui) => ui.translate?.()),
+    isShown: (ui) => ui.translate !== null,
     inHeader: "off",
   },
   proofread: {

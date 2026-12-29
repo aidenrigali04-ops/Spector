@@ -4,6 +4,7 @@ import {
   DOC_SCHEMA,
   IMAGE_TYPES,
   addedSince,
+  documentLanguage,
   fitZoom,
   pageBox,
   textWidthInches,
@@ -11,6 +12,7 @@ import {
   type DocJSON,
   type DocStyles,
   type DocToDo,
+  type LanguageId,
   type PageSetup,
   type PassageLink,
   type RewriteTarget,
@@ -108,6 +110,7 @@ import { FirmDictionaryDialog, SpellCheckCard, SpellMenu, useSpelling } from "./
 import { downloadDocument } from "./doc-download";
 import { DocPrint } from "./doc-print";
 import type { TemplateDraft } from "./template-dialogs";
+import { TranslateDialog } from "./translate-dialog";
 import { WordCountChip, WordCountDialog } from "./word-count";
 import { useZoom } from "./zoom";
 
@@ -176,6 +179,7 @@ export function DocEditor({
   draft = false,
   proofread = false,
   fill = false,
+  translate = false,
   findings = false,
 }: {
   doc: EditorDoc;
@@ -191,6 +195,8 @@ export function DocEditor({
   proofread?: boolean;
   /** Whether Spector fills in the blanks here ("docs-fill"), in Ask Spector's panel. */
   fill?: boolean;
+  /** Whether Spector translates it into a new document ("docs-translate"). */
+  translate?: boolean;
   /** Whether Ask Spector's panel lists terms, dates and changes ("docs-findings"). */
   findings?: boolean;
 }) {
@@ -204,6 +210,8 @@ export function DocEditor({
   // This document's saves in this tab (the page keys the editor by document); unsaved text kept in
   // the browser is this person's.
   const [saves] = useState(() => savesFor({ ...doc, person: viewer.id, firm: firm.id }));
+  /** The language it was translated into, when that isn't English. */
+  const language = documentLanguage(doc.content);
   // The text as the server has it, with the first editor's indents in inches.
   const [opened] = useState(() => upgradeLegacyIndents(doc.content));
   const base = useRef(opened);
@@ -410,6 +418,12 @@ export function DocEditor({
   const leaving = useRef<DraftLeavingHandle>(null);
   // The page's headers and footers, and the editor of the one being edited, for the toolbar.
   const headers = useRef<HeaderFooterControl>(null);
+  // Tools > Translate document: once asked for it's kept, so what was translated before it was closed is too.
+  const [translating, setTranslating] = useState<{ open: boolean; wanted: LanguageId | null; n: number } | null>(null);
+  const openTranslate = useCallback((wanted: LanguageId | null) => {
+    headers.current?.close();
+    setTranslating((was) => ({ open: true, wanted, n: (was?.n ?? 0) + 1 }));
+  }, []);
   const [headerEditor, setHeaderEditor] = useState<Editor | null>(null);
   // What the commands read of the page now: the editor reads `ui` once, so it can't hold state.
   const now = useRef({ inTrash: false, shown: viewShown });
@@ -642,6 +656,7 @@ export function DocEditor({
       draftWithAi: draft ? openDraft : null,
       proofread: proofs ? openProofread : null,
       fillBlanks: fills ? openFill : null,
+      translate: translate ? () => openTranslate(null) : null,
       askSelection: assistant ? askSelection : null,
       author: () => ({ id: viewer.id, name: viewer.name }),
       phone: () => phoneNow.current,
@@ -670,6 +685,8 @@ export function DocEditor({
       openProofread,
       fills,
       openFill,
+      translate,
+      openTranslate,
       askSelection,
       viewer.id,
       viewer.name,
@@ -1190,7 +1207,8 @@ export function DocEditor({
   const spelling = useSpelling({
     docId: doc.id,
     editor: liveEditor,
-    on: viewShown.spelling,
+    // The dictionary is an English one.
+    on: viewShown.spelling && !language,
     editable,
     wanted: firmWordsOpen,
     notify,
@@ -1541,6 +1559,7 @@ export function DocEditor({
             proofAsks={proofAsks}
             fill={fills ? { editor: liveEditor, why: cantPutIn("fill these in"), onShow: showFix } : null}
             fillAsks={fillAsks}
+            onTranslate={translate && !removed ? openTranslate : null}
             findIn={findings ? { title, matterId: doc.matter?.id ?? null, timeZone: firm.timezone } : null}
             modal={!wide}
             hidden={!assistantOpen}
@@ -1575,6 +1594,25 @@ export function DocEditor({
           onRead={catchUp}
           onGoTo={showPassage}
           onReturn={focusText}
+        />
+      ) : null}
+      {translating ? (
+        <TranslateDialog
+          open={translating.open}
+          onOpenChange={(open) => setTranslating((was) => was && { ...was, open })}
+          docId={doc.id}
+          title={title}
+          language={language}
+          wanted={translating.wanted}
+          asked={translating.n}
+          unchecked={Boolean(liveEditor && draftedIn(liveEditor.state).some((b) => b.checks.length))}
+          settle={settle}
+          onMade={(id, said) => {
+            setTranslating(null);
+            notify(said);
+            router.push(`/docs/${id}`);
+          }}
+          onCloseAutoFocus={returnToText}
         />
       ) : null}
       <PageSetupDialog

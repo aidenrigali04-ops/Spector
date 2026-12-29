@@ -67,6 +67,13 @@ describe("a document as a Word file", () => {
     expect(words(text("word/document.xml"))).toContain("It was old.");
   });
 
+  it("says which language a translated document is in, for Word's own spell check", async () => {
+    const styles = async (language: string | null) => (await parts({ type: "doc", attrs: { language }, content: [{ type: "paragraph", content: [{ type: "text", text: "Renta" }] }] })).text("word/styles.xml");
+    expect(await styles("es")).toContain('<w:lang w:val="es"/>');
+    expect(await styles("zh-Hans")).toContain('<w:lang w:val="zh-CN" w:eastAsia="zh-CN"/>');
+    for (const english of ["en", null]) expect(await styles(english)).not.toContain("<w:lang ");
+  });
+
   it("writes the page's paper and margins", async () => {
     const { text } = await parts(SAMPLE);
     const doc = text("word/document.xml");

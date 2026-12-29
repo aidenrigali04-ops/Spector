@@ -459,4 +459,20 @@ describe("asking for new text or a change", () => {
     await ask("And the rent?");
     expect(sent()).not.toHaveProperty("picks");
   });
+
+  it("opens Translate document for a request to translate it, and asks nothing", async () => {
+    const onTranslate = vi.fn();
+    show({ onTranslate });
+    await ask("Translate this into Spanish for the client");
+    await ask("Translate this document");
+    expect(onTranslate.mock.calls).toEqual([["es"], [null]]);
+    expect(fetched).not.toHaveBeenCalled();
+    expect(box().value).toBe("");
+    // A question about part of it is one, and so is any while Translate document isn't there.
+    await ask("What does clause 4 say in Spanish?");
+    show({ onTranslate: null });
+    await ask("Translate this into Spanish");
+    expect(fetched).toHaveBeenCalledTimes(2);
+    expect(onTranslate).toHaveBeenCalledTimes(2);
+  });
 });

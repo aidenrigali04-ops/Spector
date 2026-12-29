@@ -1,6 +1,6 @@
 "use client";
 
-import { passagesOf, REWRITE_STYLES, rewriteParts, shortcut, WRITE_CHANGES_MAX, type DocJSON, type DocRewrite, type Kept, type PassageLink, type RewriteStyle } from "@spector/core/docs";
+import { passagesOf, REWRITE_STYLES, rewriteParts, shortcut, WRITE_CHANGES_MAX, type DocJSON, type DocRewrite, type Kept, type PassageLink, type RewriteStyle, type RewrittenPiece } from "@spector/core/docs";
 import type { Editor } from "@tiptap/core";
 import type { Transaction } from "@tiptap/pm/state";
 import { clsx } from "clsx";
@@ -63,6 +63,17 @@ export interface SelectionSpectorProps {
   editor: Editor | null;
   docId: string;
   control: Ref<SelectionControl>;
+  /** Where it's asked for, when that isn't this document's own rewrite: an agreement has its own (/api/agreements/[id]/reword). */
+  url?: string;
+  /** How it goes into the text, when that isn't as this person's suggestion. False when the text isn't what was read any more. */
+  putIn?: (editor: Editor, pieces: readonly RewrittenPiece[], spots: readonly Spot[]) => boolean;
+  /** What the button that puts it in says; "Suggest it" on its own. */
+  acceptLabel?: string;
+  /** What the button does, said under it, when it isn't a suggestion to accept or reject. */
+  goesIn?: string;
+  /** What's being written, and what Spector reads for a change in their own words, said under the box. */
+  what?: string;
+  hint?: string;
   /** Whether a rewrite may be asked for, and put in: the switch, and this person editing now. */
   canRewrite: boolean;
   /** Explain and Ask about this, answered beside the page; null where that's off. */
@@ -101,7 +112,7 @@ interface Note {
 /** What it began with: what a draft was made from has changed, so what was asked of the draft can't be. */
 const begun = ({ style, words, picks }: Ask): Ask => ({ style, picks, words: style ? [] : words.slice(0, 1) });
 
-export function SelectionSpector({ editor, docId, control, canRewrite, onAsk, onWrite, quiet, author, settle, onRead, onGoTo, onReturn }: SelectionSpectorProps) {
+export function SelectionSpector({ editor, docId, url = `/api/docs/${docId}/rewrite`, putIn, acceptLabel, goesIn, what = "document", hint = READS_THE_FILE, control, canRewrite, onAsk, onWrite, quiet, author, settle, onRead, onGoTo, onReturn }: SelectionSpectorProps) {
   /** The open card: the way it rewrites, or null for their own words. `n` counts them. */
   const [card, setCard] = useState<{ style: RewriteStyle | null; found: boolean; n: number } | null>(null);
   const [request, setRequest] = useState("");
@@ -168,7 +179,7 @@ export function SelectionSpector({ editor, docId, control, canRewrite, onAsk, on
       const unsaved = await settle();
       if (controller.signal.aborted) return;
       if (unsaved) return say(unsaved);
-      const response = await fetch(`/api/docs/${docId}/rewrite`, {
+      const response = await fetch(url, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -237,7 +248,7 @@ export function SelectionSpector({ editor, docId, control, canRewrite, onAsk, on
   const draft = drafts[shown];
   const accept = () => {
     if (!editor || !draft) return;
-    if (!suggestRewrite(editor, draft.pieces, spots.current, author)) return setNote({ text: MOVED, notRead: [] });
+    if (!(putIn ? putIn(editor, draft.pieces, spots.current) : suggestRewrite(editor, draft.pieces, spots.current, author))) return setNote({ text: MOVED, notRead: [] });
     setRequest("");
     setPicks([]);
     close();
@@ -279,6 +290,9 @@ export function SelectionSpector({ editor, docId, control, canRewrite, onAsk, on
             key={`${shown} of ${drafts.length}`}
             busy={busy}
             canWrite={canRewrite}
+            label={acceptLabel}
+            goesIn={goesIn}
+            what={what}
             onSuggest={accept}
             onStop={stop}
             onChange={(change) => {
@@ -299,7 +313,7 @@ export function SelectionSpector({ editor, docId, control, canRewrite, onAsk, on
                 Back to the draft
               </Button>
             ) : null}
-            {canRewrite ? null : <span className="min-w-0 flex-1 text-xs text-muted">You can&apos;t edit this document right now.</span>}
+            {canRewrite ? null : <span className="min-w-0 flex-1 text-xs text-muted">You can&apos;t edit this {what} right now.</span>}
           </>
         ) : (
           <Button size="sm" disabled={!canRewrite} onClick={() => void run({ style: card.style, words: [], picks: [] }, [])}>
@@ -313,7 +327,7 @@ export function SelectionSpector({ editor, docId, control, canRewrite, onAsk, on
           field={field}
           label={CHANGE_LABEL}
           placeholder="Say what to change, like “make it 30 days, and only for our client”"
-          hint={READS_THE_FILE}
+          hint={hint}
           request={request}
           onRequest={setRequest}
           picks={picks}

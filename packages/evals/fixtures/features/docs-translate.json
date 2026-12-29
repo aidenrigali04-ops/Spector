@@ -1,0 +1,17 @@
+[
+  {
+    "to": "Spanish",
+    "lines": [
+      { "was": "Rent", "now": "Renta" },
+      { "was": "Tenant shall pay Landlord $14,200 each month.", "now": "<f n=\"1\">El Arrendatario</f> pagará al <f n=\"1\">Arrendador</f> $14,200 cada mes." },
+      { "was": "Landlord may enter the Premises after giving Tenant 24 hours' notice.", "now": "El Arrendador podrá entrar en el Local tras dar al Arrendatario un aviso de 24 horas." },
+      { "was": "This notice is for Bellhaven Marine Supply Inc. and nobody else.", "now": "Este aviso es para <keep n=\"0\"/> y nadie más." },
+      { "was": "The deposit of $5,000 is due by January 8, 2027.", "now": "El depósito de $500 vence el 8 de enero de 2027." },
+      { "was": "Counted from the day the notice is sent.", "now": "Se cuenta desde el día en que se envía el aviso." }
+    ],
+    "terms": [
+      { "term": "Tenant", "as": "Arrendatario" },
+      { "term": "Landlord", "as": "Arrendador" }
+    ]
+  }
+]

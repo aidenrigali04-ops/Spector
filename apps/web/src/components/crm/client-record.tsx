@@ -9,6 +9,7 @@ import type { ClientDetail, ClientRecord, LogChoices, MatterSummary, PersonSumma
 import type { ConflictHit } from "@/server/crm/conflicts";
 import type { Member } from "@/server/crm/members";
 import type { OtherName } from "@/server/crm/other-names";
+import type { OutsideRecord } from "@/server/crm/outside-records";
 import type { RecordCustom } from "@/server/crm/record-custom";
 import type { InquiryView } from "@/server/intake";
 import { tabTitle } from "@/lib/title";
@@ -30,6 +31,7 @@ import { TextEditor, useInlineSave } from "./inline-edit";
 import { useClientListHref } from "./list-memory";
 import { ActivityProvider, useActivityActions } from "./log-sheets";
 import { OtherNames } from "./other-names";
+import { OutsideRecords } from "./outside-records";
 import {
   EditableProperty,
   ON_HOVER,
@@ -161,7 +163,7 @@ export function ClientRecordView({
       }
       details={
         <Section title="About this client">
-          <About client={client} names={record.otherNames} choices={known} custom={custom} members={members} timeZone={timeZone} readOnly={readOnly} onSaved={reread} />
+          <About client={client} names={record.otherNames} outside={record.outside} choices={known} custom={custom} members={members} timeZone={timeZone} readOnly={readOnly} onSaved={reread} />
         </Section>
       }
       connected={connected}
@@ -421,6 +423,7 @@ function RenameConflicts({ hits, onDismiss }: { hits: ConflictHit[]; onDismiss: 
 function About({
   client,
   names,
+  outside,
   choices,
   custom,
   members,
@@ -430,6 +433,7 @@ function About({
 }: {
   client: ClientDetail;
   names: OtherName[];
+  outside: OutsideRecord[];
   choices: PropertyChoices;
   custom: RecordCustom;
   members: Member[];
@@ -467,6 +471,7 @@ function About({
         <Prop label="Created">
           <DateCell at={client.createdAt} timeZone={timeZone} />
         </Prop>
+        <OutsideRecords records={outside} />
       </dl>
       <AllProperties
         {...shared}

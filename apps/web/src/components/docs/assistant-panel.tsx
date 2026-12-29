@@ -1,6 +1,6 @@
 "use client";
 
-import { asksToFill, asksToProofread, DOC_ABOUT_MAX, DOC_EARLIER_ANSWER_MAX, DOC_EARLIER_MAX, DOC_EARLIER_UNSURE_MAX, DOC_QUESTION_MAX, DOC_UNSURE_CHARS, firstPart, keysFor, matchShortcut, type DocAnswer, type DocEarlier, type DocFill, type DocFindings, type DocRecordCheck, type DocPoint, type DocProof, type DocReading, type DocToDo, type PassageLink, type RewriteTarget } from "@spector/core/docs";
+import { asksToFill, asksToProofread, asksToTranslate, DOC_ABOUT_MAX, DOC_EARLIER_ANSWER_MAX, DOC_EARLIER_MAX, DOC_EARLIER_UNSURE_MAX, DOC_QUESTION_MAX, DOC_UNSURE_CHARS, firstPart, keysFor, matchShortcut, type DocAnswer, type DocEarlier, type DocFill, type DocFindings, type DocRecordCheck, type DocPoint, type DocProof, type DocReading, type DocToDo, type LanguageId, type PassageLink, type RewriteTarget } from "@spector/core/docs";
 import { ArrowUp, Square, SquarePen, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { scrollWithin } from "@/lib/scroll-within";
@@ -117,6 +117,8 @@ export interface AssistantPanelProps {
   fill?: ProofHost | null;
   /** Counts the times filling them was asked for from the menus. */
   fillAsks?: number;
+  /** Opens Translate document, in the language they named; null where it's off. */
+  onTranslate?: ((language: LanguageId | null) => void) | null;
   /** What a finding needs of the document, where Spector looks for them ("docs-findings"); null where that's off. */
   findIn?: { title: string; matterId: string | null; timeZone: string } | null;
   /** On a narrow screen it covers the page, as a dialog. */
@@ -148,7 +150,7 @@ const earlierOf = (turns: readonly Turn[]): DocEarlier[] =>
     })
     .slice(-DOC_EARLIER_MAX);
 
-export function AssistantPanel({ docId, settle, onRead, onGoTo, writes = false, onToDo, asked, subject = null, proof = null, proofAsks = 0, fill = null, fillAsks = 0, findIn = null, modal, hidden, onClose }: AssistantPanelProps) {
+export function AssistantPanel({ docId, settle, onRead, onGoTo, writes = false, onToDo, asked, subject = null, proof = null, proofAsks = 0, fill = null, fillAsks = 0, onTranslate = null, findIn = null, modal, hidden, onClose }: AssistantPanelProps) {
   const [turns, setTurns] = useState<Turn[]>([]);
   const [text, setText] = useState("");
   /** What the next question is about, until it's sent or taken off. */
@@ -194,6 +196,8 @@ export function AssistantPanel({ docId, settle, onRead, onGoTo, writes = false, 
     setText((typed) => (typed.trim() === wanted ? "" : typed));
     if (proof && !on && asksToProofread(wanted)) return proofread(wanted);
     if (fill && !on && asksToFill(wanted)) return fillBlanks(wanted);
+    const translation = onTranslate && !on ? asksToTranslate(wanted) : null;
+    if (translation) return onTranslate?.(translation.language);
     const earlier = earlierOf(turns);
     void send(
       { question: wanted, about: on, picks: brought },
