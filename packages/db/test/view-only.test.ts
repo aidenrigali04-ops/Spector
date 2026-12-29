@@ -40,6 +40,15 @@ async function cover(who: string, m: string, o: { actions?: string[]; over?: boo
 const onTeam = (who: string, m: string) => pg.query("insert into public.matter_team (matter_id, user_id, role, added_by) values ($1, $2, 'member', $3)", [m, who, dana]);
 const task = (m: string | null, who: string = dana, c: string | null = null) =>
   one<string>("insert into public.tasks (workspace_id, matter_id, client_id, title, assignee_id, created_by) values ($1, $2, $3, 'Call the clerk', $4, $5) returning id as v", [firm, m, c, who, dana]);
+/** A document of Dana's, or of somebody else's: filed on a matter, or under a client and no matter. */
+const document = (at: { matter?: string; client?: string }, owner: string = dana, general = "editor") =>
+  one<string>(
+    `insert into public.documents (workspace_id, client_id, matter_id, title, content, owner_id, general_role, created_by)
+     values ($1, coalesce($2, (select client_id from public.matters where id = $3::uuid)), $3, 'Lease', '{"type":"doc","content":[{"type":"paragraph"}]}'::jsonb, $4, $5, $4) returning id as v`,
+    [firm, at.client ?? null, at.matter ?? null, owner, general]);
+const comment = (doc: string, by: string = dana) =>
+  one<string>("insert into public.document_comments (workspace_id, document_id, author_id, body, anchor) values ($1, $2, $3, 'Check the date', $4::jsonb) returning id as v", [firm, doc, by, ANCHOR]);
+const ANCHOR = JSON.stringify({ quote: "pay rent", prefix: "The Tenant shall ", suffix: ".", from: 17, to: 25 });
 /** Signed in as somebody, with the rights of the database's own functions: what a write inside one of them meets. */
 const inside = async (who: string, work: (tx: TestTx) => Promise<unknown>) => {
   const undo = new Error("undo");
@@ -79,11 +88,6 @@ const NOT_GUARDED: Record<string, string> = {
 };
 /** Whose turn comes with a later pull request (docs/phases/phase-1-firm-setup.md, slice 4b). The last one leaves this empty. */
 const STILL_TO_DO: Record<string, string[]> = {
-  "V2, documents and records": [
-    "documents", "document_comments", "document_comment_reactions", "document_edit_requests", "document_images", "document_locks", "document_shares", "document_versions",
-    "evidence_files", "evidence_page_comparisons", "evidence_page_texts", "evidence_pages", "evidence_spans", "record_review_pages", "record_reviews",
-    "review_cells", "review_columns", "review_decisions", "review_rows", "review_tables",
-  ],
   "V3, dates and the case": [
     "events", "event_guests", "event_occurrence_answers", "deadline_reminders", "deadline_reviews", "schedule_changes", "schedule_change_rows",
     "meeting_sessions", "meeting_notes", "meeting_note_revisions", "meeting_participants", "meeting_consents", "meeting_shares", "meeting_recaps",
@@ -219,7 +223,16 @@ describe("a matter somebody can view", () => {
       waiting_items: await one("insert into public.waiting_items (workspace_id, matter_id, expected_result, counterparty, review_on, owner_id, created_by) values ($1, $2, 'Signed lease', 'Acme', current_date, $3, $3) returning id as v", [firm, m, dana]),
       negotiations: await one("insert into public.negotiations (workspace_id, matter_id, title) values ($1, $2, 'Lease buyout') returning id as v", [firm, m]),
       matter_parties: await one("insert into public.matter_parties (workspace_id, matter_id, person_id, role, created_by) values ($1, $2, $3, 'witness', $4) returning id as v", [firm, m, await person("Ines"), dana]),
+      documents: await document({ matter: m }),
     };
+    parent.document_comments = await comment(parent.documents!);
+    parent.evidence_files = await one(
+      `insert into public.evidence_files (workspace_id, matter_id, name, sha256, bytes, content_type, storage_path, status, page_count, uploaded_by)
+       values ($1, $2, 'Lease.pdf', repeat('b', 64), 100, 'application/pdf', 'x/view-only.pdf', 'ready', 1, $3) returning id as v`, [firm, m, dana]);
+    parent.evidence_pages = await one("insert into public.evidence_pages (workspace_id, matter_id, file_id, page_no, text, text_source, quality) values ($1, $2, $3, 1, 'Rent is due.', 'layer', 'ok') returning id as v", [firm, m, parent.evidence_files]);
+    parent.record_reviews = await one("insert into public.record_reviews (workspace_id, matter_id, started_by) values ($1, $2, $3) returning id as v", [firm, m, dana]);
+    parent.review_tables = await one("insert into public.review_tables (workspace_id, matter_id, name, created_by) values ($1, $2, 'Lease terms', $3) returning id as v", [firm, m, dana]);
+    parent.review_rows = await one("insert into public.review_rows (table_id, file_id, workspace_id, matter_id, file_sha256, added_by) values ($1, $2, $3, $4, repeat('b', 64), $5) returning id as v", [parent.review_tables, parent.evidence_files, firm, m, dana]);
   });
 
   it("takes no write to any guarded table, even inside the database's own functions", async () => {
@@ -333,6 +346,103 @@ describe("a matter somebody can view", () => {
     expect(await write()).toBe("ok");
     await pg.query("update public.access_grants set level = 'viewer', ends_at = now() - interval '1 second' where id = $1", [id]);
     expect(await write()).toMatch(/^42501/);
+  });
+});
+
+// ───────────────────────────── documents and records ─────────────────────────────
+
+describe("a document on a matter somebody can view", () => {
+  const role = (who: string, doc: string) => one<string | null>("select private.document_role_of($1, $2) as v", [who, doc]);
+  const shareDoc = (doc: string, who: string, r: string) =>
+    pg.query("insert into public.document_shares (document_id, workspace_id, user_id, role, added_by) values ($1, $2, $3, $4, $5)", [doc, firm, who, r, dana]);
+
+  it("is theirs to read, whatever role it gives them, its owner too", async () => {
+    const m = await matter(await client());
+    const [open, named, own] = [await document({ matter: m }), await document({ matter: m }, dana, "viewer"), await document({ matter: m }, ALEX)];
+    await shareDoc(named, ALEX, "editor");
+    const roles = async (who: string) => Promise.all([open, named, own].map((d) => role(who, d)));
+    expect(await roles(ALEX)).toEqual([null, null, null]);
+    const id = await share(ALEX, { matter: m });
+    expect(await roles(ALEX)).toEqual(["viewer", "viewer", "viewer"]);
+    // As they ask it of themselves, and as Dana's Share dialog asks it of them.
+    expect([await as(ALEX, "select private.document_role_of($1, $2) as v", [ALEX, own]), await as(dana, "select private.document_role_of($1, $2) as v", [ALEX, own])]).toEqual(["viewer", "viewer"]);
+    // A share to work gives back what each document says.
+    await pg.query("update public.access_grants set level = 'member' where id = $1", [id]);
+    expect(await roles(ALEX)).toEqual(["editor", "editor", "editor"]);
+    expect(await roles(dana)).toEqual(["editor", "editor", "editor"]);
+  });
+
+  it("the same for one filed under their client and no matter, until they work on one of its matters", async () => {
+    const c = await client();
+    const doc = await document({ client: c });
+    await share(ALEX, { matter: await matter(c) });
+    expect(await role(ALEX, doc)).toBe("viewer");
+    expect(await outcome(as(ALEX, "select public.document_rename($1, 'Mine') as v", [doc]))).toBe("view_only");
+    await onTeam(ALEX, await matter(c));
+    expect(await role(ALEX, doc)).toBe("editor");
+    expect(await outcome(as(ALEX, "select public.document_rename($1, 'Ours') as v", [doc]))).toBe("ok");
+  });
+
+  it("is opened, starred and read with its comments, and changed by nobody who can only look", async () => {
+    const c = await client();
+    const m = await matter(c);
+    const [doc, mine] = [await document({ matter: m }), await document({ client: await client() }, ALEX)];
+    const note = await comment(doc);
+    await share(ALEX, { matter: m });
+    await share(sam, { matter: m }, "member");
+    // Alex works on the client their own document is filed under.
+    await onTeam(ALEX, await matter(await one("select client_id as v from public.documents where id = $1", [mine])));
+
+    expect(await outcome(as(ALEX, "select public.document_opened($1) as v", [doc]))).toBe("ok");
+    expect(await outcome(as(ALEX, 'select public.document_star(doc => $1, "on" => true) as v', [doc]))).toBe("ok");
+    expect(await as(ALEX, "select body as v from public.document_comments where id = $1", [note])).toBe("Check the date");
+
+    const revision = await one<number>("select revision as v from public.documents where id = $1", [doc]);
+    const tries: [string, string, unknown[]][] = [
+      ["save", `select public.document_save($1, $2, '{"type":"doc","content":[{"type":"paragraph"}]}'::jsonb, 'x') as v`, [doc, revision]],
+      ["rename", "select public.document_rename($1, 'Mine') as v", [doc]],
+      ["comment", "select public.document_comment_add($1, $2::jsonb, 'A word') as v", [doc, ANCHOR]],
+      ["react", "select public.document_comment_react($1, '👍', true) as v", [note]],
+      ["copy", "select public.document_copy($1) as v", [doc]],
+      ["a new one", "select public.document_create($1, $2, $3, 'Another', null) as v", [firm, c, m]],
+      ["edit", "select held as v from public.document_lock_acquire($1)", [doc]],
+      ["remove", "select public.document_remove($1) as v", [doc]],
+    ];
+    const got = async (who: string) => {
+      const said: Record<string, string> = {};
+      for (const [what, sql, params] of tries) {
+        said[what] = await inside(who, async (tx) => {
+          await tx.query("set local role authenticated");
+          await tx.query(sql, params);
+        });
+      }
+      return said;
+    };
+    // Docs' own answer to a viewer where it asks first, and the guard's everywhere else.
+    const refused = await got(ALEX);
+    expect(Object.entries(refused).filter(([, said]) => said !== "view_only" && said !== "P0001 read_only")).toEqual([]);
+    expect(await got(sam)).toEqual(Object.fromEntries(tries.map(([what]) => [what, "ok"])));
+
+    // One of their own isn't filed on the matter either, and a document of the matter's isn't taken off it.
+    expect(await outcome(as(ALEX, "select public.document_move($1, $2, $3) as v", [mine, c, m]))).toBe("view_only");
+    const home = await one<string>("select client_id as v from public.documents where id = $1", [mine]);
+    expect(await outcome(as(ALEX, "select public.document_move($1, $2, null) as v", [doc, home]))).toMatch(/view_only|read_only/);
+    expect(await outcome(as(ALEX, "select public.document_rename($1, 'Still mine') as v", [mine]))).toBe("ok");
+  });
+
+  it("isn't handed to them to edit, and what a comment asks for is given to somebody who works on it", async () => {
+    const m = await matter(await client());
+    const doc = await document({ matter: m });
+    await share(ALEX, { matter: m });
+    await share(sam, { matter: m }, "member");
+    const ask = (who: string) =>
+      outcome(as(dana, "select public.document_comment_add($1, $2::jsonb, 'Can you check it?', array[$3::uuid], $3) as v", [doc, ANCHOR, who]));
+    expect([await ask(ALEX), await ask(sam)]).toEqual(["view_only_owner", "ok"]);
+    // Mentioned without being given anything, they read it.
+    expect(await outcome(as(dana, "select public.document_comment_add($1, $2::jsonb, 'For your information', array[$3::uuid]) as v", [doc, ANCHOR, ALEX]))).toBe("ok");
+    // Whoever edits it can be held up by nobody who stopped being an editor: their lease goes when the next asks.
+    await pg.query("insert into public.document_locks (document_id, holder_id, acquired_at, heartbeat_at) values ($1, $2, now() - interval '5 minutes', now() - interval '2 minutes')", [doc, ALEX]);
+    expect(await as(sam, "select held as v from public.document_lock_acquire($1)", [doc])).toBe(true);
   });
 });
 

@@ -89,6 +89,7 @@ export {
 } from "./repo/matters";
 export { listActivity, type ActivityRow, type AuditAction } from "./repo/activity";
 export { LAST_LEAD_COPY, type Actor } from "./repo/errors";
+export { refuseIfViewOnly } from "./repo/view-only";
 export {
   addMessage,
   ConversationNotFound,

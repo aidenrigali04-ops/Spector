@@ -264,6 +264,20 @@ describe("rewriting what's selected", () => {
     expect(await logged()).toHaveLength(before + 1);
   });
 
+  it("isn't for somebody the matter was shared with to look at, whose own document it is too; they still ask about it", async () => {
+    const make = async (sql: string, params: unknown[]) => (await db.asServer((q) => q.query<{ id: string }>(`${sql} returning id`, params))).rows[0]!.id;
+    const matter = await make("insert into public.matters (workspace_id, client_id, name, access, lead_id, created_by) values ($1, $2, 'Dock lease', 'team', $3, $3)", [SEED.firmId, SEED.clients.bellhaven, dana]);
+    const id = await newDoc(TERMS, { matter });
+    await db.asServer((q) => q.query("update public.documents set owner_id = $2 where id = $1", [id, SEED.people.priya]));
+    await make("insert into public.access_grants (workspace_id, grantee_id, matter_id, level, granted_by, created_at) values ($1, $2, $3, 'viewer', $4, now())", [SEED.firmId, SEED.people.priya, matter, dana]);
+    as("priya");
+    const before = (await logged()).length;
+    expect(await rewrite(id)).toMatchObject({ status: 403, body: { error: "Only someone who can edit this document can rewrite it." } });
+    // Nothing was asked of a model.
+    expect(await logged()).toHaveLength(before);
+    expect((await ask(id, { kind: "summary" })).status).toBe(200);
+  });
+
   it("answers someone signed out, another site, a body it can't read and a switch that's off with no rewrite", async () => {
     const id = await newDoc(TERMS);
     expect((await rewrite(id)).status).toBe(401);

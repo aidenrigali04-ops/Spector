@@ -64,8 +64,17 @@ function focusCell(key: string) {
  * fitted to its question (text, yes or no, date, number, choice); Enter or leaving the cell saves, Escape cancels.
  * The answer comes back as the database kept it, with who answered it and when.
  */
-export function ReviewTableGrid({ table, timeZone }: { table: ReviewTable; timeZone: string }) {
-  const readOnly = table.matterDeleted;
+export function ReviewTableGrid({
+  table,
+  timeZone,
+  viewOnly = false,
+}: {
+  table: ReviewTable;
+  timeZone: string;
+  /** The matter was shared with the reader to look at: the page says so above the table. */
+  viewOnly?: boolean;
+}) {
+  const readOnly = table.matterDeleted || viewOnly;
   // Answers saved on this page since it loaded; a cleared cell is null. The server's copy fills in the rest.
   const [saved, setSaved] = useState<Map<string, ReviewCell | null>>(() => new Map());
   const [editing, setEditing] = useState<string | null>(null);
@@ -96,11 +105,13 @@ export function ReviewTableGrid({ table, timeZone }: { table: ReviewTable; timeZ
           </>
         )}
       </div>
-      {readOnly ? <Callout tone="warn">This matter was deleted. The table reads as it was; nothing new can be added.</Callout> : null}
+      {table.matterDeleted ? <Callout tone="warn">This matter was deleted. The table reads as it was; nothing new can be added.</Callout> : null}
 
       {table.documents.length === 0 || table.questions.length === 0 ? (
-        <EmptyState title={table.questions.length === 0 ? "Add a question" : "Add documents"}>
-          {table.questions.length === 0 && table.documents.length === 0
+        <EmptyState title={readOnly ? "Nothing to read yet" : table.questions.length === 0 ? "Add a question" : "Add documents"}>
+          {readOnly
+            ? "This table has no questions or no documents."
+            : table.questions.length === 0 && table.documents.length === 0
             ? "Add the questions to ask, then the matter's records to ask them of. Each document is a row, each question a column."
             : table.questions.length === 0
               ? "Each question is a column, asked of every document."

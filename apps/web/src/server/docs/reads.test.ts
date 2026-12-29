@@ -458,6 +458,7 @@ describe("the home's recents", () => {
       },
       owner: { name: "Sam Reyes", me: false },
       starred: true,
+      readOnly: false,
       at: at.toISOString(),
       modifiedInstead: true,
       group: recentGroup(at, new Date(), ZONE),

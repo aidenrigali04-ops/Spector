@@ -1,6 +1,7 @@
 import "server-only";
 import { bodyText, DOC_SCHEMA, type DocJSON } from "@spector/core/docs";
 import { z } from "zod";
+import { onlyViews } from "@/server/crm/view-only";
 import { call, tryAsMember } from "@/server/sql";
 
 /*
@@ -126,7 +127,7 @@ export async function saveDocumentText(
   if (error.code === "P0001" && error.message === "locked")
     return { locked: lockedDetail(error.detail) };
   if (error.code === "P0001" && error.message === "removed") return { removed: true };
-  if (error.code === "P0001" && error.message === "read_only") return { error: "read_only" };
+  if ((error.code === "P0001" && error.message === "read_only") || onlyViews(error)) return { error: "read_only" };
   if (error.code === "P0002") return { error: "missing" };
   if (error.code === "22P02" || error.code === "23514") return { error: "invalid" };
   console.error("[spector] Could not save a document", error);

@@ -4,6 +4,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { RecordLoadError, RecordSkeleton } from "@/components/crm/record-frame";
+import { ViewOnlyBanner } from "@/components/crm/view-only-banner";
 import { FindBar, FindProvider, FoundPages, PageText, UnshownText, ViewerLink } from "@/components/records/find-in-record";
 import { PageReading } from "@/components/records/page-reading";
 import { PassageChoice, type PassagePlace } from "@/components/records/passage-choice";
@@ -14,6 +15,7 @@ import { errorSummary } from "@/lib/error-summary";
 import { evidenceStore } from "@/lib/evidence-storage";
 import { firmContext, tryLoad } from "@/lib/firm";
 import { isShownAsTaken, WORD_FILE, type RecordFileType } from "@/lib/record-files";
+import { viewOnly } from "@/server/crm/view-only";
 import { getViewer } from "@/server/viewer";
 
 export const metadata: Metadata = { title: "Record" };
@@ -53,6 +55,7 @@ async function RecordViewer({ params, searchParams }: PageProps<"/matters/[id]/r
   if (!loaded.ok) return <RecordLoadError what="matter" />;
   if (!loaded.value) notFound();
   const { record, pages, comparisons, corrections, timeZone } = loaded.value;
+  const viewed = await viewOnly("matter", id);
 
   const flagged = pages.filter((p) => isFlagged(p.quality));
   // `p` (a cited span's link, `?p=4&s=120-188`) or `page` (older links): the page to open.
@@ -102,6 +105,7 @@ async function RecordViewer({ params, searchParams }: PageProps<"/matters/[id]/r
   return (
     // The frame doesn't scroll: this page does, so a tall page image and what is under it can be reached.
     <div className="scroll-quiet min-h-0 w-full flex-1 overflow-y-auto">
+    {viewed ? <ViewOnlyBanner object="matter" {...viewed} /> : null}
     <FindProvider record={fileId} page={current?.pageNo ?? 1} revision={current?.textRevision ?? 1}>
     <main className="mx-auto flex w-full max-w-6xl flex-col gap-4 px-6 py-6">
       <title>{`${record.name} · Spector`}</title>
@@ -142,6 +146,7 @@ async function RecordViewer({ params, searchParams }: PageProps<"/matters/[id]/r
             comparisons={comparisons.filter((c) => c.pageNo === current.pageNo)}
             corrections={corrections.filter((c) => c.pageNo === current.pageNo)}
             timeZone={timeZone}
+            readOnly={viewed !== null}
           />
         </div>
       ) : record.status === "ready" ? (
@@ -235,6 +240,7 @@ function PageView({
   comparisons,
   corrections,
   timeZone,
+  readOnly,
 }: {
   matterId: string;
   fileId: string;
@@ -254,6 +260,7 @@ function PageView({
   comparisons: PageComparison[];
   corrections: PageCorrection[];
   timeZone: string;
+  readOnly: boolean;
 }) {
   const q = PAGE_QUALITY[page.quality];
   // What is marked in the text: the one passage, or, while nobody has chosen among repeats, every place, numbered.
@@ -355,7 +362,7 @@ function PageView({
             {word ? " Page numbers can differ from the ones Word shows." : null}
           </p>
           {page.unshown ? <UnshownText text={page.unshown} /> : null}
-          {places.length > 1 ? <PassageChoice key={`c${page.id}`} pageId={page.id} revision={page.textRevision} places={places} picked={picked} timeZone={timeZone} /> : null}
+          {places.length > 1 ? <PassageChoice key={`c${page.id}`} pageId={page.id} revision={page.textRevision} places={places} picked={picked} timeZone={timeZone} readOnly={readOnly} /> : null}
           {page.quality === "ok" || page.quality === "low_confidence" ? (
             <PageReading
               // Another page starts the panel afresh; a correction keeps it, so its "Saved" line stays to be read.
@@ -369,6 +376,7 @@ function PageView({
               comparisons={comparisons}
               corrections={corrections}
               timeZone={timeZone}
+              readOnly={readOnly}
             />
           ) : null}
         </div>

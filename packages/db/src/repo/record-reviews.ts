@@ -2,6 +2,7 @@ import { reviewCovers } from "@spector/core";
 import type { Queryable, SpectorDb } from "../types";
 import { isUuid } from "./clients";
 import type { Actor } from "./errors";
+import { refuseIfViewOnly } from "./view-only";
 
 /**
  * "Review all records" (phase D, slice 5): every page of a matter's records accounted for.
@@ -97,6 +98,7 @@ export async function startRecordReview(
   if (!isUuid(matterId)) return { outcome: "not_found" };
   if (opts.refreshFrom != null && !isUuid(opts.refreshFrom)) return { outcome: "not_found" };
   if (!(await canReadMatter(db, m, matterId))) return { outcome: "not_found" };
+  await refuseIfViewOnly(db, m, matterId);
   if (opts.refreshFrom) {
     const prior = await getRecordReview(db, m, opts.refreshFrom);
     if (!prior || prior.matterId !== matterId) return { outcome: "not_found" };
@@ -312,6 +314,7 @@ export async function recordPageOutcome(
 export async function retryFailedReviewPages(db: SpectorDb, m: Actor, reviewId: string): Promise<number> {
   const review = await getRecordReview(db, m, reviewId);
   if (!review || review.counts.failed === 0) return 0;
+  await refuseIfViewOnly(db, m, review.matterId);
   const r = await db.asServer((q) =>
     q.query(
       `update public.record_review_pages x set outcome = 'pending', failure = null, decided_at = null
@@ -345,6 +348,7 @@ export async function runRecordReview(
 ): Promise<ReviewRunResult> {
   const review = await getRecordReview(db, m, reviewId);
   if (!review) return { decided: 0, review: null };
+  await refuseIfViewOnly(db, m, review.matterId);
   let left = Math.max(0, opts.maxPages ?? Number.POSITIVE_INFINITY);
   let decided = 0;
   while (left > 0 && !opts.signal?.aborted) {

@@ -1461,3 +1461,9 @@ Built: `case_index_*` tables, the loader (`pnpm --filter @spector/db case-index`
 - **A change to many that meets a share narrowed that same moment is refused whole,** with "Couldn't change them. Try again." The next try leaves that record out.
 - **An import that would change a client somebody only views refuses that row** and does the rest, as for any other refused row.
 - **On the matters board a viewer can still pick up a card.** It goes back, and says they can view the matter, not change it.
+
+### From M1, the Viewer level, documents and records (2026-12-28)
+
+- **Make a copy stays in a viewer's menus** (the Docs home's and the editor's File menu). A copy is filed where the document is, so on a matter they only view it's refused, and the notice says why. For a document shared with them as a viewer on a matter they work on, it makes the copy.
+- **Somebody can be offered in a comment's Assign list who can only view the matter.** Choosing them says so and saves nothing.
+- **A document's lease isn't taken from somebody at the moment their share is narrowed.** Their next save or heartbeat is refused and the page turns read-only. V5, where the level is given, should drop it then.
