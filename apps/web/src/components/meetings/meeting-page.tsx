@@ -48,6 +48,7 @@ const NO_AI: MeetingAi = { read: false, tasks: false, recap: false };
 export function MeetingPage({
   meeting: m,
   sharing = null,
+  recordsTime = false,
   ai = NO_AI,
   now,
   viewerId,
@@ -55,6 +56,8 @@ export function MeetingPage({
 }: {
   meeting: MeetingDetail;
   sharing?: MeetingSharing | null;
+  /** Staff record no time, so logging it isn't offered to them. */
+  recordsTime?: boolean;
   ai?: MeetingAi;
   now: string;
   viewerId: string;
@@ -122,7 +125,7 @@ export function MeetingPage({
     }
   };
 
-  const panel = { meeting: m, sharing, ai, notes, viewerId, members, now, confirmMove };
+  const panel = { meeting: m, sharing, recordsTime, ai, notes, viewerId, members, now, confirmMove };
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
