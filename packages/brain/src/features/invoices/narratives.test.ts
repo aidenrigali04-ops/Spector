@@ -27,6 +27,19 @@ describe("the same work", () => {
       ["Draft and file the reply", "Drafted and filed the reply"],
       ["call with coldwell", "Call with Coldwell"],
       ["Met w/ expert; analyse of damages", "Met with expert; analysis of damages"],
+      ["June 5 call with client re settlement", "Call with client regarding settlement on June 5"],
+      ["6/5 call with client re Section 9.2", "Call with client regarding Section 9.2 on 6/5"],
+      ["Prepare for June 5, 2026 hearing", "Prepared for hearing on June 5, 2026"],
+      ["Rec'd email fr client", "Received email from client"],
+      ["Finalised engagement ltr; TCs with client", "Finalized engagement letter; telephone calls with client"],
+      ["Motion to compel draft", "Drafted motion to compel"],
+      ["Client call re trust amendment", "Telephone call with client regarding trust amendment"],
+      ["Telcon client re K", "Telephone conference with client regarding contract"],
+      ["Submit resp. to SEC", "Submitted response to SEC"],
+      ["Reveiw depositon transcript", "Reviewed deposition transcript"],
+      ["Negotiation of lease with Smith; revision of same", "Negotiated lease with Smith; revised lease"],
+      ["Settlement agreement review and comments", "Reviewed and commented on settlement agreement"],
+      ["Mtg with K. Lee", "Meeting with K. Lee"],
     ] as const)
       expect([to, sameWork(to, from)]).toEqual([to, true]);
   });
@@ -81,6 +94,58 @@ describe("the same work", () => {
       ["Motion filed by Coldwell reviewed", "Filed motion reviewed by Coldwell"],
       ["Ask Ines to sign lease", "Signed lease; asked Ines"],
       ["No objections to exhibits", "Notice of objections to exhibits"],
+      // Who did what to whom.
+      ["Call with Hale re Smith", "Call with Smith regarding Hale"],
+      ["Review letter from Smith to Hale", "Reviewed letter from Hale to Smith"],
+      ["Review Smith claim against Hale", "Reviewed Hale claim against Smith"],
+      ["Research claim of landlord against tenant", "Researched claim of tenant against landlord"],
+      ["Review 4 exhibits", "Reviewed exhibit 4"],
+      ["Review Exhibit 4 to lease and Exhibit 7 to guaranty", "Reviewed Exhibit 7 to lease and Exhibit 4 to guaranty"],
+      ["Call June 5 re June 9 hearing", "Call regarding June 5 hearing on June 9"],
+    ] as const)
+      expect([to, sameWork(to, from)]).toEqual([to, false]);
+  });
+});
+
+describe("another word", () => {
+  it("isn't a slip put right when the line's own is a word", () => {
+    for (const [from, to] of [
+      ["Review complaint", "Reviewed compliant"],
+      ["Complied with order", "Compiled with order"],
+      ["Research marital property", "Researched martial property"],
+      ["Research statute", "Researched statue"],
+      ["Prepare patent application", "Prepared patient application"],
+      ["Call with lessor", "Call with lesser"],
+      ["Call with Coldwel", "Call with Coldwell"],
+    ] as const)
+      expect([to, sameWork(to, from)]).toEqual([to, false]);
+  });
+
+  it("isn't a form of it for starting the same", () => {
+    for (const [from, to] of [
+      ["Review statement", "Reviewed state"],
+      ["Depose plaintiff", "Deposit plaintiff"],
+      ["Call with employer", "Call with employee"],
+      ["Call with insurer", "Call with insured"],
+      ["Review contract", "Reviewed contractor"],
+      ["Call with arbitrator", "Call regarding arbitration"],
+      ["Research claim", "Researched claimant"],
+      ["Review trust", "Reviewed trustee"],
+      ["Call with party", "Call with partner"],
+      ["Review judgment", "Reviewed judge"],
+      ["Review license", "Reviewed licensee"],
+    ] as const)
+      expect([to, sameWork(to, from)]).toEqual([to, false]);
+  });
+
+  it("isn't what an abbreviation stands for, or a second thing it could", () => {
+    for (const [from, to] of [
+      ["Draft disc responses", "Drafted discussion responses"],
+      ["Review ex. 4", "Reviewed expert 4"],
+      ["Mtg with K. Lee", "Meeting regarding contract with Lee"],
+      ["Conf w/ exp re damages", "Conference with expert regarding expenses and damages"],
+      ["Review SEC filing", "Reviewed section filing"],
+      ["Rev. def. motion", "Reviewed defense motion"],
     ] as const)
       expect([to, sameWork(to, from)]).toEqual([to, false]);
   });

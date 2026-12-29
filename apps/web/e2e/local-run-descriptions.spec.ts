@@ -9,7 +9,8 @@ import { AUTH_STATE, expectAccessible, expectHydrated, shot } from "./docs-suppo
 
 const LINES = ["TC w/ OC re MTC", "Rev. stip. of dismissal", "Drafted reply to the counterclaim", "Researched force majeure under the lease, our weakest defense", "Drafted motion; call with client", "Attention to file", "Review lease"];
 const sheet = (page: Page) => page.getByRole("dialog", { name: "Check descriptions" });
-const line = (page: Page, n: number) => page.getByRole("textbox", { name: `Line ${n} description` });
+/** By its label, not its role: with the sheet open, what's behind it is hidden from a screen reader. */
+const line = (page: Page, n: number) => page.getByLabel(`Line ${n} description`, { exact: true });
 const item = (page: Page, n: number) => sheet(page).getByRole("listitem").filter({ hasText: `Line ${n}:` });
 const saved = (page: Page) => expect(page.getByRole("status").filter({ hasText: "Draft saved" })).toBeVisible();
 const total = (page: Page) => page.getByText(/^\$[\d,.]+$/).allTextContents();
