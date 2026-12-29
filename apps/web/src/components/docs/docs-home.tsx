@@ -13,6 +13,7 @@ import { useIndexState } from "../crm/record-index";
 import { useShell } from "../shell/shell-context";
 import { Button, buttonClass, Dialog, DialogClose, EmptyState, Skeleton } from "../ui";
 import type { PickedClient } from "./client-combobox";
+import { keepDraft, NEW_DRAFT } from "./draft-keep";
 import { createWithNotice } from "./file-calls";
 import { FileUnderDialog } from "./file-under-dialog";
 import type { DocFiling } from "./filing";
@@ -55,6 +56,7 @@ export function DocsHome({
   templates,
   mayApprove,
   hasClients,
+  drafts = false,
   children,
 }: {
   viewerId: string;
@@ -63,6 +65,8 @@ export function DocsHome({
   mayApprove: boolean;
   /** Whether the firm has a client yet. Without one, starting a document offers Create client first. */
   hasClients: boolean;
+  /** Whether Spector drafts a document here (lib/ai-features.ts "docs-draft"). */
+  drafts?: boolean;
   children: React.ReactNode;
 }) {
   const { query, navigate } = useIndexState<DocsHomeQuery>();
@@ -80,6 +84,8 @@ export function DocsHome({
   const [starting, setStarting] = useState<{
     template: HomeTemplate | null;
     open: boolean;
+    /** Spector writes it: the document opens with Draft with AI beside it. */
+    draft?: boolean;
     filing?: PickedClient;
   } | null>(null);
   const [drafting, setDrafting] = useState(false);
@@ -105,7 +111,8 @@ export function DocsHome({
       },
       draft: () => {
         noteOpener();
-        setDrafting(true);
+        if (drafts) setStarting({ template: null, open: true, draft: true });
+        else setDrafting(true);
       },
       gallery: () => {
         noteOpener();
@@ -118,7 +125,7 @@ export function DocsHome({
         setStarting({ template: null, open: true, filing: client });
       },
     };
-  }, []);
+  }, [drafts]);
   const startValue = useMemo<Start>(() => ({ ...start, noClients }), [start, noClients]);
 
   const afterClose = (e: Event) => {
@@ -133,6 +140,7 @@ export function DocsHome({
     const template = starting?.template ?? null;
     const id = await createWithNotice(filing, template?.id ?? null, notify);
     if (!id) return false;
+    if (starting?.draft) keepDraft(id, NEW_DRAFT);
     router.push(`/docs/${id}`);
     return true;
   };
@@ -179,7 +187,8 @@ export function DocsHome({
       <FileUnderDialog
         open={starting?.open ?? false}
         onOpenChange={(open) => setStarting((s) => s && { ...s, open })}
-        title={starting?.template ? `New ${starting.template.name}` : "New document"}
+        title={starting?.draft ? "Draft with AI" : starting?.template ? `New ${starting.template.name}` : "New document"}
+        {...(starting?.draft ? { description: "Choose who it's for. Spector reads that client's file, and next you say what you need.", confirmLabel: "Next" } : {})}
         remember
         defaultFiling={
           starting?.filing

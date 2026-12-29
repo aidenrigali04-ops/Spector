@@ -39,6 +39,10 @@ export const WORK_PURPOSES = [
   "docs_rewrite",
   /** New text for a place in a document, for the person to put in as a suggestion. */
   "docs_write",
+  /** Planning a document's sections, for the person to change before anything is written. */
+  "docs_outline",
+  /** Writing one section of a document from its plan. */
+  "docs_section",
   /** Answering a question about a conversation in Messages, from what was said in it. */
   "messages_ask",
   /** Summing up a thread in Messages. */

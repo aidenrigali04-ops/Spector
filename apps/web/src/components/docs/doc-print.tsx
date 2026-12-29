@@ -50,6 +50,7 @@ body *:not(:has([data-doc-sheet])):not([data-doc-sheet]):not([data-doc-sheet] *)
 }
 [data-doc-sheet] { margin: 0 !important; box-shadow: none !important; zoom: 1 !important; background: transparent !important; min-height: 0 !important; }
 [data-doc-text] [data-find], [data-doc-text] [data-spell-current], [data-doc-text] [data-comment] { background: none !important; box-shadow: none !important; }
+[data-doc-text] [data-drafted] { box-shadow: none !important; }
 [data-doc-text] [data-spell] { text-decoration: none !important; }
 [data-doc-text] .ProseMirror-selectednode { outline: none !important; }
 [data-doc-text] .selectedCell::after, [data-doc-text] .column-resize-handle, [data-doc-text] .ProseMirror-gapcursor { display: none !important; }
@@ -82,17 +83,17 @@ ${PAGED} [data-doc-text] [data-page-break] { break-after: auto !important; }
  * The document's print stylesheet, for File > Print, ⌘P and the browser's own menu alike. ⌘P (Ctrl+P) from
  * anywhere on the page prints the document; in the text the editor's own keys get there first.
  */
-export function DocPrint({ setup }: { setup: PageSetup }) {
+export function DocPrint({ setup, onPrint }: { setup: PageSetup; onPrint: () => void }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented || !(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== "p")
         return;
       e.preventDefault();
-      window.print();
+      onPrint();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  }, [onPrint]);
   return (
     <style media="print" data-doc-print="">
       {printCss(setup)}

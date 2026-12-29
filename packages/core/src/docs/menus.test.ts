@@ -115,6 +115,7 @@ describe("the menus", () => {
       "merge_field",
       "—",
       "help_me_write",
+      "draft_with_ai",
       "clause",
       "save_clause",
       "—",

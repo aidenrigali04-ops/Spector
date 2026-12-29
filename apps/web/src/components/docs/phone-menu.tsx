@@ -6,6 +6,7 @@ import { clsx } from "clsx";
 import { useRef, useState } from "react";
 import {
   EllipsisVertical,
+  FilePen,
   Hash,
   ListChecks,
   MessageSquarePlus,
@@ -44,6 +45,7 @@ const ITEMS: readonly ({ id: ShortcutId; label: string; icon: React.ReactNode } 
   { id: "find", label: "Find in document", icon: <Search aria-hidden className="size-4" /> },
   { id: "word_count", label: "Word count", icon: <Hash aria-hidden className="size-4" /> },
   { id: "ask_spector", label: "Ask Spector", icon: <Sparkles aria-hidden className="size-4" /> },
+  { id: "draft_with_ai", label: "Draft with AI", icon: <FilePen aria-hidden className="size-4" /> },
 ];
 
 export function PhoneMenu({

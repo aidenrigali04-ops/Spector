@@ -10,8 +10,10 @@ import {
   TEMPLATE_CATEGORIES,
   TEMPLATE_DESCRIPTION_MAX,
   TEMPLATE_NAME_MAX,
+  draftedLeft,
   parsePageSetup,
   parseStyles,
+  type DocJSON,
   type DocStyles,
   type PageSetup,
 } from "@spector/core/docs";
@@ -89,11 +91,12 @@ const TemplateDraft = z.object({
 });
 
 /** Why a document couldn't be saved as a template, as the dialog says it. */
-export type TemplateError = DocError | "name_taken" | "has_images" | "has_suggestions";
+export type TemplateError = DocError | "name_taken" | "has_images" | "has_suggestions" | "unread";
 
 /**
  * File > Save as template: the document, as last saved, as one of the firm's templates. An admin's is approved at
- * once; anyone else's waits for an admin (`approved: false`).
+ * once; anyone else's waits for an admin (`approved: false`). What Spector wrote in it has to have been read: every
+ * document made from it would have those paragraphs with nothing to say so.
  */
 export async function saveAsTemplate(
   id: string,
@@ -102,6 +105,8 @@ export async function saveAsTemplate(
   const parsed = TemplateDraft.safeParse(draft);
   if (!Id.safeParse(id).success || !parsed.success) return { error: "invalid" };
   const { data, error } = await tryAsViewer(async (q) => {
+    const doc = await row<{ content: DocJSON }>(q, "select content from public.documents where id = $1", [id]);
+    if (doc && draftedLeft(doc.content).paragraphs > 0) return { error: "unread" as const };
     const tpl = await call<string>(
       q,
       "public.document_template_save(doc => $1, name => $2, category => $3, description => $4)",

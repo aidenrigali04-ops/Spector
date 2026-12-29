@@ -50,6 +50,11 @@ import { DOC_COMMAND_EVENT, runCommand, type DocMode, type DocUi } from "./comma
 import { DocDialogs, type DocDialogsHandle } from "./doc-dialogs";
 import { useDocFileActions } from "./doc-file-actions";
 import { DocMenubar } from "./doc-menubar";
+import { keptDraft } from "./draft-keep";
+import type { DraftProgress } from "./draft-panel";
+import { DraftLeaving, SharingUnfinished, type DraftLeavingHandle } from "./draft-leaving";
+import { DraftReview } from "./draft-review";
+import { draftedIn } from "./extensions/drafted";
 import { focusNext, focusText as focusEditor } from "./focus-next";
 import { GoneNotice, KeptNotice, OutdatedNotice, RemovedNotice, StaleNotice } from "./doc-notices";
 import { whyNotAClause } from "./clause-dialogs";
@@ -125,6 +130,8 @@ const UNSAVED_COPY = "Your latest changes aren't saved yet. Try again in a momen
 const CANT_SAVE_COPY = "Your latest changes can't be saved, so Spector can't read them. Copy what you need, then reload the page.";
 const AssistantPanel = dynamic(() => import("./assistant-panel").then((m) => m.AssistantPanel), { ssr: false });
 const SelectionSpector = dynamic(() => import("./selection-spector").then((m) => m.SelectionSpector), { ssr: false });
+/** Draft with AI, beside the page. */
+const DraftPanel = dynamic(() => import("./draft-panel").then((m) => m.DraftPanel), { ssr: false });
 /** Help me write, at the caret. */
 const HelpMeWrite = dynamic(() => import("./help-me-write").then((m) => m.HelpMeWrite), { ssr: false });
 
@@ -156,6 +163,7 @@ const TEMPLATE_PROBLEMS: Record<TemplateError, string> = {
   has_images: "Templates can't hold images yet. Take them out, then save it as a template.",
   has_suggestions: "Accept or reject the suggestions first: a template holds the firm's text.",
   missing: "This document isn't there any more.",
+  unread: "Spector wrote part of this and nobody has read it yet. Read it first, then save it as a template.",
   invalid: "Check the name, category and description.",
   failed: "Couldn't save the template. Try again.",
 };
@@ -165,6 +173,7 @@ export function DocEditor({
   assistant = false,
   rewrite = false,
   write = false,
+  draft = false,
 }: {
   doc: EditorDoc;
   /** Whether Spector answers about a document here (lib/ai-features.ts "docs-read"). */
@@ -173,6 +182,8 @@ export function DocEditor({
   rewrite?: boolean;
   /** Whether Spector writes new text at the caret here ("docs-write"). */
   write?: boolean;
+  /** Whether Spector drafts a whole document here ("docs-draft"). */
+  draft?: boolean;
 }) {
   const { openRecord, notify } = useShell();
   const viewer = useViewer();
@@ -352,6 +363,10 @@ export function DocEditor({
   const [assistantAsks, setAssistantAsks] = useState(0);
   const beforeAssistant = useRef<HTMLElement | null>(null);
   const toggleAssistant = useRef(() => {});
+  // Draft with AI, in the same place: one of the two is open at a time. Closed, it goes on with what it's writing.
+  const [draftOpen, setDraftOpen] = useState(false);
+  const [draftAsks, setDraftAsks] = useState(0);
+  const [draftProgress, setDraftProgress] = useState<DraftProgress | null>(null);
   // Spector on what's selected: the words a question is about, and the rewrite's card.
   const [subject, setSubject] = useState<AssistantSubject | null>(null);
   const selectionSpector = useRef<SelectionControl>(null);
@@ -379,6 +394,7 @@ export function DocEditor({
   // File > Rename (the title's field); File's and Help's dialogs, and the clipboard's help.
   const [renameRequest, setRenameRequest] = useState(0);
   const dialogs = useRef<DocDialogsHandle>(null);
+  const leaving = useRef<DraftLeavingHandle>(null);
   // The page's headers and footers, and the editor of the one being edited, for the toolbar.
   const headers = useRef<HeaderFooterControl>(null);
   const [headerEditor, setHeaderEditor] = useState<Editor | null>(null);
@@ -443,6 +459,11 @@ export function DocEditor({
     void saves.flush();
     notify("Docs saves every change as you type.", { tone: "info" });
   }, [saves, notify]);
+  const openDraft = useCallback(() => {
+    setAssistantOpen(false);
+    setDraftOpen(true);
+    setDraftAsks((n) => n + 1);
+  }, []);
   /** Beside the page: what's selected explained, or a question about it. Closed, the keyboard goes back to the text. */
   const askSelection = useCallback((how: AssistantSubject["how"]) => {
     const state = editor.current?.state;
@@ -452,6 +473,7 @@ export function DocEditor({
     const targets = picked.map((p) => p.target);
     beforeAssistant.current = null;
     setSubject((was) => ({ words, targets, how, n: (was?.n ?? 0) + 1 }));
+    setDraftOpen(false);
     setAssistantOpen(true);
     setAssistantAsks((n) => n + 1);
   }, []);
@@ -488,11 +510,14 @@ export function DocEditor({
       openDocument: () => dialogs.current?.open("open"),
       makeCopy: () => void makeCopy(),
       download: (format) =>
-        void downloadDocument(doc.id, format, {
-          flush: () => saves.flush(),
-          saved: () => saves.getStatus() === "saved" || now.current.inTrash,
-          notify,
-        }),
+        leaving.current?.before("download", () =>
+          void downloadDocument(doc.id, format, {
+            flush: () => saves.flush(),
+            saved: () => saves.getStatus() === "saved" || now.current.inTrash,
+            notify,
+          }),
+        ),
+      print: () => leaving.current?.before("print", () => window.print()),
       rename: () => {
         show("fullScreen", false);
         setRenameRequest((n) => n + 1);
@@ -592,6 +617,7 @@ export function DocEditor({
       toggleAssistant: assistant ? () => toggleAssistant.current() : null,
       rewriteSelection: rewrite ? (style) => selectionSpector.current?.rewrite(style) : null,
       helpMeWrite: write ? () => helpMeWrite.current?.open() : null,
+      draftWithAi: draft ? openDraft : null,
       askSelection: assistant ? askSelection : null,
       author: () => ({ id: viewer.id, name: viewer.name }),
       phone: () => phoneNow.current,
@@ -614,6 +640,8 @@ export function DocEditor({
       assistant,
       rewrite,
       write,
+      draft,
+      openDraft,
       askSelection,
       viewer.id,
       viewer.name,
@@ -749,10 +777,22 @@ export function DocEditor({
     toggleAssistant.current = () => {
       if (assistantOpen) return closeAssistant();
       beforeAssistant.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      setDraftOpen(false);
       setAssistantOpen(true);
       setAssistantAsks((n) => n + 1);
     };
   });
+  // Started from the Docs home, or left off in this tab: it's open as the document opens.
+  const opensOnDraft = useCallback(() => draft && canEdit && !doc.removed && keptDraft(doc.id) !== null, [draft, canEdit, doc.id, doc.removed]);
+  useEffect(() => {
+    if (!opensOnDraft()) return;
+    const timer = setTimeout(openDraft);
+    return () => clearTimeout(timer);
+  }, [opensOnDraft, openDraft]);
+  const closeDraft = useCallback(() => {
+    setDraftOpen(false);
+    requestAnimationFrame(focusText);
+  }, [focusText]);
   /** What Spector reads is the last save, so what's typed saves first. */
   const settle = useCallback(async () => {
     await saves.flush();
@@ -1329,6 +1369,10 @@ export function DocEditor({
           onDiscard={discardKept}
         />
       ) : null}
+      {/* While sections go in, the panel says how far it is; with the panel closed, this does. */}
+      {liveEditor && !versionsOpen && !(draftOpen && draftProgress?.name) ? (
+        <DraftReview editor={liveEditor} canWrite={writable} onGoTo={(spot) => goToSpot(liveEditor, spot)} progress={draftOpen ? null : draftProgress} onOpenDraft={openDraft} />
+      ) : null}
       <div className="flex min-h-0 flex-1">
         <div ref={area} className="relative flex min-h-0 min-w-0 flex-1">
           <DocCanvas ref={canvas} pageless={pageless}>
@@ -1353,6 +1397,7 @@ export function DocEditor({
                   onChange={onChange}
                   ui={ui}
                   textWidth={textWidth}
+                  keyboardElsewhere={opensOnDraft}
                 />
               </PagedSheet>
               {/* Drawn above the page, reached after the text. */}
@@ -1420,6 +1465,28 @@ export function DocEditor({
           ) : null}
         </div>
         {/* Beside the page, which takes the room that's left; over it in a narrow window. */}
+        {draftAsks > 0 && !readOnly ? (
+          <DraftPanel
+            editor={liveEditor}
+            docId={doc.id}
+            canWrite={writable}
+            settle={settle}
+            onRead={catchUp}
+            onNamed={(name) => {
+              if (title === UNTITLED && name) void rename(name);
+            }}
+            onProgress={setDraftProgress}
+            asked={draftAsks}
+            modal={!wide}
+            hidden={!draftOpen}
+            onClose={closeDraft}
+            onFinish={() => {
+              setDraftOpen(false);
+              const first = liveEditor && draftedIn(liveEditor.state)[0];
+              if (first) goToSpot(liveEditor, { from: first.pos + 1, to: first.pos + 1 });
+            }}
+          />
+        ) : null}
         {assistantAsks > 0 ? (
           <AssistantPanel
             docId={doc.id}
@@ -1481,8 +1548,18 @@ export function DocEditor({
           onClose={() => setSharing(false)}
           onRole={setRole}
           notify={(message, tone) => notify(message, tone ? { tone } : undefined)}
+          unfinished={
+            <SharingUnfinished
+              editor={liveEditor}
+              onGoTo={(spot) => {
+                setSharing(false);
+                if (liveEditor) goToSpot(liveEditor, spot);
+              }}
+            />
+          }
         />
       ) : null}
+      <DraftLeaving ref={leaving} editor={liveEditor} onGoTo={(spot) => liveEditor && goToSpot(liveEditor, spot)} onReturn={returnToText} />
       <FindReplaceDialog
         open={replaceOpen}
         editor={liveEditor}
@@ -1508,7 +1585,7 @@ export function DocEditor({
         onShowWhileTyping={(on) => show("wordCount", on)}
         onCloseAutoFocus={returnToText}
       />
-      <DocPrint setup={pageSetup} />
+      <DocPrint setup={pageSetup} onPrint={ui.print} />
       {versionsOpen ? (
         <VersionHistory
           open

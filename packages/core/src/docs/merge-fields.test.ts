@@ -66,7 +66,7 @@ describe("merge fields", () => {
 
   it("read as their names in brackets in the text, and are new in schema 6", () => {
     expect(bodyText(doc(para(text("Fee: "), field("Fee.Retainer"))))).toBe("Fee: [Retainer]");
-    expect(DOC_SCHEMA).toBe(6);
+    expect(DOC_SCHEMA).toBeGreaterThanOrEqual(6);
     expect(addedSince(5, LETTER)).toEqual(["merge fields"]);
     expect(addedSince(6, LETTER)).toEqual([]);
   });

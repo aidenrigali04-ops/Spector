@@ -65,6 +65,7 @@ A feature that needs more than what's open (whose file it is, what they agreed t
 - The person sees what would change before it changes: the old words beside the new, the value beside where it goes, or the draft with its name.
 - Accepting is an ordinary action of the product. It goes through the product's own server action, which checks the person's rights again, and it's logged as theirs.
 - New or changed text in a Docs editor goes in as the person's own suggestion, in any mode: `suggestWriting` (`components/docs/write-at.ts`) for new blocks, `selection-spector.tsx` for a rewrite.
+- A whole draft the person asked for goes in as it is, not as suggestions: there's nothing of theirs for it to change. Each paragraph is marked, in the saved text, until someone changes its words or keeps it (`DRAFTED` in `packages/core/src/docs/draft.ts`, `extensions/drafted.ts`), and the mark holds what in it to check. Take the marks out of anything that's made from the text (`withoutDrafted`).
 - What a feature writes for a document leaves a `[NEEDED: …]` blank for anything nothing gives. The card lists the blanks, and what `notInPassages` marks, before the person accepts.
 - Accepting checks that the record is still what was read. If it changed, say so and offer to try again. Never write over a change.
 - Afterwards the product's own undo takes it back: a rejected suggestion, Undo, or a deleted draft.

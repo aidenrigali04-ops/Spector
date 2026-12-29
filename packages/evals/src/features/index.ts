@@ -1,4 +1,5 @@
 import { clientsBrief } from "./clients-brief";
+import { docsDraft } from "./docs-draft";
 import { docsRead } from "./docs-read";
 import { docsRewrite } from "./docs-rewrite";
 import { docsWrite } from "./docs-write";
@@ -18,6 +19,7 @@ export const FEATURE_EVALS: Readonly<Record<string, FeatureEval>> = {
   [docsRead.name]: docsRead,
   [docsRewrite.name]: docsRewrite,
   [docsWrite.name]: docsWrite,
+  [docsDraft.name]: docsDraft,
   [messagesRead.name]: messagesRead,
   [messagesCatchUp.name]: messagesCatchUp,
   [messagesSearch.name]: messagesSearch,
