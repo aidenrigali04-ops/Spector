@@ -413,18 +413,33 @@ def _read_pictures(
         ) from e
 
 
-def _read_pdf(
-    data: bytes, first_page: int, last_page: int, with_images: bool
-) -> tuple[int, list[Read]]:
+def layer_text(raw: str) -> str:
+    """A page's text as it's kept, from what pdfium gives. ``places.py`` follows it letter by letter."""
+    return (
+        raw.replace("\r\n", "\n")
+        .replace("\r", "\n")
+        # What pdfium puts for the hyphen of a word broken over two lines. A soft hyphen says the same, and everything
+        # that shows text or reads it knows that one.
+        .replace("\ufffe", "\u00ad")
+    )
+
+
+def open_pdf(data: bytes) -> pdfium.PdfDocument:
     if data.startswith(b"PK\x03\x04"):
         # A zip can hold PDFs as they are, and the last of them would open as if it were the whole file.
         raise UnreadableRecord(
             "This is a zip file, not a PDF. Unzip it, then add what's in it."
         )
     try:
-        doc = pdfium.PdfDocument(data)
+        return pdfium.PdfDocument(data)
     except pdfium.PdfiumError as e:
         raise UnreadableRecord("The file is not a readable PDF.") from e
+
+
+def _read_pdf(
+    data: bytes, first_page: int, last_page: int, with_images: bool
+) -> tuple[int, list[Read]]:
+    doc = open_pdf(data)
     try:
         count = _checked_count(len(doc), "PDF")
         read = []
@@ -433,14 +448,7 @@ def _read_pdf(
             try:
                 textpage = page.get_textpage()
                 try:
-                    text = (
-                        textpage.get_text_range()
-                        .replace("\r\n", "\n")
-                        .replace("\r", "\n")
-                        # What pdfium puts for the hyphen of a word broken over two lines. A soft hyphen says the same,
-                        # and everything that shows text or reads it knows that one.
-                        .replace("\ufffe", "\u00ad")
-                    )
+                    text = layer_text(textpage.get_text_range())
                     only_text = 0 < len(text.strip()) < MIN_TEXT_CHARS and _only_text(
                         page, textpage
                     )

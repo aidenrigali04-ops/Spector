@@ -175,6 +175,20 @@ export async function listRecordPages(db: SpectorDb, m: Actor, fileId: string): 
   return r.rows;
 }
 
+/** One page's text as it stands, and how it was read; null when the member can't read it, or its record was removed. */
+export async function recordPageText(db: SpectorDb, m: Actor, fileId: string, pageNo: number): Promise<Pick<RecordPage, "text" | "textSource"> | null> {
+  if (!isUuid(fileId) || !Number.isInteger(pageNo)) return null;
+  const r = await db.asMember(m.userId, (q) =>
+    q.query<Pick<RecordPage, "text" | "textSource">>(
+      `select p.text, p.text_source as "textSource"
+       from public.evidence_pages p join public.evidence_files f on f.id = p.file_id and f.removed_at is null
+       where p.file_id = $1 and p.page_no = $2 and p.workspace_id = $3`,
+      [fileId, pageNo, m.firmId],
+    ),
+  );
+  return r.rows[0] ?? null;
+}
+
 // ───────────────────────────── member writes ─────────────────────────────
 
 /**

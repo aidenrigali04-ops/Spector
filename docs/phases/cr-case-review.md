@@ -70,7 +70,7 @@ Each slice ends with working software, its own tests, and one review (as in `m3-
 **Where Slices 1 and 2 stand (2026-12-29).** Most of both shipped as track D's slices (D4 to D6 in [handoff.md](handoff.md)). What was left, in three parts:
 
 1. **What's kept, and a second reading.** The Records tab says what Spector keeps, who can open it and what removing does. A record that couldn't be read, or pages left unread while the client declined AI use, can be read again. Built.
-2. **The passage on the page's image, and the page number printed on it**, for PDFs with a text layer. A scan says why it has neither. Not started.
+2. **The passage on the page's image, and the page number printed on it**, for PDFs with a text layer. A scan says why its passage is marked only in the text. Built: both are read from the original when the page is opened (`services/verify/src/spector_verify/places.py`), so nothing new is stored.
 3. **Deleting a closed matter's records for good** (§5, "Matter closure"). Waits for the owner to say how it starts. Nothing does it today, so the notice on the Records tab doesn't promise it.
 
 The Defense Report for a draft and the citation mark in Docs are on the AI owner's list.
