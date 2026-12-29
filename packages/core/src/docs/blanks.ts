@@ -56,7 +56,7 @@ export interface DocBlanks {
   skipped: BlankSkipped[];
 }
 
-/** The most blanks one Smart fill takes to the records, and the most values shown for one. */
+/** About how many blanks one Smart fill takes to the records (a paragraph is never cut in two), and the most values shown for one. */
 export const BLANKS_MAX = 60;
 export const BLANK_VALUES_MAX = 4;
 /** The most letters one value has. */
