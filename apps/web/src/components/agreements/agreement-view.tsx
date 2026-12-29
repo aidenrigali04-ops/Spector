@@ -41,6 +41,7 @@ import type { AgreementChat } from "@/server/agreements/chat";
 import type { AgreementDetail } from "@/server/agreements/queries";
 import type { ViewOnly } from "@/server/crm/view-only";
 import { ViewOnlyBanner } from "../crm/view-only-banner";
+import { goToSpot } from "../docs/go-to-passage";
 import { useIsWide } from "../shell/use-layout";
 import { useShell } from "../shell/shell-context";
 import { Badge, Button, Callout, Field, IconButton, Input, Segmented, Select, Skeleton, Switch, TabPanel, Tabs, Tip } from "../ui";
@@ -58,6 +59,7 @@ import { RecipientDot } from "./recipients";
 import { names, PassItOnDialog, SendDialog } from "./send-dialog";
 import { SheetHandle } from "./sheet-handle";
 import { StatusPill } from "./status-pill";
+import { wordsOnPage } from "./words-on-page";
 
 /*
  * One agreement, as PandaDoc's document page: a top bar (back, name, status, save state, what it's filed under, Send),
@@ -227,6 +229,25 @@ export function AgreementView({
   const { change, flush, settle } = saves;
   const { notify } = useShell();
   const router = useRouter();
+  const page = useRef<HTMLElement>(null);
+  /** Words an answer quotes, selected where they are in the text. On a narrow screen Spector steps aside for them. */
+  const showWords = (words: string) => {
+    const found = page.current && wordsOnPage(page.current, words);
+    if (!found) return notify("Those words aren't in the agreement's text now.");
+    if (!wide) setAi(false);
+    requestAnimationFrame(() => {
+      const { startContainer, startOffset, endContainer, endOffset } = found;
+      if (editor && draft && mode === "edit") {
+        goToSpot(editor, { from: editor.view.posAtDOM(startContainer, startOffset), to: editor.view.posAtDOM(endContainer, endOffset) });
+        return;
+      }
+      if (!wide) page.current?.closest("main")?.focus({ preventScroll: true });
+      const selection = window.getSelection();
+      selection?.removeAllRanges();
+      selection?.addRange(found);
+      scrollWithin(startContainer.parentElement, { block: "center" });
+    });
+  };
 
   // Back from signing it in Spector (?signed=1): said once, and the address loses it, so a reload doesn't say it again.
   useEffect(() => {
@@ -422,6 +443,7 @@ export function AgreementView({
             </div>
           ) : null}
           <article
+            ref={page}
             data-page
             aria-label={a.title}
             className="mx-auto max-w-[816px] rounded-sm bg-paper px-6 py-10 shadow-[0_1px_3px_rgb(14_20_34/0.10),0_8px_24px_rgb(14_20_34/0.06)] @min-[480px]/desk:px-12 @min-[640px]/desk:px-[72px] @min-[640px]/desk:py-[64px]"
@@ -535,6 +557,7 @@ export function AgreementView({
             className={PANEL_WIDTH}
             onFix={fix}
             onPass={() => setPassing(true)}
+            onShowWords={showWords}
             onClose={closeSpector}
           />
         ) : null}

@@ -3,7 +3,7 @@
 import { ago, agreementBrief, stepNow, variableInfo, type SendTodo, type SigningStep } from "@spector/core/agreements";
 import { DEFAULT_RUN_MODE } from "@spector/core";
 import { clsx } from "clsx";
-import { ArrowUp, Square, SquareArrowOutUpRight, SquarePen, X } from "lucide-react";
+import { ArrowLeft, ArrowUp, Square, SquareArrowOutUpRight, SquarePen, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { use, useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
@@ -16,8 +16,11 @@ import { approvalHold } from "./approval";
 import { SpectorMark } from "../brand/logos";
 import { ChatTurn, startCheckFrom } from "../chat/chat-thread";
 import { NextPrompts } from "../chat/next-prompts";
+import { threadView } from "../chat/thread-view";
 import { ClientContextProvider } from "../firm/selection-popover";
 import { RecordPagesProvider } from "../results/chat-answer-card";
+import { SourceView } from "../results/source-view";
+import { PreviewContext, usePreviewState } from "../shell/preview-state";
 import { Button, IconButton } from "../ui";
 
 /*
@@ -25,6 +28,9 @@ import { Button, IconButton } from "../ui";
  * and, where the firm's chat is on, questions about it. Each question carries the agreement as it reads at that
  * moment, typed-in changes included. The chat they make stays with the agreement: it's here again the next time the
  * panel opens, and in Chats where the agreement is filed.
+ *
+ * What an answer rests on opens from here as it does in a chat: words from the agreement on its page, a case in the
+ * panel, over the chat.
  */
 
 export const ASK_LABEL = "Ask Spector about this agreement";
@@ -69,6 +75,8 @@ interface PanelProps {
   toPassOn: number;
   onFix: (todo: SendTodo) => void;
   onPass: () => void;
+  /** Shows words an answer quotes from the agreement where they are in its text. */
+  onShowWords: (words: string) => void;
   onClose: () => void;
 }
 
@@ -111,6 +119,7 @@ function Panel({
   toPassOn,
   onFix,
   onPass,
+  onShowWords,
   onClose,
 }: PanelProps & {
   kept: AgreementChat | null;
@@ -146,6 +155,21 @@ function Panel({
   const stored = useMemo(() => (same ? turnsFromMessages(same.messages) : []), [same]);
   const chat = useChat(chatId ?? makeChat, stored);
   const latest = chat.turns.at(-1);
+  // Every answer's sources ask for this: without it, one that rests on anything can't be drawn at all.
+  const preview = usePreviewState("sources", chatId);
+  const cases = useMemo(() => threadView(chat.turns), [chat.turns]);
+  const settled = chat.turns.every((t) => t.reply.kind !== "answer" || t.reply.final);
+  const reading = preview.open && cases.citations.length > 0;
+  /** From a case back to the chat, at the citation it was opened from. */
+  const backToChat = () => {
+    const opener = preview.takeOpener();
+    preview.close();
+    requestAnimationFrame(() => {
+      if (!opener?.isConnected) return;
+      opener.focus({ preventScroll: true });
+      scrollWithin(opener, { block: "nearest" });
+    });
+  };
   // The browser's Back shows the page as it was left, and the chat may have gone on since, on its own page.
   const seen = useRef(false);
   useEffect(() => {
@@ -163,6 +187,7 @@ function Panel({
     const asking = question.trim();
     if (!asking || chat.busy) return;
     setNotice(null);
+    preview.close();
     if (await chat.send({ text: asking, mode: DEFAULT_RUN_MODE, document: brief(), matterId: a.matter_id })) {
       // A suggestion picked leaves what they were typing.
       setText((now) => (now.trim() === asking ? "" : now));
@@ -217,6 +242,7 @@ function Panel({
   const more = todos.length - listed;
 
   return (
+    <PreviewContext.Provider value={preview}>
     <aside
       ref={panel}
       tabIndex={-1}
@@ -228,7 +254,8 @@ function Panel({
         if (e.defaultPrevented) return;
         if (e.key === "Escape") {
           e.stopPropagation();
-          onClose();
+          if (reading) backToChat();
+          else onClose();
         } else if (e.key === "Tab" && modal) keepInside(e);
       }}
       className={clsx("outline-none flex min-h-0 w-full shrink-0 flex-col border-line bg-paper max-lg:fixed max-lg:inset-0 max-lg:z-[var(--z-modal)] lg:border-l", className)}
@@ -258,7 +285,15 @@ function Panel({
         </IconButton>
       </header>
 
-      <div className="scroll-quiet flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-5 py-4 text-sm leading-[1.6] text-ink">
+      {reading ? (
+        <section aria-label="Sources" className="scroll-quiet flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-5 py-4 text-ink">
+          <Button variant="ghost" size="sm" className="-ml-3 self-start text-muted" onClick={backToChat}>
+            <ArrowLeft aria-hidden /> Back to the chat
+          </Button>
+          <SourceView view={cases} settled={settled} live={!settled} />
+        </section>
+      ) : null}
+      <div hidden={reading} className="scroll-quiet flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-5 py-4 text-sm leading-[1.6] text-ink">
         {made ? (
           <p className="text-xs text-muted">
             {made.actor_label ?? "Someone"} made it{a.template_name ? ` from ${a.template_name}` : ""} · {ago(made.at, new Date(now), timeZone)}
@@ -315,6 +350,7 @@ function Panel({
               document={turn.reply.kind === "start_check" ? brief() : null}
               onRetry={() => chat.retry(turn.id, brief())}
               onPick={turn === latest && !chat.busy ? (picked) => void ask(picked) : undefined}
+              onOpenQuote={onShowWords}
               onCheck={(check) => startCheckFrom(check, setNotice, (path) => router.push(path))}
               matterId={a.matter_id}
               chatId={chatId}
@@ -371,5 +407,6 @@ function Panel({
         )}
       </footer>
     </aside>
+    </PreviewContext.Provider>
   );
 }
