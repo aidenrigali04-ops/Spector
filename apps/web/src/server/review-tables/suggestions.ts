@@ -3,7 +3,6 @@ import { TABLE_FILL_PROMPT_VERSION, type TableFound, type TablePage, type TableQ
 import { TABLE_FILL_READ_MAX } from "@spector/core";
 import type { Queryable, SpectorDb } from "@spector/db";
 import type { AnswerType } from "@/lib/review-tables";
-import { textsNamingWhoDeclinedAi } from "@/server/ai/consent";
 import { row, rows } from "@/server/sql";
 import { CURRENT, PERSON } from "./queries";
 
@@ -153,20 +152,4 @@ export async function saveSuggestions(
     ]),
   );
   return new Set(kept.map((k) => k.id));
-}
-
-/**
- * Whether a model may be given a document, and which of the questions: none that names a client who declined AI use,
- * whoever's matter it's on. When that can't be looked up, nothing is given. It's said only as "wasn't read".
- */
-export async function mayBeRead(db: SpectorDb, firmId: string, document: { name: string; pages: readonly TablePage[] }, questions: readonly TableQuestion[]): Promise<{ document: boolean; questions: boolean[] }> {
-  const says = [document.name, ...document.pages.map((p) => p.text)].join("\n");
-  const asks = questions.map((q) => [q.question, ...(q.choices ?? [])].join("\n"));
-  try {
-    const naming = await textsNamingWhoDeclinedAi(db, firmId, [says, ...asks], "asClient");
-    return { document: !naming.has(says), questions: asks.map((a) => !naming.has(a)) };
-  } catch (err) {
-    console.error("[spector] Couldn't look up whether a document may be read", (err as Error)?.name);
-    return { document: false, questions: asks.map(() => false) };
-  }
 }

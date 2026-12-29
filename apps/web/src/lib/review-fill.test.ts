@@ -23,7 +23,7 @@ const suggestion = (over: Partial<ReviewSuggestion>): ReviewSuggestion => ({
 });
 const rows = (n: number) => Array.from({ length: n }, (_, i) => ({ row: `r${i + 1}`, columns: ["q1"] }));
 const reply = (body: object, status = 200) => Response.json(body, { status });
-const read = (row: string, over: Partial<ReviewSuggestion> = {}) => reply({ status: "read", suggestions: [suggestion({ rowId: row, ...over })], unchecked: [], unread: [] });
+const read = (row: string, over: Partial<ReviewSuggestion> = {}) => reply({ status: "read", suggestions: [suggestion({ rowId: row, ...over })], unchecked: [] });
 
 /** Presses, with `answer` for each document in turn; gives the documents told of and the end. */
 async function press(n: number, answer: (row: string, signal: AbortSignal) => Response | Promise<Response>, controller = new AbortController(), onPress: (p: FillPress) => void = () => {}) {
@@ -88,23 +88,22 @@ describe("a press on a question", () => {
     expect(all.end.ended).toBe("Spector had a problem.");
   });
 
-  it("says of a document only that it wasn't read, and has its cell say why where that can be said", async () => {
-    const bodies = [{ status: "unread" }, { status: "no_text" }, { status: "refused" }, { status: "not_ready" }, { status: "read", suggestions: [], unchecked: ["q1"], unread: [] }];
-    const { told, end } = await press(5, (row) => reply(bodies[Number(row.slice(1)) - 1]!));
-    expect(Object.fromEntries(told)).toEqual({ r1: ["unread"], r2: ["no_text"], r3: ["refused"], r4: ["not_ready"], r5: ["unchecked"] });
+  it("says what came of a document that gave nothing, in its cell and of the press", async () => {
+    const bodies = [{ status: "no_text" }, { status: "refused" }, { status: "not_ready" }, { status: "read", suggestions: [], unchecked: ["q1"] }];
+    const { told, end } = await press(4, (row) => reply(bodies[Number(row.slice(1)) - 1]!));
+    expect(Object.fromEntries(told)).toEqual({ r1: ["no_text"], r2: ["refused"], r3: ["not_ready"], r4: ["unchecked"] });
     expect(pressSaid(end)).toEqual([
       "Spector read 1 document.",
       "1 answer couldn't be matched to its page, so it was left out.",
       "1 document hasn't been read into Records to the end.",
       "1 document has no text to read.",
-      "1 document wasn't read.",
       "1 document couldn't be read.",
     ]);
   });
 
   it("doesn't call a cell answered that was cleared or dismissed, nor read what somebody else has it reading", async () => {
     const status = { r1: { status: "cleared" }, r2: { status: "dismissed" }, r3: { status: "asked", reading: true } } as const;
-    const { end } = await press(4, (row) => (row === "r4" ? reply({ status: "read", suggestions: [], unchecked: [], unread: [] }) : read(row, status[row as "r1"])));
+    const { end } = await press(4, (row) => (row === "r4" ? reply({ status: "read", suggestions: [], unchecked: [] }) : read(row, status[row as "r1"])));
     expect(pressSaid(end)).toEqual([
       "1 cell was answered meanwhile.",
       "1 document is being read for somebody else now.",

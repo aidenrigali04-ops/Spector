@@ -142,7 +142,7 @@ export function FillBar({ fill }: { fill: TableFill }) {
                 <Spinner /> {`${p.state.done} of ${p.state.documents} ${p.state.documents === 1 ? "document" : "documents"} read`}
               </p>
             ) : (
-              <p className="text-ink-2">{pressSaid(p.state).join(" ")}</p>
+              <p className="text-ink-2">{[...pressSaid(p.state), ...(rest.length ? [`${rest.length} more to read.`] : [])].join(" ")}</p>
             )}
           </div>
           {p.running ? (

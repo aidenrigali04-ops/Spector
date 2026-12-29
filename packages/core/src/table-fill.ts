@@ -8,8 +8,8 @@ export type TableAnswerType = "text" | "yes_no" | "date" | "number" | "choice";
 
 /** The most questions asked about a document in one call. */
 export const TABLE_FILL_QUESTIONS_MAX = 10;
-/** The most documents one press reads, and how many at once. */
-export const TABLE_FILL_DOCUMENTS_MAX = 20;
+/** The most documents one press reads, and how many at once. Each is read whole, so a press stays small and goes on when it's told to. */
+export const TABLE_FILL_DOCUMENTS_MAX = 5;
 export const TABLE_FILL_AT_ONCE = 2;
 /** The most of a document that's read, in characters: whole pages, from the first. */
 export const TABLE_FILL_READ_MAX = 200_000;

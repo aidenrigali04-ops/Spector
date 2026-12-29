@@ -165,7 +165,7 @@ describe("a suggestion in a cell", () => {
     accept.mockResolvedValueOnce({ ok: false, message: "The page no longer has this passage. Ask Spector again." });
     await press(`Accept: ${LEASE}`);
     expect(document.querySelector('[role="alert"]')!.textContent).toContain("no longer has this passage");
-    comes({ status: "read", suggestions: [suggestion({ id: "s2", status: "not_found", answer: null, source: null })], unchecked: [], unread: [] });
+    comes({ status: "read", suggestions: [suggestion({ id: "s2", status: "not_found", answer: null, source: null })], unchecked: [] });
     await press(`Ask Spector again: ${LEASE}`);
     expect(JSON.parse(fetched.mock.calls[0]![1].body as string)).toEqual({ row: "r1", columns: ["q1"], again: true });
     expect(text()).toContain("Not found in the pages Spector read: 1 to 3 of 3.");
@@ -185,18 +185,35 @@ describe("a suggestion in a cell", () => {
   it("can be asked for again where an accepted answer was cleared", async () => {
     await show([suggestion({ status: "cleared" })]);
     expect(text()).toContain("0 answered");
-    comes({ status: "read", suggestions: [suggestion({ id: "s2" })], unchecked: [], unread: [] });
+    comes({ status: "read", suggestions: [suggestion({ id: "s2" })], unchecked: [] });
     await press(`Ask Spector again: ${LEASE}`);
     expect(text()).toContain("1 suggestion to check");
   });
 
-  it("says in the cell that the document wasn't read, and no more", async () => {
+  it("says in the cell when a document has nothing to read", async () => {
     await show([]);
-    comes({ status: "unread" });
+    comes({ status: "no_text" });
     await press(`Ask Spector: ${LETTER}`);
-    expect(text()).toContain("Spector didn't read this document.");
+    expect(text()).toContain("This document has no text to read.");
     expect(button(`Ask Spector again: ${LETTER}`)).toBeTruthy();
   });
+});
+
+it("reads five documents for a question at a press, says how many are left, and goes on when it's told to", async () => {
+  fetched.mockImplementation(async (_url, init) => {
+    const { row } = JSON.parse(init.body as string) as { row: string };
+    return Response.json({ status: "read", suggestions: [suggestion({ id: `s-${row}`, rowId: row })], unchecked: [] });
+  });
+  await show([], { documents: Array.from({ length: 8 }, (_, i) => ({ id: `r${i + 1}`, fileId: `f${i + 1}`, name: `Letter ${i + 1}`, removed: false, excluded: null })) });
+  const menu = button("Actions for the question: Whose law governs?")!;
+  await act(async () => void menu.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
+  await act(async () => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((m) => m.textContent === "Fill with Spector")!.click());
+  expect(fetched).toHaveBeenCalledTimes(5);
+  expect(text()).toContain("Spector read 5 documents: 5 suggestions to check. 3 more to read.");
+  await press("Read the other 3");
+  expect(fetched).toHaveBeenCalledTimes(8);
+  expect(text()).toContain("0 answered · 8 suggestions to check");
+  expect(text()).not.toContain("more to read");
 });
 
 it("isn't there when it's off, for somebody who can only look, or on a document left out", async () => {
