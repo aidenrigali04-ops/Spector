@@ -37,6 +37,8 @@ export const WORK_PURPOSES = [
   "docs_summarize",
   /** Rewriting what's selected in a document, for the person to put in as a suggestion. */
   "docs_rewrite",
+  /** New text for a place in a document, for the person to put in as a suggestion. */
+  "docs_write",
   /** Answering a question about a conversation in Messages, from what was said in it. */
   "messages_ask",
   /** Summing up a thread in Messages. */

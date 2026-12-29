@@ -1,7 +1,9 @@
+import { WRITTEN_KINDS } from "@spector/core/docs";
 import { z } from "zod";
 import { FixtureFeatureModel, readRecording, type RecordedReply } from "../fixture";
 import type { RawReading } from "../reading";
 import type { RawRewrite } from "./rewrite";
+import type { RawWriting } from "./write";
 
 /**
  * The Docs assistant's recorded answers (`packages/evals/fixtures/features/docs-read.json`). A recording is for a document
@@ -34,7 +36,7 @@ function passagesIn(user: string): { n: number; heading: boolean; text: string }
 
 /** The firm's records in a turn, by the numbers the prompt gave them. */
 const recordsIn = (user: string) =>
-  [...user.slice(user.lastIndexOf("</document>")).matchAll(/^<record n="(\d+)" kind="\w+" title="([^"]*)" of="[^"]*">([\s\S]*?)<\/record>$/gm)].map((m) => ({ n: Number(m[1]), text: `${m[2]} ${m[3]}` }));
+  [...user.slice(Math.max(0, user.lastIndexOf("</document>"))).matchAll(/^<record n="(\d+)" kind="\w+" title="([^"]*)" of="[^"]*">([\s\S]*?)<\/record>$/gm)].map((m) => ({ n: Number(m[1]), text: `${m[2]} ${m[3]}` }));
 
 export function recordedReadings(recordings: readonly RecordedReading[]): { docs_ask: RecordedReply; docs_summarize: RecordedReply } {
   const reply = (user: string, question: string | null): RawReading | null => {
@@ -123,17 +125,46 @@ export function recordedRewrites(recordings: readonly RecordedRewrite[]): Record
   };
 }
 
+/**
+ * Recorded new text (`packages/evals/fixtures/features/docs-write.json`), for a request that has the words in `when`,
+ * and for the change asked for after it. Each block names passages and records by words they hold.
+ */
+const RecordedWriting = z.object({
+  when: z.string(),
+  /** Words of the change; left out for the first draft. */
+  change: z.string().optional(),
+  can: z.boolean().default(true),
+  why: z.string().default(""),
+  blocks: z.array(z.object({ kind: z.enum(WRITTEN_KINDS), text: z.string(), from: z.array(z.string()).default([]) })).default([]),
+});
+export type RecordedWriting = z.infer<typeof RecordedWriting>;
+
+export function recordedWritings(recordings: readonly RecordedWriting[]): RecordedReply {
+  return (user): RawWriting | null => {
+    const between = (tag: string) => (user.includes(`<${tag}>`) ? plain(user.slice(user.lastIndexOf(`<${tag}>`) + tag.length + 2, user.lastIndexOf(`</${tag}>`))) : null);
+    const [request, change] = [between("request"), between("change")];
+    const recorded = recordings.find((r) => request?.includes(plain(r.when)) && (r.change ? change?.includes(plain(r.change)) : change === null));
+    if (!recorded) return null;
+    const given = [...passagesIn(user), ...recordsIn(user)];
+    const held = (words: string) => given.filter((g) => plain(g.text).includes(plain(words))).slice(0, 1).map((g) => g.n);
+    return { can: recorded.can, why: recorded.why, blocks: recorded.blocks.map((b) => ({ kind: b.kind, text: b.text, from: b.from.flatMap(held) })) };
+  };
+}
+
 export const loadRecordedReadings = (): RecordedReading[] => z.array(RecordedReading).parse(readRecording("docs-read"));
 export const loadRecordedRewrites = (): RecordedRewrite[] => z.array(RecordedRewrite).parse(readRecording("docs-rewrite"));
+export const loadRecordedWritings = (): RecordedWriting[] => z.array(RecordedWriting).parse(readRecording("docs-write"));
 
 /** What answers the Docs features on a local copy. Reads the recordings on first use. */
 export function docsFixtureModel(): FixtureFeatureModel {
   let readings: ReturnType<typeof recordedReadings> | undefined;
   let rewrites: RecordedReply | undefined;
+  let writings: RecordedReply | undefined;
   const read = () => (readings ??= recordedReadings(loadRecordedReadings()));
   return new FixtureFeatureModel({
     docs_ask: (user) => read().docs_ask(user),
     docs_summarize: (user) => read().docs_summarize(user),
     docs_rewrite: (user) => (rewrites ??= recordedRewrites(loadRecordedRewrites()))(user),
+    docs_write: (user) => (writings ??= recordedWritings(loadRecordedWritings()))(user),
   });
 }

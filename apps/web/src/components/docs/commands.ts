@@ -196,6 +196,8 @@ export interface DocUi {
   setMode: (mode: DocMode) => void;
   /** Tools > Ask Spector (⌘J): opens the assistant beside the page, or puts it away. Null where it's off. */
   toggleAssistant: (() => void) | null;
+  /** Insert > Help me write: a card at the caret that takes a request; null where that's off. */
+  helpMeWrite: (() => void) | null;
   /** Rewrites what's selected, as a suggestion to look at first; null where that's off. */
   rewriteSelection: ((style: RewriteStyle) => void) | null;
   /** Explains what's selected, or takes a question about it, beside the page; null where Ask Spector is off. */
@@ -1164,6 +1166,15 @@ export const COMMANDS: Partial<Record<ShortcutId, DocCommand>> = {
     // Where text goes: not in code.
     isEnabled: (editor) => editor.can().insertContent({ type: MERGE_FIELD, attrs: { key: "Client.Name" } }),
     whyDisabled: () => "Not in code",
+  },
+  help_me_write: {
+    run: (_editor, ui) => {
+      ui.helpMeWrite?.();
+      return ui.helpMeWrite !== null;
+    },
+    isEnabled: (editor) => canInsertClause(editor.state),
+    isShown: (ui) => ui.helpMeWrite !== null,
+    inHeader: "off",
   },
   clause: {
     run: (_editor, ui) => {

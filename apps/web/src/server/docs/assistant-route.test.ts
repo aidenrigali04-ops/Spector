@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { docsFixtureModel } from "@spector/brain";
-import type { DocJSON, DocReading, DocRewrite } from "@spector/core/docs";
+import type { DocJSON, DocReading, DocRewrite, DocWriting } from "@spector/core/docs";
 import { memberOf, openLocalDb, SEED, seedLocalFirm, type LocalDb, type MemberRow } from "@spector/db";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { AI_DECLINED_COPY } from "../ai/consent";
@@ -25,6 +25,8 @@ vi.mock("@/lib/member", async (importActual) => {
 const { POST } = await import("@/app/api/docs/[id]/assistant/route");
 const { POST: REWRITE } = await import("@/app/api/docs/[id]/rewrite/route");
 
+const { POST: WRITE } = await import("@/app/api/docs/[id]/write/route");
+
 const { dana } = SEED.people;
 const ORIGIN = "http://localhost:3000";
 const p = (text: string): DocJSON => ({ type: "paragraph", content: [{ type: "text", text }] });
@@ -42,6 +44,16 @@ let people: Record<"dana" | "priya" | "sam", MemberRow>;
 const as = (who: keyof typeof people | null) => {
   member = who ? people[who] : null;
 };
+
+/** A document of Priya's own, on a matter they were then given only to look at. */
+async function onlyToLookAt() {
+  const make = async (sql: string, params: unknown[]) => (await db.asServer((q) => q.query<{ id: string }>(`${sql} returning id`, params))).rows[0]!.id;
+  const matter = await make("insert into public.matters (workspace_id, client_id, name, access, lead_id, created_by) values ($1, $2, 'Dock lease', 'team', $3, $3)", [SEED.firmId, SEED.clients.bellhaven, dana]);
+  const id = await newDoc(TERMS, { matter });
+  await db.asServer((q) => q.query("update public.documents set owner_id = $2 where id = $1", [id, SEED.people.priya]));
+  await make("insert into public.access_grants (workspace_id, grantee_id, matter_id, level, granted_by, created_at) values ($1, $2, $3, 'viewer', $4, now())", [SEED.firmId, SEED.people.priya, matter, dana]);
+  return id;
+}
 
 async function newDoc(content: DocJSON = AMENDMENT, { matter = SEED.matters.contractDispute as string, client = SEED.clients.bellhaven as string, trashed = false } = {}) {
   return (
@@ -72,6 +84,13 @@ const rewrite = async (id: string, body: unknown = { style: "plainer", targets: 
     { params: Promise.resolve({ id }) } as never,
   );
   return { status: res.status, cache: res.headers.get("cache-control"), body: (await res.json()) as { rewrite?: DocRewrite; revision?: number; error?: string } };
+};
+const write = async (id: string, body: unknown = { request: "A late fee clause", after: 1 }, headers: Record<string, string> = { origin: ORIGIN }) => {
+  const res = await WRITE(
+    new Request(`${ORIGIN}/api/docs/${id}/write`, { method: "POST", headers: { host: "localhost:3000", ...headers }, body: JSON.stringify(body) }),
+    { params: Promise.resolve({ id }) } as never,
+  );
+  return { status: res.status, cache: res.headers.get("cache-control"), body: (await res.json()) as { writing?: DocWriting; revision?: number; notRead?: string[]; error?: string } };
 };
 /** Every call logged for these features, whoever's, the newest first. */
 const logged = async () =>
@@ -265,11 +284,7 @@ describe("rewriting what's selected", () => {
   });
 
   it("isn't for somebody the matter was shared with to look at, whose own document it is too; they still ask about it", async () => {
-    const make = async (sql: string, params: unknown[]) => (await db.asServer((q) => q.query<{ id: string }>(`${sql} returning id`, params))).rows[0]!.id;
-    const matter = await make("insert into public.matters (workspace_id, client_id, name, access, lead_id, created_by) values ($1, $2, 'Dock lease', 'team', $3, $3)", [SEED.firmId, SEED.clients.bellhaven, dana]);
-    const id = await newDoc(TERMS, { matter });
-    await db.asServer((q) => q.query("update public.documents set owner_id = $2 where id = $1", [id, SEED.people.priya]));
-    await make("insert into public.access_grants (workspace_id, grantee_id, matter_id, level, granted_by, created_at) values ($1, $2, $3, 'viewer', $4, now())", [SEED.firmId, SEED.people.priya, matter, dana]);
+    const id = await onlyToLookAt();
     as("priya");
     const before = (await logged()).length;
     expect(await rewrite(id)).toMatchObject({ status: 403, body: { error: "Only someone who can edit this document can rewrite it." } });
@@ -287,6 +302,83 @@ describe("rewriting what's selected", () => {
       expect((await rewrite(id, body)).status).toBe(400);
     vi.stubEnv("SPECTOR_FIXTURE_MODE", "false");
     expect(await rewrite(id)).toMatchObject({ status: 404, body: { error: "This document isn't available." } });
+  });
+});
+
+describe("new text at the cursor", () => {
+  it("comes back as blocks to read first, with its blanks, logged as the person's, and changes nothing", async () => {
+    const id = await newDoc();
+    const read = async () => (await db.asServer((q) => q.query("select content, revision, updated_at from public.documents where id = $1", [id]))).rows[0];
+    const was = await read();
+    as("dana");
+    const before = (await logged()).length;
+    const { status, cache, body } = await write(id);
+    expect([status, cache]).toEqual([200, "private, no-store"]);
+    expect(body.writing).toMatchObject({
+      status: "written",
+      blocks: [{ kind: "numbered", text: expect.stringMatching(/^Late charge\./) }],
+      needed: ["number of days", "the late charge's rate"],
+      unsure: [],
+      records: [],
+    });
+    expect(await read()).toEqual(was);
+    const rows = await logged();
+    expect(rows).toHaveLength(before + 1);
+    expect(rows[0]).toMatchObject({ purpose: "docs_write", memberId: dana, matterId: SEED.matters.contractDispute, outcome: "ok" });
+  });
+
+  it("is written again with a change, and from the firm's records, each linked", async () => {
+    const id = await newDoc();
+    as("dana");
+    const redo = { draft: [{ kind: "numbered", text: "Late charge." }], change: "Make it 5%, after ten days" };
+    expect((await write(id, { request: "A late fee clause", after: 1, redo })).body.writing).toMatchObject({ status: "written", needed: [], unsure: [] });
+    const fees = (await write(id, { request: "Say how we bill, from the engagement letter", after: null })).body.writing;
+    expect(fees).toMatchObject({ status: "written", unsure: [], records: [{ kind: "agreement", title: expect.stringMatching(/^Engagement letter/) }] });
+    expect((await write(id, { request: "Who pays for parking?", after: 0 })).body.writing).toMatchObject({ status: "declined" });
+  });
+
+  it("reads what's brought in as the person, and says what it couldn't", async () => {
+    const id = await newDoc();
+    const theirs = await newDoc(TERMS, { matter: SEED.matters.ridgewayAcquisition, client: SEED.clients.ridgeway });
+    const picks = [{ kind: "document", id: theirs }, { kind: "client", id: SEED.clients.ridgeway }];
+    // The tests before this one filed more documents to the matter than are read.
+    const GONE = "A document you brought in isn't available any more, so it wasn't read.";
+    as("dana");
+    const got = await write(id, { request: "A late fee clause", after: 1, picks });
+    expect(got.status).toBe(200);
+    expect(got.body.notRead).not.toContain(GONE);
+    as("priya");
+    await db.asServer((q) => q.query("update public.documents set general_role = 'editor' where id = $1", [id]));
+    expect(await write(id, { request: "A late fee clause", after: 1, picks })).toMatchObject({ status: 200, body: { notRead: expect.arrayContaining([GONE]) } });
+  });
+
+  it("isn't for somebody the matter was shared with to look at, whose own document it is too", async () => {
+    const id = await onlyToLookAt();
+    as("priya");
+    const before = (await logged()).length;
+    expect(await write(id)).toMatchObject({ status: 403, body: { error: "Only someone who can edit this document can write in it." } });
+    // Nothing was asked of a model.
+    expect(await logged()).toHaveLength(before);
+  });
+
+  it("is for someone who may edit the document, from Spector, with a request it can read", async () => {
+    const shared = await newDoc();
+    await db.asServer((q) => q.query("update public.documents set general_role = 'commenter' where id = $1", [shared]));
+    const walled = await newDoc(AMENDMENT, { matter: SEED.matters.ridgewayAcquisition, client: SEED.clients.ridgeway });
+    expect((await write(shared)).status).toBe(401);
+    const before = (await logged()).length;
+    as("sam");
+    expect(await write(shared)).toMatchObject({ status: 403, body: { error: "Only someone who can edit this document can write in it." } });
+    as("priya");
+    for (const id of [walled, await newDoc(AMENDMENT, { trashed: true }), "0badc0de-0000-4000-8000-000000000000"]) expect(await write(id)).toEqual({ status: 404, cache: "private, no-store", body: { error: "This document isn't available." } });
+    as("dana");
+    expect((await write(shared, undefined, { origin: "https://elsewhere.example" })).status).toBe(403);
+    const picks = Array.from({ length: 6 }, () => ({ kind: "client", id: SEED.clients.bellhaven }));
+    for (const body of [null, {}, { request: " ", after: 1 }, { request: "x".repeat(2001), after: 1 }, { request: "A clause" }, { request: "A clause", after: 1, picks }, { request: "A clause", after: 1, picks: [{ kind: "person", id: dana }] }, { request: "A clause", after: 1, redo: { draft: [], change: "Shorter" } }])
+      expect((await write(shared, body)).status).toBe(400);
+    vi.stubEnv("SPECTOR_FIXTURE_MODE", "false");
+    expect((await write(shared)).status).toBe(404);
+    expect(await logged()).toHaveLength(before);
   });
 });
 

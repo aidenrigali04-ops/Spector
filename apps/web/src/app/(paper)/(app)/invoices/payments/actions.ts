@@ -8,6 +8,7 @@ import { readInvoiceOn } from "@/server/billing/invoice";
 import { workDisputes } from "@/server/billing/disputes";
 import { advanceClockOn, registerPayLinkOn, settleDueTransfers, simulatedClockOn, workRefunds } from "@/server/billing/payments";
 import { storedInvoicePdf } from "@/server/billing/pdf";
+import { viewOnlyWords } from "@/server/crm/view-only";
 import { row, tryAsViewer, type DbError } from "@/server/sql";
 import type { Done } from "../actions";
 
@@ -32,6 +33,8 @@ export type RecordPaymentInput = z.infer<typeof Payment>;
 
 function refusal(error: DbError, what: string): { ok: false; message: string } {
   const said = error.message ?? "";
+  const looks = viewOnlyWords(error);
+  if (looks) return { ok: false, message: looks };
   if (error.code === "23503") return { ok: false, message: GONE };
   if (error.code === "23514") {
     if (/no more than is due/.test(said)) return { ok: false, message: "The amount is more than what's due. Reload to see the invoice as it stands." };

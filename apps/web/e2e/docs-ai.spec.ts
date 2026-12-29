@@ -217,6 +217,93 @@ test.describe("Spector on what's selected", () => {
   });
 });
 
+test.describe("Help me write", () => {
+  test.use({ storageState: AUTH_STATE.dana, viewport: { width: 1440, height: 900 } });
+  const card = (page: Page) => page.getByRole("dialog", { name: "Help me write" });
+  const request = (page: Page) => card(page).getByRole("textbox", { name: "What to write" });
+  const draft = (page: Page) => card(page).locator("[data-written]");
+  /** The caret after these words. The End key isn't used: on a Mac it scrolls. */
+  const caretAfter = async (page: Page, words: string) => {
+    const line = body(page).getByText(words);
+    await line.click();
+    await line.evaluate((el) => {
+      getSelection()!.selectAllChildren(el);
+      getSelection()!.collapseToEnd();
+    });
+  };
+
+  test("a clause asked for from the Insert menu is read first, changed, and goes in as one suggestion with its number", async ({ page }) => {
+    const id = await openDocument(page, "write a clause");
+    const insert = page.getByRole("menubar", { name: "Menus" }).getByRole("menuitem", { name: "Insert", exact: true });
+    await expectHydrated(insert);
+    await caretAfter(page, RENT);
+    await insert.click();
+    await page.getByRole("menuitem", { name: "Help me write" }).click();
+    await expect(request(page)).toBeFocused();
+    await expectAccessible(page);
+    await shot(page, "docs-ai-write-ask");
+    await page.keyboard.type("A late fee clause");
+    await page.keyboard.press("Enter");
+    await expect(draft(page)).toContainText("Late charge. If Tenant does not pay Base Rent within [NEEDED: number of days] days");
+    // The item after rent, as it will be numbered there.
+    await expect(draft(page)).toContainText("3.");
+    await expect(card(page)).toContainText("Left blank for you: number of days, the late charge's rate");
+    await expect(body(page).locator("ins, del")).toHaveCount(0);
+    await expectAccessible(page);
+    await shot(page, "docs-ai-write-draft");
+    await card(page).getByRole("button", { name: "Shorter" }).click();
+    await expect(draft(page)).toContainText("bears a late charge");
+    await expect(card(page)).toContainText("2 of 2");
+    await card(page).getByRole("textbox", { name: "What to change" }).fill("Make it 5%, after ten days");
+    await page.keyboard.press("Enter");
+    await expect(draft(page)).toContainText("a late charge of 5% of the overdue amount");
+
+    await card(page).getByRole("button", { name: "Suggest it" }).click();
+    await expect(card(page)).toBeHidden();
+    await expect(body(page)).toBeFocused();
+    await expect(body(page).locator("ins").last()).toContainText("Late charge. If Tenant does not pay Base Rent within ten days");
+    await expect(page.getByRole("button", { name: "Accept suggestion" })).toHaveCount(1);
+    await shot(page, "docs-ai-write-suggested");
+    await expect.poll(async () => JSON.stringify(await documentContent(id))).toContain('"insertion"');
+    await page.keyboard.press("ControlOrMeta+z");
+    await expect(body(page).locator("ins, del")).toHaveCount(0);
+    await expect(body(page).getByText(RENT)).toBeVisible();
+  });
+
+  test("by a blank line, from what the firm has on file and what's brought in with @, and Escape keeps the request", async ({ page }) => {
+    await openDocument(page, "write from the records");
+    await caretAfter(page, NOTICE);
+    await page.keyboard.press("Enter");
+    const button = page.getByRole("button", { name: "Help me write" });
+    await expect(button).toBeVisible();
+    await shot(page, "docs-ai-write-line");
+    await button.click();
+    await expect(request(page)).toBeFocused();
+    await page.keyboard.type("Say how we bill, as in @");
+    await expect(page.getByRole("combobox", { name: "Clients, matters and documents" })).toBeFocused();
+    await page.keyboard.type("Demand letter");
+    await expect(page.getByRole("option").first()).toContainText("Demand letter to Coastline");
+    await expectAccessible(page);
+    await shot(page, "docs-ai-write-bring-in");
+    await page.keyboard.press("Enter");
+    await expect(request(page)).toBeFocused();
+    await expect(request(page)).toHaveValue(/^Say how we bill, as in Demand letter to Coastline/);
+    await expect(card(page).getByRole("list", { name: "Brought in" })).toContainText("Demand letter to Coastline");
+    await page.keyboard.press("Enter");
+    await expect(draft(page)).toContainText("currently $450 per hour");
+    await expect(card(page).getByRole("link", { name: /^Open Engagement letter/ })).toHaveAttribute("href", /^\/agreements\//);
+    await expectAccessible(page);
+    await shot(page, "docs-ai-write-records");
+    await page.keyboard.press("Escape");
+    await expect(card(page)).toBeHidden();
+    await expect(body(page)).toBeFocused();
+    await expect(body(page).locator("ins, del")).toHaveCount(0);
+    await button.click();
+    await expect(request(page)).toHaveValue(/^Say how we bill/);
+    await expect(card(page).getByRole("button", { name: "Back to the draft" })).toBeVisible();
+  });
+});
+
 test.describe("on a phone", () => {
   test.use({ storageState: AUTH_STATE.dana, viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
 

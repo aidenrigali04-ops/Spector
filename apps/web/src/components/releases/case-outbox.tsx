@@ -16,6 +16,8 @@ import { useEffect, useState, useTransition } from "react";
 import { approversFor, releaseAction } from "@/app/(paper)/(app)/matters/[id]/outbox/actions";
 import { scrollWithin } from "@/lib/scroll-within";
 import type { Approver, MatterDocument, MatterFact, OutboxMatter, Release, ReleaseInput } from "@/server/releases";
+import type { ViewOnly } from "@/server/crm/view-only";
+import { ViewOnlyBanner } from "../crm/view-only-banner";
 import { useShell } from "../shell/shell-context";
 import { Badge, Button, Callout, Checkbox, Dialog, EmptyState, Field, Input, Select, Skeleton, Textarea, type BadgeTone } from "../ui";
 
@@ -43,6 +45,8 @@ type Props = {
   releases: Release[];
   viewerId: string;
   timeZone: string;
+  /** They can only look at the matter: its packages, with nothing to press. */
+  viewOnly?: ViewOnly | null;
 };
 
 function useStep(matterId: string) {
@@ -71,7 +75,7 @@ function useStep(matterId: string) {
   return { busy, run, notify };
 }
 
-export function CaseOutbox({ matter, documents, facts, releases, viewerId, timeZone }: Props) {
+export function CaseOutbox({ matter, documents, facts, releases, viewerId, timeZone, viewOnly = null }: Props) {
   const [creating, setCreating] = useState(false);
   // A notice opens the page at its package. The page arrives after its address, so the browser had nothing to go to.
   useEffect(() => {
@@ -81,44 +85,51 @@ export function CaseOutbox({ matter, documents, facts, releases, viewerId, timeZ
   const when = (iso: string | null) =>
     iso ? new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeStyle: "short", timeZone }).format(new Date(iso)) : "";
   return (
-    <div className="scroll-quiet min-h-0 flex-1 overflow-y-auto">
-      <div className="mx-auto w-full max-w-[960px] px-4 pt-4 pb-12 md:px-8">
-        <Link href={`/matters/${matter.id}`} className="inline-flex items-center gap-1 text-sm text-muted hover:text-ink">
-          <ChevronLeft aria-hidden className="size-4" />
-          {matter.number ? `${matter.number} · ` : ""}
-          {matter.name}
-        </Link>
-        <header className="mt-2 flex flex-wrap items-end justify-between gap-3">
-          <div className="min-w-0">
-            <h1 className="text-xl font-semibold text-ink">Outbox</h1>
-            <p className="mt-0.5 max-w-[64ch] text-sm text-muted">
-              Advice, filings and client messages leave only as a lawyer approved them. Change the document, an attachment, a
-              recipient or a cited fact, and it needs approval again. Spector doesn&apos;t send: copy the package into your own
-              email or filing system, then record whether it arrived.
-            </p>
+    <div className="flex min-h-0 flex-1 flex-col">
+      {viewOnly ? <ViewOnlyBanner object="matter" ask={viewOnly.ask} /> : null}
+      <div className="scroll-quiet min-h-0 flex-1 overflow-y-auto">
+        <div className="mx-auto w-full max-w-[960px] px-4 pt-4 pb-12 md:px-8">
+          <Link href={`/matters/${matter.id}`} className="inline-flex items-center gap-1 text-sm text-muted hover:text-ink">
+            <ChevronLeft aria-hidden className="size-4" />
+            {matter.number ? `${matter.number} · ` : ""}
+            {matter.name}
+          </Link>
+          <header className="mt-2 flex flex-wrap items-end justify-between gap-3">
+            <div className="min-w-0">
+              <h1 className="text-xl font-semibold text-ink">Outbox</h1>
+              <p className="mt-0.5 max-w-[64ch] text-sm text-muted">
+                Advice, filings and client messages leave only as a lawyer approved them. Change the document, an attachment, a
+                recipient or a cited fact, and it needs approval again. Spector doesn&apos;t send: copy the package into your own
+                email or filing system, then record whether it arrived.
+              </p>
+            </div>
+            {viewOnly ? null : (
+              <Button variant="primary" onClick={() => setCreating(true)} disabled={documents.length === 0}>
+                <Plus aria-hidden />
+                New package
+              </Button>
+            )}
+          </header>
+          <div className="mt-5 flex flex-col gap-3">
+            {releases.length === 0 ? (
+              <EmptyState art={<Send aria-hidden className="size-6 text-icon" />} title="Nothing in the outbox">
+                {viewOnly
+                  ? "What this matter sends out for approval shows here."
+                  : documents.length === 0
+                    ? "Write the letter or filing in Docs first, on this matter, then make a package of it here."
+                    : "Make a package of a letter, filing or message to get it approved and handed off."}
+              </EmptyState>
+            ) : (
+              releases.map((r) => (
+                <ReleaseCard key={r.id} release={r} matter={matter} documents={documents} facts={facts} viewerId={viewerId} when={when} readOnly={viewOnly !== null} />
+              ))
+            )}
           </div>
-          <Button variant="primary" onClick={() => setCreating(true)} disabled={documents.length === 0}>
-            <Plus aria-hidden />
-            New package
-          </Button>
-        </header>
-        <div className="mt-5 flex flex-col gap-3">
-          {releases.length === 0 ? (
-            <EmptyState art={<Send aria-hidden className="size-6 text-icon" />} title="Nothing in the outbox">
-              {documents.length === 0
-                ? "Write the letter or filing in Docs first, on this matter, then make a package of it here."
-                : "Make a package of a letter, filing or message to get it approved and handed off."}
-            </EmptyState>
-          ) : (
-            releases.map((r) => (
-              <ReleaseCard key={r.id} release={r} matter={matter} documents={documents} facts={facts} viewerId={viewerId} when={when} />
-            ))
-          )}
         </div>
+        {creating ? (
+          <PackageDialog matterId={matter.id} documents={documents} facts={facts} onClose={() => setCreating(false)} />
+        ) : null}
       </div>
-      {creating ? (
-        <PackageDialog matterId={matter.id} documents={documents} facts={facts} onClose={() => setCreating(false)} />
-      ) : null}
     </div>
   );
 }
@@ -130,6 +141,7 @@ function ReleaseCard({
   facts,
   viewerId,
   when,
+  readOnly,
 }: {
   release: Release;
   matter: OutboxMatter;
@@ -137,6 +149,7 @@ function ReleaseCard({
   facts: MatterFact[];
   viewerId: string;
   when: (iso: string | null) => string;
+  readOnly: boolean;
 }) {
   const { busy, run, notify } = useStep(matter.id);
   const [dialog, setDialog] = useState<null | "edit" | "ask" | "changes" | "outcome">(null);
@@ -241,55 +254,57 @@ function ReleaseCard({
         ) : null}
       </div>
 
-      <div className="mt-3 flex flex-wrap items-center gap-2">
-        {r.state.can_decide ? (
-          <>
-            <Button variant="primary" size="sm" disabled={busy} onClick={() => run([{ op: "decide", release_id: r.id, approve: true, fingerprint: r.state.fingerprint }], "Approved.")}>
-              Approve
+      {readOnly ? null : (
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          {r.state.can_decide ? (
+            <>
+              <Button variant="primary" size="sm" disabled={busy} onClick={() => run([{ op: "decide", release_id: r.id, approve: true, fingerprint: r.state.fingerprint }], "Approved.")}>
+                Approve
+              </Button>
+              <Button size="sm" disabled={busy} onClick={() => setDialog("changes")}>
+                Ask for changes
+              </Button>
+            </>
+          ) : null}
+          {r.status === "approved" && r.state.current ? (
+            <>
+              <Button variant="primary" size="sm" disabled={busy} onClick={copyPackage}>
+                <Copy aria-hidden />
+                Copy package
+              </Button>
+              <Button size="sm" disabled={busy} onClick={() => run([{ op: "hand_off", release_id: r.id, fingerprint: r.state.fingerprint, how: "marked" }], "Recorded as handed off.")}>
+                Mark handed off
+              </Button>
+            </>
+          ) : null}
+          {canAsk ? (
+            <Button variant={stale ? "primary" : "secondary"} size="sm" disabled={busy} onClick={() => setDialog("ask")}>
+              {r.round > 0 ? "Ask again" : "Ask for approval"}
             </Button>
-            <Button size="sm" disabled={busy} onClick={() => setDialog("changes")}>
-              Ask for changes
+          ) : null}
+          {r.status === "handed_off" || r.status === "delivery_unknown" ? (
+            <Button size="sm" disabled={busy} onClick={() => setDialog("outcome")}>
+              Record what happened
             </Button>
-          </>
-        ) : null}
-        {r.status === "approved" && r.state.current ? (
-          <>
-            <Button variant="primary" size="sm" disabled={busy} onClick={copyPackage}>
-              <Copy aria-hidden />
-              Copy package
+          ) : null}
+          {editable ? (
+            <Button variant="ghost" size="sm" disabled={busy} onClick={() => setDialog("edit")}>
+              Edit
             </Button>
-            <Button size="sm" disabled={busy} onClick={() => run([{ op: "hand_off", release_id: r.id, fingerprint: r.state.fingerprint, how: "marked" }], "Recorded as handed off.")}>
-              Mark handed off
+          ) : null}
+          {r.status === "draft" && !r.handoff ? (
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled={busy}
+              aria-label={`Discard ${r.title}`}
+              onClick={() => run([{ op: "discard", release_id: r.id }], "Package discarded.")}
+            >
+              <Trash2 aria-hidden />
             </Button>
-          </>
-        ) : null}
-        {canAsk ? (
-          <Button variant={stale ? "primary" : "secondary"} size="sm" disabled={busy} onClick={() => setDialog("ask")}>
-            {r.round > 0 ? "Ask again" : "Ask for approval"}
-          </Button>
-        ) : null}
-        {r.status === "handed_off" || r.status === "delivery_unknown" ? (
-          <Button size="sm" disabled={busy} onClick={() => setDialog("outcome")}>
-            Record what happened
-          </Button>
-        ) : null}
-        {editable ? (
-          <Button variant="ghost" size="sm" disabled={busy} onClick={() => setDialog("edit")}>
-            Edit
-          </Button>
-        ) : null}
-        {r.status === "draft" && !r.handoff ? (
-          <Button
-            variant="ghost"
-            size="sm"
-            disabled={busy}
-            aria-label={`Discard ${r.title}`}
-            onClick={() => run([{ op: "discard", release_id: r.id }], "Package discarded.")}
-          >
-            <Trash2 aria-hidden />
-          </Button>
-        ) : null}
-      </div>
+          ) : null}
+        </div>
+      )}
 
       {dialog === "edit" ? (
         <PackageDialog matterId={matter.id} documents={documents} facts={facts} release={r} onClose={() => setDialog(null)} />

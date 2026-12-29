@@ -7,6 +7,7 @@ import { agreementChat } from "@/server/agreements/chat";
 import { filedEngagement } from "@/server/agreements/onboarding";
 import { getAgreementOn } from "@/server/agreements/queries";
 import { sweepAgreements } from "@/server/agreements/run";
+import { viewOnly } from "@/server/crm/view-only";
 import { asViewer } from "@/server/sql";
 
 export const metadata: Metadata = { title: "Agreement" };
@@ -40,12 +41,15 @@ async function Loader({ params, searchParams }: Pick<PageProps<"/agreements/[id]
     throw error;
   }
   if (!loaded.agreement || loaded.agreement.deleted_at) notFound();
-  const filed = loaded.agreement.status === "completed" && loaded.agreement.matter_id ? await filedEngagement(id) : null;
+  const { matter_id, client_id, status } = loaded.agreement;
+  const looks = await (matter_id ? viewOnly("matter", matter_id) : viewOnly("client", client_id));
+  const filed = status === "completed" && matter_id && !looks ? await filedEngagement(id) : null;
   // ?signed=1: back from signing it in Spector. ?ai=1: with Spector open beside it, where the chat on it goes on.
   return (
     <AgreementView
       {...loaded}
       agreement={loaded.agreement}
+      viewOnly={looks}
       filed={filed}
       justSigned={signed === "1"}
       chatOn={chatOn(process.env)}

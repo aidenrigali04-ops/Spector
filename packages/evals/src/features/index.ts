@@ -1,5 +1,6 @@
 import { docsRead } from "./docs-read";
 import { docsRewrite } from "./docs-rewrite";
+import { docsWrite } from "./docs-write";
 import { meetingsRead } from "./meetings-read";
 import { meetingsRecap } from "./meetings-recap";
 import { meetingsTasks } from "./meetings-tasks";
@@ -15,6 +16,7 @@ export * from "./types";
 export const FEATURE_EVALS: Readonly<Record<string, FeatureEval>> = {
   [docsRead.name]: docsRead,
   [docsRewrite.name]: docsRewrite,
+  [docsWrite.name]: docsWrite,
   [messagesRead.name]: messagesRead,
   [messagesCatchUp.name]: messagesCatchUp,
   [messagesSearch.name]: messagesSearch,

@@ -114,6 +114,7 @@ describe("the menus", () => {
       "smart_chips",
       "merge_field",
       "—",
+      "help_me_write",
       "clause",
       "save_clause",
       "—",

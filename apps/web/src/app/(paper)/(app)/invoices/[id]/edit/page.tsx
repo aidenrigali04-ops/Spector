@@ -15,6 +15,7 @@ import { emailOn } from "@/server/billing/email";
 import { readInvoiceOn, timekeepersOn, type Timekeeper } from "@/server/billing/invoice";
 import { billableMattersOn } from "@/server/billing/invoices";
 import { unbilledOn } from "@/server/billing/time";
+import { viewOnly } from "@/server/crm/view-only";
 import { asViewer } from "@/server/sql";
 
 export const metadata: Metadata = { title: "Edit invoice" };
@@ -60,7 +61,7 @@ async function Loader({ params }: Pick<PageProps<"/invoices/[id]/edit">, "params
   }
   const { invoice, timekeepers, today, me, unbilled, matters, creditCents } = loaded;
   if (!invoice) notFound();
-  if (invoice.status !== "draft") redirect(`/invoices/${invoice.id}`);
+  if (invoice.status !== "draft" || (await viewOnly("matter", invoice.matterId))) redirect(`/invoices/${invoice.id}`);
   return (
     <WithMember>
       <PageFrame title="Draft invoice" nav={nav}>

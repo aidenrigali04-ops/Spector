@@ -4,6 +4,7 @@ import type { Queryable } from "@spector/db";
 import { unstable_rethrow } from "next/navigation";
 import { firmDbFromEnv } from "@/lib/db";
 import { canSend } from "./agreements/queries";
+import { viewOnlyWords } from "./crm/view-only";
 import { isPortalAddress } from "./intake";
 import { keepAnswers, NO_MORE, type MoreAnswers } from "./intake-answers";
 import { formChoices, type FormChoice } from "./intake-forms";
@@ -54,6 +55,8 @@ export async function sendIntakeForm(clientId: string, form: string | null = nul
     const e = err as { hint?: unknown; message?: unknown } | null;
     // The database's refusals are written for people.
     if (typeof e?.hint === "string" && e.hint.startsWith("intake_") && typeof e.message === "string") return { ok: false, message: e.message };
+    const looks = viewOnlyWords(err);
+    if (looks) return { ok: false, message: looks };
     console.error("[spector] A link to the intake form couldn't be made", err);
     return { ok: false, message: "The link couldn't be made. Try again." };
   }

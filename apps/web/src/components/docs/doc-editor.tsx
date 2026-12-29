@@ -59,6 +59,7 @@ import { PhoneCommentButton, PhoneMenu } from "./phone-menu";
 import { goToPassage } from "./go-to-passage";
 import { spotsOf, targetsAt, wordsAt } from "./rewrite-selection";
 import type { AssistantSubject } from "./assistant-panel";
+import type { WriteControl } from "./help-me-write";
 import type { SelectionControl } from "./selection-spector";
 import { usePhone } from "./use-phone";
 import { SuggestionReview } from "./suggestion-review";
@@ -121,6 +122,8 @@ const UNSAVED_COPY = "Your latest changes aren't saved yet. Try again in a momen
 const CANT_SAVE_COPY = "Your latest changes can't be saved, so Spector can't read them. Copy what you need, then reload the page.";
 const AssistantPanel = dynamic(() => import("./assistant-panel").then((m) => m.AssistantPanel), { ssr: false });
 const SelectionSpector = dynamic(() => import("./selection-spector").then((m) => m.SelectionSpector), { ssr: false });
+/** Help me write, at the caret. */
+const HelpMeWrite = dynamic(() => import("./help-me-write").then((m) => m.HelpMeWrite), { ssr: false });
 
 const UNTITLED = "Untitled document";
 
@@ -158,12 +161,15 @@ export function DocEditor({
   doc,
   assistant = false,
   rewrite = false,
+  write = false,
 }: {
   doc: EditorDoc;
   /** Whether Spector answers about a document here (lib/ai-features.ts "docs-read"). */
   assistant?: boolean;
   /** Whether Spector rewrites what's selected here ("docs-rewrite"). */
   rewrite?: boolean;
+  /** Whether Spector writes new text at the caret here ("docs-write"). */
+  write?: boolean;
 }) {
   const { openRecord, notify } = useShell();
   const viewer = useViewer();
@@ -346,6 +352,7 @@ export function DocEditor({
   // Spector on what's selected: the words a question is about, and the rewrite's card.
   const [subject, setSubject] = useState<AssistantSubject | null>(null);
   const selectionSpector = useRef<SelectionControl>(null);
+  const helpMeWrite = useRef<WriteControl>(null);
   const wide = useIsWide();
   // View > Mode (Editing, Suggesting, Viewing), and Tools > Review suggested edits.
   const [pickedMode, changeMode] = useState<DocMode>("editing");
@@ -580,6 +587,7 @@ export function DocEditor({
       reviewSuggestions: () => setReviewing(true),
       toggleAssistant: assistant ? () => toggleAssistant.current() : null,
       rewriteSelection: rewrite ? (style) => selectionSpector.current?.rewrite(style) : null,
+      helpMeWrite: write ? () => helpMeWrite.current?.open() : null,
       askSelection: assistant ? askSelection : null,
       author: () => ({ id: viewer.id, name: viewer.name }),
       phone: () => phoneNow.current,
@@ -601,6 +609,7 @@ export function DocEditor({
       notify,
       assistant,
       rewrite,
+      write,
       askSelection,
       viewer.id,
       viewer.name,
@@ -1402,6 +1411,19 @@ export function DocEditor({
           author={viewer}
           settle={settle}
           onRead={catchUp}
+          onReturn={focusText}
+        />
+      ) : null}
+      {write && !readOnly ? (
+        <HelpMeWrite
+          editor={liveEditor}
+          docId={doc.id}
+          control={helpMeWrite}
+          canWrite={writable}
+          quiet={phone || headerEditor !== null}
+          settle={settle}
+          onRead={catchUp}
+          onGoTo={showPassage}
           onReturn={focusText}
         />
       ) : null}

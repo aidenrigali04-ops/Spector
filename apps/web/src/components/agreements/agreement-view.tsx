@@ -39,6 +39,8 @@ import { agreementAction } from "@/app/(paper)/(app)/agreements/actions";
 import { scrollWithin } from "@/lib/scroll-within";
 import type { AgreementChat } from "@/server/agreements/chat";
 import type { AgreementDetail } from "@/server/agreements/queries";
+import type { ViewOnly } from "@/server/crm/view-only";
+import { ViewOnlyBanner } from "../crm/view-only-banner";
 import { useIsWide } from "../shell/use-layout";
 import { useShell } from "../shell/shell-context";
 import { Badge, Button, Callout, Field, IconButton, Input, Segmented, Select, Skeleton, Switch, TabPanel, Tabs, Tip } from "../ui";
@@ -87,8 +89,9 @@ type Mode = "edit" | "preview";
 const NO_ROLE = "none";
 
 export function AgreementView({
-  agreement: saved,
+  agreement: given,
   reader,
+  viewOnly = null,
   filed = null,
   now,
   timeZone,
@@ -99,6 +102,8 @@ export function AgreementView({
 }: {
   agreement: AgreementDetail;
   reader: { id: string };
+  /** The reader can only look at the matter (or the client) it's filed under: it reads as it stands, and says who to ask. */
+  viewOnly?: ViewOnly | null;
   /** The onboarding of a signed engagement filed on its matter from the intake queue, when the reader may take it off. */
   filed?: string | null;
   /** When the server read it, so "2h ago" in its progress reads the same there and here. */
@@ -113,7 +118,11 @@ export function AgreementView({
   /** The reader's latest chat on it, still being read as the page opens: only Spector's panel waits for it. */
   keptChat?: Promise<AgreementChat | null>;
 }) {
-  const draft = saved.status === "draft";
+  const looks = viewOnly !== null;
+  // Whoever can only look sends nothing, whatever their role, and has nothing to pass on.
+  const saved = useMemo(() => (looks ? { ...given, canSend: false, outbox: [] } : given), [looks, given]);
+  // One being written here. A draft somebody can only look at reads as a sent one does.
+  const draft = saved.status === "draft" && !looks;
   // A draft's text is the editor's from the moment it opens; what's derived from it (fields, empty values) follows it.
   const [doc, setDoc] = useState<PMDoc>(saved.content);
   const [editor, setEditor] = useState<Editor | null>(null);
@@ -130,8 +139,12 @@ export function AgreementView({
   const [panel, setPanel] = useState<Panel>(!draft ? "recipients" : saved.missing.length > 0 ? "variables" : "fields");
   const roleLabels = useMemo(() => Object.fromEntries(a.fields.map((f) => [f.role, roleName(f.role)])), [a.fields]);
   // What still stops a draft going out, as Send says it: an approval doesn't make it ready.
-  const todos = useMemo(() => (draft ? sendTodos(a) : []), [draft, a]);
-  const steps = useMemo(() => signingSteps({ ...a, unready: todos.length > 0 }, reader, new Date(now), timeZone), [a, todos, reader, now, timeZone]);
+  const todos = useMemo(() => (a.status === "draft" ? sendTodos(a) : []), [a]);
+  const steps = useMemo(() => {
+    const all = signingSteps({ ...a, unready: todos.length > 0 }, reader, new Date(now), timeZone);
+    // With no signers yet, the step says to add them: that's for whoever writes it.
+    return looks ? all.map((s) => (s.kind === "sign" && s.recipients.length === 0 ? { ...s, detail: "Nobody yet" } : s)) : all;
+  }, [a, looks, todos, reader, now, timeZone]);
   // The firm's own view numbers each signature box with its signer's step; Preview, what they'll see, doesn't.
   const numbers = useMemo(() => stepNumbers(steps), [steps]);
   const numbered = useMemo(() => a.recipients.map((r) => ({ ...r, step: numbers[r.id] })), [a.recipients, numbers]);
@@ -288,7 +301,7 @@ export function AgreementView({
         </Tip>
         <div className="flex min-w-0 flex-1 basis-72 flex-col">
           <div className="flex min-w-0 items-center gap-2">
-            <Title agreement={a} />
+            <Title agreement={a} editable={draft} />
             <StatusPill status={a.status} />
             {draft ? <SaveState status={saves.status} /> : null}
           </div>
@@ -349,9 +362,10 @@ export function AgreementView({
               {a.me?.turn && a.me.link_path ? <SignNow me={a.me} /> : null}
             </>
           )}
-          <AgreementMenu agreement={a} filed={filed} onReminded={() => setPassing(true)} settle={draft ? settle : undefined} />
+          <AgreementMenu agreement={a} viewOnly={looks} filed={filed} onReminded={() => setPassing(true)} settle={draft ? settle : undefined} />
         </div>
       </header>
+      {viewOnly ? <ViewOnlyBanner object={a.matter_id ? "matter" : "client"} ask={viewOnly.ask} /> : null}
       {ai && wide ? null : (
         <div inert={covered}>
           <ProgressStrip {...progress} />
@@ -458,7 +472,7 @@ export function AgreementView({
         >
           <SheetHandle open={sheet} onToggle={() => setSheet((o) => !o)} />
           <div className={clsx("shrink-0", !sheet && "max-lg:hidden")}>
-            <Warnings agreement={a} timeZone={timeZone} onFill={() => show("variables")} />
+            <Warnings agreement={a} viewOnly={looks} timeZone={timeZone} onFill={() => show("variables")} />
           </div>
           <Tabs<Panel>
             value={panel}
@@ -494,10 +508,10 @@ export function AgreementView({
                 </>
               ) : null}
               <TabPanel value="recipients">
-                <Recipients agreement={a} numbers={numbers} timeZone={timeZone} pointed={pointed} />
+                <Recipients agreement={a} editable={draft} viewOnly={looks} numbers={numbers} timeZone={timeZone} pointed={pointed} />
               </TabPanel>
               <TabPanel value="variables">
-                <Variables agreement={a} />
+                <Variables agreement={a} editable={draft} />
               </TabPanel>
               <TabPanel value="history">
                 <History agreement={a} timeZone={timeZone} />
@@ -509,7 +523,7 @@ export function AgreementView({
           <AiPanel
             agreement={a}
             steps={steps}
-            todos={todos}
+            todos={looks ? [] : todos}
             timeZone={timeZone}
             now={now}
             chatOn={chatOn}
@@ -640,12 +654,11 @@ function FiledUnder({ agreement: a, now, timeZone }: { agreement: AgreementDetai
   );
 }
 
-function Title({ agreement: a }: { agreement: AgreementDetail }) {
+function Title({ agreement: a, editable }: { agreement: AgreementDetail; editable: boolean }) {
   const router = useRouter();
   const { notify } = useShell();
   const [value, setValue] = useState(a.title);
-  const draft = a.status === "draft";
-  if (!draft) return <h1 className="min-w-0 truncate text-base font-semibold text-ink">{a.title}</h1>;
+  if (!editable) return <h1 className="min-w-0 truncate text-base font-semibold text-ink">{a.title}</h1>;
   const save = async () => {
     const next = value.trim();
     if (!next || next === a.title) {
@@ -697,7 +710,19 @@ export function turnNote(me: NonNullable<AgreementDetail["me"]>): string {
   return alongside ? `${alongside.slice(0, -1)}: it's complete once ${all} have.` : "You're the last one: it's complete once you have.";
 }
 
-function Warnings({ agreement: a, timeZone, onFill }: { agreement: AgreementDetail; timeZone: string; onFill: () => void }) {
+function Warnings({
+  agreement: a,
+  viewOnly,
+  timeZone,
+  onFill,
+}: {
+  agreement: AgreementDetail;
+  viewOnly: boolean;
+  timeZone: string;
+  onFill: () => void;
+}) {
+  // What a draft still needs is for whoever writes it.
+  if (viewOnly && a.status === "draft") return null;
   if (a.status !== "draft") {
     const me = a.me;
     const open = a.status === "sent" || a.status === "viewed";
@@ -720,13 +745,15 @@ function Warnings({ agreement: a, timeZone, onFill }: { agreement: AgreementDeta
             ? `Sent ${stampText(a.sent_at, timeZone)}.`
             : null}{" "}
         {a.expires_at && (a.status === "sent" || a.status === "viewed") ? `Expires ${until(a.expires_at, new Date(), timeZone)}.` : null}{" "}
-        {a.status === "completed"
-          ? "It's signed: duplicate it to make changes."
-          : a.canSend
-            ? a.status === "sent" || a.status === "viewed"
-              ? "To change who signs, use Change in Recipients; to change the text, revert it to a draft (More)."
-              : "To change it, revert it to a draft (More)."
-            : "A sent agreement can't be edited."}
+        {viewOnly
+          ? null
+          : a.status === "completed"
+            ? "It's signed: duplicate it to make changes."
+            : a.canSend
+              ? a.status === "sent" || a.status === "viewed"
+                ? "To change who signs, use Change in Recipients; to change the text, revert it to a draft (More)."
+                : "To change it, revert it to a draft (More)."
+              : "A sent agreement can't be edited."}
         {a.status === "voided" && a.voided_at ? (
           <span className="mt-2 block text-ink-2">
             Voided {stampText(a.voided_at, timeZone)}
@@ -768,11 +795,16 @@ function Warnings({ agreement: a, timeZone, onFill }: { agreement: AgreementDeta
 
 function Recipients({
   agreement: a,
+  editable: draft,
+  viewOnly,
   numbers,
   timeZone,
   pointed,
 }: {
   agreement: AgreementDetail;
+  /** A draft the reader can change. */
+  editable: boolean;
+  viewOnly: boolean;
   /** Each signer's step, as the progress strip and their signature box number it. */
   numbers: Record<string, number>;
   timeZone: string;
@@ -780,7 +812,6 @@ function Recipients({
 }) {
   const router = useRouter();
   const { notify } = useShell();
-  const draft = a.status === "draft";
   const people = useRef<HTMLOListElement>(null);
   const add = useRef<HTMLDivElement>(null);
   // Pointed to from the progress strip: brought into view and lit for a moment. With nobody to show, where to add one.
@@ -871,14 +902,14 @@ function Recipients({
                 <p className="mt-1 text-xs text-ink-2">
                   {RECIPIENT_ROLE_LABELS[r.role]}
                   {r.role_key && !isOwnParty(r.role_key) ? ` as ${r.role_key.replace(/_/g, " ")}` : ""} · {fields.length} {fields.length === 1 ? "field" : "fields"}
-                  {draft ? "" : ` · ${RECIPIENT_STATUS_LABELS[r.status]}`}
+                  {a.status === "draft" ? "" : ` · ${RECIPIENT_STATUS_LABELS[r.status]}`}
                   {!draft && r.completed_at && (r.status === "signed" || r.status === "approved") ? ` ${stampText(r.completed_at, timeZone)}` : ""}
                 </p>
                 {r.decline_reason ? <p className="mt-1 text-xs text-ink-2">“{r.decline_reason}”</p> : null}
-                {r.access_code || (!r.in_app && r.role !== "cc") ? (
+                {r.access_code || (!r.in_app && r.role !== "cc" && !viewOnly) ? (
                   <AccessCode agreementId={a.id} recipient={r} editable={canSetAccessCode(a, r)} removable={r.access_code && canRemoveAccessCode(a)} />
                 ) : null}
-                {r.in_app && draft ? <p className="mt-1 text-xs text-muted">{r.role === "approver" ? "Approves" : "Signs"} in Spector</p> : null}
+                {r.in_app && a.status === "draft" ? <p className="mt-1 text-xs text-muted">{r.role === "approver" ? "Approves" : "Signs"} in Spector</p> : null}
                 {!draft && r.in_app && r.turn ? (
                   // Someone at the firm, whose turn it is: nothing to pass on. Their own turn is a button; anyone
                   // else's, a note (a colleague's own link is shown to no one else).
@@ -1064,10 +1095,9 @@ function AddRecipient({ agreement: a, roles, onDone }: { agreement: AgreementDet
   );
 }
 
-function Variables({ agreement: a }: { agreement: AgreementDetail }) {
+function Variables({ agreement: a, editable: draft }: { agreement: AgreementDetail; editable: boolean }) {
   const router = useRouter();
   const { notify } = useShell();
-  const draft = a.status === "draft";
   if (a.usedVariables.length === 0) return <p className="text-sm text-muted">This agreement has no variables.</p>;
   const groups = new Map<string, string[]>();
   for (const k of a.usedVariables) {

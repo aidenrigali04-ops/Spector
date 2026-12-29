@@ -1,6 +1,7 @@
 import "server-only";
 import { isReleaseKind, type ReleaseKind, type ReleaseStatus } from "@spector/core";
 import type { Queryable } from "@spector/db";
+import { viewOnlyWords } from "./crm/view-only";
 import { call, pgCode, row, rows } from "./sql";
 
 /*
@@ -241,6 +242,6 @@ export function releaseRefusal(err: unknown): ReleaseRefusal {
   const code = pgCode(err);
   if (code === "22023" || code === "23514" || code === "22P02") return { error: "invalid", message };
   if (code === "23503") return { error: "not_found", message: "That document or fact isn't there, or is behind a wall." };
-  if (code === "42501") return { error: "forbidden", message: "You can't do that." };
+  if (code === "42501") return { error: "forbidden", message: viewOnlyWords(err) ?? "You can't do that." };
   return { error: "failed", message: "Something went wrong. Try again." };
 }
