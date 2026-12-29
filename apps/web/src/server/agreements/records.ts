@@ -1,5 +1,6 @@
 import "server-only";
 import type { ReadScope } from "@spector/core";
+import { aroundBlanks, type DocBlank } from "@spector/core/docs";
 import { firmDbFromEnv } from "@/lib/db";
 import type { currentMember } from "@/lib/member";
 import { firmRecords, type FirmRecords } from "@/server/ai/records";
@@ -24,6 +25,19 @@ export async function recordsToWriteFrom(
     picks: picks.filter((p) => p.kind !== "document").map((p): ReadScope => (p.kind === "client" ? { clientId: p.id } : { matterId: p.id })),
     documents: picks.flatMap((p) => (p.kind === "document" ? [p.id] : [])),
     words,
+    except: agreement.id,
+  });
+}
+
+/** Those a draft's blanks are filled from: what's so now, of its own client's and matter's, and only what they may be told. */
+export async function recordsToFillFrom(agreement: Pick<AgreementDetail, "id" | "client_id" | "matter_id">, member: NonNullable<Awaited<ReturnType<typeof currentMember>>>, blanks: readonly DocBlank[]): Promise<FirmRecords | undefined> {
+  const db = await firmDbFromEnv(process.env);
+  if (!db) return undefined;
+  return firmRecords(db, member, {
+    clientReads: agreement.client_id,
+    scopes: [agreement.matter_id ? { matterId: agreement.matter_id } : { clientId: agreement.client_id }],
+    words: "",
+    bearOn: aroundBlanks(blanks),
     except: agreement.id,
   });
 }

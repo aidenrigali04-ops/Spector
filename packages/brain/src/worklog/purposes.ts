@@ -89,6 +89,8 @@ export const WORK_PURPOSES = [
   "agreements_proofread",
   /** Finding what to put right in a draft agreement before it goes out. */
   "agreements_improve",
+  /** Filling in a draft agreement's blanks from its client's records. */
+  "agreements_fill",
   /** Finding a signed agreement's billing terms, to compare a draft invoice with. */
   "invoices_prebill",
   /** Writing what a person did on a matter in a day, for their time entries. */

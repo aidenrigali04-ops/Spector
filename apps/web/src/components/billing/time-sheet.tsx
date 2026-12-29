@@ -166,7 +166,8 @@ export function TimeSheet({
           Type it above, as &ldquo;1.5 contract drafted the reply&rdquo;, or start the timer from the top bar.
         </EmptyState>
       ) : (
-        <div className="overflow-x-auto rounded-lg border border-line bg-card">
+        // A phone has no room for seven days side by side: the entries below say the same, day by day.
+        <div className="overflow-x-auto rounded-lg border border-line bg-card max-sm:hidden">
           <table className="w-full min-w-[760px] text-sm" aria-label="Timesheet">
             <thead>
               <tr className="border-b border-line text-xs text-muted">
