@@ -36,6 +36,8 @@ export async function pageAs(browser: Browser, who: MessagesPerson): Promise<Pag
 export const sidebar = (page: Page) => page.getByRole("complementary", { name: "Conversations" });
 export const composer = (page: Page) => page.getByRole("textbox", { name: /^Message / });
 export const log = (page: Page) => page.getByRole("log");
+/** The first unread message: the one right under the New line (whose row also holds Catch me up). */
+export const firstUnread = (page: Page) => page.locator('div:has(> [role="separator"][aria-label="New messages"]) + [role="article"]');
 
 /** Waits until the open conversation has hydrated: its composer and the sidebar answer keys and clicks. */
 export async function ready(page: Page): Promise<void> {

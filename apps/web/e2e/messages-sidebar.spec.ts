@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { CHANNELS, composer, expectAccessible, log, MESSAGES_AUTH, openChannel, openDirect, pageAs, ready, said, send, sidebar, toChannel } from "./messages-support";
+import { CHANNELS, composer, expectAccessible, firstUnread, log, MESSAGES_AUTH, openChannel, openDirect, pageAs, ready, said, send, sidebar, toChannel } from "./messages-support";
 
 test.use({ storageState: MESSAGES_AUTH.dana });
 
@@ -142,7 +142,7 @@ test.describe("the sidebar", () => {
     await expect(sidebar(page).getByRole("link", { name: /^Sam Reyes\s*, (active|away)(, [^,]+)?, 1 unread$/ })).toBeVisible();
     // It opens where the news begins.
     await page.getByRole("link", { name: `#${CHANNELS.client}` }).first().click();
-    await expect(page.locator('[role="separator"][aria-label="New messages"] + [role="article"]')).toContainText(`first of two ${s}`);
+    await expect(firstUnread(page)).toContainText(`first of two ${s}`);
     await sam.context().close();
   });
 
