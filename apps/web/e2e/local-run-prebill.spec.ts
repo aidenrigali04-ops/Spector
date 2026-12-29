@@ -38,7 +38,8 @@ test.describe("Dana", () => {
       await page.getByRole("textbox", { name: `Line ${n} description` }).fill(WORDS);
       await page.getByRole("textbox", { name: `Line ${n} hours` }).fill("1.5");
     }
-    const agreed = await page.getByRole("textbox", { name: "Line 1 rate" }).inputValue();
+    // Dana's rate on file is $650 an hour.
+    await page.getByRole("textbox", { name: "Line 1 rate" }).fill("650");
     await page.getByRole("textbox", { name: "Line 2 rate" }).fill("99");
 
     await review(page);
@@ -59,11 +60,12 @@ test.describe("Dana", () => {
     const second = page.getByRole("textbox", { name: "Line 2 description" });
     await expect(second).toBeFocused();
     await second.fill("Drafted comments on the disclosure schedules");
-    await page.getByRole("textbox", { name: "Line 2 rate" }).fill(agreed);
+    await page.getByRole("textbox", { name: "Line 2 rate" }).fill("650");
     await saved(page);
     await review(page);
     await expect(sheet(page).getByText(/^Checked against the matter's other invoices, the rates on file and the calendar\. Nothing to look at\.$/)).toBeVisible();
-    await expect(sheet(page).getByText("Before you finalize")).toHaveCount(0);
+    // What's left is about the draft alone.
+    await expect(sheet(page).getByRole("listitem")).toHaveText(["Nobody is named under Bill to."]);
     await page.keyboard.press("Escape");
     // Closed without a line, the keyboard goes back to the button.
     await expect(page.getByRole("button", { name: "Review invoice" })).toBeFocused();
