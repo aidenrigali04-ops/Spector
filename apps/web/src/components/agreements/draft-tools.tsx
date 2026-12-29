@@ -46,6 +46,7 @@ import {
 import { useRef, useState } from "react";
 import { scrollWithin } from "@/lib/scroll-within";
 import { Button, Callout, Field, IconButton, Input, Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrigger, Select, Switch, Tip } from "../ui";
+import { PROOFREAD_IT } from "./card-words";
 import { SaveAsClause } from "./clause-tools";
 import { dragGhost } from "./drag-ghost";
 import { DropdownChoices } from "./dropdown-choices";
@@ -376,6 +377,7 @@ export function DraftToolbar({
   onClauses,
   onReword,
   onWrite,
+  onProofread,
 }: {
   editor: Editor | null;
   onClauses?: () => void;
@@ -383,6 +385,8 @@ export function DraftToolbar({
   onReword?: (style: RewriteStyle | null) => void;
   /** Has Spector find or write a clause where the caret is. */
   onWrite?: () => void;
+  /** Has Spector proofread the draft, in its panel. */
+  onProofread?: () => void;
 }) {
   const state = useEditorState({
     editor,
@@ -498,16 +502,28 @@ export function DraftToolbar({
           <SaveAsClause editor={editor} disabled={off || !state?.selection} />
         </>
       ) : null}
-      {onReword || onWrite ? <SpectorMenu off={off} selection={Boolean(state?.selection)} onReword={onReword} onWrite={onWrite} /> : null}
+      {onReword || onWrite || onProofread ? <SpectorMenu off={off} selection={Boolean(state?.selection)} onReword={onReword} onWrite={onWrite} onProofread={onProofread} /> : null}
     </div>
   );
 }
 
-export const REWORD_MENU = "Reword what's selected";
-export const SPECTOR_MENU = "Write or reword with Spector";
+export const SPECTOR_MENU = "Spector on this draft";
+const WAYS = new Intl.ListFormat("en-US", { type: "disjunction" });
 
-/** What the buttons beside the text do, for the keyboard and a small screen: a clause where the caret is, and what's selected in one of the menu's ways. */
-function SpectorMenu({ off, selection, onReword, onWrite }: { off: boolean; selection: boolean; onReword?: (style: RewriteStyle | null) => void; onWrite?: () => void }) {
+/** What Spector does to a draft, for the keyboard and a small screen too: a clause where the caret is, what's selected in one of the menu's ways, and the whole text proofread. */
+function SpectorMenu({
+  off,
+  selection,
+  onReword,
+  onWrite,
+  onProofread,
+}: {
+  off: boolean;
+  selection: boolean;
+  onReword?: (style: RewriteStyle | null) => void;
+  onWrite?: () => void;
+  onProofread?: () => void;
+}) {
   const picked = useRef(false);
   const item = (label: string, run: () => void, disabled = false) => (
     <MenuItem
@@ -528,13 +544,13 @@ function SpectorMenu({ off, selection, onReword, onWrite }: { off: boolean; sele
         <Button
           variant="ghost"
           size="sm"
-          disabled={off || (!onWrite && !selection)}
-          aria-label={onWrite ? SPECTOR_MENU : REWORD_MENU}
-          title={onWrite ? (onReword ? "Have Spector write a clause, or reword what's selected" : "Have Spector write a clause") : "Have Spector reword what's selected"}
+          disabled={off}
+          aria-label={SPECTOR_MENU}
+          title={`Have Spector ${WAYS.format([onWrite && "write a clause", onReword && "reword what's selected", onProofread && "proofread it"].filter((way) => typeof way === "string"))}`}
           className="shrink-0"
         >
           <Sparkles aria-hidden />
-          <span className="hidden @min-[700px]/tools:inline">{onWrite ? "Spector" : "Reword"}</span>
+          <span className="hidden @min-[700px]/tools:inline">Spector</span>
         </Button>
       </MenuTrigger>
       {/* The card it opens has the keyboard. */}
@@ -546,6 +562,12 @@ function SpectorMenu({ off, selection, onReword, onWrite }: { off: boolean; sele
             <MenuLabel>{selection ? "Reword what's selected" : "Select words to reword them"}</MenuLabel>
             {way(null)}
             {REWRITE_STYLES.map(way)}
+          </>
+        ) : null}
+        {onProofread ? (
+          <>
+            {onWrite || onReword ? <MenuSeparator /> : null}
+            {item(PROOFREAD_IT, onProofread)}
           </>
         ) : null}
       </MenuContent>

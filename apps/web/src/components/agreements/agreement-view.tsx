@@ -15,6 +15,8 @@ import {
   isOwnParty,
   missingVariables,
   money,
+  partyNames,
+  readableBody,
   sendTodos,
   signingSteps,
   stepNumbers,
@@ -31,6 +33,7 @@ import {
   type RecipientRole,
   type SendTodo,
 } from "@spector/core/agreements";
+import type { DocJSON } from "@spector/core/docs";
 import type { Editor } from "@tiptap/core";
 import { clsx } from "clsx";
 import { ChevronDown, ChevronLeft, ChevronUp, CloudOff, History as History2, Link2, PenLine, Plus, Send, Sparkles, TriangleAlert, UserPen, X } from "lucide-react";
@@ -48,6 +51,7 @@ import type { ViewOnly } from "@/server/crm/view-only";
 import { ViewOnlyBanner } from "../crm/view-only-banner";
 import { goToSpot } from "../docs/go-to-passage";
 import type { WriteControl } from "../docs/help-me-write";
+import type { Spot } from "../docs/rewrite-selection";
 import type { SelectionControl } from "../docs/selection-spector";
 import { useIsWide } from "../shell/use-layout";
 import { useShell } from "../shell/shell-context";
@@ -125,6 +129,7 @@ export function AgreementView({
   chatOn = false,
   canReword = false,
   canWrite = false,
+  canProofread = false,
   openAi = false,
   keptChat,
 }: {
@@ -147,6 +152,8 @@ export function AgreementView({
   canReword?: boolean;
   /** Spector can find or write a clause for a draft (its switch). */
   canWrite?: boolean;
+  /** Spector can proofread a draft, in its panel (its switch). */
+  canProofread?: boolean;
   /** Opened with Spector beside it (?ai=1). */
   openAi?: boolean;
   /** The reader's latest chat on it, still being read as the page opens: only Spector's panel waits for it. */
@@ -211,6 +218,8 @@ export function AgreementView({
   const [ai, setAi] = useState(openAi);
   const [aiUsed, setAiUsed] = useState(openAi);
   const [aiAsks, setAiAsks] = useState(0);
+  // Counts the toolbar's asks for a proofread: each starts one in Spector's panel.
+  const [proofAsks, setProofAsks] = useState(0);
   const aiButton = useRef<HTMLButtonElement>(null);
   const before = useRef<HTMLElement | null>(null);
   const wide = useIsWide();
@@ -271,6 +280,17 @@ export function AgreementView({
     if (!wide) setSheet(false);
     setMode("edit");
     requestAnimationFrame(() => writer.current?.open(asked));
+  };
+  /** Why a fix can't go into the text now; null when it can. */
+  const cantFix = editing ? null : saves.status === "stale" || saves.status === "locked" ? SAVE_LABEL[saves.status] : "Go back to Edit to make these.";
+  /** The text as Spector was given it: a variable by its value, a field by whose it is. */
+  const readsAs = useCallback((content: DocJSON) => readableBody(content as PMDoc, saved.variables, partyNames(saved.recipients)) as DocJSON, [saved.variables, saved.recipients]);
+  /** To a slip in the text. On a narrow screen Spector steps aside for it. */
+  const showSpot = (spot: Spot) => {
+    setMode("edit");
+    if (!wide) setAi(false);
+    // Once the page is off its preview, which hides the editor.
+    requestAnimationFrame(() => editor && goToSpot(editor, spot));
   };
   const { notify } = useShell();
   const router = useRouter();
@@ -470,6 +490,14 @@ export function AgreementView({
                       : undefined
                   }
                   onWrite={canWrite ? () => askForClause() : undefined}
+                  onProofread={
+                    canProofread
+                      ? () => {
+                          openSpector();
+                          setProofAsks((n) => n + 1);
+                        }
+                      : undefined
+                  }
                 />
               ) : (
                 <p className="px-1 text-sm text-ink-2">What the signers see: values filled in, fields to complete.</p>
@@ -620,6 +648,9 @@ export function AgreementView({
             modal={!wide}
             hidden={!ai}
             toPassOn={waiting.length}
+            proof={canProofread && draft ? { editor, why: cantFix, reads: readsAs, onShow: showSpot } : null}
+            proofAsks={proofAsks}
+            settle={settle}
             className={PANEL_WIDTH}
             onFix={fix}
             onPass={() => setPassing(true)}

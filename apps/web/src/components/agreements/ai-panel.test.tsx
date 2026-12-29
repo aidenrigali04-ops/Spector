@@ -94,7 +94,7 @@ const show = ({ away = false, onShowWords = vi.fn(), ...over }: Partial<Props> &
     root.render(
       <TooltipProvider>
         <Activity mode={away ? "hidden" : "visible"}>
-          <AiPanel agreement={a} steps={steps} todos={[]} timeZone="America/New_York" now={NOW} chatOn asked={1} modal={false} hidden={false} toPassOn={0} onFix={onFix} onPass={onPass} onShowWords={onShowWords} onClose={onClose} {...over} />
+          <AiPanel agreement={a} steps={steps} todos={[]} timeZone="America/New_York" now={NOW} chatOn asked={1} modal={false} hidden={false} toPassOn={0} settle={async () => true} onFix={onFix} onPass={onPass} onShowWords={onShowWords} onClose={onClose} {...over} />
         </Activity>
       </TooltipProvider>,
     ),

@@ -16,7 +16,8 @@ import { pieceBlock } from "./rewrite";
  * citation, quoted words, a blank or a known name, that changes a defined term, or that rewrites more than a slip. Of
  * the rest, only what code can tell is safe may be made together with others: a word the dictionary doesn't have put
  * right, a verb that agrees, a word typed twice, a small word or an end mark put in. Every other one waits for the
- * person to look at it by itself. Nothing changes in the document here.
+ * person to look at it by itself. Nothing changes in the document here. An agreement's draft is proofread by this too
+ * (AI in Agreements, part 3): its variables and signers' fields come as what is kept.
  */
 
 /** Bump on any change to the text below, and add a line to ../VERSIONS.md. */
@@ -70,6 +71,8 @@ export interface DocProofreadInput {
   names: readonly string[];
   /** Whether the dictionary doesn't have a word. Without one every word stands as a word, and more fixes wait. */
   misspelled?: (word: string) => boolean;
+  /** Whose it is in the work log: an agreement is proofread by the same rules as any document. */
+  purpose?: "docs_proofread" | "agreements_proofread";
   context?: Omit<CallContext, "purpose">;
   signal?: AbortSignal;
 }
@@ -404,7 +407,7 @@ export async function proofread(input: DocProofreadInput, model: StructuredModel
       schema: RawProof,
       maxTokens: profile.composerMaxTokens,
       ...(input.signal ? { signal: input.signal } : {}),
-      context: { ...input.context, purpose: "docs_proofread" },
+      context: { ...input.context, purpose: input.purpose ?? "docs_proofread" },
     });
     return checkProof(data, input);
   } catch (err) {

@@ -2,6 +2,7 @@
 
 import { ago, agreementBrief, stepNow, variableInfo, type SendTodo, type SigningStep } from "@spector/core/agreements";
 import { DEFAULT_RUN_MODE } from "@spector/core";
+import { asksToProofread } from "@spector/core/docs";
 import { clsx } from "clsx";
 import { ArrowLeft, ArrowUp, Square, SquareArrowOutUpRight, SquarePen, X } from "lucide-react";
 import Link from "next/link";
@@ -12,7 +13,9 @@ import { turnsFromMessages } from "@/lib/chat-turns";
 import { StartChatError, startChat, useChat } from "@/lib/use-chat";
 import type { AgreementChat } from "@/server/agreements/chat";
 import type { AgreementDetail } from "@/server/agreements/queries";
+import type { ProofHost } from "../docs/proofread";
 import { approvalHold } from "./approval";
+import { CheckText, useTextCheck, type TextCheck } from "./check-text";
 import { SpectorMark } from "../brand/logos";
 import { ChatTurn, startCheckFrom } from "../chat/chat-thread";
 import { NextPrompts } from "../chat/next-prompts";
@@ -28,6 +31,8 @@ import { Button, IconButton } from "../ui";
  * and, where the firm's chat is on, questions about it. Each question carries the agreement as it reads at that
  * moment, typed-in changes included. The chat they make stays with the agreement: it's here again the next time the
  * panel opens, and in Chats where the agreement is filed.
+ *
+ * On a draft it also checks the text, where that's on (check-text.tsx).
  *
  * What an answer rests on opens from here as it does in a chat: words from the agreement on its page, a case in the
  * panel, over the chat.
@@ -73,6 +78,8 @@ interface PanelProps {
   className?: string;
   /** How many links wait to be passed on. */
   toPassOn: number;
+  /** What a proofread's fixes are made in; null where Spector doesn't proofread ("agreements-proofread"), or it isn't a draft of theirs to change. */
+  proof?: ProofHost | null;
   onFix: (todo: SendTodo) => void;
   onPass: () => void;
   /** Shows words an answer quotes from the agreement where they are in its text. */
@@ -81,8 +88,20 @@ interface PanelProps {
 }
 
 /** `kept`: the reader's latest chat on the agreement, still being read as the page opens. */
-export default function AiPanel({ kept, ...props }: PanelProps & { kept?: Promise<AgreementChat | null> }) {
+export default function AiPanel({
+  kept,
+  proofAsks = 0,
+  settle,
+  ...props
+}: PanelProps & {
+  kept?: Promise<AgreementChat | null>;
+  /** Counts the times a proofread was asked for from the toolbar. */
+  proofAsks?: number;
+  /** Saves what's typed: false when it couldn't be. */
+  settle: () => Promise<boolean>;
+}) {
   const latest = kept ? use(kept) : null;
+  const checking = useTextCheck(props.agreement.id, proofAsks, settle);
   // New chat starts the panel over, but for what's typed and not sent yet.
   const [begun, setBegun] = useState(0);
   const [text, setText] = useState("");
@@ -92,6 +111,7 @@ export default function AiPanel({ kept, ...props }: PanelProps & { kept?: Promis
       {...props}
       asked={props.asked + begun}
       kept={latest}
+      checking={checking}
       fresh={begun > 0}
       text={text}
       setText={setText}
@@ -117,12 +137,15 @@ function Panel({
   hidden,
   className,
   toPassOn,
+  proof = null,
+  checking,
   onFix,
   onPass,
   onShowWords,
   onClose,
 }: PanelProps & {
   kept: AgreementChat | null;
+  checking: TextCheck;
   /** After New chat: nothing kept is opened. */
   fresh: boolean;
   text: string;
@@ -186,6 +209,11 @@ function Panel({
   async function ask(question: string) {
     const asking = question.trim();
     if (!asking || chat.busy) return;
+    // It has its own list, whose fixes are made in the text.
+    if (proof && asksToProofread(asking)) {
+      setText((now) => (now.trim() === asking ? "" : now));
+      return checking.run();
+    }
     setNotice(null);
     preview.close();
     if (await chat.send({ text: asking, mode: DEFAULT_RUN_MODE, document: brief(), matterId: a.matter_id })) {
@@ -337,6 +365,8 @@ function Panel({
             </p>
           ) : null}
         </section>
+
+        {proof ? <CheckText checking={checking} host={proof} /> : null}
 
         <RecordPagesProvider value={same?.pages}>
         <ClientContextProvider matter={a.matter_id ? { id: a.matter_id, name: a.matter_title ?? "this matter" } : null}>
