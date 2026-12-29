@@ -137,8 +137,9 @@ const many = (n: number, one: string, more = `${one}s`) => `${n} ${n === 1 ? one
 /** What a press came to, a sentence for each thing a person would want to know. */
 export function pressSaid(p: FillPress): string[] {
   const missed = p.documents - p.done;
+  const found = [...(p.suggested ? [`${many(p.suggested, "suggestion")} to check`] : []), ...(p.notFound ? [`${p.notFound} not found`] : [])];
   return [
-    ...(p.read ? [`Spector read ${many(p.read, "document")}: ${many(p.suggested, "suggestion")} to check${p.notFound ? `, ${p.notFound} not found` : ""}.`] : []),
+    ...(p.read ? [`Spector read ${many(p.read, "document")}${found.length ? `: ${found.join(", ")}` : ""}.`] : []),
     ...(p.unchecked ? [`${many(p.unchecked, "answer")} couldn't be matched to ${p.unchecked === 1 ? "its page" : "their pages"}, so ${p.unchecked === 1 ? "it was" : "they were"} left out.`] : []),
     ...(p.notRead.not_ready ? [`${many(p.notRead.not_ready, "document hasn't", "documents haven't")} been read into Records to the end.`] : []),
     ...(p.notRead.no_text ? [`${many(p.notRead.no_text, "document has", "documents have")} no text to read.`] : []),

@@ -78,6 +78,9 @@ export async function POST(request: Request, ctx: RouteContext<"/api/review-tabl
       member,
       clientIds: [document.clientId],
       matterId: document.matterId,
+      // Nothing is typed for this run. A question was typed when the table was made, by whoever made it: `mayBeRead` has
+      // looked at each one with the server's rights, and one that names such a client is left out without saying why.
+      typed: null,
       signal: request.signal,
       recorded: tablesFixtureModel,
       call: (model, context) => fillTable({ name: document.name, pages: read.given, questions: asked, context, signal: request.signal }, model),

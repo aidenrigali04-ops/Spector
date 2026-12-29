@@ -93,7 +93,7 @@ describe("a press on a question", () => {
     const { told, end } = await press(5, (row) => reply(bodies[Number(row.slice(1)) - 1]!));
     expect(Object.fromEntries(told)).toEqual({ r1: ["unread"], r2: ["no_text"], r3: ["refused"], r4: ["not_ready"], r5: ["unchecked"] });
     expect(pressSaid(end)).toEqual([
-      "Spector read 1 document: 0 suggestions to check.",
+      "Spector read 1 document.",
       "1 answer couldn't be matched to its page, so it was left out.",
       "1 document hasn't been read into Records to the end.",
       "1 document has no text to read.",
