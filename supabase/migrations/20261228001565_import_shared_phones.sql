@@ -1,23 +1,63 @@
 -- An import took anyone with the same phone number for the same person. Two people at one office, or in one home, share a
 -- number: the second was left out of the import, or, when matches are updated, their email and title were written onto the
--- first one's record. A phone number is now a match only for the same first name too; for a company, the same first word.
--- Domain, email and full name match as they did. Suggested duplicates still pair by phone alone (private.import_keys): a
--- person looks at each pair there.
+-- first one's record. And a second person of the same name was left out whatever their email.
+--
+-- Now, for a person:
+--   The same email is the same person.
+--   The same full name is too, unless both have an email and they differ (and their phones aren't the same).
+--   The same phone is only with the same first name, last names that fit ("Lena M" is Lena Marsh) and no other email.
+-- For a client: the same email, domain or name, as before; the same phone only with the same first word of the name ("The"
+-- aside) and no other email or domain. For a client who is a person, their last names fit too.
+-- Anyone else is added. Where a client's name is taken, or a phone differs, by someone of the same name, the row is left out
+-- and says why. Suggested duplicates still pair by phone or name alone (private.import_keys): a person looks at each pair.
 
--- What an import matches a record and a row on.
-create or replace function private.import_match_keys(full_name text, domain text, email text, phone text)
+-- What someone is matched on. who: contact, or a client's type.
+create or replace function private.import_facts(who text, full_name text, domain text, email text, phone text)
+returns jsonb language sql immutable parallel safe set search_path = '' as $$
+  select jsonb_strip_nulls(jsonb_build_object(
+    'who', who,
+    'name', private.import_folded(full_name),
+    'domain', nullif(lower(btrim(domain)), ''),
+    'email', nullif(lower(btrim(email)), ''),
+    'phone', private.import_phone(phone)));
+$$;
+
+-- The keys a record and a row are looked up by.
+create or replace function private.import_match_keys(facts jsonb)
 returns text[] language sql immutable parallel safe set search_path = '' as $$
   select array_remove(array[
-    'n:' || private.import_folded(full_name),
-    'd:' || nullif(lower(btrim(domain)), ''),
-    'e:' || nullif(lower(btrim(email)), ''),
-    'p:' || private.import_phone(phone) || ':' || split_part(private.import_folded(full_name), ' ', 1)
+    'n:' || (facts ->> 'name'),
+    'd:' || (facts ->> 'domain'),
+    'e:' || (facts ->> 'email'),
+    'p:' || (facts ->> 'phone') || ':' || split_part(regexp_replace(facts ->> 'name', '^the ', ''), ' ', 1)
   ], null);
 $$;
-revoke all on function private.import_match_keys(text, text, text, text) from public, anon;
-grant execute on function private.import_match_keys(text, text, text, text) to authenticated, service_role;
 
--- As 20261223002300_imports, matching on the keys above.
+-- Two that share a key, and are two people or two clients all the same.
+create or replace function private.import_someone_else(a jsonb, b jsonb)
+returns boolean language sql immutable parallel safe set search_path = '' as $$
+  select case
+    when a ->> 'email' = b ->> 'email' or a ->> 'domain' = b ->> 'domain' then false
+    -- A client's name is the firm's only one, so another of that name can't be added.
+    when a ->> 'name' = b ->> 'name' then
+      a ->> 'who' = 'contact' and (a ->> 'email' <> b ->> 'email') is true and (a ->> 'phone' = b ->> 'phone') is not true
+    -- They share a phone and a first name, or a first word.
+    else (a ->> 'email' <> b ->> 'email' or a ->> 'domain' <> b ->> 'domain') is true
+      or (not (a ->> 'who' = 'organization' and b ->> 'who' = 'organization')
+        and not (starts_with(x.rest_a, x.rest_b) or starts_with(x.rest_b, x.rest_a) or x.last_a = x.last_b))
+  end
+  from (
+    select rtrim(coalesce(substring(a ->> 'name' from ' (.+)$'), ''), '.') as rest_a,
+      rtrim(coalesce(substring(b ->> 'name' from ' (.+)$'), ''), '.') as rest_b,
+      substring(a ->> 'name' from '[^ ]+$') as last_a, substring(b ->> 'name' from '[^ ]+$') as last_b
+  ) x;
+$$;
+revoke all on function private.import_facts(text, text, text, text, text), private.import_match_keys(jsonb),
+  private.import_someone_else(jsonb, jsonb) from public, anon;
+grant execute on function private.import_facts(text, text, text, text, text), private.import_match_keys(jsonb),
+  private.import_someone_else(jsonb, jsonb) to authenticated, service_role;
+
+-- As 20261223002300_imports, matching as above.
 create or replace function public.import_records(
   target_object text,
   firm uuid,
@@ -40,7 +80,13 @@ declare
   -- What an update leaves as it is: what the row is matched by, and what no one-at-a-time edit changes (a client's
   -- type, a person's client; update_property allows neither).
   held text[] := case target_object when 'client' then array['name', 'kind'] else array['first_name', 'last_name', 'client_id'] end;
-  record_keys text[];
+  -- What each record and this row are matched on (private.import_facts), a record's as this run leaves it.
+  known_facts jsonb;
+  fresh jsonb := '{}'::jsonb;
+  facts jsonb;
+  theirs jsonb;
+  -- By row number. Its own list: kept in seen, it would be copied with every row.
+  sent jsonb[] := '{}';
   prior_source text := coalesce(current_setting('spector.change_source', true), '');
   bad text;
   headers jsonb;
@@ -117,22 +163,27 @@ begin
 
   -- What the importer can see, by what it's matched on. Read as them, so a walled record isn't here.
   if tbl = 'clients' then
-    select coalesce(jsonb_object_agg(x.key, x.ids), '{}'::jsonb) into known
-    from (
-      select u.key, jsonb_agg(distinct c.id) as ids
-      from public.clients c, unnest(private.import_match_keys(c.name, c.domain, c.email, c.phone)) as u (key)
+    with r as materialized (
+      select c.id, private.import_facts(c.kind::text, c.name, c.domain, c.email, c.phone) as f
+      from public.clients c
       where c.workspace_id = firm and c.deleted_at is null
-      group by u.key
-    ) x;
+    )
+    select
+      (select coalesce(jsonb_object_agg(x.key, x.ids), '{}'::jsonb)
+       from (select u.key, jsonb_agg(r.id) as ids from r, unnest(private.import_match_keys(r.f)) as u (key) group by u.key) x),
+      (select coalesce(jsonb_object_agg(r.id, r.f), '{}'::jsonb) from r)
+      into known, known_facts;
   else
-    select coalesce(jsonb_object_agg(x.key, x.ids), '{}'::jsonb) into known
-    from (
-      select u.key, jsonb_agg(distinct p.id) as ids
-      from public.people p,
-           unnest(private.import_match_keys(p.first_name || coalesce(' ' || p.last_name, ''), null, p.email, p.phone)) as u (key)
+    with r as materialized (
+      select p.id, private.import_facts('contact', p.first_name || coalesce(' ' || p.last_name, ''), null, p.email, p.phone) as f
+      from public.people p
       where p.workspace_id = firm and p.deleted_at is null
-      group by u.key
-    ) x;
+    )
+    select
+      (select coalesce(jsonb_object_agg(x.key, x.ids), '{}'::jsonb)
+       from (select u.key, jsonb_agg(r.id) as ids from r, unnest(private.import_match_keys(r.f)) as u (key) group by u.key) x),
+      (select coalesce(jsonb_object_agg(r.id, r.f), '{}'::jsonb) from r)
+      into known, known_facts;
     -- A person's client, by its name.
     select coalesce(jsonb_object_agg(x.folded, x.ids), '{}'::jsonb) into client_names
     from (
@@ -173,13 +224,19 @@ begin
           vals := jsonb_set(vals, '{domain}', to_jsonb(lower(vals ->> 'domain')));
         end if;
 
-        row_keys := case tbl
-          when 'clients' then private.import_match_keys(vals ->> 'name', vals ->> 'domain', vals ->> 'email', vals ->> 'phone')
-          else private.import_match_keys(concat_ws(' ', vals ->> 'first_name', vals ->> 'last_name'), null, vals ->> 'email', vals ->> 'phone')
+        facts := case tbl
+          when 'clients' then private.import_facts(coalesce(vals ->> 'kind', 'organization'), vals ->> 'name', vals ->> 'domain',
+            vals ->> 'email', vals ->> 'phone')
+          else private.import_facts('contact', concat_ws(' ', vals ->> 'first_name', vals ->> 'last_name'), null, vals ->> 'email',
+            vals ->> 'phone')
         end;
+        row_keys := private.import_match_keys(facts);
         select coalesce(array_agg(distinct x.id::uuid), '{}') into ids
-        from unnest(row_keys) as u (key), jsonb_array_elements_text(known -> u.key) as x (id);
-        select min((seen ->> u.key)::integer) into earlier from unnest(row_keys) as u (key);
+        from unnest(row_keys) as u (key), jsonb_array_elements_text(known -> u.key) as x (id)
+        where not private.import_someone_else(facts, coalesce(fresh -> x.id, known_facts -> x.id));
+        select min(x.n::integer) into earlier
+        from unnest(row_keys) as u (key), jsonb_array_elements_text(seen -> u.key) as x (n)
+        where not private.import_someone_else(facts, sent[x.n::integer]);
         if earlier is null and cardinality(ids) = 1 then
           -- Two rows updating one record: the first does.
           earlier := (written ->> ids[1]::text)::integer;
@@ -273,19 +330,21 @@ begin
                 execute format('select to_jsonb(t) from public.%I t where t.id = $1', tbl) into now_row using rec;
                 execute format('select to_jsonb(x) from jsonb_populate_record(null::public.%I, $1) x', tbl) into wanted using plain;
                 changed := '{}'::jsonb;
-                -- A person matched by name alone, whose row gives another email or phone than theirs, may be someone
-                -- else of that name: skipped rather than overwritten. (A client's name is the firm's only one.)
-                if tbl = 'people' then
-                  record_keys := private.import_match_keys(concat_ws(' ', now_row ->> 'first_name', now_row ->> 'last_name'), null,
-                    now_row ->> 'email', now_row ->> 'phone');
-                  if not exists (select 1 from unnest(row_keys) k where k = any(record_keys) and k not like 'n:%')
-                    and ((vals ? 'email' and coalesce(now_row ->> 'email', '') <> ''
-                          and lower(btrim(now_row ->> 'email')) <> lower(btrim(vals ->> 'email')))
-                      or (vals ? 'phone' and private.import_phone(now_row ->> 'phone') is not null
-                          and private.import_phone(now_row ->> 'phone') is distinct from private.import_phone(vals ->> 'phone'))) then
+                -- Someone matched by name alone, whose row gives another email or phone than theirs, may be someone else
+                -- of that name: skipped rather than overwritten. (An organization of that name is that client.)
+                if tbl = 'people' or now_row ->> 'kind' = 'person' then
+                  theirs := case tbl
+                    when 'clients' then private.import_facts('person', now_row ->> 'name', now_row ->> 'domain', now_row ->> 'email', now_row ->> 'phone')
+                    else private.import_facts('contact', concat_ws(' ', now_row ->> 'first_name', now_row ->> 'last_name'), null,
+                      now_row ->> 'email', now_row ->> 'phone')
+                  end;
+                  if facts ->> 'name' = theirs ->> 'name'
+                    and (facts ->> 'email' = theirs ->> 'email' or facts ->> 'phone' = theirs ->> 'phone'
+                      or facts ->> 'domain' = theirs ->> 'domain') is not true
+                    and (facts ->> 'email' <> theirs ->> 'email' or facts ->> 'phone' <> theirs ->> 'phone') is true then
                     outcome := 'skipped';
                     why := 'ambiguous';
-                    said := 'Matches a person by name, but not their email or phone';
+                    said := format('Matches a %s by name, but not their email or phone', target_object);
                   end if;
                 end if;
                 for prop_key in select x from jsonb_object_keys(plain) x order by x loop
@@ -318,6 +377,9 @@ begin
                     using rec, plain, new_props;
                   outcome := 'updated';
                   written := written || jsonb_build_object(rec::text, row_n);
+                  -- Its name stays; what the row gave is what the next rows are matched against.
+                  theirs := coalesce(fresh -> rec::text, known_facts -> rec::text);
+                  fresh := fresh || jsonb_build_object(rec::text, theirs || (facts - 'name' - 'who'));
                 end if;
               end if;
             exception when others then
@@ -334,10 +396,15 @@ begin
         end if;
       end if;
 
-      -- A later row that shares a key with this one repeats it.
+      -- A later row that shares a key with this one repeats it, unless it's someone else.
       if outcome <> 'refused' then
-        select seen || coalesce(jsonb_object_agg(u.key, row_n), '{}'::jsonb) into seen
-        from unnest(row_keys) as u (key) where not seen ? u.key;
+        -- One that is a record Spector has is matched on what the record has as well.
+        if rec is not null and why is distinct from 'ambiguous' then
+          facts := coalesce(fresh -> rec::text, known_facts -> rec::text, '{}'::jsonb) || facts;
+        end if;
+        sent[row_n] := facts;
+        select seen || coalesce(jsonb_object_agg(u.key, coalesce(seen -> u.key, '[]'::jsonb) || to_jsonb(row_n)), '{}'::jsonb) into seen
+        from unnest(row_keys) as u (key) where not seen ? u.key or why is distinct from 'duplicate_in_file';
       end if;
 
       outcomes := outcomes || jsonb_build_object('n', row_n, 'outcome', outcome, 'record_id', rec, 'reason', why,
