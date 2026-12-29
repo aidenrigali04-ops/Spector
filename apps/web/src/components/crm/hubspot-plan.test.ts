@@ -10,6 +10,7 @@ const stages = [
 ];
 const tier = prop("tier", "Tier", { own: true });
 const setup = (o: Partial<HubspotSetup> = {}, counts = stages): HubspotSetup => ({
+  at: "2026-12-29T12:00:00+00:00",
   account: null,
   looks: {
     companies: {

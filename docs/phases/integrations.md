@@ -2,7 +2,7 @@
 
 **Goal:** a firm that already works in Google, Zoom, HubSpot or QuickBooks connects one of them, and Spector fills itself in. A firm that connects nothing never notices that integrations exist.
 
-**Status (Dec 29):** Slice 1 is merged (#348, #355) and off on the live site. It was tried on localhost with a real WorkOS account and a HubSpot test account. Slice 2 is mostly built: HubSpot's companies and contacts come into Clients, and are known by their HubSpot ids after that ("Slice 2, what's built" below). Everything else here is planned. The owner asked for this plan on Dec 29.
+**Status (Dec 29):** Slice 1 is merged (#348, #355) and off on the live site. It was tried on localhost with a real WorkOS account and a HubSpot test account. Slice 2 is mostly built: HubSpot's companies and contacts come into Clients, are known by their HubSpot ids after that, and can be kept up to date ("Slice 2, what's built" below). Everything else here is planned. The owner asked for this plan on Dec 29.
 
 ## Rules
 
@@ -64,6 +64,9 @@ The page is `/clients/imports/hubspot`. **Bring in clients** on HubSpot's connec
 | `lib/integrations/hubspot.ts` | Reads HubSpot: properties, counts by stage, the newest 100 records for samples, then every record |
 | `components/crm/hubspot-*.tsx` | Choose, Check, Bring in. `hubspot-plan.ts` holds what the person chose |
 | `server/crm/hubspot-import.ts` | Makes or restores the properties, then runs `import_records` for clients and then people |
+| `packages/core/src/crm/import/hubspot-updates.ts` | Which of HubSpot's later changes are taken |
+| `server/crm/hubspot-updates.ts` | Keep up to date: the switch, and the check for changes |
+| `components/integrations/keep-up-to-date.tsx` | The switch, on HubSpot's page in Integrations and at the end of an import |
 
 - **The browser reads HubSpot once** and sends the same rows to the check and the import. The access token stays on the server and is asked for each time.
 - **The check is the whole import, rolled back.** So the counts it shows are the counts the import gives.
@@ -83,9 +86,21 @@ The page is `/clients/imports/hubspot`. **Bring in clients** on HubSpot's connec
 - **Undo** on the last screen takes back both imports, people first. New properties stay.
 - **An exact name match with an adverse party** is shown in the check, with "Leave it out". The firm's full conflict search still runs on each new client as it's saved, as in every import.
 
+**Keep up to date** (migration `20261228001576_keep_up_to_date.sql`):
+
+- **Off until they turn it on.** It's offered only after something has been brought in. It never changes HubSpot, never renames anyone, and doesn't bring in new companies or contacts.
+- **HubSpot's value is taken only where Spector still has the one HubSpot gave before** (`integration_links.seen`). One somebody has changed or cleared in Spector stays. A property that was empty in HubSpot fills in one that's empty here. Emptying one in HubSpot empties nothing.
+- **It runs as the member who turned it on, after Clients has been sent to them,** at most once an hour, or when they press Check now. Clients never waits for it and never shows its failures. Nothing runs while they're away from Spector.
+- **What it changes is an import,** called "HubSpot company changes" or "HubSpot contact changes" in Import history. If nothing changed, nothing is listed. Undo works, and the next check doesn't put back what Undo took away.
+- **The values, what HubSpot gave, and how far it looked are saved together or not at all.** A value saved without what HubSpot gave would count as somebody's own from then on.
+- **One person keeps an account up to date in a firm** (`start_integration_updates`). A colleague who turns it on is told who does. They take over if the other's connection has gone, if that person may no longer import, or if theirs hasn't finished a check for 7 days.
+- **When the connection stops,** the switch says so, and it carries on by itself once HubSpot is connected again. If HubSpot only fails to answer, the next check starts from the same moment, so nothing is missed.
+- **An import is saved some time after its records were read,** and a check may have gone past that moment. So saving one makes everybody's checks of that account look again from when it was read (`integration_updates_look_from`).
+- **HubSpot is asked what changed since the last check,** and then read only for the records Spector has. Where it would be quicker, or more than 10,000 changed, it reads all of Spector's instead.
+
 **Not built yet, in this order:**
 
-1. Keep up to date.
+1. For Keep up to date: one notification when the connection stops, a list of the values that differ with "Use HubSpot's", how many new companies are waiting, and checks while nobody is using Spector.
 2. Background runs, and more than 10,000 companies or contacts at once (until then, a stage is left out and brought in after).
 3. One HubSpot list, and owners as people. Both need more access from HubSpot, so everyone who has connected would have to approve it again.
 4. Showing the full conflict search in the check, not only exact names.
@@ -175,7 +190,8 @@ These three are off the Integrations screen, and Drive has Sheets' place on the 
 ## What gets built once
 
 - **`integration_connections`:** the member or firm, the tool, what they chose, its state. No keys: WorkOS keeps those, and Spector asks for one when it needs it and never stores or logs it.
-- ✅ **`integration_links`:** which outside record is which Spector record. This is what prevents duplicates, stops events bouncing, and makes "From HubSpot" possible. The version last seen is added with Keep up to date.
+- ✅ **`integration_links`:** which outside record is which Spector record. This is what prevents duplicates, stops events bouncing, and makes "From HubSpot" possible. `seen` holds what the tool last gave, for the properties that were brought in and no others.
+- ✅ **`integration_updates`:** what each member chose to bring in, whether it's kept up to date, and how the last check went. No client's details are in it, and only its member reads it.
 - **Background work** uses the workflow jobs that exist (retries, limits, the recovery list).
 - **One set of screens** for Choose, Check and Keep up to date, which each tool fills in.
 - **Every table** has row-level security and a test, and every import, filing and disconnect is in the audit log.

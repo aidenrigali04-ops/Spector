@@ -216,6 +216,7 @@ describe("the records as a file", () => {
     );
     expect(file).toEqual({
       headers: ["Company name", "Fleet size", "Tier"],
+      sources: ["name", "fleet_size", "tier"],
       rows: [
         { n: 2, cells: ["Harbor", "4", "Silver"] },
         { n: 3, cells: ["Quay", "", ""] },
