@@ -193,6 +193,22 @@ describe("a draft's loose ends", () => {
     expect(notify).toHaveBeenLastCalledWith(GONE);
   });
 
+  it("are still shown once another's change, or the lawyer's, is made to the same words, until the paragraph goes", async () => {
+    await show();
+    const selected = () => editor.state.doc.textBetween(editor.state.selection.from, editor.state.selection.to);
+    await press("Use “$4,500 per month”");
+    await press("Show it in the text: It points");
+    expect(selected()).toBe("The monthly fee of $4,500 per month is due at once. See Section 9 on the Customer's delay.");
+    await act(async () => void editor.commands.insertContentAt(editor.state.selection.from, "Note: "));
+    await press("Show it in the text: It points");
+    expect(selected()).toMatch(/^Note: The monthly fee/);
+    expect(notify).not.toHaveBeenCalled();
+    const { $from } = editor.state.selection;
+    await act(async () => void editor.commands.deleteRange({ from: $from.before(), to: $from.after() }));
+    await press("Show it in the text: It points");
+    expect(notify).toHaveBeenLastCalledWith(GONE);
+  });
+
   it("add a section that can be added again once it's gone, by Undo or in the text, and say what to check in it", async () => {
     const section = { ...DISPUTES, content: { ...DISPUTES.content, content: [...DISPUTES.content.content, { type: "paragraph", content: [{ type: "text", text: "The fees follow Section 3." }] }] }, points: { "3": "Fees" } };
     fetched.mockResolvedValue(Response.json({ found: { status: "checked", template: "T", gaps: [{ kind: "missing", says: "The template has “Disputes”, and this agreement doesn't.", places: [], ways: [], section }] }, reads: READS }));

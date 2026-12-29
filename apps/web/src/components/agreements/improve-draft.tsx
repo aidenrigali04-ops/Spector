@@ -8,7 +8,10 @@ import { clsx } from "clsx";
 import { ListChecks } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { carryFixes, makeFixes, placeAgain, placeFixes, unmakeFixes, type PlacedFix } from "../docs/proof-fixes";
+import { goToSpot } from "../docs/go-to-passage";
 import type { WriteControl } from "../docs/help-me-write";
+import { putInAnew } from "../docs/put-in-anew";
+import { carried } from "../docs/write-at";
 import { useShell } from "../shell/shell-context";
 import { Button } from "../ui";
 import { GONE, IMPROVE_IT } from "./card-words";
@@ -16,7 +19,7 @@ import { CheckSection, useReadsAs, type CheckWords, type DraftHost } from "./che
 import { useDraftCheck, type DraftCheck } from "./draft-check";
 import { addSection } from "./improve-at";
 import { anyLeft, checkText, standsAt, takeBack } from "./rearrange";
-import { goToRead, type Reads } from "./reword-at";
+import { goToRead, startsOfRead, type Reads } from "./reword-at";
 
 /*
  * A draft's loose ends (AI in Agreements, part 4), in Spector's panel: terms nobody defined, amounts and dates that
@@ -83,6 +86,9 @@ function Found({ found: { gaps, template }, asRead, host }: { found: Extract<Dra
   /** Where each change is now. Drawn from `states`, which changes only when one is made, undone or gone. */
   const placed = useRef(first);
   const [states, setStates] = useState(() => first.map((p) => p.state));
+  /** Where the paragraph of each finding starts now: a change made to its words, one from this list too, doesn't lose it. */
+  const [begin] = useState(() => (editor && !editor.isDestroyed ? startsOfRead(editor, gaps.flatMap((g) => g.places), asRead) : new Map<PassageLink, number>()));
+  const starts = useRef(begin);
   /** The sections put in from here, by finding, and whether each still stands as it went in. One that's gone again, by whatever way, isn't among those. */
   const added = useRef(new Map<number, { blocks: PMModelNode[]; check: string[] }>());
   const [standing, setStanding] = useState<ReadonlyMap<number, { whole: boolean; check: string[] }>>(new Map());
@@ -105,7 +111,17 @@ function Found({ found: { gaps, template }, asRead, host }: { found: Extract<Dra
   }, []);
   useEffect(() => {
     if (!editor || editor.isDestroyed) return;
-    const changed = ({ transaction }: { transaction: Transaction }) => transaction.docChanged && follow(carryFixes(transaction, placed.current), transaction.doc);
+    const changed = ({ transaction }: { transaction: Transaction }) => {
+      if (!transaction.docChanged) return;
+      const anew = putInAnew(transaction);
+      starts.current = new Map(
+        [...starts.current].flatMap(([link, pos]) => {
+          const now = !anew && transaction.mapping.mapResult(pos, -1).deletedAcross ? null : carried(transaction, pos);
+          return now === null ? [] : [[link, now] as const];
+        }),
+      );
+      follow(carryFixes(transaction, placed.current), transaction.doc);
+    };
     editor.on("transaction", changed);
     // It may have been edited since this was drawn, or while the page was put away.
     follow(placeAgain(editor.state.doc, placed.current, reads), editor.state.doc);
@@ -151,12 +167,20 @@ function Found({ found: { gaps, template }, asRead, host }: { found: Extract<Dra
     });
 
   /** To a passage as Spector read it: its words, or the fee table that says it. */
-  const show = (place: PassageLink) => toText(() => editor && !goToRead(editor, place, asRead) && notify(GONE));
+  const goTo = (place: PassageLink): boolean => {
+    if (!editor || editor.isDestroyed) return false;
+    const at = starts.current.get(place);
+    const $at = at === undefined ? null : editor.state.doc.resolve(at);
+    if (!$at?.parent.isTextblock || !$at.parent.content.size) return goToRead(editor, place, asRead);
+    goToSpot(editor, { from: $at.start(), to: $at.end() });
+    return true;
+  };
+  const show = (place: PassageLink) => toText(() => !goTo(place) && notify(GONE));
   /** A definition is a clause like any other: asked for after the paragraph that uses the term, and read before it goes in. */
   const define = (term: string, place: PassageLink) => {
     if (!editor || !onWrite) return;
     toText(() => {
-      if (!goToRead(editor, place, asRead)) return notify(GONE);
+      if (!goTo(place)) return notify(GONE);
       onWrite({ request: `Define “${term}”, as this agreement uses it.`, picks: [], at: editor.state.selection.to });
     });
   };
