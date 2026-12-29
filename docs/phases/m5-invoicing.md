@@ -589,7 +589,9 @@ Four PRs, each something a person can try: **5a** billing runs; **5b** the Overv
 - **What doesn't fit stays unbilled.** An invoice holds 500 lines. A run takes the oldest work first and says what it left.
 - **Each invoice stands alone.** Approving or sending many goes one invoice at a time, from the page, and one that fails is named and doesn't stop the rest. What is done is done: the page shows each invoice's own state, so a run can be picked up later by anyone.
 - **Who runs it:** whoever sees billing, over the matters they can open. A run shows each reader only the invoices they can open, and its counts and totals are of those. Nothing says that there are others.
-- **Realization is billed ÷ worked value; collection is collected ÷ billed.** Worked value is hours at the rate recorded, before write-downs. Both are by the invoice's issue date, so a month's figures settle once its invoices go out.
+- **Realization is billed ÷ worked value; collection is collected ÷ billed.** Worked value is hours at the rate recorded, before write-downs. What time was billed for is after write-downs, discounts, adjustments and credit notes. What was collected counts payments and the client's own credit. Both are by the invoice's issue date, so a month's figures settle once its invoices go out. Drafts and void invoices don't count; uncollectible ones do.
+- **"By attorney" is the matter's lead,** not who did the work: an invoice is paid as a whole, so what was collected can't be split among timekeepers without a rule the firm hasn't given.
+- **Collected by month is money into operating,** in the month it came, less what has gone back of it since by refund or dispute. Money put into trust isn't the firm's and isn't counted. The money bar on Invoices does count it, since that shows what clients have paid.
 - **No trust balance,** as before. A retainer request says what was asked and what came in, not what is left.
 
 ### 5a tasks: billing runs
@@ -601,7 +603,7 @@ Four PRs, each something a person can try: **5a** billing runs; **5b** the Overv
 
 ### Slice 5a: built
 
-Migration `20261228001550_billing_runs.sql` (working number). Browser spec `apps/web/e2e/local-run-billing.spec.ts` (5 tests).
+Migration `20261228001550_billing_runs.sql`, live. Browser spec `apps/web/e2e/local-run-billing.spec.ts` (5 tests).
 
 - **Bill clients** (`/invoices/runs`) lists every matter with unbilled work up to a day. A matter that has a draft already, or nothing to charge, starts unticked. What a filter hides isn't billed, even if it is ticked.
 - **A run** (`/invoices/runs/<id>`) groups its invoices: to review, waiting for approval, approved, finalized, paid, void or uncollectible. Each person is offered only what they can do. An invoice's own page links back to its run.
@@ -616,14 +618,27 @@ Migration `20261228001550_billing_runs.sql` (working number). Browser spec `apps
 
 ### 5b tasks: the Overview, exports, and Clients
 
-- [ ] **Database:** `ar_aging` and the Overview's figures, as functions that read as the member.
-- [ ] **Overview tab:** what is owed by age (current, 1–30, 31–60, 61–90, over 90 days) with the clients behind each, collected this month and in the last twelve, unbilled work by age, and realization and collection by attorney and practice area.
+- [x] **Core and server:** the ages, periods and rates in core; the figures read as the member from the tables, with no database functions of their own, so there is no migration.
+- [x] **Overview tab:** what is owed by age (not due yet, 1–30, 31–60, 61–90, over 90 days) with the clients behind each, collected this month and in the last twelve, unbilled work by age, and realization and collection by attorney and practice area.
 - [ ] **Exports:** the invoice list as filtered, time, expenses and payments, to CSV and Excel; LEDES 1998B for one invoice, checked against a fixture file.
 - [ ] **Clients** (M1's pages, agreed with its owner on Dec 28), as its own PR:
   - **Billing card** beside `RecordAgreements` on the client and matter records. It loads its own data and only reads and links, so each file gains an import and a line.
   - **Due column:** in `CLIENT_TABLE.columns` (`packages/core/src/crm/columns.ts`) and not in `CLIENT_DEFAULTS`, so people choose it in Edit columns. Someone who can't see billing isn't offered it, and the export (`server/crm/export.ts`) never gives it to them.
   - **Needs attention:** the rule is in three places that have to agree: `NEEDS_ATTENTION` in `server/crm/clients.ts`, the `attention` filter in `packages/core/src/crm/filters.ts`, and the cell in `clients-index.tsx`. They read `public.client_index`, so overdue invoices are a count column at its end, 0 for anyone who can't see billing.
   - **Speed:** the list and its count timed with a few hundred clients, the tables analyzed while nearly empty and then filled.
+
+### Slice 5b: the Overview, built
+
+No migration. Browser spec `apps/web/e2e/local-run-overview.spec.ts` (5 tests).
+
+- **Overview** (`/invoices/overview`) is the last of billing's tabs, for people who see billing. Every figure is of the matters the reader can open, and nothing says that there are others.
+- **Four figures at the top:** owed to the firm, past due, collected this month, and not billed yet. Each opens what is behind it.
+- **What is owed, by age,** as bars that open the invoice list narrowed to those due dates, then a row for each client. The 25 clients who owe most are listed, and the page says so when there are more.
+- **Collected** is a column a month for twelve months, with the amount in a tip on each. Table shows the same months as rows.
+- **Not billed yet** is by how long ago the work was done, under the rule a billing run uses, so the total is what Bill clients would bill through today. It is left out until billing runs are in the database.
+- **Realization and collection** by lead attorney or practice area, for the last 12 months, this year, or the last 90 days.
+- **Review (one round).** Three findings, all fixed: time recorded before its person had a rate made realization too high; the page said everything was billed when the work left had no rate yet; and on a phone each bar was drawn on its own width.
+- **Tests.** `packages/core/src/billing/overview.test.ts` (5), `apps/web/src/server/billing/overview.test.ts` (6) and `apps/web/src/components/billing/billing-overview.test.tsx` (7).
 
 ### 5c tasks: budgets and retainer requests
 

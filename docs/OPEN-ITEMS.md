@@ -957,6 +957,14 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - "Send again" on an invoice with a bank transfer on its way still asks for the whole amount due in the email. A credit note's email takes the transfer off.
 - Revising an uncollectible invoice opens an ordinary draft: finalized, it is outstanding again.
 
+### From M5, Slice 5b (the Overview; 2026-12-28)
+
+- Realization and collection are by the matter's lead, not by who did the work. By timekeeper needs the firm's rule for splitting one payment among the people on an invoice.
+- An invoice paid into trust (an advance) counts as invoiced and collected under Realization and collection, and not in Collected by month.
+- Collected in this month opens the Payments tab, which has no filter by month yet.
+- The Overview reads the firm's invoices when it is opened. A firm with tens of thousands of them may want its yearly figures kept instead of added up each time.
+- An empty task or activity code on a draft's line is filled from its time entry when the draft is saved (Slice 5a). No screen edits codes today; a field for them needs a way to say "none".
+
 ### From M5, Slice 5a (billing runs; 2026-12-28)
 
 - Each invoice in a run is finalized and emailed from the open page, one after another. Leaving the page stops after the one in hand; the rest stay as they were, to tick again.

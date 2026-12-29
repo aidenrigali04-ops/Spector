@@ -1,12 +1,25 @@
 import { clsx } from "clsx";
+import { FOCUS_RING } from "./focus";
 
 /*
  * Tables are for scanning many records: a quiet header, hairline rows, numbers right-aligned in
  * tabular figures, and a row hover so the eye can follow a line across. No zebra stripes.
  */
-export function Table({ className, label, children }: { className?: string; /** The table's name, for a screen reader. */ label?: string; children: React.ReactNode }) {
+export function Table({
+  className,
+  label,
+  focusable = false,
+  children,
+}: {
+  className?: string;
+  /** The table's name, for a screen reader. */
+  label?: string;
+  /** For a table with nothing in it to focus: the keyboard can then scroll it sideways where it doesn't fit. */
+  focusable?: boolean;
+  children: React.ReactNode;
+}) {
   return (
-    <div className={clsx("scroll-quiet w-full overflow-x-auto", className)}>
+    <div {...(focusable ? { tabIndex: 0, role: "group", "aria-label": label } : {})} className={clsx("scroll-quiet w-full overflow-x-auto", focusable && FOCUS_RING, className)}>
       <table aria-label={label} className="w-full border-separate border-spacing-0 text-sm">{children}</table>
     </div>
   );
