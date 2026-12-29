@@ -474,7 +474,7 @@ export function DraftToolbar({
       </Menu>
       <Button variant="ghost" size="sm" disabled={off} aria-label="Fee table" title="Add a table of fees, with a total" className="shrink-0" onClick={() => setFeesOpen(true)}>
         <ReceiptText aria-hidden />
-        <span className="hidden @min-[700px]/tools:inline">Fees</span>
+        <span className="hidden @min-[700px]/tools:inline">Fee table</span>
       </Button>
       {feesOpen ? (
         <FeeTableDialog
