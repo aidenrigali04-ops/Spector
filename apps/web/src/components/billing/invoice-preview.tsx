@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { InvoiceDocData } from "@/lib/billing";
+import { drawnLogo, type Letterhead } from "@/lib/billing-letterhead";
 
 /*
  * The draft as the PDF it will become, drawn in the browser (M5, slice 1). The PDF library and the document
@@ -10,6 +11,20 @@ import type { InvoiceDocData } from "@/lib/billing";
  */
 
 const REDRAW_MS = 500;
+
+/** The firm's logo as the PDF takes it, asked for once. Without it the document has the firm's name. */
+const logos = new Map<string, Promise<string | null>>();
+function logoSrc(letterhead: Letterhead | null | undefined): Promise<string | null> {
+  const id = drawnLogo(letterhead ?? null)?.id;
+  if (!id) return Promise.resolve(null);
+  const asked = logos.get(id);
+  if (asked) return asked;
+  const src = fetch(`/api/brand/assets/${id}`)
+    .then(async (r) => (r.ok ? `data:image/png;base64,${btoa(Array.from(new Uint8Array(await r.arrayBuffer()), (b) => String.fromCharCode(b)).join(""))}` : null))
+    .catch(() => null);
+  logos.set(id, src);
+  return src;
+}
 
 export function InvoicePreview({ data, hidden = false }: { data: InvoiceDocData; hidden?: boolean }) {
   const [url, setUrl] = useState<string | null>(null);
@@ -26,8 +41,12 @@ export function InvoicePreview({ data, hidden = false }: { data: InvoiceDocData;
       () => {
         void (async () => {
           try {
-            const [{ pdf }, { InvoiceDocument }] = await Promise.all([import("@react-pdf/renderer"), import("./invoice-document")]);
-            const blob = await pdf(<InvoiceDocument data={data} />).toBlob();
+            const [{ pdf }, { InvoiceDocument }, logo] = await Promise.all([import("@react-pdf/renderer"), import("./invoice-document"), logoSrc(data.firm.letterhead)]);
+            const draw = (src: string | null) => pdf(<InvoiceDocument data={{ ...data, logoSrc: src }} />).toBlob();
+            const blob = await draw(logo).catch((error: unknown) => {
+              if (logo) return draw(null);
+              throw error;
+            });
             if (newest.current !== mine) return;
             const next = URL.createObjectURL(blob);
             if (shown.current) URL.revokeObjectURL(shown.current);

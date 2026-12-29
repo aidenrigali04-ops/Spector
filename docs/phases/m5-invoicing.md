@@ -860,6 +860,58 @@ Four PRs: the **settings page**, the **firm's lists** (expense types and flat fe
 - Fees leave out tax, and a credit's tax with it: `private.matter_fees` for budgets, and the Overview's query.
 - **Tests.** `packages/db/test/sales-tax.test.ts` (8), `packages/core/src/billing/tax.test.ts`, `apps/web/src/server/billing/tax.test.ts` and `apps/web/src/components/billing/tax-rates.test.tsx`. Browser: `local-run-sales-tax` (8).
 
+## Slice 7: acceptance
+
+Every invoicing page was walked at 1440, 390 and 320 pixels beside Stripe's (2026-12-29), with axe and with what a screen reader is given. What came out of it is below, in three PRs. A pass with VoiceOver itself, by ear, still needs a person.
+
+### Beside Stripe, row by row
+
+| Surface | Holds up | Closed in this slice | Left as it is |
+| --- | --- | --- | --- |
+| Invoices list | Tabs with counts and totals, search, filters, sorting, export | Cards on a phone | No column chooser, no menu on a row |
+| Create invoice | Form beside the PDF, unbilled work, discount, tax, autosave | | The preview is the PDF; the email is previewed in Finalize and send |
+| Review | Everything an invoice says before it's final | Its buttons fit a phone | |
+| Invoice page | Amount, status, actions, lines, payments, credit notes, history | Lines read as a list on a phone | |
+| Payment page | Pay by card or bank transfer, download, receipt | The firm's logo, color and address; on a phone, paying comes before the details | |
+| Invoice PDF | Number, dates, bill to, matter, lines, totals, memo, footer | The firm's logo, color and address | |
+| Invoice email | Amount, due date, a pay button, the PDF attached | The firm's color and address, and its logo | |
+| Payments | Statuses, refunds, disputes, fees, trust or operating | Newest first by the day received | No filter by month |
+| Reminders, credit notes, voiding, revising, overview, test clock | As the plan has them | | |
+
+### 7a tasks: the firm's letterhead
+
+**Calls**
+
+- The published brand kit (Settings, Brand) is the letterhead: the logo for light backgrounds, the color, and the contact lines. Nothing new to set up, and a draft of the kit changes nothing a client sees.
+- A firm that has published no brand looks as it does today: its name, in black.
+- The PDF keeps the letterhead it was issued with, since it is never redrawn. The payment page and later emails have the firm's current one.
+- A PDF and an email take a PNG logo. With an SVG they show the firm's name in its color. The payment page takes both.
+- The brand's font is on the payment page. A PDF and an email have their own.
+- Where the color goes is what Settings, Brand already shows a firm: the rule under the table's headings and the one over the total due, and the email's button.
+- Emails come from the brand's sender name, and replies go to its reply-to address. Without one, they go to whoever sent the email, as before.
+- A logo that can't be drawn never stops a bill. That PDF has the firm's name.
+
+**Tasks**
+
+- [x] `letterheadOn(q, firmId)` in `apps/web/src/server/billing/letterhead.ts`: the published kit's color, contact lines and logo, or null.
+- [x] The invoice and the credit note PDF: the logo or name, the contact lines under it, and the two rules in the firm's color. The editor's preview has the same.
+- [x] Emails about invoices, credit notes, refunds and retainers: the logo or name on top, the button in the firm's color, the contact lines at the end.
+- [x] The payment page and the retainer's: the logo or name, the font, the color on its links and buttons, and the contact lines under From. The logo is served at `/pay/<token>/logo`.
+- [x] Tests: with a kit, without one, an SVG logo, a damaged logo, and a draft kit that shows nowhere. `apps/web/src/server/billing/letterhead.test.ts`, `apps/web/src/lib/billing-letterhead.test.ts`, and `local-send-letterhead` in the browser, which is named to run after the specs that expect emails with no logo.
+
+### 7b tasks: phones, and what the walk found
+
+- [ ] Invoices, Payments and Retainers are cards below 640 pixels, each a link with the amount, status, client, matter and date.
+- [ ] An invoice's lines are a list on a phone, as on the payment page. The summary keeps its two columns.
+- [ ] The payment page on a phone: the amount, then paying, then the details.
+- [ ] The buttons of Review invoice, and the reasons of a credit note, fit at 320 pixels. So does New entry on Time.
+- [ ] Payments are listed by the day they were received, newest first.
+- [ ] The editor's box for a line's words has a label of its own.
+
+### 7c tasks: the acceptance list
+
+- [ ] Every row of Acceptance below names the test that proves it, and the ones that had none get one: `local-z-billing-acceptance.spec.ts` in the browser, `amounts.test.ts` for the shared money cases.
+
 ## Slices 2 to 7, outlined
 
 **2. Time, expenses and rates.** Rates: a timekeeper's default with client and matter overrides from a date, on a Rates page under billing settings. The timer sits in the top bar (a few lines in the shell): start, pause and stop, switch matters, one running timer per person, and the elapsed time in the tab's title. The Time tab has a week grid and a list, both by matter. Quick entry, "1.5 smith v jones draft reply to motion", is parsed in core by `parseQuickEntry` into hours, matter and narrative. Each entry has a billable kind (billable, no charge, non-billable), UTBMS task and activity codes on litigation matters, and a status: submitted, then approved by the matter's attorney. The Expenses tab takes receipts by drag or paste into the `receipts` bucket, with expense types. A matter's unbilled work (`matter_wip`) shows on the draft as "+ Add unbilled work (6)"; added entries become linked lines, are billed and locked when the invoice is finalized, and are released if the line is removed or the invoice voided. Pre-bill review on the draft: write down by amount or percent, no charge, move to another matter with a note, split, and Reprice at today's rates. Approval: a billing coordinator asks, the lead attorney sees it under Needs attention and approves or sends it back with a note, and Finalize needs approval when the firm requires it. For paralegals and staff, the module opens on their Time. The seed adds the entries behind every seeded time line and the six unbilled entries on Office lease renewal.

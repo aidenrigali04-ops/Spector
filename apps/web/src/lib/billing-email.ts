@@ -1,5 +1,6 @@
 import { formatMoney } from "@spector/core";
 import { formatDay } from "./billing";
+import type { Letterhead } from "./billing-letterhead";
 
 /*
  * The words of billing's emails (M5, slice 3b): an invoice, a reminder, a receipt, a credit note, a refund. Browser-safe, so the Send dialog
@@ -14,9 +15,13 @@ export interface EmailRecipient {
   email: string;
 }
 
+/** The firm's color and contact lines, from its published brand, and where its logo is in the email (a `cid:` address). */
+export type EmailLetterhead = Pick<Letterhead, "color" | "contact"> & { picture?: { src: string; width?: number; height: number } };
+
 export interface BillingEmailFacts {
   kind: BillingEmailKind;
   firmName: string;
+  letterhead?: EmailLetterhead | null;
   number: string;
   matterName: string;
   totalCents: number;
@@ -158,7 +163,7 @@ export function billingEmail(f: BillingEmailFacts): BillingEmail {
   const close = "If you have a question about this invoice, reply to this email.";
   const pay = f.payUrl && f.amountDueCents - (f.kind === "credit_note" || f.kind === "refund" ? (f.processingCents ?? 0) : 0) > 0 ? f.payUrl : null;
 
-  return compose({ to: f.to, note, lead, facts, pay: pay ? { url: pay, words: "View and pay online:", button: "View and pay invoice" } : null, attached, close, firm, subject });
+  return compose({ to: f.to, note, lead, facts, pay: pay ? { url: pay, words: "View and pay online:", button: "View and pay invoice" } : null, attached, close, firm, letterhead: f.letterhead, subject });
 }
 
 interface Parts {
@@ -171,10 +176,20 @@ interface Parts {
   attached: string | null;
   close: string;
   firm: string;
+  letterhead?: EmailLetterhead | null;
+}
+
+/** The firm's logo, or its name in its color, over the email. */
+function letterheadHtml({ color, picture }: EmailLetterhead, firm: string): string {
+  const size = picture ? `${picture.width ? ` width="${picture.width}"` : ""} height="${picture.height}"` : "";
+  return picture
+    ? `<p style="margin:0 0 24px"><img src="${escape(picture.src)}" alt="${escape(firm)}"${size} style="display:block;border:0"></p>`
+    : `<p style="margin:0 0 24px;font-size:18px;font-weight:bold;color:${color}">${escape(firm)}</p>`;
 }
 
 /** The same email as plain text and as HTML. */
-function compose({ subject, to, note, lead, facts, pay, attached, close, firm }: Parts): BillingEmail {
+function compose({ subject, to, note, lead, facts, pay, attached, close, firm, letterhead }: Parts): BillingEmail {
+  const signed = [firm, letterhead?.contact].filter(Boolean).join("\n");
   const text = [
     greeting(to),
     note,
@@ -183,7 +198,7 @@ function compose({ subject, to, note, lead, facts, pay, attached, close, firm }:
     pay ? `${pay.words}\n${pay.url}` : null,
     attached,
     close,
-    firm,
+    signed,
   ]
     .filter((part): part is string => Boolean(part))
     .join("\n\n");
@@ -191,16 +206,17 @@ function compose({ subject, to, note, lead, facts, pay, attached, close, firm }:
   const p = (inner: string) => `<p style="margin:0 0 16px">${inner}</p>`;
   const html = [
     `<div style="font-family:Helvetica,Arial,sans-serif;font-size:15px;line-height:1.5;color:#1a1a1a;max-width:560px">`,
+    letterhead ? letterheadHtml(letterhead, firm) : "",
     p(escape(greeting(to))),
     note ? p(escape(note).replace(/\n/g, "<br>")) : "",
     p(escape(lead).replace(/\n/g, "<br>")),
     `<table role="presentation" style="border-collapse:collapse;margin:0 0 16px">${facts
       .map(([k, v]) => `<tr><td style="padding:2px 16px 2px 0;color:#555">${escape(k)}</td><td style="padding:2px 0;font-weight:bold">${escape(v)}</td></tr>`)
       .join("")}</table>`,
-    pay ? p(`<a href="${escape(pay.url)}" style="display:inline-block;background:#1f4fd8;color:#ffffff;text-decoration:none;padding:10px 18px;border-radius:6px">${escape(pay.button)}</a>`) : "",
+    pay ? p(`<a href="${escape(pay.url)}" style="display:inline-block;background:${letterhead?.color ?? "#1f4fd8"};color:#ffffff;text-decoration:none;padding:10px 18px;border-radius:6px">${escape(pay.button)}</a>`) : "",
     attached ? p(escape(attached)) : "",
     p(escape(close)),
-    p(escape(firm)),
+    p(escape(signed).replace(/\n/g, "<br>")),
     `</div>`,
   ].join("");
   return { subject, text, html };
@@ -212,6 +228,7 @@ export type RetainerEmailKind = "retainer" | "retainer_receipt";
 export interface RetainerEmailFacts {
   kind: RetainerEmailKind;
   firmName: string;
+  letterhead?: EmailLetterhead | null;
   matterName: string;
   /** What was asked for, and what is left of it to pay. */
   amountCents: number;
@@ -249,6 +266,7 @@ export function retainerEmail(f: RetainerEmailFacts): BillingEmail {
       attached: null,
       close: "If you have a question about this payment, reply to this email.",
       firm,
+      letterhead: f.letterhead,
     });
   }
   return compose({
@@ -261,5 +279,6 @@ export function retainerEmail(f: RetainerEmailFacts): BillingEmail {
     attached: null,
     close: "If you have a question about this request, reply to this email.",
     firm,
+    letterhead: f.letterhead,
   });
 }

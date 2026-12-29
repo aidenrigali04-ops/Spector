@@ -108,7 +108,7 @@ export function RequestRetainer({
   const emails = setup?.emailOn === true && people.to.length > 0;
   const preview =
     setup && emails && cents && cents > 0 && dueOn
-      ? retainerEmail({ kind: "retainer", firmName: setup.firmName, matterName: setup.matterName, amountCents: cents, leftCents: cents, dueOn, to: people.to, payUrl: LINK_HERE, note })
+      ? retainerEmail({ kind: "retainer", firmName: setup.firmName, letterhead: setup.letterhead, matterName: setup.matterName, amountCents: cents, leftCents: cents, dueOn, to: people.to, payUrl: LINK_HERE, note })
       : null;
 
   const submit = (e: React.FormEvent) => {
@@ -264,7 +264,7 @@ export function SendRetainer({ retainer: r, emailOn, payPath }: { retainer: Reta
   const people = readRecipients(to, r.recipients);
   // The address is this site's, known once the page is in a browser.
   const payUrl = typeof window === "undefined" ? payPath : `${window.location.origin}${payPath}`;
-  const preview = retainerEmail({ kind: "retainer", firmName: r.firmName, matterName: r.matterName, amountCents: r.amountCents, leftCents: retainerLeftCents(r), dueOn: r.dueOn, to: people.to, payUrl, note: r.note });
+  const preview = retainerEmail({ kind: "retainer", firmName: r.firmName, letterhead: r.letterhead, matterName: r.matterName, amountCents: r.amountCents, leftCents: retainerLeftCents(r), dueOn: r.dueOn, to: people.to, payUrl, note: r.note });
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
