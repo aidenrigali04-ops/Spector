@@ -19,7 +19,7 @@ export interface FirmWordsRead {
 /** Deploy window: the table isn't in this database yet, a moment before its migration lands. */
 export const FIRM_WORDS_MISSING = new Set(["42P01", "42883"]);
 
-export async function firmWordsOn(q: Queryable, reader: DocsReader): Promise<FirmWordsRead> {
+export async function firmWordsOn(q: Queryable, reader: { firm: Pick<DocsReader["firm"], "id"> }): Promise<FirmWordsRead> {
   const admin = await row<{ removable: boolean }>(
     q,
     "select private.is_workspace_admin($1) as removable",

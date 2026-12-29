@@ -341,6 +341,7 @@ export function AssistantPanel({ docId, settle, onRead, onGoTo, writes = false, 
               ) : (
                 <Answer
                   reply={turn.reply}
+                  proofread={turn.proofFrom !== undefined}
                   onGoTo={goTo}
                   onAgain={turn === latest ? again : undefined}
                   onOpen={writes ? (todo) => openNow(turn, todo) : undefined}
@@ -419,7 +420,7 @@ export function AssistantPanel({ docId, settle, onRead, onGoTo, writes = false, 
   );
 }
 
-function Answer({ reply, onGoTo, onAgain, onOpen }: { reply: Exclude<Reply, { status: "checked" }>; onGoTo: (link: PassageLink) => void; onAgain?: () => void; onOpen?: (todo: DocToDo) => void }) {
+function Answer({ reply, proofread, onGoTo, onAgain, onOpen }: { reply: Exclude<Reply, { status: "checked" }>; proofread: boolean; onGoTo: (link: PassageLink) => void; onAgain?: () => void; onOpen?: (todo: DocToDo) => void }) {
   if (reply.status === "asking") return <p className="text-muted">Reading the document…</p>;
   if (reply.status === "to_do") {
     const { opened, waits, at, open } = TO_DO[reply.todo];
@@ -469,7 +470,7 @@ function Answer({ reply, onGoTo, onAgain, onOpen }: { reply: Exclude<Reply, { st
     );
   return (
     <div className="flex flex-col items-start gap-2">
-      <p className="text-ink-2">{reply.status === "failed" ? reply.message : reply.status === "stopped" ? "Stopped." : SAYS[reply.status]}</p>
+      <p className="text-ink-2">{reply.status === "failed" ? reply.message : reply.status === "stopped" ? "Stopped." : proofread && reply.status === "refused" ? "Spector couldn't proofread this document. Its spelling is still underlined in the text." : SAYS[reply.status]}</p>
       <NotRead notRead={("notRead" in reply && reply.notRead) || []} />
       {onAgain && (reply.status === "failed" || reply.status === "stopped" || reply.status === "unbacked") ? (
         <Button size="sm" onClick={onAgain}>

@@ -5,6 +5,7 @@ import { docsFixtureModel } from "@spector/brain";
 import { bodyText, draftedSection, type DocAnswer, type DocJSON, type DocOutlining, type DocProof, type DocReading, type DocRewrite, type DocWriting, type DraftOutline } from "@spector/core/docs";
 import { memberOf, openLocalDb, SEED, seedLocalFirm, type LocalDb, type MemberRow } from "@spector/db";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { misspelledFor } from "./misspelled";
 import { AI_DECLINED_COPY } from "../ai/consent";
 import { AI_LIMIT_COPY, AI_NO_RECORDING_COPY, AI_SPEND_COPY, runAiFeature } from "../ai/run";
 
@@ -598,8 +599,20 @@ describe("proofreading", () => {
     expect(await logged()).toHaveLength(before);
   });
 
+  it("goes by the dictionary the page underlines by, and the firm's own words", async () => {
+    as("dana");
+    const wrong = async () => (await misspelledFor(people.dana))!;
+    const before = await wrong();
+    expect(["recieve", "Lessee's", "lessor", "estoppel", "receive", "the"].filter(before)).toEqual(["recieve"]);
+    expect(before("fernbrook")).toBe(true);
+    await db.asServer((q) => q.query("insert into public.firm_words (workspace_id, word, added_by) values ($1, 'Fernbrook', $2)", [people.dana.firmId, dana]));
+    const after = await wrong();
+    expect([after("fernbrook"), after("fernbrook's"), after("recieve")]).toEqual([false, false, true]);
+  });
+
   it("is for someone who may edit the document, from Spector, with a client who hasn't declined AI use", async () => {
     const id = await newDoc(SLIPS);
+    const before = (await logged()).length;
     as("priya");
     expect((await proofread(await newDoc(SLIPS, { client: SEED.clients.ridgeway, matter: SEED.matters.ridgewayAcquisition }))).status).toBe(404);
     expect((await proofread(await onlyToLookAt())).status).toBe(403);
@@ -618,6 +631,7 @@ describe("proofreading", () => {
     vi.stubEnv("SPECTOR_FIXTURE_MODE", "");
     vi.stubEnv("SPECTOR_AI_FEATURES", "docs-read,docs-rewrite");
     expect((await proofread(id)).status).toBe(404);
+    expect(await logged()).toHaveLength(before);
   });
 });
 

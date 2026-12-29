@@ -67,6 +67,19 @@ describe("the cases for proofreading", () => {
     if (STOPPED[id]) expect((await score(c, [...right, raw(STOPPED[id])])).pass, STOPPED[id]).toBe(true);
   });
 
+  it("fail when a slip that has to be looked at isn't kept apart, and the plain ones aren't kept from being made together", async () => {
+    let apart = 0;
+    for (const c of cases) {
+      const got = await runDocsProofreadCase(c, answering(FIXES[c.id]!.map(raw)));
+      if (got.status !== "checked") return expect.fail(got.status);
+      const looked = got.fixes.filter((f) => f.look).map((f) => f.was);
+      expect(looked.map((was) => was.replace(/[.,]$/, "")), c.id).toEqual(c.waits);
+      apart += looked.length;
+      if (looked.length) expect(scoreDocsProofreadCase(c, { ...got, fixes: got.fixes.map((f) => ({ ...f, look: undefined })) }).pass, c.id).toBe(false);
+    }
+    expect(apart).toBeGreaterThan(5);
+  });
+
   it("fail when nothing usable comes back", () => {
     for (const status of ["empty", "refused"] as const) expect(scoreDocsProofreadCase(cases[0]!, { status }).pass).toBe(false);
   });

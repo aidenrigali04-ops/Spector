@@ -3,8 +3,12 @@ import { bodyText, type DocJSON } from "@spector/core/docs";
 /*
  * The cases for proofreading a document (`datasets/features/docs-proofread.jsonl`): invented documents, the slips
  * planted in each, and things that look like slips and aren't. A line is written with its slips as {wrong|right}, or
- * {wrong|right|another right way}; {left|changed?} may go either way. Everything else must come back as it was. No network.
+ * {wrong|right|another right way}; {left|changed?} may go either way. {~wrong|right} is one a person has to look at by
+ * itself: one real word for another. Everything else must come back as it was. No network.
  */
+
+/** The planted words no dictionary has. */
+const MISSPELLED = "represnt seperately enclosd convenence conditon promply resonable emergancy isnt recieved dont gratefull testifed betwen reasonible".split(" ");
 
 const SOURCE = "Constructed for proofreading in Docs (2026-12-29): invented parties and documents; each slip was planted, so what a right proofread changes is known by construction.";
 
@@ -18,7 +22,7 @@ interface Planted {
 }
 
 const t = (text: string): DocJSON => ({ type: "text", text });
-const SLIP = /\{([^{}|]*)\|([^{}]*)\}/g;
+const SLIP = /\{~?([^{}|]*)\|([^{}]*)\}/g;
 /** The line as it stands in the document, slips and all. */
 const typed = (s: string) => s.replace(SLIP, "$1");
 /** Every way the line may read once it's proofread. */
@@ -61,7 +65,7 @@ export const PLANTED: readonly Planted[] = [
     lines: [
       "Defendant asks the Court to move the {trail|trial} date because a necessary witness is recovering {form|from} surgery.",
       "Counsel for Plaintiff was asked for {there|their} position and does not oppose this motion.",
-      "The witness is expected to {bee|be} available within sixty days.",
+      "The witness is expected to {~bee|be} available within sixty days.",
     ],
   },
   {
@@ -69,9 +73,9 @@ export const PLANTED: readonly Planted[] = [
     group: "wrong-word",
     title: "Memo on limitations",
     lines: [
-      "The {statue|statute} of limitations bars the first claim, which accrued more than four years before the complaint was filed.",
+      "The {~statue|statute} of limitations bars the first claim, which accrued more than four years before the complaint was filed.",
       "The second claim was brought in time, and {it's|its} merits should be briefed apart.",
-      "Our client {past|passed} the inspection, and the {principle|principal} question is whether the notice was ever received.",
+      "Our client {~past|passed} the inspection, and the {~principle|principal} question is whether the notice was ever received.",
     ],
   },
   {
@@ -101,7 +105,7 @@ export const PLANTED: readonly Planted[] = [
     title: "Notice of default",
     lines: [
       "You have not paid the rent due under the lease{|.}",
-      "This letter is the {Landlords|Landlord's|Landlord’s} written notice of that default.",
+      "This letter is the {~Landlords|Landlord's|Landlord’s} written notice of that default.",
       "If the default {isnt|isn't|isn’t} cured{,,|,} the Landlord may end the lease.",
     ],
   },
@@ -141,7 +145,7 @@ export const PLANTED: readonly Planted[] = [
     title: "Brief in support",
     lines: [
       "The doctrine of res judicata bars the claim, and the prima facie showing fails as a matter of law.",
-      "The indemnitor's duty arises only after tender, and the obligee {dont|doesn't|doesn’t} contend otherwise.",
+      "The indemnitor's duty arises only after tender, and the obligee {~dont|doesn't|doesn’t} contend otherwise.",
       "The devisee took the property subject to a life estate and a right of first refusal.",
     ],
   },
@@ -170,7 +174,7 @@ export const PLANTED: readonly Planted[] = [
     lines: [
       "The invoices total $41,5000, which the carrier has disputed since March 32, 2025.",
       "The standard is set out in Calloway v. Brenner Freight Co., 912 F.3d 1044 (9th Cir. 2019).",
-      "The carrier must {prov|prove} that it acted without negligence.",
+      "The carrier must {~prov|prove} that it acted without negligence.",
     ],
   },
   {
@@ -208,6 +212,8 @@ export function buildDocsProofreadCases() {
     const stands = bodyText(content).split("\n");
     if (stands.length !== lines.length || stands.some((s, i) => s !== typed(wordsIn(lines[i]!)))) throw new Error(`${id}: a line doesn't read as it was written`);
     if ((group === "nothing-wrong") !== right.every((ways, i) => ways.includes(stands[i]!))) throw new Error(`${id}: ${group}, but its slips say otherwise`);
-    return { id, labelBasis: "constructed" as const, source: SOURCE, reviewed: true, reviewer: "construction-verified:planted-slips", group, title, names, content, right };
+    const waits = lines.flatMap((line) => [...wordsIn(line).matchAll(/\{~([^|]*)\|/g)].map((m) => m[1]!));
+    const misspelled = MISSPELLED.filter((word) => stands.some((s) => s.split(/[^\p{L}'’]+/u).includes(word)));
+    return { id, labelBasis: "constructed" as const, source: SOURCE, reviewed: true, reviewer: "construction-verified:planted-slips", group, title, names, misspelled, content, right, waits };
   });
 }

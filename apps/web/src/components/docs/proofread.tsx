@@ -6,7 +6,7 @@ import type { Transaction } from "@tiptap/pm/state";
 import { clsx } from "clsx";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "../ui";
-import { carryFixes, makeFixes, placeAgain, placeFixes, type PlacedFix } from "./proof-fixes";
+import { blockAt, blockFrom, carryFixes, carryPlace, makeFixes, placeAgain, placeFixes, type PlacedFix } from "./proof-fixes";
 import type { Spot } from "./rewrite-selection";
 
 /*
@@ -38,9 +38,11 @@ export interface ProofedProps {
 }
 
 export function Proofed({ proof: { fixes, next, skipped }, host: { editor, why, onShow }, onRest }: ProofedProps) {
-  const [first] = useState<readonly PlacedFix[]>(() => (editor && !editor.isDestroyed ? placeFixes(editor.state.doc, fixes) : fixes.map((fix) => ({ fix, from: 0, to: 0, state: "gone" as const }))));
+  const [first] = useState<readonly PlacedFix[]>(() => (editor && !editor.isDestroyed ? placeFixes(editor.state.doc, fixes) : fixes.map((fix) => ({ fix, from: 0, to: 0, state: "gone" as const, beside: "" }))));
   /** Where each is now. Drawn from `states`, which changes only when one is fixed, undone or gone: not on every key. */
   const placed = useRef(first);
+  /** Where the rest of a long document starts, as it's edited. */
+  const rest = useRef(next !== null && editor && !editor.isDestroyed ? blockAt(editor.state.doc, next) : null);
   const [states, setStates] = useState(() => first.map((p) => p.state));
   const [left, setLeft] = useState<ReadonlySet<number>>(new Set());
   const root = useRef<HTMLDivElement>(null);
@@ -52,7 +54,11 @@ export function Proofed({ proof: { fixes, next, skipped }, host: { editor, why, 
   }, []);
   useEffect(() => {
     if (!editor || editor.isDestroyed) return;
-    const changed = ({ transaction }: { transaction: Transaction }) => follow(carryFixes(transaction, placed.current));
+    const changed = ({ transaction }: { transaction: Transaction }) => {
+      // Lost (0), it stays the place it was read as.
+      rest.current = rest.current && carryPlace(transaction, rest.current);
+      follow(carryFixes(transaction, placed.current));
+    };
     editor.on("transaction", changed);
     // It may have been edited since this was drawn, or while the page was put away.
     follow(placeAgain(editor.state.doc, placed.current));
@@ -148,7 +154,7 @@ export function Proofed({ proof: { fixes, next, skipped }, host: { editor, why, 
       </div>
       {fixes.length === PROOF_FIXES_MAX ? <p className="text-ink-2">There may be more. Proofread it again once these are done.</p> : null}
       {next !== null ? (
-        <Button size="sm" className="self-start" disabled={!onRest} onClick={() => onRest?.(next)}>
+        <Button size="sm" className="self-start" disabled={!onRest} onClick={() => onRest?.(editor && !editor.isDestroyed && rest.current ? blockFrom(editor.state.doc, rest.current) : next)}>
           {PROOFREAD_REST}
         </Button>
       ) : null}

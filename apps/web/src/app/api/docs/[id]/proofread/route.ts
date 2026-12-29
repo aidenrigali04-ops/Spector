@@ -6,6 +6,7 @@ import { aiFeatureOn } from "@/lib/ai-features";
 import { currentMember } from "@/lib/member";
 import { runAiFeature } from "@/server/ai/run";
 import { fromThisSite } from "@/server/docs/from-this-site";
+import { misspelledFor } from "@/server/docs/misspelled";
 import { getDocument } from "@/server/docs/queries";
 
 /** A long document takes a while, and is waited for whole. */
@@ -40,6 +41,7 @@ export async function POST(request: Request, ctx: RouteContext<"/api/docs/[id]/p
     const part = proofPart(doc.content, body.data.from);
     // Nothing to read uses none of the day's questions.
     if (!part.pieces.length) return answer({ proof: body.data.from ? { status: "checked", fixes: [], next: null, skipped: part.skipped } : { status: "empty" }, revision: doc.revision });
+    const misspelled = await misspelledFor(member);
     const run = await runAiFeature({
       feature: "docs-proofread",
       member,
@@ -48,7 +50,7 @@ export async function POST(request: Request, ctx: RouteContext<"/api/docs/[id]/p
       signal: request.signal,
       recorded: docsFixtureModel,
       call: (model, context) =>
-        proofread({ title: doc.title, part, words: bodyText(doc.content), names: [doc.client.name, ...(doc.matter ? [doc.matter.title] : [])], context, signal: request.signal }, model),
+        proofread({ title: doc.title, part, words: bodyText(doc.content), names: [doc.client.name, ...(doc.matter ? [doc.matter.title] : [])], misspelled, context, signal: request.signal }, model),
     });
     return run.ok ? answer({ proof: run.data, revision: doc.revision }) : answer({ error: run.message }, run.status);
   } catch (err) {

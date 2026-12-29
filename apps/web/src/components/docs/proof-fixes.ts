@@ -1,4 +1,4 @@
-import type { DocFix } from "@spector/core/docs";
+import { proofAround, proofPart, STAND_IN, type DocFix, type DocJSON, type ProofPiece } from "@spector/core/docs";
 import type { Editor } from "@tiptap/core";
 import type { Node as PMNode } from "@tiptap/pm/model";
 import type { Transaction } from "@tiptap/pm/state";
@@ -20,6 +20,8 @@ export type FixState = "open" | "fixed" | "gone";
 export interface PlacedFix extends Spot {
   fix: DocFix;
   state: FixState;
+  /** What touches the words on each side, as it was when they were found. */
+  beside: string;
 }
 
 /** The words from one place to another in a paragraph, without those only suggested in, or out; null across two of them. */
@@ -33,28 +35,78 @@ function wordsThere(doc: PMNode, { from, to }: Spot, without: "insertion" | "del
   return words;
 }
 
-function stateOf(doc: PMNode, spot: Spot, { was, now }: DocFix): FixState {
-  const stands = wordsThere(doc, spot, "deletion");
-  if (stands === now) return "fixed";
-  return stands === was && wordsThere(doc, spot, "insertion") === was ? "open" : "gone";
+/** The character on each side of a place, and whether it's only suggested in or out. */
+function besideOf(doc: PMNode, { from, to }: Spot): string {
+  const [start, end] = [doc.resolve(from), doc.resolve(to)];
+  const at = (pos: number, there: boolean) => {
+    const node = there ? doc.nodeAt(pos) : null;
+    if (!node?.isInline) return "|";
+    return `${node.isText ? node.text!.charAt(doc.resolve(pos).textOffset) : STAND_IN}${node.marks.some((m) => m.type.name === "insertion") ? "+" : node.marks.some((m) => m.type.name === "deletion") ? "-" : ""}`;
+  };
+  return at(from - 1, start.parentOffset > 0) + at(to, end.parentOffset < end.parent.content.size);
 }
 
-/** Where each fix is: where it was read, or where its words with the ones around them are, when that's one place. */
+const inWord = /[\p{L}\p{N}]/u;
+/** Whether what the fix puts in beside the words is beside them already: "to" typed after "subject", for "subject to". */
+function hasIt(doc: PMNode, { from, to }: Spot, { was, now }: DocFix): boolean {
+  const [start, end] = [doc.resolve(from), doc.resolve(to)];
+  const more = now.length - was.length;
+  if (more <= 0) return false;
+  if (now.startsWith(was)) {
+    const after = wordsThere(doc, { from: to, to: end.end() }, "deletion") ?? "";
+    if (after.startsWith(now.slice(was.length)) && !(inWord.test(now.at(-1)!) && inWord.test(after.charAt(more)))) return true;
+  }
+  if (now.endsWith(was)) {
+    const before = wordsThere(doc, { from: start.start(), to: from }, "deletion") ?? "";
+    if (before.endsWith(now.slice(0, more)) && !(inWord.test(now.charAt(0)) && inWord.test(before.charAt(before.length - more - 1)))) return true;
+  }
+  return false;
+}
+
+/** What became of a fix whose words are here. With `beside`, one whose words have run into something typed since is gone. */
+function stateOf(doc: PMNode, spot: Spot, fix: DocFix, beside?: string): FixState {
+  const stands = wordsThere(doc, spot, "deletion");
+  if (stands === null) return "gone";
+  if (stands === fix.now) return "fixed";
+  if (stands !== fix.was || wordsThere(doc, spot, "insertion") !== fix.was) return "gone";
+  if (hasIt(doc, spot, fix)) return "fixed";
+  return beside === undefined || beside === besideOf(doc, spot) ? "open" : "gone";
+}
+
+const NEAR = 20;
+/** The document's paragraphs, as a proofread is given them. */
+function piecesOf(doc: PMNode): ProofPiece[] {
+  const content = doc.toJSON() as DocJSON;
+  const pieces: ProofPiece[] = [];
+  for (let from: number | null = 0; from !== null; ) {
+    const part = proofPart(content, from);
+    pieces.push(...part.pieces);
+    from = part.next;
+  }
+  return pieces;
+}
+
+/** Where each fix is: the one place its words are with the ones around them, or where it was read when there are more. */
 export function placeFixes(doc: PMNode, fixes: readonly DocFix[]): PlacedFix[] {
-  const { text, blocks } = textIndex(doc);
+  const { blocks } = textIndex(doc);
+  const pieces = fixes.length ? piecesOf(doc) : [];
   return fixes.map((fix) => {
-    const block = blocks[fix.index];
-    const there = block && block.start + fix.end <= block.end && text.slice(block.start + fix.start, block.start + fix.end) === fix.was;
-    let spot: Spot = { from: 0, to: 0 };
-    if (there) spot = { from: block.pos + fix.start, to: block.pos + fix.end };
-    else {
-      const [before, after] = [fix.before.slice(-20), fix.after.slice(0, 20)];
-      const words = before + fix.was + after;
-      const at = text.indexOf(words);
-      const home = at < 0 || text.includes(words, at + 1) ? undefined : blocks.find((b) => b.start <= at && at + words.length <= b.end);
-      if (home) spot = { from: home.pos + at + before.length - home.start, to: home.pos + at + before.length + fix.was.length - home.start };
-    }
-    return { fix, ...spot, state: stateOf(doc, spot, fix) };
+    const places = pieces.flatMap((piece) => {
+      const found: { read: boolean; from: number; to: number }[] = [];
+      for (let at = piece.text.indexOf(fix.was); at >= 0; at = piece.text.indexOf(fix.was, at + 1)) {
+        const { before, after } = proofAround(piece, at, at + fix.was.length);
+        // A paragraph's start and end count too: with fewer words around it than that, they have to be all there are.
+        if (before.slice(-NEAR) !== fix.before.slice(-NEAR) || after.slice(0, NEAR) !== fix.after.slice(0, NEAR)) continue;
+        const [start, end] = [piece.at[at]!, piece.at[at + fix.was.length - 1]! + 1];
+        const { pos } = blocks[piece.index]!;
+        found.push({ from: pos + start, to: pos + end, read: piece.index === fix.index && start === fix.start && before === fix.before && after === fix.after });
+      }
+      return found;
+    });
+    const place = places.length === 1 ? places[0] : places.find((p) => p.read);
+    if (!place) return { fix, from: 0, to: 0, state: "gone", beside: "" };
+    const spot = { from: place.from, to: place.to };
+    return { fix, ...spot, state: stateOf(doc, spot, fix), beside: besideOf(doc, spot) };
   });
 }
 
@@ -62,7 +114,7 @@ export function placeFixes(doc: PMNode, fixes: readonly DocFix[]): PlacedFix[] {
 export function placeAgain(doc: PMNode, placed: readonly PlacedFix[]): PlacedFix[] {
   const anew = placeFixes(doc, placed.map((p) => p.fix));
   return placed.map((p, i) => {
-    const state = stateOf(doc, p, p.fix);
+    const state = stateOf(doc, p, p.fix, p.beside);
     return state === "gone" ? anew[i]! : { ...p, state };
   });
 }
@@ -73,12 +125,23 @@ export function carryFixes(tr: Transaction, placed: readonly PlacedFix[]): reado
   const inner = carriedSpots(tr, placed);
   const anew = putInAnew(tr);
   return placed.map((p, i) => {
-    // Typed beside, it isn't a part of it. Put in its place, it is.
-    const within = { ...inner[i]!, state: stateOf(tr.doc, inner[i]!, p.fix) };
-    if (anew || within.state !== "gone") return { ...p, ...within };
+    // With what was typed right beside it, or put in its place, it may read as the fix has it.
     const around = { from: tr.mapping.map(p.from, -1), to: tr.mapping.map(p.to, 1) };
-    return { ...p, ...around, state: stateOf(tr.doc, around, p.fix) };
+    if (!anew && wordsThere(tr.doc, around, "deletion") === p.fix.now) return { ...p, ...around, state: "fixed" };
+    const within = { ...p, ...inner[i]!, state: stateOf(tr.doc, inner[i]!, p.fix, p.beside) };
+    if (anew || within.state !== "gone" || wordsThere(tr.doc, within, "deletion") === p.fix.was) return within;
+    return { ...p, ...around, state: stateOf(tr.doc, around, p.fix, p.beside) };
   });
+}
+
+/** Where the block with this number starts; null when there's none. */
+export const blockAt = (doc: PMNode, index: number): number | null => textIndex(doc).blocks[index]?.pos ?? null;
+/** That place after a change, and which block it's in, or the next one when its own is gone. */
+export const carryPlace = (tr: Transaction, pos: number): number => (tr.docChanged ? carriedSpots(tr, [{ from: pos, to: pos }])[0]!.from : pos);
+export function blockFrom(doc: PMNode, pos: number): number {
+  const { blocks } = textIndex(doc);
+  const at = blocks.findIndex((b) => b.pos + (b.end - b.start) >= pos);
+  return at < 0 ? blocks.length : at;
 }
 
 /** Whether all of it is formatted alike. */
@@ -110,7 +173,7 @@ function changesOf(doc: PMNode, { fix: { was, now }, from, to }: PlacedFix): { f
 export function makeFixes(editor: Editor, placed: readonly PlacedFix[]): number {
   if (editor.isDestroyed || !editor.isEditable) return 0;
   const { tr } = editor.state;
-  const open = placed.filter((p) => stateOf(tr.doc, p, p.fix) === "open").sort((a, b) => b.from - a.from);
+  const open = placed.filter((p) => stateOf(tr.doc, p, p.fix, p.beside) === "open").sort((a, b) => b.from - a.from);
   // From the last back, so each leaves the places of those before it alone.
   for (const p of open) for (const { from, to, text } of changesOf(tr.doc, p)) replaceRange(tr, from, to, text);
   // Nobody read the paragraph for it: what Spector wrote there is still to be read.

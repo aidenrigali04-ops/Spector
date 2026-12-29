@@ -1,5 +1,5 @@
 import { reporterCitations } from "@spector/core";
-import { KEPT, PROOF_FIXES_MAX, type DocFix, type DocProof, type ProofLook, type ProofPart, type ProofPiece } from "@spector/core/docs";
+import { KEPT, proofAround, PROOF_FIXES_MAX, type DocFix, type DocProof, type ProofLook, type ProofPart, type ProofPiece } from "@spector/core/docs";
 import { z } from "zod";
 import { escapeAttr } from "../../citecheck/prompts/escape";
 import { BRAIN_PROFILES } from "../../profiles";
@@ -7,14 +7,16 @@ import { buildSystemLayers, type SystemLayer } from "../../prompt";
 import { BrainError, type StructuredModel } from "../../providers/types";
 import type { CallContext } from "../../worklog/purposes";
 import { notIn } from "./checks";
+import { writtenNumbers } from "./numbers";
 import { pieceBlock } from "./rewrite";
 
 /**
  * Proofreading a document (Docs Slice 8, Task 43): the model is given its paragraphs and names each slip by the exact
  * words and what they should be. Code finds those words, and leaves out a fix that touches a number, a date, a
- * citation, quoted words, a blank or a known name, that changes a defined term, or that rewrites more than a slip. One
- * that could change the meaning, or that's on a word that may be a name, is kept apart, for the person to look at by
- * itself. Nothing changes in the document here.
+ * citation, quoted words, a blank or a known name, that changes a defined term, or that rewrites more than a slip. Of
+ * the rest, only what code can tell is safe may be made together with others: a word the dictionary doesn't have put
+ * right, a verb that agrees, a word typed twice, a small word or an end mark put in. Every other one waits for the
+ * person to look at it by itself. Nothing changes in the document here.
  */
 
 /** Bump on any change to the text below, and add a line to ../VERSIONS.md. */
@@ -66,6 +68,8 @@ export interface DocProofreadInput {
   words: string;
   /** Names on file for it: its client, its matter. No fix touches a word of one. */
   names: readonly string[];
+  /** Whether the dictionary doesn't have a word. Without one every word stands as a word, and more fixes wait. */
+  misspelled?: (word: string) => boolean;
   context?: Omit<CallContext, "purpose">;
   signal?: AbortSignal;
 }
@@ -73,28 +77,45 @@ export interface DocProofreadInput {
 /* ───────────────────────────── what a fix may touch ───────────────────────────── */
 
 const WORD = /[\p{L}\p{N}]+(?:['’‑-][\p{L}\p{N}]+)*/gu;
+/** A word, or one mark between words. */
+const TOKEN = new RegExp(`${WORD.source}|[^\\s\\p{L}\\p{N}]`, "gu");
 const wordsOf = (s: string): string[] => s.match(WORD) ?? [];
+const isWord = (token: string) => /^[\p{L}\p{N}]/u.test(token);
 const CAPITAL = /^\p{Lu}/u;
+const spaced = (s: string) => new Set(s.split(" "));
+const pairs = (s: string) => s.split(" ").map((pair) => new Set(pair.split("/")));
 
-/** Words that carry a duty, a condition or a measure: a fix that puts one in, takes one out or swaps one could change what's agreed. */
-const CARRIES = new Set(
-  "not no never none nor neither either and or but if unless except until only shall must may might can cannot will would should without within before after least most more less than any all each every both provided notwithstanding".split(" "),
+/** The same characters written plainly, one for one, so a place in it is a place in the text. */
+const plainly = (s: string) => s.replace(/[\u00a0\u202f\t\n]/g, " ").replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/[‐-―]/g, "-");
+/** What a name or a term is known by: "Lessor's" and "LESSORS" are "lessor". */
+const stem = (word: string) => plainly(word).toLowerCase().replace(/'s$/, "").replace(/s$/, "");
+
+/** Words that carry a duty, a condition or a measure: a slip in one is looked at, however it's spelled. */
+const CARRIES = spaced(
+  "not no never none nor neither either and or but if unless except until only shall must may might can cannot will would should without within before after least most more less than any all each every both provided notwithstanding",
 );
 /** "don't", and "dont" for it. */
-const NEGATED = /^(?:do|does|did|is|are|was|were|have|has|had|wo|ca|should|would|could|must)n['’]?t$/;
-/** The two ends of one deal: "lessor" and "lessee". */
-const SIDES = /(?:or|er|ee)$/;
-/** Forms of one verb that a wrong agreement swaps. */
-const AGREE = [["is", "are"], ["was", "were"], ["has", "have"], ["does", "do"], ["a", "an"], ["this", "these"], ["that", "those"], ["it", "they"], ["its", "their"]].map((pair) => new Set(pair));
-/** Small words that may be missing or typed by mistake without changing what's said. */
-const SMALL = new Set("a an the to of in on for by with that is are be been at from as has have was were it its this".split(" "));
+const NEGATED = /^(?:do|does|did|is|are|was|were|have|has|had|wo|ca|should|would|could|must)n't$/;
+/** Forms of one word that a wrong agreement swaps, and words one sound or one swapped letter apart that no deal turns on. */
+const SWAPS = pairs("is/are was/were has/have does/do a/an this/these that/those its/it's their/there there/they're their/they're your/you're then/than whose/who's form/from trail/trial lose/loose to/too");
+/** Verbs whose "s" is only ever their agreement: "pays" and "warrants" are also things there may be more of. */
+const VERBS = spaced("accept acknowledge agree allow apply arise become begin believe constitute contain continue deliver expire give govern include intend keep know make provide remain require seem survive take terminate understand");
+/** What may be put in, and what may be taken out. "By" and "for" say who. */
+const PUT_IN = spaced("a an the to of");
+const TAKEN_OUT = spaced("a an the");
+/** Typed twice, these may be meant: "the notice that that party gave". */
+const TWICE = spaced("that had is");
 
-/** A month or a day of the week, spelled right: another one is another date. */
-const CALENDAR = new Set("january february march april may june july august september october november december monday tuesday wednesday thursday friday saturday sunday".split(" "));
+/** A month or a day of the week, in short or in full: another one is another date. */
+const CALENDAR = spaced(
+  "january february march april may june july august september october november december monday tuesday wednesday thursday friday saturday sunday jan feb mar apr jun jul aug sep sept oct nov dec mon tue tues wed thu thur thurs fri sat sun",
+);
+const isDay = (word: string) => CAPITAL.test(word) && (CALENDAR.has(word.toLowerCase()) || CALENDAR.has(stem(word)));
+/** The two ends of one deal, by how they end: "lessor" and "lessee", "insurer" and "insured". */
+const SIDE = /(or|er|ee|ed)(s|'s)?$/;
 
-/** The most words one slip puts in, takes out or changes. More is a rewrite. */
+/** The most one slip puts in, takes out or changes. More is a rewrite. */
 const CHANGED_MAX = 6;
-const AROUND = 48;
 
 /** How many letters apart two words are: put in, taken out, changed, or two swapped. */
 function apart(a: string, b: string): number {
@@ -110,14 +131,28 @@ function apart(a: string, b: string): number {
   return rows[a.length]![b.length]!;
 }
 
-/** The words that differ, side by side where one took another's place. Words said twice in a row are said once. */
-function wordChanges(was: string, now: string): { from: string | null; to: string | null }[] {
-  const once = (all: string[]) => all.filter((w, i) => w.toLowerCase() !== all[i - 1]?.toLowerCase());
-  const [a, b] = [once(wordsOf(was)), once(wordsOf(now))];
-  // The longest run of words both have, from each place on.
+/** One word or mark that became another, went, or came. */
+interface Change {
+  from: string | null;
+  to: string | null;
+  /** Whether it went because it was typed twice: the other one is still there. */
+  twice: boolean;
+  /** Whether it comes before everything else, or after. */
+  first: boolean;
+  last: boolean;
+}
+
+/** The words and marks that differ, side by side where one took another's place. */
+function changesIn(was: string, now: string): Change[] {
+  const [a, b] = [plainly(was).match(TOKEN) ?? [], plainly(now).match(TOKEN) ?? []];
+  // The longest run both have, from each place on.
   const shared = Array.from({ length: a.length + 1 }, () => Array.from({ length: b.length + 1 }, () => 0));
   for (let i = a.length - 1; i >= 0; i--) for (let j = b.length - 1; j >= 0; j--) shared[i]![j] = a[i] === b[j] ? shared[i + 1]![j + 1]! + 1 : Math.max(shared[i + 1]![j]!, shared[i]![j + 1]!);
-  const out: { from: string | null; to: string | null }[] = [];
+  const went = new Set<number>();
+  const same = (i: number, at: number) => a[i]?.toLowerCase() === a[at]!.toLowerCase();
+  // One of two, not of three: "..." is a mark of its own.
+  const twice = (at: number) => [at - 1, at + 1].filter((i) => same(i, at)).length === 1 && ![at - 2, at + 2].some((i) => same(i, at) && same((i + at) / 2, at)) && ![at - 1, at + 1].some((i) => same(i, at) && went.has(i));
+  const out: (Change & { at: number | null })[] = [];
   let [i, j] = [0, 0];
   while (i < a.length || j < b.length) {
     if (i < a.length && j < b.length && a[i] === b[j]) {
@@ -125,20 +160,61 @@ function wordChanges(was: string, now: string): { from: string | null; to: strin
       j++;
       continue;
     }
-    const gone: string[] = [];
-    const come: string[] = [];
+    const gone: number[] = [];
+    const come: number[] = [];
     while ((i < a.length || j < b.length) && !(i < a.length && j < b.length && a[i] === b[j])) {
-      if (j >= b.length || (i < a.length && shared[i + 1]![j]! >= shared[i]![j + 1]!)) gone.push(a[i++]!);
-      else come.push(b[j++]!);
+      if (j >= b.length || (i < a.length && shared[i + 1]![j]! >= shared[i]![j + 1]!)) {
+        went.add(i);
+        gone.push(i++);
+      }
+      else come.push(j++);
     }
-    for (let k = 0; k < Math.max(gone.length, come.length); k++) out.push({ from: gone[k] ?? null, to: come[k] ?? null });
+    for (let k = 0; k < Math.max(gone.length, come.length); k++) {
+      const [g, c] = [gone[k], come[k]];
+      out.push({ from: g === undefined ? null : a[g]!, to: c === undefined ? null : b[c]!, at: g ?? null, twice: false, first: !(g ?? 0) && !(c ?? 0), last: c === b.length - 1 });
+    }
+  }
+  return out.map(({ at, ...change }) => ({ ...change, twice: at !== null && change.to === null && twice(at) }));
+}
+
+/** What in a text is a figure, a sign or a place in the document, in order, without the mark that ends it: "$10k", "5%", "4.2(a)", "(ii)", "IV", "p.m". */
+function figuresIn(text: string): string {
+  const parts = plainly(text).split(/\s+/).map((part) => part.replace(/[.,;:!?]+$/, ""));
+  return parts
+    .filter((part, i) => /[\p{N}$€£¥%§¶#]|^\W*\((?:\p{L}|[ivxl]+)\)/iu.test(part) || /^[IVXLCDM]{2,}\W*$/.test(part) || /^p\.?m$/i.test(part) || (/^a\.?m$/i.test(part) && /\d/.test(parts[i - 1] ?? "")))
+    .join(" ");
+}
+
+/** From what opens quoted words to what closes them. What's never closed, or never opened, goes on in the next paragraph. */
+function quotedIn(text: string): { from: number; to: number }[] {
+  const out: { from: number; to: number }[] = [];
+  let open: number | null = null;
+  for (const { 0: mark, index } of text.matchAll(/[“”]/g)) {
+    if (mark === "“") open ??= index;
+    else {
+      out.push({ from: open ?? 0, to: index + 1 });
+      open = null;
+    }
+  }
+  if (open !== null) out.push({ from: open, to: text.length });
+  // Straight ones look the same at both ends, and like an inch mark. With an odd one, or one after a figure, nothing says which are pairs.
+  const straight = [...text.matchAll(/"/g)].map((m) => m.index);
+  if (straight.length % 2) out.push({ from: straight[0]!, to: text.length });
+  else if (straight.some((at) => /\d/.test(text.charAt(at - 1)))) out.push({ from: straight[0]!, to: straight.at(-1)! + 1 });
+  else for (let i = 0; i < straight.length; i += 2) out.push({ from: straight[i]!, to: straight[i + 1]! + 1 });
+  // A single one that closes looks like an apostrophe: the last that could be it does.
+  const single = /(?<![\p{L}\p{N}])[‘'](?=\S)/u.exec(text);
+  if (single) {
+    const closes = [...text.matchAll(/['’](?!\p{L})/gu)].filter((m) => m.index > single.index).at(-1);
+    if (closes) out.push({ from: single.index, to: closes.index + 1 });
+    else if (single[0] === "‘") out.push({ from: single.index, to: text.length });
   }
   return out;
 }
 
-/** The parts of a text no fix goes into: quoted words, brackets, citations, addresses. */
+/** The parts of a text no fix goes into: quoted words, brackets, citations, addresses and files. */
 function closed(text: string): { from: number; to: number }[] {
-  const out = [...text.matchAll(/“[^”]*”|"[^"]*"|\[[^\]]*\]|\S*(?:@|:\/\/|www\.)\S*/g)].map((m) => ({ from: m.index, to: m.index + m[0].length }));
+  const out = [...text.matchAll(/\[[^\]]*\]|\S*(?:@|:\/\/|www\.)\S*|[\w-]+(?:\.[\w-]+)*\.(?:com|org|net|gov|edu|info|biz|io|law|legal|us|uk|ca|eu|example|docx?|pdf|xlsx?|pptx?|txt)(?![\w-])\S*/gi)].map((m) => ({ from: m.index, to: m.index + m[0].length }));
   let at = 0;
   for (const cited of reporterCitations(text)) {
     const from = text.indexOf(cited, at);
@@ -146,60 +222,104 @@ function closed(text: string): { from: number; to: number }[] {
     at = from + cited.length;
     out.push({ from, to: at });
   }
-  return out;
+  return [...out, ...quotedIn(text)];
 }
 
 /** The words of the terms a document defines: "Confidential Information" in (the “Confidential Information”), and “Services” means. */
-const termWords = (words: string): Set<string> => new Set([...words.matchAll(/["“]([^"”]{2,60})["”]/g)].filter((m) => CAPITAL.test(m[1]!)).flatMap((m) => wordsOf(m[1]!).filter((w) => CAPITAL.test(w))));
+const termWords = (words: string): string[] => [...words.matchAll(/["“]([^"”]{2,60})["”]/g)].filter((m) => CAPITAL.test(m[1]!)).flatMap((m) => wordsOf(m[1]!).filter((w) => CAPITAL.test(w)));
 
+/** What a period ends that isn't a sentence: "Mr.", "v.", "Inc.", "J.", "U.S.". */
+const SHORT = /(?:^|[^\p{L}])(?:\p{L}|(?:\p{L}\.)+\p{L}|mr|mrs|ms|dr|prof|hon|jr|sr|st|vs|no|nos|inc|ltd|llc|llp|co|corp|esq|sec|secs|art|arts|ch|cl|para|ex|exh|attn|re|dept|bros|assn|cir|cal|ed|etc|approx|est|dba|aka)\.$/iu;
 /** Whether a place in a text begins a sentence: nothing before it, or what ends one. */
-const startsSentence = (text: string, at: number): boolean => /(?:^|[.!?:;][”"’')\]]*\s+|\n)[“"‘'(]*$/u.test(text.slice(0, at));
+function startsSentence(text: string, at: number): boolean {
+  const before = text.slice(0, at).replace(/[“"‘'(]*$/u, "");
+  if (!before.trim() || /\n\s*$/.test(before)) return true;
+  const ended = /[.!?][”"’')\]]*(?=\s+$)/u.exec(before);
+  return ended !== null && !SHORT.test(before.slice(0, ended.index + 1));
+}
 
 interface Known {
   /** Words with a capital inside a sentence somewhere in the document. */
   capitals: ReadonlySet<string>;
+  /** By their stems. */
   terms: ReadonlySet<string>;
   names: ReadonlySet<string>;
+  /** Whether the dictionary doesn't have a word, or a part of it ("non-exclusve") that the other one lacks. */
+  wrong: (word: string, other?: string) => boolean;
 }
 
-function knownOf({ words, names }: Pick<DocProofreadInput, "words" | "names">): Known {
-  const capitals = new Set([...words.matchAll(WORD)].filter((m) => CAPITAL.test(m[0]) && !startsSentence(words, m.index)).map((m) => m[0]));
-  return { capitals, terms: termWords(words), names: new Set(names.flatMap(wordsOf).filter((w) => CAPITAL.test(w))) };
+function knownOf({ words, names, misspelled }: Pick<DocProofreadInput, "words" | "names" | "misspelled">): Known {
+  const capitals = new Set([...words.matchAll(WORD)].filter((m) => CAPITAL.test(m[0]) && !startsSentence(words, m.index)).map((m) => plainly(m[0])));
+  return {
+    capitals,
+    terms: new Set(termWords(words).map(stem)),
+    names: new Set(names.flatMap(wordsOf).filter((w) => CAPITAL.test(w)).map(stem)),
+    wrong: (word, other = "") => misspelled !== undefined && word.split("-").some((part) => part !== "" && !other.split("-").includes(part) && misspelled(part)),
+  };
 }
 
-/** Whether a word may change into another: false when it may not, and how it's to be looked at when it may but not with the rest. */
-function wordMay({ from, to }: { from: string | null; to: string | null }, first: boolean, known: Known): ProofLook | boolean {
-  if (from !== null && (known.names.has(from) || known.terms.has(from))) return false;
-  if (from !== null && to !== null && from.toLowerCase() === to.toLowerCase()) {
-    // A capital makes a word a defined term, or takes it from being one. The first word of a sentence has one anyway.
-    if (first && CAPITAL.test(to)) return true;
-    return !known.terms.has(to) && !known.capitals.has(CAPITAL.test(from) ? from : to);
-  }
+/** British spellings, as an American dictionary has them. A document keeps its own. */
+const AMERICAN = [[/our/, "or"], [/([iy])s(e|es|ed|ing|ation|ations|er|ers)$/, "$1z$2"], [/ll(ed|ing|er|ers|or|ors)$/, "l$1"], [/tre(s?)$/, "ter$1"], [/^(def|off|lic|pret)ence/, "$1ense"], [/dgement/, "dgment"], [/ogue(s?)$/, "og$1"], [/amme(s?)$/, "am$1"], [/^grey/, "gray"], [/^cheque/, "check"]] as const;
+const isAmericanFor = (word: string, british: string) => AMERICAN.some(([from, to]) => from.test(british) && british.replace(from, to) === word);
+
+/** A mark put in, taken out or changed: free only where it can't move what's said. */
+function markMay({ from, to, twice, last }: Change, ends: boolean): ProofLook | boolean {
+  // The mark a paragraph ends with, and one typed twice. Three dots are something else.
+  if (from === null) return (last && ends && /^[.?!]$/.test(to!)) || "meaning";
+  return (twice && /^[.,;:?!]$/.test(from)) || "meaning";
+}
+
+/**
+ * Whether one word may change into another: false when it may not, true when it may along with others, or why it waits.
+ * It's free only for a reason named here. Anything else waits.
+ */
+function wordMay({ from, to, twice }: Change, first: boolean, known: Known): ProofLook | boolean {
   const [a, b] = [from?.toLowerCase() ?? null, to?.toLowerCase() ?? null];
-  if (a !== null && CAPITAL.test(from!) && CALENDAR.has(a)) return false;
-  if ((a !== null && CARRIES.has(a)) || (b !== null && CARRIES.has(b))) return "meaning";
-  if (Boolean(a && NEGATED.test(a)) !== Boolean(b && NEGATED.test(b))) return "meaning";
-  if (a === null || b === null) return SMALL.has((a ?? b)!) || "meaning";
-  // Mid-sentence a capital is a name or a term. At its start, only where the document has the word that way elsewhere.
-  if (CAPITAL.test(from!) && (!first || known.capitals.has(from!) || known.capitals.has(to!))) return "name";
-  if (known.names.has(to!) || known.terms.has(to!)) return "name";
-  if (AGREE.some((pair) => pair.has(a) && pair.has(b))) return true;
-  if (SIDES.test(a) && SIDES.test(b) && a.slice(-2) !== b.slice(-2)) return "meaning";
-  // "buyer" for "payer" is two letters away, and another person. A slip keeps its first letter, or swaps the first two.
-  const begins = a[0] === b[0] || (a[0] === b[1] && a[1] === b[0]);
-  return (begins && apart(a, b) <= Math.max(2, Math.floor(a.length / 4))) || "meaning";
+  if (from !== null) {
+    // One typed twice is there still.
+    if (twice) return CAPITAL.test(from) ? "name" : !TWICE.has(a!) || "meaning";
+    if (CAPITAL.test(from) ? known.names.has(stem(from)) || known.terms.has(stem(from)) || isDay(from) : known.wrong(a!) && known.names.has(stem(from))) return false;
+  }
+  if (from === null) return PUT_IN.has(to!) || (CAPITAL.test(to!) ? "name" : "meaning");
+  if (to === null) return TAKEN_OUT.has(from) || (CAPITAL.test(from) ? "name" : "meaning");
+  if (writtenNumbers(from).length || writtenNumbers(to).length) return false;
+  if (a === b) {
+    // A capital makes a word a defined term, or takes it from being one. The first word of a sentence has one anyway.
+    if (first && CAPITAL.test(to)) return known.terms.has(stem(to)) || known.names.has(stem(to)) ? "name" : true;
+    if (to === "I" || (isDay(to) && to.length > 5)) return true;
+    return known.terms.has(stem(to)) || known.names.has(stem(to)) || known.capitals.has(CAPITAL.test(from) ? from : to) ? false : "name";
+  }
+  if (known.wrong(a!, b!) && isAmericanFor(b!, a!)) return false;
+  const capital = CAPITAL.test(from) || CAPITAL.test(to);
+  // One letter is what an exhibit or a unit goes by.
+  if (/^\p{Lu}$/u.test(from) && !(first && SWAPS.some((pair) => pair.has(a!) && pair.has(b!)))) return false;
+  if (!capital || (first && CAPITAL.test(from) && CAPITAL.test(to))) {
+    if (SWAPS.some((pair) => pair.has(a!) && pair.has(b!))) return true;
+    if (NEGATED.test(b!) && a === b!.replace("'", "")) return true;
+  }
+  // A word with a capital is a name or a term, or could be.
+  if (capital) return "name";
+  const [short, long] = a!.length < b!.length ? [a!, b!] : [b!, a!];
+  if (VERBS.has(short) && (long === `${short}s` || long === short.replace(/y$/, "ies"))) return true;
+  // One real word for another is another thing said, however alike they look: "lessor's" and "lessee's", "pays" and "paid".
+  if (!known.wrong(a!, b!) || known.wrong(b!, a!) || CARRIES.has(b!) || NEGATED.test(b!)) return "meaning";
+  // "insurr" could be either side of the deal.
+  const side = SIDE.exec(b!);
+  if (side && ["or", "er", "ee", "ed"].some((end) => end !== side[1] && ((other) => !known.wrong(other, a!) && apart(a!, other) <= apart(a!, b!))(b!.slice(0, side.index) + end + (side[2] ?? "")))) return "meaning";
+  // A slip keeps its first letter, or swaps the first two.
+  const begins = a![0] === b![0] || (a![0] === b![1] && a![1] === b![0]);
+  return (begins && apart(a!, b!) <= (a!.length <= 4 ? 1 : Math.max(2, Math.floor(a!.length / 4)))) || "meaning";
 }
 
 /* ───────────────────────────── finding it in the text ───────────────────────────── */
 
-/** The same characters written plainly, one for one, so a place in it is a place in the text. */
-const plainly = (s: string) => s.replace(/[\u00a0\u202f\t\n]/g, " ").replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/[‐-―]/g, "-");
-
-/** Where `was` is in the text, when it's there once. */
+/** Where `was` is in the text, when it's there once, as words of its own and not the inside of another. */
 function placeOf(text: string, was: string): number | null {
+  const inside = (at: number) => at > 0 && at < text.length && /^[\p{L}\p{N}]{2}$/u.test(text.slice(at - 1, at + 1));
   for (const [hay, needle] of [[text, was], [plainly(text), plainly(was)]] as const) {
-    const at = hay.indexOf(needle);
-    if (at >= 0) return hay.includes(needle, at + 1) ? null : at;
+    const found: number[] = [];
+    for (let at = hay.indexOf(needle); at >= 0; at = hay.indexOf(needle, at + 1)) if (!inside(at) && !inside(at + needle.length)) found.push(at);
+    if (found.length) return found.length === 1 ? found[0]! : null;
   }
   return null;
 }
@@ -220,8 +340,8 @@ function fixOf(piece: ProofPiece, was: string, now: string, known: Known, curly:
   const old = text.slice(found, found + was.length);
   // Written as the document writes: what it was given plain may have come back plain.
   const is = curly ? now.replace(/(?<=\p{L})'/gu, "’") : now;
-  // Any number or day in the words it came with, though the slip is beside it.
-  if (notIn(old, is).length || notIn(is, old).length) return null;
+  // Any number, sign or day in the words it came with, though the slip is beside it.
+  if (figuresIn(old) !== figuresIn(is) || notIn(old, is).length || notIn(is, old).length) return null;
   const [a, b] = [partsOf(old), partsOf(is)];
   const same = (x: Part | undefined, y: Part | undefined) => x !== undefined && y !== undefined && plainly(x.text) === plainly(y.text);
   let [start, end, tail] = [0, a.length, b.length];
@@ -238,27 +358,25 @@ function fixOf(piece: ProofPiece, was: string, now: string, known: Known, curly:
   const [gone, come] = [text.slice(from, to), is.slice(b[start]!.at, b[tail - 1]!.at + b[tail - 1]!.text.length)];
   if (gone === come || /["“”]/.test(gone + come)) return null;
   if (closed(text).some((c) => from < c.to && c.from < to)) return null;
-  const changes = wordChanges(gone, come);
+  const changes = changesIn(gone, come);
   if (changes.length > CHANGED_MAX) return null;
-  const starts = startsSentence(text, from);
-  const may = changes.map((change, i) => wordMay(change, starts && i === 0, known));
+  const [starts, ends] = [startsSentence(text, from), !text.slice(to).trim()];
+  const may = changes.map((change) => ([change.from, change.to].some((x) => x !== null && !isWord(x)) ? markMay(change, ends) : wordMay(change, starts && change.first, known)));
   if (may.includes(false)) return null;
   const look = may.find((m): m is ProofLook => typeof m === "string");
-  const reads = (s: string) => s.replace(KEPT, (mark) => piece.kept.find((k) => k.mark === mark)?.reads ?? "");
   return {
     index: piece.index,
     start: piece.at[from]!,
     end: piece.at[to - 1]! + 1,
     was: gone,
     now: come,
-    before: reads(text.slice(Math.max(0, from - AROUND), from)),
-    after: reads(text.slice(to, to + AROUND)),
+    ...proofAround(piece, from, to),
     ...(look ? { look } : {}),
   };
 }
 
 /** What holds up of what came back, in the document's order. */
-export function checkProof(raw: RawProof, input: Pick<DocProofreadInput, "part" | "words" | "names">): DocProof {
+export function checkProof(raw: RawProof, input: Pick<DocProofreadInput, "part" | "words" | "names" | "misspelled">): DocProof {
   const known = knownOf(input);
   const curly = /\p{L}’\p{L}/u.test(input.words) && !/\p{L}'\p{L}/u.test(input.words);
   const byIndex = new Map(input.part.pieces.map((p) => [p.index, p]));

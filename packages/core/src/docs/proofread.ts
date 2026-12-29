@@ -108,10 +108,17 @@ export function proofPart(content: DocJSON, from = 0): ProofPart {
   return { pieces, next: null, skipped: [...skipped] };
 }
 
+const AROUND = 48;
+/** The words around a place in a paragraph, as they read: a chip by its name, and nothing where some are suggested out. */
+export function proofAround({ text, kept }: ProofPiece, from: number, to: number): Pick<DocFix, "before" | "after"> {
+  const reads = (s: string) => s.replace(KEPT, (mark) => kept.find((k) => k.mark === mark)?.reads ?? "");
+  return { before: reads(text.slice(Math.max(0, from - AROUND), from)), after: reads(text.slice(to, to + AROUND)) };
+}
+
 /** Words that name what a proofread looks for, and the words a request for one is made of besides. */
 const SLIPS = new Set("proofread proofreading spelling misspelling misspellings misspelled typo typos grammar grammatical punctuation".split(" "));
 const AROUND_SLIPS = new Set(
-  "a all and any agreement are can change check clean contract correct could do document doc draft entire error errors every find fix fixing for give go have help here i in is issue issues it its just let letter look make me memo mistake mistakes my need of on or over page paragraph please problem problems run spector text the there this through to up want whole will with word words would you".split(" "),
+  "a all and any agreement are can change check clean contract correct could do document doc draft entire error errors every find fix fixing for give go have help here i in is issue issues it its just let letter look make me memo mistake mistakes my need of on or over please problem problems run spector text the there this through to up want whole will with word words would you".split(" "),
 );
 /** Whether a request is for the whole document to be proofread, and for nothing else: "fix the typos", "can you proofread this?" */
 export function asksToProofread(request: string): boolean {

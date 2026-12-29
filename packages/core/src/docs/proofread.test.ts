@@ -47,6 +47,6 @@ describe("a request to proofread", () => {
     for (const s of ["Proofread this", "can you proof-read the document please?", "Fix the typos.", "Check spelling and grammar", "Are there any typos in this letter?", "Please fix all of the spelling mistakes for me"]) expect(asksToProofread(s), s).toBe(true);
   });
   it("isn't one about some of it, or for anything besides", () => {
-    for (const s of ["Fix the spelling of Okonkwo", "Fix the typo in section 4", "Proofread this and make it shorter", "Fix the errors", "Who checks the invoices?", ""]) expect(asksToProofread(s), s).toBe(false);
+    for (const s of ["Fix the spelling of Okonkwo", "Fix the typo in section 4", "Fix the typos in this paragraph", "Check the spelling on this page", "Proofread this and make it shorter", "Fix the errors", "Who checks the invoices?", ""]) expect(asksToProofread(s), s).toBe(false);
   });
 });

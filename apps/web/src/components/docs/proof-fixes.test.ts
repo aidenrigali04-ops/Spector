@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
-import { bodyText, doc, para, proofPart, type DocFix, type DocJSON } from "@spector/core/docs";
+import { bodyText, doc, para, proofAround, proofPart, type DocFix, type DocJSON } from "@spector/core/docs";
 import { Editor } from "@tiptap/core";
 import { afterEach, describe, expect, it } from "vitest";
 import { DOC_EXTENSIONS } from "./doc-body";
 import { acceptAllSuggestions, rejectAllSuggestions, setSuggesting, Suggesting, suggestionsIn } from "./extensions/suggestions";
-import { carryFixes, makeFixes, placeFixes, type PlacedFix } from "./proof-fixes";
+import { blockAt, blockFrom, carryFixes, carryPlace, makeFixes, placeFixes, type PlacedFix } from "./proof-fixes";
 
 /* What a proofread found, in a real editor: found where it was read, followed as the text is edited, and made one at a time or together. */
 
@@ -27,7 +27,7 @@ const found = (content: DocJSON, ...fixes: string[]): DocFix[] =>
     const [was, now] = line.split(" > ") as [string, string];
     const piece = proofPart(content).pieces.find((p) => p.text.includes(was))!;
     const at = piece.text.indexOf(was);
-    return { index: piece.index, start: piece.at[at]!, end: piece.at[at + was.length - 1]! + 1, was, now, before: piece.text.slice(0, at), after: piece.text.slice(at + was.length) };
+    return { index: piece.index, start: piece.at[at]!, end: piece.at[at + was.length - 1]! + 1, was, now, ...proofAround(piece, at, at + was.length) };
   });
 const states = () => placed.map((p) => p.state);
 const text = () => bodyText(editor!.getJSON() as DocJSON);
@@ -84,7 +84,12 @@ describe("a proofread's fixes", () => {
   it("are followed as the text around them is edited, and given up when their words are", () => {
     const e = open(LETTER(), ...ALL);
     e.commands.insertContentAt(before("recieve"), "will ");
-    e.commands.insertContentAt(before(" it."), "d");
+    e.commands.insertContentAt(before("t. Pay") + 1, "s");
+    expect(states()).toEqual(["open", "open", "open"]);
+    // Run into something typed, it's another word.
+    e.commands.insertContentAt(before(" its."), "d");
+    expect(states()).toEqual(["gone", "open", "open"]);
+    e.commands.undo();
     expect(states()).toEqual(["open", "open", "open"]);
     e.commands.insertContentAt(before("cieve"), "x");
     expect(states()).toEqual(["gone", "open", "open"]);
@@ -97,6 +102,63 @@ describe("a proofread's fixes", () => {
     expect(states()[1]).toBe("fixed");
     e.commands.deleteRange({ from: 0, to: e.state.doc.child(0).nodeSize });
     expect(states()).toEqual(["gone", "gone", "fixed"]);
+  });
+
+  it("aren't made again where someone put the slip right by typing beside it", () => {
+    for (const [text, fix, at, typed, reads] of [
+      ["Send a invoice now.", "a > an", " invoice", "n", "Send an invoice now."],
+      ["It is subject the terms.", "subject > subject to", " the terms", " to", "It is subject to the terms."],
+      ["It is subject the terms.", "subject > subject to", "the terms", "to ", "It is subject to the terms."],
+      ["Resolve terms here.", "terms > the terms", "terms", "the ", "Resolve the terms here."],
+      ["Pay it each month", "month > month.", null, ".", "Pay it each month."],
+    ] as const)
+      for (const suggesting of [false, true]) {
+        const e = open(doc(para(text)), fix);
+        expect(states(), text).toEqual(["open"]);
+        setSuggesting(e, suggesting);
+        e.view.dispatch(e.state.tr.insertText(typed, at ? before(at) : e.state.doc.content.size - 1));
+        expect(states(), `${text} + ${typed}`).toEqual(["fixed"]);
+        expect(makeFixes(e, placed)).toBe(0);
+        expect(bodyText(e.getJSON() as DocJSON)).toBe(reads);
+        e.destroy();
+      }
+    // Typed before the word, it's part of another one.
+    const e = open(doc(para("Send it form here.")), "form > from");
+    e.view.dispatch(e.state.tr.insertText("con", before("form")));
+    expect(states()).toEqual(["gone"]);
+  });
+
+  it("go to the paragraph they were read in, or nowhere", () => {
+    const at = (e: Editor, all: readonly PlacedFix[]) => all.map((p) => (p.state === "open" ? e.state.doc.resolve(p.from).parent.textContent : p.state));
+    // A line added above, meanwhile: the paragraph with that number is another one now, with the same word there.
+    const fees = doc(para("Heading."), para("The fees are due in May."), para("The rent are due in May."));
+    const [rent] = found(fees, "rent are > rent is").map((f) => ({ ...f, start: f.start + 5, was: "are", now: "is", before: "The rent " }));
+    let e = open(doc(para("New."), ...fees.content!));
+    expect(at(e, placeFixes(e.state.doc, [rent!]))).toEqual(["The rent are due in May."]);
+    e.destroy();
+    // Its own paragraph gone, a word like it inside another isn't it.
+    const [due] = found(doc(para("do")), "do > due");
+    e = open(doc(para("It was undone.")));
+    expect(at(e, placeFixes(e.state.doc, [due!]))).toEqual(["gone"]);
+    e.destroy();
+    // The same paragraph twice: the one it was read in.
+    e = open(doc(para("It are due."), para("It are due.")));
+    const second = found(doc(para("It are due."), para("x")), "are > is").map((f) => ({ ...f, index: 1 }));
+    expect(placeFixes(e.state.doc, second)[0]!.from).toBeGreaterThan(e.state.doc.child(0).nodeSize);
+  });
+
+  it("know where the rest of a long document starts, whatever was edited before it", () => {
+    const e = open(doc(para("One."), para("Two."), para("Three."), para("Four.")));
+    let rest = blockAt(e.state.doc, 2)!;
+    e.on("transaction", ({ transaction }) => void (rest = carryPlace(transaction, rest)));
+    const starts = () => e.state.doc.maybeChild(blockFrom(e.state.doc, rest))?.textContent;
+    e.commands.deleteRange({ from: 0, to: e.state.doc.child(0).nodeSize });
+    expect(starts()).toBe("Three.");
+    e.commands.insertContentAt(0, "<p>New.</p><p>Newer.</p>");
+    expect(starts()).toBe("Three.");
+    const three = e.state.doc.child(0).nodeSize + e.state.doc.child(1).nodeSize + e.state.doc.child(2).nodeSize;
+    e.commands.deleteRange({ from: three, to: three + e.state.doc.child(3).nodeSize });
+    expect(starts()).toBe("Four.");
   });
 
   it("are the person's suggestions in Suggesting, each accepted or rejected by itself", () => {
