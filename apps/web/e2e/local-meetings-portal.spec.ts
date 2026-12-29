@@ -54,8 +54,9 @@ test.beforeAll(async ({ browser }) => {
 });
 test.afterAll(async () => {
   await phone.close();
-  // The seeded firm is shared by every spec: nobody has the portal when this one is done.
+  // The seeded firm is shared by every spec: nobody has the portal when this one is done, and nothing of it is there.
   await plant({ op: "turnOff", client: BELLHAVEN });
+  await plant({ op: "noMeetings", client: BELLHAVEN });
 });
 
 const panelOf = (page: Page) => page.getByRole("complementary", { name: "File and share" }).filter({ visible: true });

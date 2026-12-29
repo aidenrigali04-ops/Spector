@@ -40,6 +40,7 @@ const { GET: calendarFile } = await import("@/app/(paper)/(portal)/portal/[addre
 const { portalHome } = await import("./client");
 const { readPortalSession } = await import("./cookie");
 const { portalMeeting, portalMeetings, portalMeetingsIfRead } = await import("./meetings");
+const { runPortalE2eOp } = await import("./e2e-data");
 
 const HERE = "marrow-lisle";
 const { bellhaven } = SEED.clients;
@@ -341,4 +342,14 @@ it("asks for what's missing, in words", async () => {
   expect(await shareMeeting(loose, { ...words(), title: "  " })).toEqual({ ok: false, field: "title", message: "Give it a name for the client." });
   expect(await shareMeeting(loose, { ...words(), recap: "x".repeat(5001) })).toEqual({ ok: false, field: "recap", message: "Keep the recap under 5,000 characters." });
   expect(await shareMeeting("not an id", words())).toMatchObject({ ok: false });
+});
+
+it("leaves nothing of them behind for the browser tests that come after", async () => {
+  as("dana");
+  const id = await meeting("Prep call", "2 days");
+  expect(await shareMeeting(id, { ...words(), title: "Our next call", recap: "Please bring the ledger." })).toMatchObject({ ok: true });
+  const left = () => run("select 1 from public.meeting_shares h where h.ended_at is null union all select 1 from public.meeting_recaps");
+  expect((await left()).length).toBeGreaterThan(1);
+  await runPortalE2eOp(db, { op: "noMeetings", client: "Bellhaven Marine Supply Inc." });
+  expect(await left()).toEqual([]);
 });
