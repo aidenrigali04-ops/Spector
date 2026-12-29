@@ -93,6 +93,7 @@ A feature that needs more than what's open (whose file it is, what they agreed t
 - What they may not open is as absent as what doesn't exist: the same 404, and nothing in the answer hints at it. When a list was read, don't count what was left out.
 - Nothing read is kept: not in the log, not in a cache, not in an error message.
 - If an answer is shown to others or saved, it's behind the walls of everything it read, not only where it was asked.
+- Words drafted for others to read where they are (a reply to a comment) are written only from what all of them can open: the document, the thread and what the person typed, and no other record.
 - Each route has a test where someone walled off asks, and gets the 404 without a model call. Count everyone's rows in the work log, not one person's.
 
 ## Tests

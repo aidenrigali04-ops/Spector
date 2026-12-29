@@ -22,6 +22,10 @@ export function spotsOfPassages(doc: Node, links: readonly PassageLink[]): Spot[
   return spots.length === links.length ? spots : null;
 }
 
+/** The paragraphs these words are in, each whole: a comment on two words may ask for more than those two. */
+export const spotsAround = (doc: Node, { from, to }: Spot): Spot[] =>
+  textIndex(doc).blocks.flatMap(({ pos, start, end }) => (pos <= to && pos + end - start >= from ? [{ from: pos, to: pos + end - start }] : []));
+
 /** Where the words that were selected are: in their place, or where they've moved to when they're in the document only once. Null when they can't be told. */
 export function spotsOfTargets(doc: Node, targets: readonly RewriteTarget[]): Spot[] | null {
   const { text, blocks } = textIndex(doc);

@@ -8,6 +8,7 @@ One line a version. A new version needs a live eval before it is on ([docs/phase
 - `2026-12-28.2`: a question can be about the words selected in the document (`<selected>`), for Explain and Ask about this in the selection menu. The summary's text is unchanged but for the version. Not run live yet.
 - `2026-12-28.3`: a question is answered from the firm's records too (`<records>`, `features/records.ts`), numbered on from the passages. The document comes first; a record is used for what it doesn't say, and to compare the two. The summary's text is unchanged but for the version. Not run live yet.
 - `2026-12-29.1`: what's asked for may be new text or a change, not an answer: then it's handed on (`todo`), with the request said in full and the passages it's for, and nothing is written here. Code keeps the person's own words when the full request has a figure nobody said. The summary's text is unchanged but for the version. Not run live yet.
+- `2026-12-29.2`: a record can be a thread of the document's comments, given only for a question about them. It says what colleagues think or ask for, and not what the document says. The summary's text is unchanged but for the version. Not run live yet.
 
 ## Docs: rewriting a selection (`docs/rewrite.ts`, `DOC_REWRITE_PROMPT_VERSION`)
 
@@ -49,6 +50,10 @@ One line a version. A new version needs a live eval before it is on ([docs/phase
 ## Docs: handing work on (`docs/hand-on.ts`, `DOC_HAND_ON_PROMPT_VERSION`)
 
 - `2026-12-29.1`: first version. One call on the quick profile's composer, only for a request that code reads as one for a task, a date on the calendar, time, a message to colleagues or an agreement. The model says what each is and copies out the words for who, when and how long; code finds the colleague, works out the day, the time and the minutes, and leaves open what nobody said. An item that names no place in the document and isn't in the lawyer's own words is dropped. A request that turns out to be for none of these is asked as a question. Not run live yet.
+
+## Docs: a reply to a comment (`docs/comment-reply.ts`, `DOC_COMMENT_REPLY_PROMPT_VERSION`)
+
+- `2026-12-29.1`: first version. One call on the quick profile's composer: the document's passages, the thread, who the reply is from and what they typed; out, one to three sentences for them to post, with the passages it rests on. It keeps a yes, a no or a doubt they typed as it is, and writes nothing where the comment asks for a decision or the document doesn't say. Code takes out any "@" and lists each figure, day and quotation that is in neither the document, the thread nor their words. Not run live yet.
 
 ## Messages: reading a conversation (`messages/read.ts`, `CONVERSATION_PROMPT_VERSION`)
 
