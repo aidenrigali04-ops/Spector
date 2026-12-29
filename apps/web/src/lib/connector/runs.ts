@@ -61,6 +61,8 @@ export interface RunsDeps {
   /** The saved report's address. */
   reportUrl(runId: string): string;
   runs: Pick<RunLookup, "status" | "events">;
+  /** Whether the run is a check, and not a draft or a Word export the same link started. Left out, every run is read as one. */
+  isCheck?(runId: string): Promise<boolean>;
   now(): Date;
   sleep(ms: number): Promise<void>;
 }
@@ -83,6 +85,14 @@ export function runsDepsFromEnv(env: Env = process.env, origin: string = ""): Ru
     },
     reportUrl: (runId) => `${origin}/checks/${runId}/report`,
     runs: workflowRuns,
+    // A run whose kind can't be read is read as before: as a check.
+    isCheck: async (runId) => {
+      try {
+        return (await getRun(runId).workflowName).endsWith("citeCheckWorkflow");
+      } catch {
+        return true;
+      }
+    },
     now: () => new Date(),
     sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   };
@@ -173,10 +183,12 @@ export async function startConnectorCheck(deps: RunsDeps, link: ConnectorLink, t
 }
 
 /** The findings of a check this link started. Another link's run, or an unknown id, reads as not found. */
-export async function readConnectorCheck(deps: Pick<RunsDeps, "store" | "runs" | "now" | "reportUrl">, link: ConnectorLink, runId: string): Promise<ConnectorAnswer> {
+export async function readConnectorCheck(deps: Pick<RunsDeps, "store" | "runs" | "now" | "reportUrl" | "isCheck">, link: ConnectorLink, runId: string): Promise<ConnectorAnswer> {
   if (typeof runId !== "string" || !RUN_ID.test(runId)) return message(NOT_FOUND_COPY);
   try {
     if (!(await deps.store.ownsRun(link.id, runId))) return message(NOT_FOUND_COPY);
+    // A draft's or a Word export's id is not a check: it would read as a check that did not finish.
+    if (deps.isCheck && !(await deps.isCheck(runId))) return message(NOT_FOUND_COPY);
     return await findingsOf(deps, link, runId);
   } catch {
     return message(CHECKS_UNAVAILABLE_COPY);

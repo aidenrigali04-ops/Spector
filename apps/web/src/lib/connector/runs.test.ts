@@ -181,6 +181,20 @@ describe("startConnectorCheck", () => {
     expect(second.findings.findings[0]!.status).toBe("Verified");
   });
 
+  it("reads a draft's or a Word export's id as not found, not as a check that did not finish", async () => {
+    const { deps } = fake();
+    const first = await startConnectorCheck(deps, LINK, DRAFT);
+    if (first.kind !== "findings") throw new Error("expected findings");
+    const isCheck = vi.fn(async () => false);
+    expect(await readConnectorCheck({ ...deps, isCheck }, LINK, first.runId)).toEqual({ kind: "message", text: NOT_FOUND_COPY });
+    expect(isCheck).toHaveBeenCalledWith(first.runId);
+    // Another link's run is not asked about at all.
+    const other = vi.fn(async () => true);
+    expect(await readConnectorCheck({ ...deps, isCheck: other, store: { ...deps.store, ownsRun: async () => false } }, LINK, first.runId)).toEqual({ kind: "message", text: NOT_FOUND_COPY });
+    expect(other).not.toHaveBeenCalled();
+    expect(await readConnectorCheck({ ...deps, isCheck: async () => true }, LINK, first.runId)).toMatchObject({ kind: "findings" });
+  });
+
   it("a run that can't be recorded is cancelled, and the draft is in no message", async () => {
     const { deps } = fake({ store: { addRun: vi.fn(async () => Promise.reject(new Error(`insert failed for ${DRAFT}`))), ownsRun: vi.fn(async () => false) } });
     const answer = await startConnectorCheck(deps, LINK, DRAFT);
