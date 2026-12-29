@@ -3,8 +3,8 @@
 import { SpectorMark } from "@/components/brand/logos";
 import { FOCUS_RING } from "@/components/ui";
 import { cn } from "@/lib/cn";
-import { connectTool, disconnectTool, toolStatus, type ToolStatus } from "@/lib/integrations/actions";
 import { readReturn, type ConnectResult } from "@/lib/integrations/return";
+import type { ToolConnections, ToolStatus } from "@/lib/integrations/tools";
 import { ArrowLeft, ArrowUpRight, ChevronRight, Search, X } from "lucide-react";
 import { Dialog } from "radix-ui";
 import { useEffect, useEffectEvent, useId, useRef, useState, type ReactNode } from "react";
@@ -42,11 +42,14 @@ export type IntegrationsPage = "all" | (string & {});
  */
 export function IntegrationsButton({
   className,
+  tools,
   page,
   onPage,
   first = [],
 }: {
   className?: string;
+  /** The member's own connections. Left out: every tool is still to come, and the server is asked nothing. */
+  tools?: ToolConnections;
   page?: IntegrationsPage | null;
   onPage?: (page: IntegrationsPage | null) => void;
   first?: readonly string[];
@@ -107,7 +110,7 @@ export function IntegrationsButton({
             aria-describedby={undefined}
             className="relative flex h-dvh w-full max-w-[920px] animate-pop flex-col overflow-hidden bg-paper text-ink shadow-modal outline-none sm:h-[min(880px,100%)] sm:rounded-3xl"
           >
-            <Panel start={shown === "all" ? null : shown} result={result} />
+            <Panel tools={tools} start={shown === "all" ? null : shown} result={result} />
           </Dialog.Content>
         </Dialog.Overlay>
       </Dialog.Portal>
@@ -116,7 +119,7 @@ export function IntegrationsButton({
 }
 
 /** The overlay's two views. What was searched, and where the list was, are kept while a tool's page is open. */
-function Panel({ start, result }: { start: string | null; result: ConnectResult | null }) {
+function Panel({ tools, start, result }: { tools?: ToolConnections; start: string | null; result: ConnectResult | null }) {
   const [shown, setShown] = useState<Integration | null>(() => INTEGRATIONS.find((t) => t.id === start) ?? null);
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState<IntegrationCategory | null>(null);
@@ -127,6 +130,7 @@ function Panel({ start, result }: { start: string | null; result: ConnectResult 
     return (
       <ToolPage
         tool={shown}
+        tools={tools}
         result={shown.id === start && from === null ? result : null}
         onBack={() => {
           setFrom(shown.id);
@@ -310,7 +314,7 @@ export function connectionLine(name: string, status: ToolStatus, said: ConnectRe
   return `You'll approve this in ${name}. Nothing is shared until you do.`;
 }
 
-function ToolPage({ tool, result, onBack }: { tool: Integration; result: ConnectResult | null; onBack: () => void }) {
+function ToolPage({ tool, tools, result, onBack }: { tool: Integration; tools?: ToolConnections; result: ConnectResult | null; onBack: () => void }) {
   const back = useRef<HTMLButtonElement>(null);
   useEffect(() => back.current?.focus({ preventScroll: true }), []);
   const [status, setStatus] = useState<ToolStatus>({ on: false });
@@ -318,29 +322,31 @@ function ToolPage({ tool, result, onBack }: { tool: Integration; result: Connect
   const [doing, setDoing] = useState<Doing>(null);
   useEffect(() => {
     let here = true;
-    toolStatus(tool.id).then(
+    tools?.status(tool.id).then(
       (s) => here && setStatus(s),
       () => undefined,
     );
     return () => {
       here = false;
     };
-  }, [tool.id]);
+  }, [tool.id, tools]);
   const connection = status.on && !("failed" in status) ? status.connection : null;
   const connected = connection !== null && !connection.expired;
 
   async function connect() {
+    if (!tools) return;
     setDoing("connect");
     setSaid(null);
-    const started = await connectTool(tool.id).catch(() => ({ ok: false as const }));
+    const started = await tools.connect(tool.id).catch(() => ({ ok: false as const }));
     // The button stays busy while the browser leaves for the tool's own page.
     if (started.ok) return window.location.assign(started.url);
     setDoing(null);
     setSaid("failed");
   }
   async function disconnect() {
+    if (!tools) return;
     setDoing("disconnect");
-    const { ok } = await disconnectTool(tool.id).catch(() => ({ ok: false }));
+    const { ok } = await tools.disconnect(tool.id).catch(() => ({ ok: false }));
     if (ok) setStatus({ on: true, connection: null });
     setSaid(ok ? "disconnected" : "stuck");
     setDoing(null);

@@ -790,7 +790,7 @@ export function SmartComposer({ onStart, starting, running, stopping = false, on
               ) : null}
               {running && canStop ? <StopCheckButton stopping={stopping} onPress={() => setConfirmStop(true)} /> : null}
               {/* While a check can be stopped, its button has their place. */}
-              {sample ? null : <IntegrationsButton page={page} onPage={setPage} first={apps.flatMap((c) => c.id ?? [])} className={cn("@max-[40rem]:mr-auto", running && canStop && "hidden")} />}
+              {sample ? null : <IntegrationsButton tools={services?.tools} page={page} onPage={setPage} first={apps.flatMap((c) => c.id ?? [])} className={cn("@max-[40rem]:mr-auto", running && canStop && "hidden")} />}
               {chat.answering && chat.onStopAnswer ? (
                 <button
                   type="button"

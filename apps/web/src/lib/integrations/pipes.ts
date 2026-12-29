@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { z } from "zod";
 import { IntegrationsEnv } from "@/lib/env";
 import { PIPES_PROVIDERS, type ConnectableTool } from "./settings";
+import type { Connection } from "./tools";
 
 /**
  * WorkOS Pipes: it runs each tool's own consent screen and keeps the tool's keys, so Spector stores none. It is only
@@ -14,13 +15,6 @@ import { PIPES_PROVIDERS, type ConnectableTool } from "./settings";
 export interface Member {
   userId: string;
   firmId: string;
-}
-
-export interface Connection {
-  /** The account at the tool, as the tool names it; null when it doesn't say. */
-  account: string | null;
-  /** The tool stopped accepting the connection: the member has to connect again. */
-  expired: boolean;
 }
 
 export interface PipesDeps {

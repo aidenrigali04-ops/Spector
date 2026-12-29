@@ -6,15 +6,14 @@ import { authCookieOptions } from "@/lib/auth-cookies";
 import { originOf } from "@/lib/connector/settings";
 import { getViewer } from "@/server/viewer";
 import { newVerifier, PENDING_COOKIE, PENDING_SECONDS, writePending } from "./pending";
-import { endConnection, pipesFromEnv, readConnection, startConnection, type Connection, type Member } from "./pipes";
+import { endConnection, pipesFromEnv, readConnection, startConnection, type Member } from "./pipes";
 import { CALLBACK_PATH, connectableTool } from "./settings";
+import type { ToolStatus } from "./tools";
 
 /*
  * A member's own connections to their tools. Whose they are is always the signed-in member (`getViewer`), never
  * anything the browser sends; the browser only names the tool, and only one that is turned on is acted on.
  */
-
-export type ToolStatus = { on: false } | { on: true; connection: Connection | null } | { on: true; failed: true };
 
 const me = async (): Promise<Member> => {
   const viewer = await getViewer();
