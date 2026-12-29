@@ -32,7 +32,8 @@ test.describe("Dana asks", () => {
     await page.goto("/invoices/payments");
     await page.getByRole("navigation", { name: "Billing" }).getByRole("link", { name: "Retainers" }).click();
     await expect(list(page).locator("tbody tr")).toHaveCount(2);
-    await expect(list(page).getByRole("row", { name: /\$7,500\.00/ })).toContainText("Waiting");
+    // Late once the specs before this one have moved the simulated clock past its day.
+    await expect(list(page).getByRole("row", { name: /\$7,500\.00/ })).toContainText(/Waiting|Late/);
     await expect(list(page).getByRole("row", { name: /\$5,000\.00/ })).toContainText("Paid");
     await expect(page.getByText("in your trust records, not here")).toBeVisible();
     await shot(page, "retainers-1-list");
