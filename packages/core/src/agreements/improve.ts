@@ -21,6 +21,8 @@ export interface GapWay {
   /** What it does: "Use “$5,000”", "Point to Section 7". */
   label: string;
   fixes: DocFix[];
+  /** What it's copied from, which has to be there still for it to be right: words in one of the finding's places, or the section a reference is to. */
+  rests?: { place: number; words: string } | { section: { number: string; title: string } };
 }
 
 export interface Gap {
@@ -43,6 +45,17 @@ export type DraftGaps =
   | { status: "empty" }
   | { status: "too_long" }
   | { status: "refused" };
+
+const flat = (s: string) => s.replace(/\s+/g, " ").trim();
+/**
+ * Whether a paragraph that read `was` still has `words` in it, where it had them: with what's on each side of them, so
+ * that "$4,500" isn't what "$4,500 million" says. The rest of it may have changed.
+ */
+export function stillSays(now: string, was: string, words: string): boolean {
+  const [text, before, said] = [flat(now), flat(was), flat(words)];
+  const whole = new RegExp(`(?<![\\p{L}\\p{N}]|\\p{N}[.,])${said.replace(/[\\^$.*+?()[\]{}|/]/g, "\\$&")}(?![\\p{L}\\p{N}]|[.,]\\p{N})`, "gu");
+  return [...before.matchAll(whole)].some(({ index }) => text.includes(`${/\S*\s?$/.exec(before.slice(0, index))![0]}${said}${/^\S*\s?\S*/.exec(before.slice(index + said.length))![0]}`));
+}
 
 /** The most one check lists. */
 export const GAPS_MAX = 60;

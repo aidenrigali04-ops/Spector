@@ -388,7 +388,7 @@ describe("Spector beside an agreement", () => {
     );
     vi.stubGlobal("fetch", fetched);
     const host = { editor: null, why: null, onShow: vi.fn() };
-    show({ agreement: agreement(), proof: host, improve: { ...host, toText: vi.fn(), onWrite: null } });
+    show({ agreement: agreement(), proof: host, improve: { ...host, toText: vi.fn(), onWrite: null, values: {} } });
     for (const words of ["Check the cross-references", "Fix the typos"]) {
       type(words);
       await press(box(), { key: "Enter" });

@@ -658,7 +658,7 @@ export function AgreementView({
             toPassOn={waiting.length}
             proof={canProofread && draft ? { editor, why: cantFix, onShow: showSpot } : null}
             proofAsks={proofAsks}
-            improve={canImprove && draft ? { editor, why: cantFix, onShow: showSpot, toText, onWrite: canWrite ? askForClause : null } : null}
+            improve={canImprove && draft ? { editor, why: cantFix, onShow: showSpot, toText, onWrite: canWrite ? askForClause : null, values: a.variables } : null}
             improveAsks={improveAsks}
             settle={settle}
             className={PANEL_WIDTH}

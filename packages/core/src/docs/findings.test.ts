@@ -207,6 +207,9 @@ describe("one word in place of another", () => {
     const now = (instead: string) => insteadOf("Lessee", instead, text, ["Lessee Parties"])!.map((p) => `${text.slice(p.from, p.to)}→${p.now}`);
     expect(now("Tenant")).toEqual(["Lessee→Tenant", "LESSEE'S→TENANT'S", "Lessees'→Tenants'", "Lessee→Tenant"]);
     expect(now("Owner").at(-1)).toBe("a Lessee→an Owner");
+    // A line in capitals keeps to them.
+    expect(insteadOf("Lessee", "Owner", "A LESSEE'S DUTIES")!.map((p) => p.now)).toEqual(["AN OWNER'S"]);
+    expect(insteadOf("Lessee", "Owner", "A Lessee pays.")!.map((p) => p.now)).toEqual(["An Owner"]);
     expect(insteadOf("Services", "Work", "One Service.")).toBeNull();
     expect(insteadOf("Lessee", "Tenant", "Nothing here.")).toEqual([]);
   });

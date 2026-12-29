@@ -264,7 +264,8 @@ export function insteadOf(term: string, instead: string, text: string, others: r
     const now = inItsForm(m[0], term, instead);
     if (now === null) return null;
     const article = AN.test(term) === AN.test(instead) ? null : /(?<![\p{L}\p{N}])(an?)(\s+)$/iu.exec(text.slice(0, m.index));
-    const said = article && (AN.test(instead) ? `${article[1]![0]}n` : article[1]![0]!);
+    // A line in capitals keeps to them: "AN OWNER" where it said "A LESSEE".
+    const said = article && (AN.test(instead) ? `${article[1]![0]}${/\p{Ll}/u.test(text) ? "n" : article[1]![0] === "A" ? "N" : "n"}` : article[1]![0]!);
     out.push({ from: m.index - (article?.[0].length ?? 0), to: m.index + m[0].length, now: article ? said + article[2]! + now : now });
   }
   return out;

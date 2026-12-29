@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { agreementPassages, allPieces, fixIn, markupToDoc, partyNames, sectionsMissing, type DraftGaps } from "@spector/core/agreements";
+import { agreementPassages, allPieces, fixIn, markupToDoc, partyNames, sectionsMissing, type DraftGaps, type PMDoc } from "@spector/core/agreements";
 import type { Editor } from "@tiptap/core";
 import { act, useCallback, useState, type ContextType } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -44,8 +44,8 @@ const FOUND: DraftGaps = {
       says: "The monthly fee isn't the same in two places.",
       places: [place("$4,500"), place("$4,000")],
       ways: [
-        { label: "Use “$4,000”", fixes: [at("$4,500 per month", "$4,000 per month")] },
-        { label: "Use “$4,500 per month”", fixes: [at("$4,000", "$4,500 per month")] },
+        { label: "Use “$4,000”", fixes: [at("$4,500 per month", "$4,000 per month")], rests: { place: 1, words: "$4,000" } },
+        { label: "Use “$4,500 per month”", fixes: [at("$4,000", "$4,500 per month")], rests: { place: 0, words: "$4,500 per month" } },
       ],
     },
     { kind: "term", says: "“Customer” isn't defined. It may be “Client”.", places: [place("Customer pays")], ways: [{ label: "Use “Client”", fixes: [at("Customer pays", "Client pays"), at("Customer's", "Client's")] }], define: "Customer" },
@@ -72,7 +72,7 @@ beforeAll(() => {
   } as unknown as typeof ResizeObserver;
 });
 
-function Page({ asks, why, writes }: { asks: number; why: string | null; writes: boolean }) {
+function Page({ asks, why, writes, values, doc = DRAFT }: { asks: number; why: string | null; writes: boolean; values: Record<string, string>; doc?: PMDoc }) {
   const [ready, setReady] = useState<Editor | null>(null);
   const onReady = useCallback((e: Editor | null) => {
     setReady(e);
@@ -82,14 +82,14 @@ function Page({ asks, why, writes }: { asks: number; why: string | null; writes:
   return (
     <ShellContext.Provider value={{ notify } as unknown as ContextType<typeof ShellContext>}>
       <TooltipProvider>
-        <AgreementEditor doc={DRAFT} facts={{ variables: VALUES, recipients: [], roleLabels: {} }} onChange={() => {}} onReady={onReady} />
-        <ImproveDraft checking={checking} host={{ editor: ready, why, onShow, toText: (show) => show(), onWrite: writes ? onWrite : null }} />
+        <AgreementEditor doc={doc} facts={{ variables: VALUES, recipients: [], roleLabels: {} }} onChange={() => {}} onReady={onReady} />
+        <ImproveDraft checking={checking} host={{ editor: ready, why, onShow, toText: (show) => show(), onWrite: writes ? onWrite : null, values }} />
       </TooltipProvider>
     </ShellContext.Provider>
   );
 }
-const show = async (props: Partial<{ asks: number; why: string | null; writes: boolean }> = {}) => {
-  await act(async () => root.render(<Page asks={1} why={null} writes {...props} />));
+const show = async (props: Partial<Parameters<typeof Page>[0]> = {}) => {
+  await act(async () => root.render(<Page asks={1} why={null} writes values={VALUES} {...props} />));
   await act(async () => void (await new Promise((done) => setTimeout(done, 5))));
 };
 const rows = () => [...document.querySelectorAll<HTMLElement>("li[data-gap]")];
@@ -138,6 +138,71 @@ describe("a draft's loose ends", () => {
     expect(body()).toContain("The monthly fee of $4,000 is due at once.");
     await press("Use “$4,000”");
     expect(body()).toContain("pays $4,000 per month.");
+  });
+
+  it("don't offer a value the other place no longer has, changed by hand, by another of these or in its variable", async () => {
+    await show();
+    const type = (was: string, now: string) =>
+      act(async () => {
+        let from = 0;
+        editor.state.doc.descendants((n, pos) => void (n.isText && n.text!.includes(was) && (from = pos + n.text!.indexOf(was))));
+        editor.commands.insertContentAt({ from, to: from + was.length }, now);
+      });
+    await type("$4,500", "$5,200");
+    expect(button("Use “$4,500 per month”")).toBeUndefined();
+    expect(rows()[0]!.textContent).toContain("These words have changed.");
+    await act(async () => void editor.commands.undo());
+    expect(button("Use “$4,500 per month”")).toBeDefined();
+    // Other words of its paragraph may change.
+    await type("pays by wire", "pays by check");
+    expect(button("Use “$4,500 per month”")).toBeDefined();
+    await act(async () => root.unmount());
+
+    // Three places with three values: the first finding's change takes away what the second would have copied.
+    const three = markupToDoc("The fee is $100 a month.\n\nThe monthly fee of $200 is due.\n\nA late fee is on top of the $300 fee, for {{Client.Name}} at {{Fee.Flat}} once.\n\nThe flat fee is $900 once.");
+    const live = { ...VALUES, "Fee.Flat": "$800" };
+    const { content: read, passages: ps } = agreementPassages(three, live);
+    const fix = (words: string, now: string) => {
+      const piece = allPieces(read).find((p) => p.text.includes(words))!;
+      return fixIn(piece, piece.text.indexOf(words), piece.text.indexOf(words) + words.length, now);
+    };
+    const [a, b, c, d] = ps.map(({ index, label, text }) => ({ index, label, text }));
+    const found: DraftGaps = {
+      status: "checked",
+      template: null,
+      gaps: [
+        { kind: "value", says: "One.", places: [a!, b!], ways: [{ label: "Use “$100”", fixes: [fix("$200", "$100")], rests: { place: 0, words: "$100" } }] },
+        { kind: "value", says: "Two.", places: [b!, c!], ways: [{ label: "Use “$200”", fixes: [fix("$300", "$200")], rests: { place: 0, words: "$200" } }] },
+        { kind: "value", says: "Three.", places: [c!, d!], ways: [{ label: "Use “$800”", fixes: [fix("$900", "$800")], rests: { place: 0, words: "$800" } }] },
+      ],
+    };
+    fetched.mockImplementation(async () => Response.json({ found, reads: { ...READS, values: live } }));
+    root = createRoot(document.getElementById("r")!);
+    await show({ doc: three, values: live });
+    expect(["Use “$100”", "Use “$200”", "Use “$800”"].map((name) => Boolean(button(name)))).toEqual([true, true, true]);
+    await press("Use “$100”");
+    expect(button("Use “$200”")).toBeUndefined();
+    await press("Undo", rows()[0]!);
+    expect(button("Use “$200”")).toBeDefined();
+    await show({ doc: three, values: { ...live, "Fee.Flat": "$850" } });
+    expect(button("Use “$800”")).toBeUndefined();
+    expect(rows()[2]!.textContent).toContain("These words have changed.");
+  });
+
+  it("don't point a reference to a number that has become another section's", async () => {
+    const numbered = markupToDoc("# Terms\n\n## 1. Fees\n\nAs Section 9 says, fees are due.\n\n## 2. Ending\n\nEither side may end this.");
+    const { content: read, passages: ps } = agreementPassages(numbered, VALUES);
+    const piece = allPieces(read).find((p) => p.text.includes("Section 9"))!;
+    const from = piece.text.indexOf("9");
+    const { index, label, text } = ps.find((p) => p.text.includes("Section 9"))!;
+    const found: DraftGaps = { status: "checked", template: null, gaps: [{ kind: "reference", says: "It points to Section 9.", places: [{ index, label, text }], ways: [{ label: "Point to 2, “Ending”", fixes: [fixIn(piece, from, from + 1, "2")], rests: { section: { number: "2", title: "Ending" } } }] }] };
+    fetched.mockImplementation(async () => Response.json({ found, reads: READS }));
+    await show({ doc: numbered });
+    expect(button("Point to 2, “Ending”")).toBeDefined();
+    let heading = 0;
+    editor.state.doc.descendants((n, pos) => void (n.isText && n.text === "2. Ending" && (heading = pos)));
+    await act(async () => void editor.commands.insertContentAt({ from: heading, to: heading + 1 }, "3"));
+    expect(button("Point to 2, “Ending”")).toBeUndefined();
   });
 
   it("change every place a term is at together, as one step to undo", async () => {

@@ -1,4 +1,4 @@
-import { agreementPassages, clauseLines, markupToDoc, sectionsMissing, type VariableValues } from "@spector/core/agreements";
+import { agreementPassages, clauseLines, markupToDoc, sectionsMissing, stillSays, type VariableValues } from "@spector/core/agreements";
 import { proofPart } from "@spector/core/docs";
 import { describe, expect, it } from "vitest";
 import { FixtureFeatureModel } from "../fixture";
@@ -44,6 +44,8 @@ describe("what's to be put right in a draft", () => {
     expect(gap!.places).toHaveLength(2);
     // What it's charged by stays.
     expect(ways(gap!)).toEqual(["Use “Four Thousand Dollars ($4,000)”: $4,500 per month→Four Thousand Dollars ($4,000) per month", "Use “$4,500 per month”: Four Thousand Dollars ($4,000)→$4,500 per month"]);
+    // Each says where it's copied from, for the page to look whether it's still there.
+    for (const { rests } of gap!.ways) expect(rests && "words" in rests && stillSays(gap!.places[rests.place]!.text, gap!.places[rests.place]!.text, rests.words)).toBe(true);
   });
 
   it("is never two that are alike, words that aren't there, or what code can't compare", () => {
@@ -80,6 +82,7 @@ describe("what's to be put right in a draft", () => {
     const [gap] = check({}).filter((g) => g.kind === "value");
     expect(gap!.says).toBe("“thirty (60)” is two different numbers.");
     expect(ways(gap!)).toEqual(["Use “thirty”: 60→30", "Use “60”: thirty→sixty"]);
+    expect(gap!.ways.map((w) => w.rests)).toEqual([{ place: 0, words: "thirty" }, { place: 0, words: "60" }]);
     expect(check({}, input("# A\n\nPay Fourteen Thousand Eight Hundred and 50/100 Dollars ($14,800.50) in ten (10) days, and one-half (50%).\n\nOne-third (33%) of the recovery, two thirds (66%), One and One-Half Million Dollars ($1,500,000), and the twenty-first (21) day.")).filter((g) => g.kind === "value")).toEqual([]);
   });
 
@@ -111,6 +114,7 @@ describe("what's to be put right in a draft", () => {
     const refs = (r: Partial<RawImprovement["refs"][number]>) => check({ refs: [{ n: 1, elsewhere: false, section: "", ...r }] }).filter((g) => g.kind === "reference");
     expect(refs({ section: "3" })[0]!.says).toBe("It points to Section 9, and there's no Section 9 in it.");
     expect(ways(refs({ section: "3" })[0]!)).toEqual(["Point to 3, “Ending it”: 9→3"]);
+    expect(refs({ section: "3" })[0]!.ways[0]!.rests).toEqual({ section: { number: "3", title: "Ending it" } });
     expect(refs({ section: "12" })[0]!.ways).toEqual([]);
     expect(refs({ elsewhere: true })).toEqual([]);
   });
