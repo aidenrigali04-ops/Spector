@@ -28,7 +28,6 @@ import {
   saveAsTemplate,
   saveFirmStyles,
   setDocumentPageSetup,
-  starDocument,
   type TemplateError,
 } from "@/app/(paper)/(app)/docs/actions";
 import {
@@ -73,6 +72,7 @@ import { ShareDialog } from "./share-dialog";
 import { canShow, replaceDocument } from "./extensions/document";
 import { endFind } from "./extensions/find-highlight";
 import { pageLayoutOf } from "./extensions/page-layout";
+import { starWithNotice } from "./file-calls";
 import type { DocFiling as Filing } from "./filing";
 import { FindBox } from "./find-box";
 import { FindReplaceDialog } from "./find-replace-dialog";
@@ -397,8 +397,14 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
     },
     [doc.id, notify, saves],
   );
+  const saveNow = useCallback(() => {
+    void saves.flush();
+    notify("Docs saves every change as you type.", { tone: "info" });
+  }, [saves, notify]);
   const ui = useMemo<DocUi>(
     () => ({
+      saveNow,
+      share: () => setSharing(true),
       // The link box hangs from the toolbar: full screen gives way to it.
       openLink: () => {
         show("fullScreen", false);
@@ -550,6 +556,7 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
       viewer.id,
       viewer.name,
       saves,
+      saveNow,
     ],
   );
 
@@ -781,18 +788,17 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
     if (!removed) void markDocumentOpened(doc.id).catch(() => undefined);
   }, [doc.id, removed]);
 
-  // ⌘S saves now, rather than saving the web page.
+  // ⌘S saves now, rather than saving the web page: here wherever the keyboard is, and in the text as a command.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== "s")
         return;
       e.preventDefault();
-      void saves.flush();
-      notify("Docs saves every change as you type.", { tone: "info" });
+      saveNow();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [saves, notify]);
+  }, [saveNow]);
 
   // Closing find (the box or the dialog) leaves the current match selected, as Google Docs does.
   const endFinding = useCallback(() => {
@@ -849,18 +855,7 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
   const toggleStar = useCallback(async () => {
     const on = !starred;
     setStarred(on);
-    let result: Awaited<ReturnType<typeof starDocument>>;
-    try {
-      result = await starDocument(doc.id, on);
-    } catch {
-      result = { error: "failed" };
-    }
-    if ("ok" in result) return;
-    setStarred(!on);
-    notify(
-      on ? "Couldn't star the document. Try again." : "Couldn't take the star off. Try again.",
-      { tone: "danger" },
-    );
+    if (!(await starWithNotice(doc.id, on, notify))) setStarred(!on);
   }, [doc.id, notify, starred]);
 
   const [restoring, setRestoring] = useState(false);

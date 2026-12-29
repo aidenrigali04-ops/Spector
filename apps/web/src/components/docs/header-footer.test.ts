@@ -113,6 +113,26 @@ function uiWith(header: () => Editor | null) {
     Record<"openHeaderFooter" | "leaveNested" | "clipboardRefused", ReturnType<typeof vi.fn>>;
 }
 
+describe("a header's own link and formatting", () => {
+  it("opens the link at the header's caret, not the body's, and doesn't copy the body's formatting", () => {
+    const opened = vi.spyOn(window, "open").mockReturnValue(null);
+    const link = (value: string, href: string) => ({ type: "text", text: value, marks: [{ type: "link", attrs: { href } }] });
+    const main = open(doc(p(link("The rule", "https://court.example/rule"))));
+    main.commands.setTextSelection(3);
+    setDocAttribute(main, "header", doc(p(text("See "), link("the firm", "https://firm.example/"))));
+    const header = openHeader(main);
+    const ui = uiWith(() => header);
+    header.commands.setTextSelection(2);
+    expect(runFromHeaderKeys("open_link", main, ui)).toBe(false);
+    header.commands.setTextSelection(7);
+    expect(runFromHeaderKeys("open_link", main, ui)).toBe(true);
+    expect(opened).toHaveBeenCalledExactlyOnceWith("https://firm.example/", "_blank", "noopener,noreferrer");
+    expect(isEnabled("format.copy", main, ui)).toBe(false);
+    expect(runFromHeaderKeys("format.copy", main, ui)).toBe(false);
+    opened.mockRestore();
+  });
+});
+
 describe("the document's settings", () => {
   it("change without the text being drawn again, and the text still follows its own changes", () => {
     const main = open(doc(p(text("One")), p(text("Two"))));

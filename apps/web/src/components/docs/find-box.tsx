@@ -160,6 +160,9 @@ export function FindBox({ editor, onClose, onOpenReplace }: FindBoxProps) {
         } else if (id === "replace") {
           event.preventDefault();
           onOpenReplace();
+        } else if (id === "find_next" || id === "find_previous") {
+          event.preventDefault();
+          step(id === "find_next" ? 1 : -1);
         }
       }}
     >

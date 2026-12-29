@@ -104,7 +104,7 @@ export function ShareDialog({
           {failed}
         </p>
       ) : !shares ? (
-        <div className="grid gap-3" aria-busy="true" aria-label="Loading who has access">
+        <div role="status" className="grid gap-3" aria-busy="true" aria-label="Loading who has access">
           <Skeleton className="h-9" />
           <Skeleton className="h-12" />
           <Skeleton className="h-12" />

@@ -737,10 +737,19 @@ A new image fits the text's width and 90% of a page's height. A corner drag is o
 
 **9. Acceptance.** A side-by-side review against Google Docs' home and editor, the screen-reader pass of the editor and its menus, the phone layout, and the acceptance list below as Playwright tests.
 
+- **Task 34: Acceptance. Built (2026-12-25).** No migration.
+  - Docs' home, menus, toolbar and shortcuts were compared with Google Docs' and its own list of shortcuts. What was missing and is there now:
+    - **Starred on the Docs home**: a toggle beside the filters (`?starred=1`), a star on every starred row and card, and Star and Unstar in a row's menu, with Undo. A star is each person's own.
+    - **File > Share**, the same dialog as the button.
+    - **Format > Text > Capitalization**: lowercase, UPPERCASE and Title Case, on what's selected (`letter-case.ts`, here and in `packages/core/src/docs`). It keeps formatting, and comments too outside Suggesting, and leaves footnotes alone. In Suggesting, each stretch it changes is a suggestion of its own. Title Case keeps "LLC" and "2(a)(ii)", reads a merge field as a word, and brings text typed all in capitals down to one capital a word, its Roman numerals as they are.
+    - By keyboard: Copy and Paste formatting (⌘⌥C, ⌘⌥V), Find again and Find previous (⌘G, ⌘⇧G), Open link (⌥Enter), Check or uncheck an item (⌘⌥Enter), and Save (⌘S), which worked already and is now on the list of shortcuts.
+  - `e2e/docs-acceptance.spec.ts` walks the list below: one engagement letter from its template to a restored version, the new commands by keyboard, and what a screen reader hears on the home and in the editor (names, headings, landmarks, and axe's own advice besides its WCAG rules). Every menu item and toolbar control by keyboard, and axe with each menu open, are in `docs-menus.spec.ts` and `docs-toolbar.spec.ts`; the phone layout in `docs-phone.spec.ts`.
+  - **A call where the blueprint is silent:** what Google Docs has beyond the Small list is left out, with the reasons in OPEN-ITEMS.
+
 ## Acceptance list (demo)
 
-- [ ] A document made from the engagement letter template has its merge fields filled from the client and matter.
-- [ ] In Suggesting mode, a change is suggested, discussed in a comment and accepted. A version is named and later restored.
-- [ ] Draft with AI produces a complete document with its AI paragraphs marked, and the run appears in the AI work log.
-- [ ] A side-by-side review against Google Docs' home and editor finds nothing missing from the Small list.
-- [ ] Every menu and toolbar action can be reached by keyboard, and axe reports no violations.
+- [x] A document made from the engagement letter template has its merge fields filled from the client and matter.
+- [x] In Suggesting mode, a change is suggested, discussed in a comment and accepted. A version is named and later restored.
+- [ ] Draft with AI produces a complete document with its AI paragraphs marked, and the run appears in the AI work log. (Slice 8, AI.)
+- [x] A side-by-side review against Google Docs' home and editor finds nothing missing from the Small list.
+- [x] Every menu and toolbar action can be reached by keyboard, and axe reports no violations.

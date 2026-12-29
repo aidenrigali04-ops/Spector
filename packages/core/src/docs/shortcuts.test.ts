@@ -58,6 +58,8 @@ describe("the shortcut table", () => {
     for (const s of SHORTCUTS) {
       expect(s.label.trim()).toBe(s.label);
       expect(s.label.length).toBeGreaterThan(0);
+      // A capitalization is called as it leaves the text.
+      if (s.id.startsWith("case.")) continue;
       // Sentence case: only the first letter is a capital (numbers, "&", a quoted style's name and a product's name aside).
       expect(s.label.replace(/"[^"]*"/g, '""').replace("Microsoft Word", "Microsoft").slice(1)).not.toMatch(/\b[A-Z][a-z]/);
       expect(s.group.length).toBeGreaterThan(0);
@@ -126,6 +128,11 @@ describe("the shortcut table", () => {
     expect(mac("paste_plain")).toBe("⌘⇧V");
     expect(mac("shortcuts")).toBe("⌘/");
     expect(mac("print")).toBe("⌘P");
+    expect(mac("save")).toBe("⌘S");
+    expect(mac("open_link")).toBe("⌥Enter");
+    expect([mac("find_next"), mac("find_previous")]).toEqual(["⌘G", "⌘⇧G"]);
+    expect([mac("format.copy"), mac("format.paste")]).toEqual(["⌘⌥C", "⌘⌥V"]);
+    expect(mac("list.check")).toBe("⌘⌥Enter");
     expect([mac("undo"), mac("redo")]).toEqual(["⌘Z", "⌘⇧Z"]);
   });
 
@@ -442,7 +449,7 @@ describe("shortcutList", () => {
     expect(ids("indent")).toEqual(["indent.decrease", "indent.increase"]);
     expect(ids("  INDENT ")).toEqual(["indent.decrease", "indent.increase"]);
     expect(ids("héading 1")).toEqual(["style.heading1"]);
-    expect(ids("paste")).toEqual(["paste", "paste_plain"]);
+    expect(ids("paste")).toEqual(["paste", "paste_plain", "format.paste"]);
     expect(ids("no such command")).toEqual([]);
     // Rows without keys aren't in the list, whatever is typed.
     expect(ids("zoom")).toEqual([]);

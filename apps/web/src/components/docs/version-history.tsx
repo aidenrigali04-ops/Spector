@@ -327,6 +327,7 @@ export function VersionHistory({
               </div>
               {versions === null && !failed ? (
                 <div
+                  role="status"
                   className="flex flex-col gap-2 p-4"
                   aria-busy="true"
                   aria-label="Loading versions"

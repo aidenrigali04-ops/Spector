@@ -1,15 +1,18 @@
+import { SUGGESTION_MARKS } from "@spector/core/docs";
 import { Extension } from "@tiptap/core";
 import type { Mark, Node as ProseMirrorNode, NodeType } from "@tiptap/pm/model";
-import { Plugin, PluginKey, type EditorState } from "@tiptap/pm/state";
+import { Plugin, PluginKey, type EditorState, type Transaction } from "@tiptap/pm/state";
 import type { EditorView } from "@tiptap/pm/view";
 import { outsideNotes, textOf } from "./footnote";
 
 /*
  * Google Docs' paint format. Turning it on copies the formatting where the selection starts: the
- * text's marks (bold, color, font… not a link, which is content) and the paragraph's style,
+ * text's marks (bold, color, font… not a link, which is content, nor a suggestion) and the paragraph's style,
  * alignment, spacing and indents. The next selection takes them, as one undo step: a drag with the
  * mouse, a click (the word under it), or a selection made with Shift and the arrows (when Shift is
  * let go). Then it's off, unless it was turned on with a double click: then it stays on until Escape.
+ * By keyboard, Copy formatting keeps the formatting and Paste formatting puts it on what's selected (or
+ * the word at the caret) as often as it's asked for.
  */
 
 export interface CopiedFormat {
@@ -37,6 +40,8 @@ const BLOCK_ATTRS = [
   "indentRight",
 ];
 const TEXT_BLOCKS = new Set(["paragraph", "heading"]);
+/** Marks that aren't formatting: they're neither copied nor taken away. */
+const NOT_FORMATTING = new Set<string>(["link", ...SUGGESTION_MARKS]);
 
 export const isPainting = (state: EditorState) => Boolean(paintFormatKey.getState(state)?.format);
 
@@ -61,7 +66,7 @@ function capture(state: EditorState): CopiedFormat {
         ),
       }
     : null;
-  return { marks: marks.filter((m) => m.type.name !== "link"), block };
+  return { marks: marks.filter((m) => !NOT_FORMATTING.has(m.type.name)), block };
 }
 
 /** The word around a caret, as a click with Google Docs' paint format takes it; null between words. */
@@ -87,19 +92,13 @@ function paintedAttrs(type: NodeType, node: ProseMirrorNode, copied: Record<stri
   return attrs;
 }
 
-/** Puts the copied formatting on the selection, as one step. */
-function paint(view: EditorView) {
-  const { state } = view;
-  const now = paintFormatKey.getState(state);
-  if (!now?.format) return;
-  const { format, sticky } = now;
+/** Puts a copied formatting on the selection, or on the word at the caret. */
+function apply(state: EditorState, tr: Transaction, format: CopiedFormat) {
   let { from, to } = state.selection;
   if (from === to) ({ from, to } = wordAround(state, from) ?? { from, to });
-
-  const tr = state.tr;
   if (to > from) {
     for (const type of Object.values(state.schema.marks))
-      if (type.name !== "link") tr.removeMark(from, to, type);
+      if (!NOT_FORMATTING.has(type.name)) tr.removeMark(from, to, type);
     for (const mark of format.marks) tr.addMark(from, to, mark);
   }
   const block = format.block;
@@ -114,6 +113,15 @@ function paint(view: EditorView) {
       return false;
     });
   }
+}
+
+/** Puts the copied formatting on the selection, as one step. */
+function paint(view: EditorView) {
+  const now = paintFormatKey.getState(view.state);
+  if (!now?.format) return;
+  const { format, sticky } = now;
+  const { tr } = view.state;
+  apply(view.state, tr, format);
   if (!sticky) tr.setMeta(paintFormatKey, OFF);
   if (tr.docChanged || !sticky) view.dispatch(tr);
 }
@@ -125,12 +133,21 @@ declare module "@tiptap/core" {
       startPaintFormat: (sticky?: boolean) => ReturnType;
       /** Turns paint format off; false when it wasn't on. */
       stopPaintFormat: () => ReturnType;
+      /** Keeps the selection's formatting for Paste formatting. */
+      copyFormat: () => ReturnType;
+      /** Puts it on what's selected, or the word at the caret; false when none was copied. */
+      pasteFormat: () => ReturnType;
     };
+  }
+  interface Storage {
+    paintFormat: { copied: CopiedFormat | null };
   }
 }
 
-export const PaintFormat = Extension.create({
+export const PaintFormat = Extension.create<object, { copied: CopiedFormat | null }>({
   name: "paintFormat",
+
+  addStorage: () => ({ copied: null }),
 
   addCommands() {
     return {
@@ -145,6 +162,20 @@ export const PaintFormat = Extension.create({
         ({ state, tr, dispatch }) => {
           if (!isPainting(state)) return false;
           if (dispatch) tr.setMeta(paintFormatKey, OFF);
+          return true;
+        },
+      copyFormat:
+        () =>
+        ({ state, dispatch }) => {
+          if (dispatch) this.storage.copied = capture(state);
+          return true;
+        },
+      pasteFormat:
+        () =>
+        ({ state, tr, dispatch }) => {
+          const { copied } = this.storage;
+          if (!copied) return false;
+          if (dispatch) apply(state, tr, copied);
           return true;
         },
     };

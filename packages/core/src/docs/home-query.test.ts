@@ -7,6 +7,7 @@ const defaults: DocsHomeQuery = {
   client: null,
   matter: null,
   owner: "anyone",
+  starred: false,
   sort: "opened",
   layout: "list",
 };
@@ -15,7 +16,7 @@ describe("Docs home query", () => {
   it("falls back to defaults for bad values", () => {
     expect(
       parseDocsHomeQuery(
-        new URLSearchParams("sort=secret&owner=x&client=not-a-uuid&layout=y&matter=1"),
+        new URLSearchParams("sort=secret&owner=x&client=not-a-uuid&layout=y&matter=1&starred=yes"),
       ),
     ).toEqual(defaults);
     expect(parseDocsHomeQuery(new URLSearchParams(""))).toEqual(defaults);
@@ -24,6 +25,7 @@ describe("Docs home query", () => {
   it("writes only non-defaults", () => {
     expect(docsHomeHref(defaults)).toBe("/docs");
     expect(docsHomeHref({ ...defaults, sort: "title" })).toBe("/docs?sort=title");
+    expect(docsHomeHref({ ...defaults, starred: true })).toBe("/docs?starred=1");
   });
 
   it("round trips", () => {
@@ -32,6 +34,7 @@ describe("Docs home query", () => {
       client: ID,
       matter: ID,
       owner: "not-me",
+      starred: true,
       sort: "modified",
       layout: "grid",
     };

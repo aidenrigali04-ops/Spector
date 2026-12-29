@@ -317,3 +317,11 @@ export const rewritePage = (name: string, text: string) => ask({ op: "rewritePag
 /** Deletes the review tables, and the records, whose names start with one of `prefixes`. */
 export const deleteReviewTables = (...prefixes: string[]) =>
   ask({ op: "deleteReviewTables", prefixes }).then(() => undefined);
+
+/* ───────────────────────────── pictures ───────────────────────────── */
+
+/** A picture of the page as it is, where `SPECTOR_E2E_SHOTS` says; none without it. */
+export const shot = async (page: Page, name: string) => {
+  const folder = process.env.SPECTOR_E2E_SHOTS;
+  if (folder) await page.screenshot({ path: `${folder}/${name}.png` });
+};

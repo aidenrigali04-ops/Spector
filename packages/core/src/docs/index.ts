@@ -16,6 +16,7 @@ export * from "./header-footer";
 export * from "./home-query";
 export * from "./images";
 export * from "./indent";
+export * from "./letter-case";
 export * from "./locks";
 export * from "./long-agreement";
 export * from "./menus";

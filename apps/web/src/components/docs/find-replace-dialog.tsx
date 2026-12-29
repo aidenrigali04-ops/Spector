@@ -123,6 +123,9 @@ export function FindReplaceDialog({
       event.preventDefault();
       replaceInput.current?.focus();
       replaceInput.current?.select();
+    } else if (id === "find_next" || id === "find_previous") {
+      event.preventDefault();
+      step(id === "find_next" ? 1 : -1);
     }
   };
 

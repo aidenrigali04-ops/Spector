@@ -3,12 +3,12 @@
 import { scrollWithin } from "@/lib/scroll-within";
 import { docsHomeHref, RECENT_GROUP_LABEL, type DocsHomeQuery } from "@spector/core/docs";
 import { clsx } from "clsx";
-import { ArrowDownUp, Check, ChevronDown, LayoutGrid, List, Plus, Sparkles, X } from "lucide-react";
+import { ArrowDownUp, Check, ChevronDown, LayoutGrid, List, Plus, Sparkles, Star, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { DropdownMenu } from "radix-ui";
 import { useId, useRef, useState } from "react";
-import { renameDocument } from "@/app/(paper)/(app)/docs/actions";
+import { renameDocument, starDocument } from "@/app/(paper)/(app)/docs/actions";
 import type { HomeDoc } from "@/server/docs/queries";
 import { ProductLogo } from "../brand/logos";
 import { pill } from "../crm/quick-filters";
@@ -19,15 +19,21 @@ import { ClientCombobox, type PickedClient } from "./client-combobox";
 import { CreateFirstClient } from "./create-first-client";
 import { DocRowMenu, RenameDialog, type RowAction } from "./doc-row-menu";
 import { useDocsStart } from "./docs-home";
-import { copyWithNotice, moveWithNotice, removeWithNotice, restoreUndo } from "./file-calls";
+import {
+  copyWithNotice,
+  moveWithNotice,
+  removeWithNotice,
+  restoreUndo,
+  starWithNotice,
+} from "./file-calls";
 import { FileUnderDialog } from "./file-under-dialog";
 import { filingLabel, type DocFiling } from "./filing";
 import { PageThumb } from "./page-thumb";
 
 /*
  * Recent documents, as Google Docs' list: grouped by when I last opened each (Today, Yesterday,
- * Previous 7 days, Previous 30 days, Earlier), filtered by client and owner, sorted, as a list or a
- * grid. The address holds all of it. The list is one tab stop: the arrows move between documents,
+ * Previous 7 days, Previous 30 days, Earlier), filtered by client, owner and my stars, sorted, as a
+ * list or a grid. The address holds all of it. The list is one tab stop: the arrows move between documents,
  * Enter opens one, and Shift+F10 or the context-menu key opens its menu. A change made here shows at
  * once and the list reads itself again behind it.
  */
@@ -51,7 +57,7 @@ const ACTIVE =
 const paramsOf = (q: DocsHomeQuery) => new URLSearchParams(docsHomeHref(q).split("?")[1] ?? "");
 
 /** A change shown before the list is read again. */
-type Patch = { removed?: true; title?: string; filing?: DocFiling };
+type Patch = { removed?: true; title?: string; filing?: DocFiling; starred?: boolean };
 
 export function Recents({
   docs,
@@ -70,7 +76,12 @@ export function Recents({
   const { notify } = useShell();
   const heading = useId();
   const searching = query.q !== "";
-  const filtered = Boolean(query.client || query.matter || query.owner !== "anyone");
+  const filtered = Boolean(
+    query.client || query.matter || query.owner !== "anyone" || query.starred,
+  );
+  // Nothing narrows the list but the stars: an empty one says how a document gets there.
+  const onlyStarred =
+    query.starred && !searching && !query.client && !query.matter && query.owner === "anyone";
 
   const update = (patch: Partial<DocsHomeQuery>) => {
     const next = { ...query, ...patch };
@@ -100,8 +111,9 @@ export function Recents({
   const shown = docs.flatMap((d) => {
     const p = patches.get(d.id);
     if (!p) return [d];
-    if (p.removed) return [];
-    return [{ ...d, title: p.title ?? d.title, filing: p.filing ?? d.filing }];
+    const starred = p.starred ?? d.starred;
+    if (p.removed || (query.starred && !starred)) return [];
+    return [{ ...d, title: p.title ?? d.title, filing: p.filing ?? d.filing, starred }];
   });
 
   // The keyboard's place in the list, and the document whose menu is open.
@@ -129,11 +141,41 @@ export function Recents({
     setMenuFor(id);
   };
 
-  const remove = async (doc: HomeDoc) => {
-    // The keyboard moves on to the next document, or the one before.
+  /** The next document, or the one before: where the keyboard goes when this one leaves the list. */
+  const beside = (id: string) => {
     const ids = shown.map((d) => d.id);
-    const at = ids.indexOf(doc.id);
-    const next = ids[at + 1] ?? ids[at - 1] ?? null;
+    const at = ids.indexOf(id);
+    return ids[at + 1] ?? ids[at - 1] ?? null;
+  };
+
+  const star = async (doc: HomeDoc) => {
+    const on = !doc.starred;
+    // Among the starred ones, a document without its star is gone from the list: Undo brings it back.
+    const leaves = query.starred && !on;
+    focusDoc(leaves ? beside(doc.id) : doc.id);
+    patch(doc.id, { starred: on });
+    if (!(await starWithNotice(doc.id, on, notify))) {
+      patch(doc.id, { starred: !on });
+      return;
+    }
+    if (leaves)
+      notify("Star removed", {
+        undo: {
+          done: "Star put back",
+          run: async () => {
+            const back = await starDocument(doc.id, true).catch(() => ({ error: "failed" as const }));
+            if (!("ok" in back)) return false;
+            patch(doc.id, { starred: true });
+            router.refresh();
+            return true;
+          },
+        },
+      });
+    router.refresh();
+  };
+
+  const remove = async (doc: HomeDoc) => {
+    const next = beside(doc.id);
     patch(doc.id, { removed: true });
     focusDoc(next);
     if (!(await removeWithNotice(doc.id, notify))) {
@@ -192,6 +234,7 @@ export function Recents({
     if (pick?.action === "rename") return setRenaming({ doc: pick.doc, open: true });
     if (pick?.action === "move") return setMoving({ doc: pick.doc, open: true });
     if (pick?.action === "remove") return void remove(pick.doc);
+    if (pick?.action === "star") return void star(pick.doc);
     focusDoc(doc.id);
     if (pick?.action === "copy") void copy(pick.doc);
   };
@@ -250,11 +293,22 @@ export function Recents({
   let body: React.ReactNode;
   if (!shown.length) {
     body =
-      searching || filtered ? (
+      onlyStarred ? (
+        <EmptyState
+          title="No starred documents"
+          action={<Button onClick={() => update({ starred: false })}>Show all documents</Button>}
+        >
+          Star a document from its menu here, or beside its title once it&apos;s open. Only you see your stars.
+        </EmptyState>
+      ) : searching || filtered ? (
         <EmptyState
           title="No documents match"
           action={
-            <Button onClick={() => update({ q: "", client: null, matter: null, owner: "anyone" })}>
+            <Button
+              onClick={() =>
+                update({ q: "", client: null, matter: null, owner: "anyone", starred: false })
+              }
+            >
               {searching ? "Clear search" : "Clear filters"}
             </Button>
           }
@@ -297,7 +351,7 @@ export function Recents({
     >
       <div className="flex flex-wrap items-center gap-2 pt-5 pb-3">
         <h2 id={heading} className="mr-auto text-[15px] font-medium text-ink">
-          {searching ? "Search results" : "Recent documents"}
+          {searching ? "Search results" : query.starred ? "Starred documents" : "Recent documents"}
         </h2>
         <div
           role="group"
@@ -336,6 +390,15 @@ export function Recents({
             }))}
             onChange={(owner) => update({ owner })}
           />
+          <button
+            type="button"
+            aria-pressed={query.starred}
+            onClick={() => update({ starred: !query.starred })}
+            className={clsx(pill, query.starred ? ACTIVE : IDLE)}
+          >
+            <Star aria-hidden className={clsx(query.starred && "fill-current")} />
+            Starred
+          </button>
           <ChoiceMenu
             label="Sort"
             text={SORT_LABEL[query.sort]}
@@ -536,11 +599,14 @@ function DocTable({
                 <div className="flex min-w-0 items-center gap-3">
                   <ProductLogo product="docs" size={20} className="shrink-0" />
                   <div className="min-w-0 flex-1">
-                    <DocLink
-                      doc={doc}
-                      active={doc.id === current}
-                      onFocus={() => setActive(doc.id)}
-                    />
+                    <div className="flex min-w-0 items-center gap-1.5">
+                      <DocLink
+                        doc={doc}
+                        active={doc.id === current}
+                        onFocus={() => setActive(doc.id)}
+                      />
+                      {doc.starred ? <StarMark /> : null}
+                    </div>
                     {doc.snippet ? (
                       <p className="mt-0.5 line-clamp-2 text-xs whitespace-normal text-muted">
                         {doc.snippet}
@@ -633,12 +699,15 @@ function DocGrid({
               </span>
               <div className="flex flex-col px-3 pt-2.5 pb-2">
                 <div data-col="title" className="min-w-0">
-                  <DocLink
-                    doc={doc}
-                    active={doc.id === current}
-                    onFocus={() => setActive(doc.id)}
-                    card
-                  />
+                  <div className="flex min-w-0 items-center gap-1.5">
+                    <DocLink
+                      doc={doc}
+                      active={doc.id === current}
+                      onFocus={() => setActive(doc.id)}
+                      card
+                    />
+                    {doc.starred ? <StarMark /> : null}
+                  </div>
                   {doc.snippet ? (
                     <p className="mt-0.5 line-clamp-2 text-xs text-muted">{doc.snippet}</p>
                   ) : null}
@@ -692,6 +761,16 @@ function GridGroup({ label, children }: { label: string | null; children: React.
   );
 }
 
+/** Beside the title of a document the reader starred. */
+function StarMark() {
+  return (
+    <span className="relative shrink-0 text-icon">
+      <Star aria-hidden className="size-3.5 fill-current" />
+      <span className="sr-only">Starred</span>
+    </span>
+  );
+}
+
 /** A document's title, as the link that opens it. Only the keyboard's current document is a tab stop. */
 function DocLink({
   doc,
@@ -712,7 +791,7 @@ function DocLink({
       aria-keyshortcuts="Shift+F10"
       onFocus={onFocus}
       className={clsx(
-        "block truncate rounded-sm text-sm font-medium text-ink hover:underline hover:decoration-line-ink hover:underline-offset-2",
+        "block min-w-0 truncate rounded-sm text-sm font-medium text-ink hover:underline hover:decoration-line-ink hover:underline-offset-2",
         // On a card the link covers it all, and the card shows the keyboard's ring.
         card
           ? "outline-none after:absolute after:inset-0 after:content-['']"
