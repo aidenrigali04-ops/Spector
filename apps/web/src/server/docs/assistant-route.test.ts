@@ -126,7 +126,7 @@ const find = async (id: string, body: unknown, headers: Record<string, string> =
     new Request(`${ORIGIN}/api/docs/${id}/findings`, { method: "POST", headers: { host: "localhost:3000", ...headers }, body: JSON.stringify(body) }),
     { params: Promise.resolve({ id }) } as never,
   );
-  return { status: res.status, cache: res.headers.get("cache-control"), body: (await res.json()) as { findings?: DocFindings; revision?: number; error?: string } };
+  return { status: res.status, cache: res.headers.get("cache-control"), body: (await res.json()) as { findings?: DocFindings; revision?: number; notRead?: string[]; error?: string } };
 };
 /** A version of a document, as it was then. */
 const versionOf = async (id: string, content: DocJSON) =>
