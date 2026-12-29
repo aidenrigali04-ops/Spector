@@ -278,7 +278,8 @@ export async function clauseDocsTextsOn(q: Queryable, ids: readonly string[]): P
 export async function listClausesOn(
   q: Queryable,
   reader: LibraryReader,
-  query: { q?: string; category?: ClauseCategory; id?: string; limit: number },
+  /** `about`: words to put the clauses that have the most of them first. */
+  query: { q?: string; category?: ClauseCategory; id?: string; about?: readonly string[]; limit: number },
 ): Promise<Clause[]> {
   const found = await rows<Omit<Clause, "content" | "editable"> & { content: PMDoc | null; body: string }>(
     q,
@@ -287,8 +288,8 @@ export async function listClausesOn(
      where (c.workspace_id is null or c.workspace_id = $1)
        and ($2::text is null or c.search_text like private.fold($2))
        and ($3::text is null or c.category = $3) and ($5::uuid is null or c.id = $5)
-     order by c.source = 'spector', c.title, c.id limit $4`,
-    [reader.firm.id, query.q?.trim() ? `%${query.q.trim().replace(/[\\%_]/g, (c) => `\\${c}`)}%` : null, query.category ?? null, query.limit, query.id ?? null],
+     order by (select count(*) from unnest($6::text[]) w where strpos(c.search_text, private.fold(w)) > 0) desc, c.source = 'spector', c.title, c.id limit $4`,
+    [reader.firm.id, query.q?.trim() ? `%${query.q.trim().replace(/[\\%_]/g, (c) => `\\${c}`)}%` : null, query.category ?? null, query.limit, query.id ?? null, query.about ?? []],
   );
   return found.map(({ body, content, ...c }) => ({ ...c, content: docOf(content, body), editable: c.source === "firm" }));
 }

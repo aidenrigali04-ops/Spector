@@ -1,5 +1,5 @@
 import { AGREEMENT_REWORD_PROMPT_VERSION, rewordAgreement, type StructuredModel } from "@spector/brain";
-import { readableBody, type PMDoc } from "@spector/core/agreements";
+import { readableBody, standInsOf, type PMDoc } from "@spector/core/agreements";
 import { passagesOf, REWRITE_STYLES, rewritePieces, type DocJSON, type DocRewrite } from "@spector/core/docs";
 import { z } from "zod";
 import { loadJsonl } from "../datasets";
@@ -39,7 +39,7 @@ export function runAgreementsRewordCase(c: AgreementsRewordCase, model: Structur
   if ("bar" in read) throw new Error(`${c.id}: the selection can't be read (${read.bar})`);
   const { title, client, style, words, draft, records, today } = c;
   return rewordAgreement(
-    { title, client, style, words, draft, passages: passagesOf(content), pieces: read.pieces, ...(records ? { records: { records, today: today ?? "" } } : {}) },
+    { title, client, style, words, draft, stands: standInsOf(c.body, c.values, c.roles), passages: passagesOf(content), pieces: read.pieces, ...(records ? { records: { records, today: today ?? "" } } : {}) },
     model,
   );
 }

@@ -11,7 +11,7 @@ import { docOf, newSpot, posOf, putIn, withFreshFieldIds } from "./rearrange";
  * never among the signatures. Once the lawyer uses it, it's their edit, like a clause they picked: one undo takes it back.
  */
 
-type Written = Pick<Extract<DocWriting, { status: "written" }>, "blocks" | "kept">;
+type Written = Pick<Extract<DocWriting, { status: "written" }>, "blocks" | "kept" | "live">;
 
 /** The number an item of a list will have: they count from the first of each run. */
 function labels(blocks: readonly WrittenBlock[]): (string | null)[] {
@@ -30,10 +30,10 @@ export const IN_AN_AGREEMENT: WriteInto = {
     return spot === 0 ? null : blockAt(editor.state.doc, posOf(editor.state.doc, spot) - 1);
   },
   labels: (_editor, _at, blocks) => labels(blocks),
-  putIn: (editor: Editor, { blocks, kept }: Written, at) => {
+  putIn: (editor: Editor, { blocks, kept, live }: Written, at) => {
     if (editor.isDestroyed || !editor.isEditable || !blocks.length) return false;
-    // The library's own text, its values and its fields to fill in with it. Spector's has none.
-    const nodes = kept ? withFreshFieldIds(kept.content as PMDoc) : writtenNodes(blocks, headingLevelAt(docOf(editor), newSpot(editor, [], at)));
+    // The library's own text, its values and its fields to fill in with it. Spector's has the values alone.
+    const nodes = kept ? withFreshFieldIds(kept.content as PMDoc) : writtenNodes(blocks, headingLevelAt(docOf(editor), newSpot(editor, [], at)), live);
     putIn(editor, nodes, newSpot(editor, nodes, at), kept?.title ?? blocks.find((b) => b.kind === "heading")?.text ?? "New text");
     return true;
   },

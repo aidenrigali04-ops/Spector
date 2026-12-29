@@ -405,7 +405,7 @@ export function DraftToolbar({
         : null,
   });
   const off = !editor || !state;
-  // Spector's button takes the room of two words. The two that go have a tab of their own beside the page.
+  // Spector's button takes the room of the words, which are then each button's name and what it says when pointed at.
   const named = clsx("hidden", !onReword && !onWrite && "@min-[700px]/tools:inline");
   const setStyle = (s: Style) => {
     if (!editor) return;
@@ -479,7 +479,7 @@ export function DraftToolbar({
       </Menu>
       <Button variant="ghost" size="sm" disabled={off} aria-label="Fee table" title="Add a table of fees, with a total" className="shrink-0" onClick={() => setFeesOpen(true)}>
         <ReceiptText aria-hidden />
-        <span className="hidden @min-[700px]/tools:inline">Fee table</span>
+        <span className={named}>Fee table</span>
       </Button>
       {feesOpen ? (
         <FeeTableDialog

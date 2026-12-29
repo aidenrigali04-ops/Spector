@@ -1,5 +1,5 @@
 import { AGREEMENT_WRITE_PROMPT_VERSION, writeInAgreement, type AgreementWriting, type OfferedClause, type StructuredModel } from "@spector/brain";
-import { readableBody, type PMDoc } from "@spector/core/agreements";
+import { readableBody, standInsOf, type PMDoc } from "@spector/core/agreements";
 import { passagesOf, type DocJSON } from "@spector/core/docs";
 import { z } from "zod";
 import { loadJsonl } from "../datasets";
@@ -19,7 +19,7 @@ export const AgreementsWriteCase = DocsWriteCase.omit({ content: true, expect: t
   body: z.custom<PMDoc>((v) => typeof v === "object" && v !== null && (v as PMDoc).type === "doc"),
   values: z.record(z.string(), z.string()),
   roles: z.record(z.string(), z.string()),
-  clauses: z.array(z.custom<OfferedClause>((v) => typeof v === "object" && v !== null && "lines" in v)).optional(),
+  clauses: z.array(z.custom<OfferedClause>((v) => typeof v === "object" && v !== null && "lines" in v && "stands" in v)).optional(),
   expect: DocsWriteCase.shape.expect.extend({ status: z.enum(["clause", "written", "declined"]), clause: z.string().nullable() }),
 });
 export type AgreementsWriteCase = z.infer<typeof AgreementsWriteCase>;
@@ -36,6 +36,7 @@ export const runAgreementsWriteCase = (c: AgreementsWriteCase, model: Structured
       title: c.title,
       client: c.client,
       passages: passagesOf(readableBody(c.body, c.values, c.roles) as DocJSON),
+      stands: standInsOf(c.body, c.values, c.roles),
       request: c.request,
       after: c.after,
       redo: c.redo,

@@ -3,6 +3,7 @@ import { writtenContent, type WrittenBlock } from "../docs/write";
 import { feeRowsOf, feeTableLines, fillFeeRows, FEE_TABLE } from "./fee-table";
 import type { PMDoc, PMNode } from "./markup";
 import { readableBody } from "./readable";
+import { liveParts, type LiveWords } from "./stand-ins";
 import type { VariableValues } from "./variables";
 
 /*
@@ -44,5 +45,11 @@ export function headingLevelAt(doc: PMDoc, index: number): number {
   return Math.min(Math.max(Number(last?.attrs?.level ?? 2), 2), 3);
 }
 
-/** Spector's new text as an agreement's blocks. */
-export const writtenNodes = (blocks: readonly WrittenBlock[], level: number): PMNode[] => writtenContent(blocks, { level, scheme: null }) as (DocJSON & PMNode)[];
+/** Spector's new text as an agreement's blocks, with the words that are a variable as that variable. */
+export function writtenNodes(blocks: readonly WrittenBlock[], level: number, live: readonly LiveWords[] = []): PMNode[] {
+  const read = (n: PMNode): PMNode[] => {
+    if (n.type === "text") return liveParts(n.text ?? "", live).map((part) => (typeof part === "string" ? { ...n, text: part } : { type: "agreementVariable", attrs: { key: part.key } }));
+    return [n.content ? { ...n, content: n.content.flatMap(read) } : n];
+  };
+  return (writtenContent(blocks, { level, scheme: null }) as (DocJSON & PMNode)[]).flatMap(read);
+}

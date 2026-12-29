@@ -1,4 +1,4 @@
-import { clauseLines, markupToDoc, readableBody } from "@spector/core/agreements";
+import { clauseLines, markupToDoc, readableBody, standInsOf } from "@spector/core/agreements";
 import { passagesOf, type DocJSON } from "@spector/core/docs";
 import { beforeEach, describe, expect, it } from "vitest";
 import { userText, type StructuredModel, type StructuredRequest } from "../../providers/types";
@@ -6,8 +6,9 @@ import { AGREEMENT_WRITE_PROMPT_VERSION, agreementsFixtureModel, agreementWriteS
 
 /* A clause for a draft agreement: the library's own named and never retyped, new text checked like any other, and nothing a signer gives. */
 
-const letter = readableBody(markupToDoc("# Engagement letter\n\n## Fees\n\nThe Firm bills {{Client.Name}} monthly.\n\nSigned: [[signature:client]]"), { "Client.Name": "Tidewell" }) as DocJSON;
-const offered = (id: string, title: string, markup: string, by: OfferedClause["by"] = "firm"): OfferedClause => ({ id, title, by, lines: clauseLines(markupToDoc(markup), {}) });
+const BODY = markupToDoc("# Engagement letter\n\n## Fees\n\nThe Firm bills {{Client.Name}} monthly at {{Fee.HourlyRate}}.\n\nSigned: [[signature:client]]");
+const letter = readableBody(BODY, { "Client.Name": "Tidewell" }) as DocJSON;
+const offered = (id: string, title: string, markup: string, by: OfferedClause["by"] = "firm"): OfferedClause => ({ id, title, by, lines: clauseLines(markupToDoc(markup), {}), stands: standInsOf(markupToDoc(markup), {}) });
 const FILE = offered("c-file", "Keeping your file", "## Your file\n\nWe keep our file for seven years.");
 const DISPUTES = offered("c-disputes", "Fee disputes go to arbitration", "## Fee disputes\n\nEither of us may go to <the bar's> program.", "starter");
 
@@ -19,7 +20,7 @@ const answering = (raw: Partial<RawAgreementWriting>): StructuredModel => ({
     return { data: req.schema.parse({ can: true, why: "", blocks: [], clause: 0, exact: false, ...raw }), usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0 }, servedByFallback: false };
   },
 });
-const input = (over: Partial<AgreementWriteInput> = {}): AgreementWriteInput => ({ title: "Engagement letter", passages: passagesOf(letter), client: "Tidewell", request: "How long we keep the file", after: 2, clauses: [FILE, DISPUTES], ...over });
+const input = (over: Partial<AgreementWriteInput> = {}): AgreementWriteInput => ({ title: "Engagement letter", passages: passagesOf(letter), stands: standInsOf(BODY, { "Client.Name": "Tidewell" }), client: "Tidewell", request: "How long we keep the file", after: 2, clauses: [FILE, DISPUTES], ...over });
 const says = (text: string) => [{ kind: "paragraph" as const, text, from: [] }];
 const turn = () => userText(asked.at(-1)!.user);
 
@@ -52,7 +53,7 @@ describe("a clause for a draft agreement", () => {
 
   it("starts from the firm's own where the terms differ: what that says isn't something to check, and what nothing says is", async () => {
     const got = await writeInAgreement(input({ request: "Keep the file for ten years" }), answering({ clause: 1, blocks: says("We keep our file for ten years, not seven, and tell you 30 days before we destroy it.") }));
-    expect(got).toMatchObject({ status: "written", basedOn: { title: "Keeping your file", starter: false }, unsure: ["30"] });
+    expect(got).toMatchObject({ status: "written", basedOn: { id: "c-file", title: "Keeping your file", starter: false }, unsure: ["30"] });
   });
 
   it("changes what came back as text of its own, whatever clause it was", async () => {
@@ -61,6 +62,30 @@ describe("a clause for a draft agreement", () => {
     expect(got).toMatchObject({ status: "written", unsure: [] });
     expect(got).not.toHaveProperty("basedOn");
     expect(turn()).toContain('<block kind="paragraph">We keep our file for seven years.</block>');
+  });
+
+  it("counts what the clause it started from says as said, however often it's changed, and still not what an earlier draft said", async () => {
+    const redo = { draft: FILE.lines, change: "Shorter" };
+    const got = await writeInAgreement(input({ redo, startedFrom: FILE }), answering({ blocks: says("We keep the file seven years.") }));
+    expect(got).toMatchObject({ status: "written", unsure: [], basedOn: { id: "c-file", title: "Keeping your file" } });
+    const later = { draft: [{ kind: "paragraph" as const, text: "We keep the file seven years, then wait 30 days." }], earlier: ["Shorter"], change: "More formal" };
+    expect(await writeInAgreement(input({ redo: later, startedFrom: FILE }), answering({ blocks: says("The Firm keeps the file seven years, then waits 30 days.") }))).toMatchObject({ unsure: ["30"] });
+    // With no clause it came from, there's nothing to have said it.
+    expect(await writeInAgreement(input({ redo }), answering({ blocks: says("We keep the file seven years.") }))).toMatchObject({ unsure: ["seven"] });
+  });
+
+  it("puts an empty variable in as itself and leaves a signer's field out, written from a clause and changed after", async () => {
+    const ours = offered("c-rate", "Our rates", "## Rates\n\n{{Client.Name}} pays {{Fee.PartnerRate}} for seven months. [[initials:client]]");
+    const back = "[Client name] pays [partner rate] for ten months. [Initials, for Client to fill in]";
+    const rule = { needed: ["Client name", "Partner rate"], live: [{ reads: "[Client name]", key: "Client.Name" }, { reads: "[Partner rate]", key: "Fee.PartnerRate" }], leftOut: ["Initials for Client"], unsure: [] };
+    const first = await writeInAgreement(input({ request: "Our rates, for ten months", clauses: [ours] }), answering({ clause: 1, blocks: [...says(back), ...says("[Initials, for Client to fill in]")] }));
+    expect(first).toMatchObject({ status: "written", ...rule, blocks: [{ kind: "paragraph", text: "[Client name] pays [Partner rate] for ten months." }] });
+    const redo = { draft: ours.lines, change: "Make it ten months" };
+    expect(await writeInAgreement(input({ redo, startedFrom: ours }), answering({ blocks: says(back) }))).toMatchObject({ status: "written", ...rule });
+    // The agreement's own, copied from its text, with no clause at all.
+    const own = await writeInAgreement(input({ clauses: [] }), answering({ blocks: says("Work is billed at [Hourly rate]. [Signature, for Client to fill in]") }));
+    expect(own).toMatchObject({ needed: ["Hourly rate"], live: [{ reads: "[Hourly rate]", key: "Fee.HourlyRate" }], blocks: [{ text: "Work is billed at [Hourly rate]." }] });
+    expect(own).not.toHaveProperty("leftOut");
   });
 
   it("never writes a line to sign on, or a signature", async () => {
@@ -87,7 +112,7 @@ describe("a clause for a draft agreement", () => {
     const ask = { request: "What happens if we disagree about our fees" };
     expect(await writeInAgreement(input(ask), model)).toMatchObject({ status: "clause", clause: { id: "c-disputes" } });
     expect(await writeInAgreement(input({ ...ask, clauses: undefined }), model)).toMatchObject({ status: "written", unsure: [] });
-    expect(await writeInAgreement(input({ request: "Keep our file for ten years" }), model)).toMatchObject({ status: "written", basedOn: { title: "Keeping your file", starter: false }, unsure: [] });
+    expect(await writeInAgreement(input({ request: "Keep our file for ten years" }), model)).toMatchObject({ status: "written", basedOn: { id: "c-file", title: "Keeping your file", starter: false }, unsure: [] });
     expect(await writeInAgreement(input({ request: "Add a signature block" }), model)).toMatchObject({ status: "declined" });
   });
 });

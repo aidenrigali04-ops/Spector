@@ -1,6 +1,6 @@
 "use client";
 
-import { WRITE_BLOCKS_MAX, WRITE_CHANGES_MAX, type DocWriting, type LibraryClause, type PassageLink, type WrittenBlock } from "@spector/core/docs";
+import { WRITE_BLOCKS_MAX, WRITE_CHANGES_MAX, WRITE_DRAFT_MAX, writtenText, type DocWriting, type LibraryClause, type PassageLink, type WrittenBlock } from "@spector/core/docs";
 import type { Editor } from "@tiptap/core";
 import type { Transaction } from "@tiptap/pm/state";
 import { clsx } from "clsx";
@@ -88,6 +88,9 @@ export interface HelpMeWriteProps {
   onReturn: () => void;
 }
 
+/** More than can be sent back to be changed: a long clause of the library's. */
+const tooLong = (blocks: readonly WrittenBlock[]) => blocks.length > WRITE_BLOCKS_MAX || writtenText(blocks).length > WRITE_DRAFT_MAX;
+
 /** What came back, and what it was asked for. */
 type Draft = Extract<DocWriting, { status: "written" }> & { notRead: string[]; ask: Ask };
 /** What was asked for: the request, or a change to a draft and the changes made in it before. */
@@ -96,7 +99,7 @@ interface Ask {
   picks: readonly Brought[];
   /** One written new, and not the library's, which they've seen. */
   fresh?: true;
-  redo?: { draft: WrittenBlock[]; earlier: string[]; change: string };
+  redo?: { draft: WrittenBlock[]; earlier: string[]; change: string; clause?: string };
 }
 
 export function HelpMeWrite({ editor, docId, url = `/api/docs/${docId}/write`, into = IN_A_DOCUMENT, words = DOCS_WORDS, control, canWrite, quiet, settle, onRead, onGoTo, onReturn }: HelpMeWriteProps) {
@@ -252,11 +255,12 @@ export function HelpMeWrite({ editor, docId, url = `/api/docs/${docId}/write`, i
             goesIn={words.goesIn}
             what={words.what}
             again={draft.kept ? "Write a new one" : undefined}
+            fixed={tooLong(draft.blocks)}
             onSuggest={accept}
             onStop={stop}
             onChange={(change) => {
               const { request: first, picks: brought, redo } = draft.ask;
-              void write({ request: first, picks: brought, redo: { draft: draft.blocks, earlier: redo ? [...redo.earlier, redo.change].slice(-WRITE_CHANGES_MAX) : [], change } });
+              void write({ request: first, picks: brought, redo: { draft: draft.blocks, earlier: redo ? [...redo.earlier, redo.change].slice(-WRITE_CHANGES_MAX) : [], change, clause: (draft.kept ?? draft.basedOn)?.id } });
             }}
             onAgain={() => void write(draft.kept ? { ...draft.ask, fresh: true } : draft.ask)}
           />
@@ -427,6 +431,7 @@ function Written({
       </div>
       {draft.cut ? <p className="text-xs text-muted">This is the first {WRITE_BLOCKS_MAX} paragraphs of it. Ask for the rest as a request of its own.</p> : null}
       {draft.needed.length ? <p className="text-xs text-chip-warn-ink">Left blank for you: {draft.needed.join(", ")}</p> : null}
+      {draft.leftOut?.length ? <p className="text-xs text-chip-warn-ink">That clause also has: {draft.leftOut.join(", ")}. Add what&apos;s still needed yourself, once this is in.</p> : null}
       {draft.unsure.length ? (
         <p className="text-xs text-chip-warn-ink">
           {draft.kept ? "You asked for this, and the clause doesn't say it" : "Check these. They aren't in what you asked for or in what this is from"}: {draft.unsure.join(", ")}

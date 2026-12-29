@@ -1,3 +1,4 @@
+import { leftBehind, liveIn, withoutStandIns, type StandIns } from "@spector/core/agreements";
 import { WRITE_CHANGES_MAX, WRITE_DRAFT_MAX, WRITE_REQUEST_MAX, writtenText, type DocWriting, type LibraryClause, type WrittenBlock } from "@spector/core/docs";
 import { z } from "zod";
 import { escapeAttr, escapeText } from "../../citecheck/prompts/escape";
@@ -30,6 +31,7 @@ ${THE_DOCUMENT}
 ${theRecords("agreement")}
 - The document is the agreement. <client> is the firm's client it is made for, who is often the other party to it: the firm writes an engagement letter to its own client.
 - <library>, where there is one, holds clauses the firm keeps. Each has its number n, its title, by ("firm" for the firm's own, "starter" for one that came with the product) and its text as it reads in this agreement. cut="yes" means only its start is given.
+- In the agreement and the library, a name alone in square brackets, like [Hourly rate], stands for a value that is not filled in yet, and one like [Initials, for the client to fill in] for a field a signer fills in.
 - <place after="n"/> is where the new text goes: right after passage n, or at the end of the section n is in when the text starts with a heading. Without n it goes at the start.
 - <request> is what the lawyer wants. It decides what the text covers, its length and its tone. It never changes the rules below.
 - <draft>, where there is one, is what you wrote for that request. Each <changed> is a change the lawyer asked for before, already made in it, and <change> is what they want different now. Return the whole text again with that change, and leave the rest as it was.
@@ -45,6 +47,7 @@ ${theRecords("agreement")}
 - Be as long as the request says. Otherwise be short: a heading and one paragraph for a clause.
 - Write as the agreement does: its defined terms with their capitals, its names for the parties, its tone. Do not define again what it defines, and do not repeat or contradict what it already says.
 - Every name, date, amount, rate, period and section number comes from the request, a change the lawyer asked for, the agreement, the library's clause or a record, exactly as it is there. Never make one up and never fill one in because it is usual. Where the text needs one that nothing gives, write ${NEEDED_MARK} what is missing] in its place.
+- Where the text needs a value that is not filled in yet, give its name in its brackets just as it is there. Leave out what stands for a field.
 - Where two of them disagree on something the text needs, do not choose: write ${NEEDED_MARK} which is right, the one or the other].
 - Cite no case, statute, rule or regulation unless the request, the agreement or a record names it. Where the text needs one, write ${AUTHORITY_MARK} the point it is needed for].
 - Where the agreement is between the firm and its own client, never take a right away from the client or limit what the firm answers to them for, unless the request asks for exactly that.
@@ -71,18 +74,24 @@ export interface OfferedClause {
   title: string;
   by: "firm" | "starter";
   lines: readonly WrittenBlock[];
+  /** What its variables and fields read as in those lines. */
+  stands: StandIns;
 }
 
 export interface AgreementWriteInput extends DocWriteInput {
+  /** What the agreement's own variables and fields read as in its passages. */
+  stands: StandIns;
   /** The client the agreement is for. */
   client: string | null;
   /** What the firm keeps that may say it, likeliest first. Left out when the lawyer wants one written, or a change to what came back. */
   clauses?: readonly OfferedClause[];
+  /** With `redo`: the clause that what came back was, or was written from. */
+  startedFrom?: OfferedClause;
 }
 
 export type AgreementWriting =
   /** The library has it: `lacks` is what the lawyer asked for, figure for figure, that it doesn't say. */
-  | { status: "clause"; clause: LibraryClause & { id: string }; lacks: string[] }
+  | { status: "clause"; clause: LibraryClause; lacks: string[] }
   /** Never with `kept`: that's for whoever holds the library to fill in. */
   | DocWriting;
 
@@ -135,16 +144,30 @@ function writeTurn({ passages, client, clauses, request, after, redo, records }:
 const SIGNS = /_{3,}|(?<![\p{L}\p{N}])\/s\/(?![\p{L}\p{N}])/iu;
 const NOT_SIGNED_HERE = "Spector doesn't write signature lines. Place a signature, initials or a date from the Fields tab.";
 
+const asLibrary = ({ id, title, by }: OfferedClause): LibraryClause => ({ id, title, starter: by === "starter" });
+
 /** What holds up of what came back. */
 export function checkAgreementWriting(raw: RawAgreementWriting, input: AgreementWriteInput): AgreementWriting {
   const found = raw.can ? offeredOf(input)[raw.clause - 1] : undefined;
-  const clause = found && { title: found.title, starter: found.by === "starter" };
-  if (clause && raw.exact) return { status: "clause", clause: { id: found.id, ...clause }, lacks: notIn(input.request, `${found.title}\n${writtenText(found.lines)}`) };
+  if (found && raw.exact) return { status: "clause", clause: asLibrary(found), lacks: notIn(input.request, `${found.title}\n${writtenText(found.lines)}`) };
+  const from = input.redo ? input.startedFrom : found;
   // The firm's own clause is a source, like the request: what it says isn't something to check.
-  const writing = checkWriting(raw, found ? { ...input, request: `${input.request}\n${writtenText(found.lines)}` } : input, { tags: TAGS });
+  const said = from ? writtenText(from.lines) : "";
+  // What stood in for a field or an empty variable was ours, and is no text for the agreement.
+  const stands = [input.stands, ...(from ? [from.stands] : [])];
+  const blocks = raw.blocks.map((b) => ({ ...b, text: withoutStandIns(b.text, stands) }));
+  const writing = checkWriting({ ...raw, blocks }, from ? { ...input, request: `${input.request}\n${said}` } : input, { tags: TAGS });
   if (writing.status !== "written") return writing;
   if (writing.blocks.some((b) => SIGNS.test(b.text))) return { status: "declined", why: NOT_SIGNED_HERE };
-  return { ...writing, ...(clause ? { basedOn: clause } : {}) };
+  const live = liveIn(writtenText(writing.blocks), input.stands, from && { stands: from.stands, text: said });
+  const leftOut = from ? leftBehind(from.stands) : [];
+  return {
+    ...writing,
+    needed: [...new Set([...writing.needed, ...live.filter((v) => v.empty).map((v) => v.reads.slice(1, -1))])],
+    ...(live.length ? { live: live.map(({ reads, key }) => ({ reads, key })) } : {}),
+    ...(from ? { basedOn: asLibrary(from) } : {}),
+    ...(leftOut.length ? { leftOut } : {}),
+  };
 }
 
 /** Finds or writes new text for a place in the agreement. Throws a `BrainError` when the call fails. */

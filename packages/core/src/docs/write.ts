@@ -37,6 +37,7 @@ export interface WritePick {
 
 /** A clause of the firm's library, or one of the starters that came with it. */
 export interface LibraryClause {
+  id: string;
   title: string;
   starter: boolean;
 }
@@ -58,6 +59,10 @@ export type DocWriting =
       kept?: LibraryClause & { content: DocJSON };
       /** It started from this clause, with what had to differ changed. */
       basedOn?: LibraryClause;
+      /** What that clause has and this doesn't, since only a person places it: a signer's field, a fee table. */
+      leftOut?: string[];
+      /** Words in an agreement's new text that are one of its variables, and go in as that. */
+      live?: { reads: string; key: string }[];
       /** There was more than `WRITE_BLOCKS_MAX` blocks, and this is the first of them. */
       cut?: true;
     }

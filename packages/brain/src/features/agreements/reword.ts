@@ -1,3 +1,4 @@
+import { asBlank, withoutStandIns, type StandIns } from "@spector/core/agreements";
 import { WRITE_CHANGES_MAX, WRITE_REQUEST_MAX, type DocRewrite, type RewriteStyle } from "@spector/core/docs";
 import { escapeText } from "../../citecheck/prompts/escape";
 import { AUTHORITY_MARK, NEEDED_MARK } from "../../conversation/matter-draft";
@@ -18,7 +19,7 @@ import { firstRecord, RECORD_TAGS, recordsBlock, theRecords } from "../records";
  */
 
 /** Bump on any change to the text below, and add a line to ../VERSIONS.md. */
-export const AGREEMENT_REWORD_PROMPT_VERSION = "2026-12-29.1";
+export const AGREEMENT_REWORD_PROMPT_VERSION = "2026-12-29.2";
 
 const TAGS = [...RECORD_TAGS, "document", "p", "ins", "del", "note", "client", "selection", "draft", "passage", "keep", "asked", "ask"] as const;
 
@@ -59,14 +60,18 @@ ${theRecords("agreement")}
 const WAYS: Record<RewriteStyle, string> = {
   ...HOW,
   protective:
-    "More protective of the side the firm drafts for. Where the agreement is between the firm and its own client (an engagement letter, a fee agreement, a waiver), that is the firm: say plainly what the passage leaves open (what the work covers, who decides, when payment is due, what happens when it is not paid), and never take a right away from the client or limit what the firm answers to them for. Where the agreement is with someone else, it is the client named in <client>: narrow what that party must do, widen or firm up what it is owed, close gaps the other side could use, add the qualifiers a careful drafter would (written notice, reasonableness, no waiver). Do not invent amounts, dates, periods or facts: where a new number is needed, write a blank in square brackets, like [number of days]. If the passage and the agreement do not show whose side that is, do not guess: set can to false and say so in why.",
+    `More protective of the side the firm drafts for. Where the agreement is between the firm and its own client (an engagement letter, a fee agreement, a waiver), that is the firm: say plainly what the passage leaves open (what the work covers, who decides, when payment is due, what happens when it is not paid), and never take a right away from the client or limit what the firm answers to them for. Where the agreement is with someone else, it is the client named in <client>: narrow what that party must do, widen or firm up what it is owed, close gaps the other side could use, add the qualifiers a careful drafter would (written notice, reasonableness, no waiver). Do not invent amounts, dates, periods or facts: where a new number is needed, write ${NEEDED_MARK} what is missing], like ${NEEDED_MARK} number of days]. If the passage and the agreement do not show whose side that is, do not guess: set can to false and say so in why.`,
+  expand: `Fuller. Say outright what the passage leaves implied, and set out its steps and conditions. Use only what the passage and the agreement support. Do not invent amounts, dates, periods or facts: where one is needed, write ${NEEDED_MARK} what is missing].`,
 };
 
 export const agreementRewordSystemLayers = (): SystemLayer[] =>
   buildSystemLayers({ rolePlaybook: PLAYBOOK, evidence: "chat", spectorModel: "auto", mode: "work", jurisdiction: null });
 
 /** `words` is empty when one of the menu's ways is all that was asked for. */
-export type AgreementRewordInput = DocChangeInput;
+export interface AgreementRewordInput extends DocChangeInput {
+  /** What the agreement's variables and fields read as in its passages. */
+  stands: StandIns;
+}
 
 const text = (s: string) => escapeText(s, TAGS);
 
@@ -105,8 +110,10 @@ export async function rewordAgreement(input: AgreementRewordInput, model: Struct
       ...(input.signal ? { signal: input.signal } : {}),
       context: { ...input.context, purpose: "agreements_reword" },
     });
+    // The selection's own are kept as they are. One copied from elsewhere in the agreement is only its name: a blank, or nothing.
+    const said = { ...data, passages: data.passages.map((p) => ({ ...p, text: withoutStandIns(p.text, [input.stands], asBlank) })) };
     // One of the menu's ways brings nothing in, so any figure that came or went is said.
-    return input.words.length ? checkChange(data, read) : checkRewrite(data, read.pieces);
+    return input.words.length ? checkChange(said, read) : checkRewrite(said, read.pieces);
   } catch (err) {
     return orRefused(err);
   }

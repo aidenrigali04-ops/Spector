@@ -30,7 +30,7 @@ const KEPT: DocWriting = {
   records: [],
   needed: ["Retainer"],
   unsure: ["30 days"],
-  kept: { title: "Fee disputes go to arbitration", starter: false, content: markupToDoc("## Fee disputes\n\n{{Client.Name}} may go to the bar's program.") as DocJSON },
+  kept: { id: "c-1", title: "Fee disputes go to arbitration", starter: false, content: markupToDoc("## Fee disputes\n\n{{Client.Name}} may go to the bar's program.") as DocJSON },
 };
 const OWN: DocWriting = { status: "written", blocks: [{ kind: "paragraph", text: "Either of us may ask for mediation." }], from: [], records: [], needed: [], unsure: [] };
 const fetched = vi.fn<(url: string, init: RequestInit) => Promise<Response>>();
@@ -141,9 +141,32 @@ describe("a clause for a draft", () => {
   it("is Spector's text again once it's changed, and no longer called the firm's clause", async () => {
     await askFor("What if we disagree about fees?");
     await click("Shorter");
-    expect(sent()).toMatchObject({ redo: { draft: KEPT.status === "written" ? KEPT.blocks : [], earlier: [], change: "Make it shorter." } });
+    expect(sent()).toMatchObject({ redo: { draft: KEPT.status === "written" ? KEPT.blocks : [], earlier: [], change: "Make it shorter.", clause: "c-1" } });
     expect(card()!.textContent).not.toContain("Your firm's clause");
     expect(named("Try again")).toBeDefined();
+  });
+
+  it("says what the clause it's written from also has, and goes on from that clause however often it's changed", async () => {
+    const from: DocWriting = { ...OWN, basedOn: { id: "c-9", title: "Our rates", starter: false }, leftOut: ["Initials for Jordan Pike", "its fee table"] };
+    fetched.mockImplementation(async () => Response.json({ writing: from }));
+    await askFor("Our rates, for ten months");
+    expect(card()!.textContent).toContain("Written from your firm's clause “Our rates”.");
+    expect(card()!.textContent).toContain("That clause also has: Initials for Jordan Pike, its fee table. Add what's still needed yourself, once this is in.");
+    for (const change of ["Shorter", "More formal"]) {
+      await click(change);
+      expect(sent()).toMatchObject({ redo: { clause: "c-9" } });
+    }
+  });
+
+  it("can only be used as it is when it's more than can be sent back to be changed", async () => {
+    const long: DocWriting = { ...(KEPT as typeof OWN), blocks: Array.from({ length: 41 }, (_, i) => ({ kind: "numbered" as const, text: `Term ${i}` })) };
+    fetched.mockImplementation(async () => Response.json({ writing: long }));
+    await askFor("Our standard terms");
+    expect(card()!.textContent).toContain("It's too long to change here. Use it, then select the part to change.");
+    expect(named("Shorter") ?? named("More formal") ?? card()!.querySelector("textarea")).toBeFalsy();
+    expect(named("Write a new one")).toBeDefined();
+    await click("Use it");
+    expect(card()).toBeNull();
   });
 
   it("writes what the clause library was searched for and doesn't have", async () => {
