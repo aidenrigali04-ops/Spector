@@ -5,7 +5,7 @@ import { aiFeatureOn } from "@/lib/ai-features";
 import { currentMember } from "@/lib/member";
 import { getTemplateOn } from "@/server/agreements/library";
 import type { AgreementDetail } from "@/server/agreements/queries";
-import { draftToRead, namesOnFile, type DraftRead } from "@/server/agreements/reading";
+import { draftToRead, partiesOnFile, type DraftRead } from "@/server/agreements/reading";
 import { runAiFeature } from "@/server/ai/run";
 import { fromThisSite } from "@/server/docs/from-this-site";
 import { asViewer } from "@/server/sql";
@@ -56,7 +56,7 @@ export async function POST(request: Request, ctx: RouteContext<"/api/agreements/
       recorded: agreementsFixtureModel,
       call: (model, context) =>
         improveAgreement(
-          { title: agreement.title, doc: agreement.content, values: agreement.variables, passages, pieces: allPieces(content), names: namesOnFile(agreement), template, context, signal: request.signal },
+          { title: agreement.title, doc: agreement.content, values: agreement.variables, passages, pieces: allPieces(content), names: partiesOnFile(agreement), template, context, signal: request.signal },
           model,
         ),
     });

@@ -59,11 +59,28 @@ describe("what's to be put right in a draft", () => {
     expect(ways(gap!)).toEqual(["Use “$2,500”: $2,000→$2,500"]);
   });
 
+  it("changes the whole of a value and nothing of another, in a hand that can be read, and loses no part of a day or a time", () => {
+    const both = (a: string, b: string, kind: RawImprovement["pairs"][number]["kind"], words: string, says: string) => {
+      const given = input(`# A\n\n${a}\n\n${b}`);
+      const [, one, other] = given.passages;
+      return check({ pairs: [{ kind, about: "The value", passage: one!.index, words, other: other!.index, says }] }, given).flatMap(ways);
+    };
+    // The variable is $2,500. What's typed there is another figure that has its digits.
+    expect(both("A retainer of {{Fee.Retainer}}, and liability up to $2,500,000.", "The retainer is $3,000.", "amount", "$2,500", "$3,000")).toEqual(["Use “$2,500”: $3,000→$2,500"]);
+    // And here the same figure, of something else.
+    expect(both("A retainer of {{Fee.Retainer}}, and a filing fee of $2,500.", "The retainer is $3,000.", "amount", "$2,500", "$3,000")).toEqual(["Use “$2,500”: $3,000→$2,500"]);
+    expect(both("Pay $5,000 per month.", "It is Six Thousand Dollars.", "amount", "$5,000 per month", "Six Thousand Dollars")).toEqual(["Use “Six Thousand Dollars”: $5,000 per month→Six Thousand Dollars per month", "Use “$5,000 per month”: Six Thousand Dollars→$5,000 per month"]);
+    expect(both("Interest is 5%.", "It bears ten percent.", "amount", "5%", "ten percent")).toEqual(["Use “ten percent”: 5%→ten percent", "Use “5%”: ten percent→5%"]);
+    expect(both("It ends June 5, 2027.", "It ends June 6.", "date", "June 5, 2027", "June 6")).toEqual(["Use “June 5, 2027”: June 6→June 5, 2027"]);
+    expect(both("It ends Monday, June 7, 2027.", "It ends June 8, 2027.", "date", "June 7, 2027", "June 8, 2027")).toEqual(["Use “June 7, 2027”: June 8, 2027→June 7, 2027"]);
+    expect(both("Open 9:00 a.m. to 5:00 p.m.", "It opens at 8:00 a.m.", "time", "9:00 a.m. to 5:00 p.m.", "8:00 a.m.")).toEqual(["Use “9:00 a.m. to 5:00 p.m.”: 8:00 a.m.→9:00 a.m. to 5:00 p.m."]);
+  });
+
   it("is a number in words with another in figures, found without the model", () => {
     const [gap] = check({}).filter((g) => g.kind === "value");
     expect(gap!.says).toBe("“thirty (60)” is two different numbers.");
     expect(ways(gap!)).toEqual(["Use “thirty”: 60→30", "Use “60”: thirty→sixty"]);
-    expect(check({}, input("# A\n\nPay Fourteen Thousand Eight Hundred and 50/100 Dollars ($14,800.50) in ten (10) days, and one-half (50%).")).filter((g) => g.kind === "value")).toEqual([]);
+    expect(check({}, input("# A\n\nPay Fourteen Thousand Eight Hundred and 50/100 Dollars ($14,800.50) in ten (10) days, and one-half (50%).\n\nOne-third (33%) of the recovery, two thirds (66%), One and One-Half Million Dollars ($1,500,000), and the twenty-first (21) day.")).filter((g) => g.kind === "value")).toEqual([]);
   });
 
   it("is a term nothing defines, with the one it stands for in its place, or a definition to ask for", () => {
@@ -77,6 +94,19 @@ describe("what's to be put right in a draft", () => {
     expect(check({ loose: [{ term: "Customer", meant: "" }] }, input("# A\n\nBellhaven Marine (the Customer) pays. The Customer waits."))).toEqual([]);
   });
 
+  it("is no term when it's what somebody is called, and is one when it's only a word of a company's name", () => {
+    const text = "# A\n\nTidewell Services LLC (\"Client\") hires Jordan Pike. Pike sends the Services to Tidewell. Each \"Party\" agrees, and the Parties sign.";
+    const loose = ["Services", "Pike", "Jordan", "Tidewell", "Parties"].map((term) => ({ term, meant: "" }));
+    expect(check({ loose }, input(text, { names: ["Tidewell Services LLC", "Jordan Pike"], template: null })).map((g) => g.define)).toEqual(["Services"]);
+  });
+
+  it("is changed everywhere but in a longer name", () => {
+    const text = "# A\n\nTidewell (the \"Client\") pays. A Customer waits, and the Customer's Deposit is held for the Customer and the Firm.\n\nThe California Customer Records Act applies. NOTICE TO CUSTOMER BEFORE SIGNING.";
+    const [gap] = check({ terms: ["Client"], loose: [{ term: "Customer", meant: "Client" }] }, input(text, { template: null }));
+    expect(ways(gap!)).toEqual(["Use “Client”: Customer→Client, Customer's→Client's, Customer→Client, CUSTOMER→CLIENT"]);
+    expect(gap!.says).toBe("“Customer” isn't defined. It may be “Client”. Where it's part of a longer name, it stays as it is.");
+  });
+
   it("is a reference that leads nowhere, to the section it was meant for when that's one it has", () => {
     const refs = (r: Partial<RawImprovement["refs"][number]>) => check({ refs: [{ n: 1, elsewhere: false, section: "", ...r }] }).filter((g) => g.kind === "reference");
     expect(refs({ section: "3" })[0]!.says).toBe("It points to Section 9, and there's no Section 9 in it.");
@@ -88,7 +118,7 @@ describe("what's to be put right in a draft", () => {
   it("is a section of the template, whole, when the model finds nothing like it here either", () => {
     expect(check({}).filter((g) => g.kind === "missing")).toEqual([]);
     const [gap] = check({ missing: [1, 7] }).filter((g) => g.kind === "missing");
-    expect(gap).toMatchObject({ says: "The template has “Disputes”, and this agreement doesn't.", section: { title: "Disputes", after: ["1. Fees"] } });
+    expect(gap).toMatchObject({ says: "The template has “Disputes”, and this agreement doesn't.", section: { title: "Disputes", after: ["1. Fees"], over: null } });
     expect(check({ missing: [1] }, input(TEXT, { template: null })).filter((g) => g.kind === "missing")).toEqual([]);
   });
 });

@@ -37,6 +37,10 @@ export async function draftToRead(id: string): Promise<DraftRead | { bar: "sent"
 
 /** A value longer than this is a sentence, not a name. */
 const NAME_MAX = 80;
-/** Who and what it's about, as the firm has them on file, however long: no fix touches a word of one, wherever it's typed, and none is a term. */
+/** Who and what it's about, as the firm has them on file, however long: no fix touches a word of one, wherever it's typed. */
 export const namesOnFile = ({ client_name, matter_title, recipients, variables }: AgreementDetail): string[] =>
   [client_name, matter_title, ...recipients.map((r) => r.name), ...Object.values(variables).filter((value) => value.length <= NAME_MAX)].filter((name): name is string => Boolean(name));
+
+/** The people and companies it names, as the firm has them on file: none of them is a term. */
+export const partiesOnFile = ({ client_name, recipients, variables }: AgreementDetail): string[] =>
+  [client_name, ...recipients.map((r) => r.name), ...Object.entries(variables).flatMap(([key, value]) => (key.endsWith(".Name") && key !== "Matter.Name" ? [value] : []))].filter((name): name is string => Boolean(name));

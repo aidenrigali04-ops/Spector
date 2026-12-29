@@ -11,16 +11,16 @@ import {
   type PMDoc,
   type VariableValues,
 } from "@spector/core/agreements";
-import { asItStands, definersOf, insteadOf, placesOf, quotesTerm, type DocPassage, type PassageLink, type ProofPiece, type WrittenBlock } from "@spector/core/docs";
+import { asItStands, definersOf, formsOf, insteadOf, placesOf, quotesTerm, type DocPassage, type PassageLink, type ProofPiece, type WrittenBlock } from "@spector/core/docs";
 import { z } from "zod";
 import { escapeAttr, escapeText } from "../../citecheck/prompts/escape";
 import { BRAIN_PROFILES } from "../../profiles";
 import { buildSystemLayers, type SystemLayer } from "../../prompt";
 import type { StructuredModel } from "../../providers/types";
-import { writtenNumbers } from "../docs/numbers";
+import { NUMBER_WORDS, writtenNumbers } from "../docs/numbers";
 import { docGiven, orRefused, THE_DOCUMENT, type DocReadInput } from "../docs/read";
 import { whatIsPaired } from "../docs/record-check";
-import { sameValue, wholeIn } from "../docs/same-value";
+import { isPerson, sameValue, saysMore, wholeIn, wholesAt } from "../docs/same-value";
 
 /**
  * What to put right in a draft agreement before it goes out (AI in Agreements, part 4). Code finds the references that
@@ -90,7 +90,7 @@ export interface AgreementImproveInput extends DocReadInput {
   values: VariableValues;
   /** Its paragraphs as they can be changed: a value and a signer's field are kept in them, and never touched. */
   pieces: readonly ProofPiece[];
-  /** Names on file for it: none of them is a term. */
+  /** The people and companies on file for it: none of them is a term. */
   names: readonly string[];
   /** The template it was made from, and what that has that this seems not to; null when there's none to compare it with. */
   template: { name: string; missing: readonly (MissingSection & { lines: WrittenBlock[] })[] } | null;
@@ -115,6 +115,11 @@ function inWords(n: number, like: string): string | null {
   return /^\p{Lu}/u.test(like) ? said[0]!.toUpperCase() + said.slice(1) : said;
 }
 
+/** Words that are a part of one, or one of a row: "one-third (33%)" and "the third (3)" don't say 3. */
+const NOT_COUNTED = /(?:hal(?:f|ves)|thirds?|quarters?|first|second|fifth|eighth|ninth|twelfth|th|ieth)$/i;
+/** Before a number in words, what makes it only the end of a longer one: "One and One-Half" before "Million". */
+const GOES_BEFORE = new RegExp(`(?<!\\p{L})(?:${NUMBER_WORDS}|half|halves|quarters?|point)(?:-|\\s+|\\s+and\\s+)$`, "iu");
+
 /** "Thirty (60) days": a number in words and the figure in brackets after it, which are meant to be one. */
 function wordsAndFigures(piece: ProofPiece, passage: DocPassage | undefined): Gap[] {
   const { text } = piece;
@@ -123,6 +128,7 @@ function wordsAndFigures(piece: ProofPiece, passage: DocPassage | undefined): Ga
     const words = numbers[i - 1];
     if (!words?.words || figure.words || Math.trunc(words.value) === Math.trunc(figure.value)) return [];
     const [from, at] = [words.end - words.written.length, figure.end - figure.written.length];
+    if (NOT_COUNTED.test(words.written) || GOES_BEFORE.test(text.slice(0, from))) return [];
     const close = /^\s*(?:%|percent)?\s*\)/i.exec(text.slice(figure.end));
     if (!close || !/^\s*(?:dollars?|percent|per\s?cent)?\s*\(\s*[$€£]?\s*$/i.test(text.slice(words.end, at))) return [];
     const digits = words.value.toLocaleString("en-US");
@@ -138,21 +144,30 @@ const RATE = /\s+(?:per|an?|each|every)\s+(?:\p{L}+\s+)?\p{L}+$/u;
 /** `words` with the value `says` has, and the rest of it as it was: "$14,800 per month" is "$14,000 per month". Null when code can't tell that it's right. */
 function withValue(words: string, says: string, kind: (typeof KINDS)[number]): string | null {
   const [a, b] = [writtenNumbers(words), writtenNumbers(says)];
+  // "June 5, 2027" keeps its year, and "9:00 a.m. to 5:00 p.m." when it ends.
+  if (kind !== "amount" && saysMore(kind, words, says)) return null;
   const tries = [says];
   if (kind === "amount") {
     const rate = RATE.exec(words)?.[0] ?? "";
     if (rate && !RATE.test(says)) tries.unshift(says + rate);
-    if (a.length === 1 && b.length === 1) tries.unshift(words.slice(0, a[0]!.end - a[0]!.written.length) + b[0]!.written + words.slice(a[0]!.end));
+    // A figure for a figure: "$Six Thousand" and "ten%" are neither.
+    if (a.length === 1 && b.length === 1 && a[0]!.words === b[0]!.words) tries.unshift(words.slice(0, a[0]!.end - a[0]!.written.length) + b[0]!.written + words.slice(a[0]!.end));
   }
   return tries.find((now) => now !== words && sameValue(kind, now, says) === true) ?? null;
 }
 
-/** The change of a value in its paragraph, where its words are plain text there, and there once. */
+/** A day of the week before a date, which another date may not fall on. */
+const WEEKDAY = /(?:mon|tues|wednes|thurs|fri|satur|sun)day,?\s+(?:the\s+)?$/i;
+
+/** The change of a value in its paragraph, where its words are plain text there, and the whole of a value the paragraph has once. */
 function change(pieces: ReadonlyMap<number, ProofPiece>, passage: DocPassage, words: string, says: string, kind: (typeof KINDS)[number]): GapWay | null {
   const piece = pieces.get(passage.index);
-  const at = piece?.text.indexOf(words) ?? -1;
-  const now = at < 0 || piece!.text.indexOf(words, at + 1) >= 0 ? null : withValue(words, says, kind);
-  return now === null ? null : { label: `Use “${says}”`, fixes: [fixIn(piece!, at, at + words.length, now)] };
+  // One that's a variable's is no text here, and another like it in the paragraph would be the wrong one to change.
+  const [found, more] = piece ? wholesAt(piece.text, words, kind) : [];
+  if (!found || more || found.whole !== words || wholesAt(flat(asItStands(passage)), words, kind).length !== 1) return null;
+  if (kind === "date" && WEEKDAY.test(piece!.text.slice(0, found.at))) return null;
+  const now = withValue(words, says, kind);
+  return now === null ? null : { label: `Use “${says}”`, fixes: [fixIn(piece!, found.at, found.at + words.length, now)] };
 }
 
 function valuesThatDiffer(raw: RawImprovement["pairs"], passages: readonly DocPassage[], pieces: ReadonlyMap<number, ProofPiece>): Gap[] {
@@ -175,28 +190,57 @@ function valuesThatDiffer(raw: RawImprovement["pairs"], passages: readonly DocPa
 
 /* ───────────────────────────── terms ───────────────────────────── */
 
+/**
+ * Whether a term is only what somebody on file is called: "Bellhaven" of Bellhaven Marine Supply, either name of a
+ * person's, or the whole of one. "Services" isn't, of Tidewell Services: that one may be the agreement's own word.
+ */
+function isOnFile(term: string, names: readonly string[]): boolean {
+  const words = (s: string) => s.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+  const said = words(term);
+  return names.some((name) => {
+    const all = words(name);
+    const at = all.findIndex((_, i) => said.every((w, k) => all[i + k] === w));
+    return said.length > 0 && at >= 0 && (at === 0 || isPerson(name));
+  });
+}
+
+/** What may stand before a term with a capital and be no part of a name: "The Customer", "Each Customer". */
+const LEADS = /^(?:the|an?|this|that|these|those|such|each|every|any|all|no|both|either|neither|if|when|where|while|unless|until|once|upon|as|by|for|in|on|at|to|from|with|of|and|or|but|then)$/i;
+/** Whether the words from one place to another are a part of a longer name: "Customer" in the "California Customer Records Act". */
+function inLongerName(text: string, from: number, to: number): boolean {
+  // In a line all in capitals, a capital says nothing.
+  const says = (word: string | undefined) => word !== undefined && !(word === word.toUpperCase() && word.length > 1 && text.slice(from, to) === text.slice(from, to).toUpperCase());
+  const after = /^\s+(?:(?:of|and|&)\s+(?:the\s+)?)?(\p{Lu}[\p{L}\p{N}’'-]*)/u.exec(text.slice(to));
+  // "The Customer and the Firm" are two, and so are "the Customer's Deposit".
+  if (after && says(after[1]) && !/^\s+(?:and|&)\s/.test(after[0]) && !/['’]s?$/i.test(text.slice(from, to))) return true;
+  const before = /(^|[.;:!?)”"]\s+|)(\p{Lu}[\p{L}\p{N}’'-]*)\s+$/u.exec(text.slice(0, from));
+  return Boolean(before && says(before[2]) && before[1] === "" && before.index > 0 && !LEADS.test(before[2]!));
+}
+
 function termsNotDefined(raw: RawImprovement, { passages, names, pieces }: Pick<AgreementImproveInput, "passages" | "names" | "pieces">): Gap[] {
   const defined = [...new Set(raw.terms.map(bare).filter(Boolean))].filter((t) => definersOf(t, passages).length > 0);
   const loose = raw.loose.map(({ term, meant }) => ({ term: bare(term), meant: bare(meant) }));
   const all = [...defined, ...loose.map((l) => l.term)];
   const seen = new Set<string>(defined);
-  const onFile = names.map((n) => flat(n).toLowerCase());
   const text = passages.filter((p) => p.kind !== "heading");
   return loose.slice(0, TERMS_MAX).flatMap(({ term, meant }): Gap[] => {
-    // In quotation marks somewhere, or in brackets as "(the Client)", it may be defined in a way code doesn't know.
-    if (!/^\p{Lu}/u.test(term) || seen.has(term) || quotesTerm(term, passages) || definersOf(term, passages).length) return [];
+    // In quotation marks somewhere, or in brackets as "(the Client)", it may be defined in a way code doesn't know; and
+    // "Party" defines "Parties".
+    if (!/^\p{Lu}/u.test(term) || formsOf(term).some((form) => seen.has(form) || quotesTerm(form, passages) || definersOf(form, passages).length)) return [];
     if (passages.some((p) => new RegExp(`\\((?:\\p{Ll}+,?\\s+){0,4}${term.replace(/[\\^$.*+?()[\]{}|/]/g, "\\$&")}\\)`, "u").test(asItStands(p)))) return [];
-    if (onFile.some((n) => n.includes(term.toLowerCase()))) return [];
+    if (isOnFile(term, names)) return [];
     const used = placesOf(term, text, all);
     if (!used.length) return [];
     seen.add(term);
     const instead = meant !== term && defined.includes(meant) ? meant : null;
-    const fixes = instead ? pieces.map((piece) => insteadOf(term, instead, piece.text, all)?.map((at) => fixIn(piece, at.from, at.to, at.now)) ?? null) : [];
-    const whole = fixes.length > 0 && fixes.every((f) => f !== null) ? fixes.flatMap((f) => f!) : [];
+    const fixes = instead ? pieces.map((piece) => insteadOf(term, instead, piece.text, all)?.map((at) => ({ fix: fixIn(piece, at.from, at.to, at.now), longer: inLongerName(piece.text, at.from, at.to) })) ?? null) : [];
+    const found = fixes.length > 0 && fixes.every((f) => f !== null) ? fixes.flatMap((f) => f!) : [];
+    const whole = found.filter((f) => !f.longer).map((f) => f.fix);
+    const kept = whole.length > 0 && whole.length < found.length;
     return [
       {
         kind: "term",
-        says: `“${term}” isn't defined.${instead ? ` It may be “${instead}”.` : ""}`,
+        says: `“${term}” isn't defined.${instead ? ` It may be “${instead}”.` : ""}${kept ? " Where it's part of a longer name, it stays as it is." : ""}`,
         places: used.slice(0, 6),
         ways: whole.length ? [{ label: `Use “${instead}”`, fixes: whole }] : [],
         define: term,

@@ -153,14 +153,14 @@ describe("a draft's loose ends", () => {
 
   it("take the template's own section, where it goes, with a field of its own, and out again while it's as it went in", async () => {
     await show();
-    await press("Add “Disputes”");
+    await press("Add it: “Disputes”");
     const heads = () => editor.state.doc.children.filter((n) => n.type.name === "heading").map((n) => n.textContent);
     expect(heads()).toEqual(["Terms", "Fees", "Payment", "Disputes", "Notices"]);
     expect(rows()[3]!.textContent).toContain("Added");
     const before = editor.state.doc;
     await press("Undo", rows()[3]!);
     expect(heads()).toEqual(["Terms", "Fees", "Payment", "Notices"]);
-    await press("Add “Disputes”");
+    await press("Add it: “Disputes”");
     // Its field is a new one each time.
     expect(editor.state.doc.eq(before)).toBe(false);
     const pos = editor.state.doc.children.slice(0, 5).reduce((n, b) => n + b.nodeSize, 0) + 3;
@@ -183,13 +183,39 @@ describe("a draft's loose ends", () => {
     await show();
     await press("Leave: It points to Section 9", rows()[2]!);
     expect(rows()[2]!.textContent).toContain("Left as it is");
-    expect(document.activeElement).toBe(button("Add “Disputes”"));
+    expect(document.activeElement).toBe(button("Add it: “Disputes”"));
     await show({ why: "Go back to Edit to make these." });
-    for (const name of ["Use “$4,000”", "Use “Client”", "Add “Disputes”", "Write a definition"]) expect(button(name)!.disabled, name).toBe(true);
+    for (const name of ["Use “$4,000”", "Use “Client”", "Add it: “Disputes”", "Write a definition"]) expect(button(name)!.disabled, name).toBe(true);
     await show();
     await act(async () => void editor.commands.setContent(markupToDoc("# Terms\n\nAnother text.")));
     expect(rows()[0]!.textContent).toContain("These words have changed.");
     await press("Show it in the text: It points");
     expect(notify).toHaveBeenLastCalledWith(GONE);
+  });
+
+  it("add a section that can be added again once it's gone, by Undo or in the text, and say what to check in it", async () => {
+    const section = { ...DISPUTES, content: { ...DISPUTES.content, content: [...DISPUTES.content.content, { type: "paragraph", content: [{ type: "text", text: "The fees follow Section 3." }] }] }, points: { "3": "Fees" } };
+    fetched.mockResolvedValue(Response.json({ found: { status: "checked", template: "T", gaps: [{ kind: "missing", says: "The template has “Disputes”, and this agreement doesn't.", places: [], ways: [], section }] }, reads: READS }));
+    await show();
+    await press("Add it: “Disputes”");
+    expect(body()).toContain("The fees follow Section 3.");
+    expect(rows()[0]!.textContent).toContain("It points to Section 3 (“Fees” in the template). Check that it means the right section here.");
+    await act(async () => void editor.commands.undo());
+    expect(body()).not.toContain("Disputes");
+    expect(rows()[0]!.textContent).not.toContain("Added");
+    await press("Add it: “Disputes”");
+    await press("Undo", rows()[0]!);
+    expect(body()).not.toContain("Disputes");
+    expect(button("Add it: “Disputes”")).toBeDefined();
+    // Taken out and put back by the editor's own undo, it's there, and isn't offered twice.
+    await act(async () => void editor.commands.undo());
+    expect(body()).toContain("Disputes");
+    expect(button("Add it: “Disputes”")).toBeUndefined();
+    // Changed since, it's theirs, and only they take it out.
+    let pos = 0;
+    editor.state.doc.descendants((n, p) => void (n.isText && n.text!.includes("The fees follow") && (pos = p)));
+    await act(async () => void editor.commands.insertContentAt(pos, "All "));
+    expect(rows()[0]!.textContent).toContain("Added, and changed since");
+    expect(button("Undo", rows()[0]!)).toBeUndefined();
   });
 });

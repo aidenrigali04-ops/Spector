@@ -15,7 +15,7 @@ import { GONE, IMPROVE_IT } from "./card-words";
 import { CheckSection, useReadsAs, type CheckWords, type DraftHost } from "./check-text";
 import { useDraftCheck, type DraftCheck } from "./draft-check";
 import { addSection } from "./improve-at";
-import { standsAt, takeBack } from "./rearrange";
+import { anyLeft, checkText, standsAt, takeBack } from "./rearrange";
 import { goToRead, type Reads } from "./reword-at";
 
 /*
@@ -67,7 +67,7 @@ interface Owner {
   gap: number;
   way: number;
 }
-const ORDINALS = ["first", "second", "third", "fourth", "fifth", "sixth"];
+const LISTED = new Intl.ListFormat("en-US", { type: "conjunction" });
 /** The most places one way shows before "and 3 more". */
 const SHOWN = 2;
 
@@ -83,9 +83,9 @@ function Found({ found: { gaps, template }, asRead, host }: { found: Extract<Dra
   /** Where each change is now. Drawn from `states`, which changes only when one is made, undone or gone. */
   const placed = useRef(first);
   const [states, setStates] = useState(() => first.map((p) => p.state));
-  /** The sections put in from here, by finding, and whether each still stands as it went in. */
-  const added = useRef(new Map<number, PMModelNode[]>());
-  const [standing, setStanding] = useState<ReadonlyMap<number, boolean>>(new Map());
+  /** The sections put in from here, by finding, and whether each still stands as it went in. One that's gone again, by whatever way, isn't among those. */
+  const added = useRef(new Map<number, { blocks: PMModelNode[]; check: string[] }>());
+  const [standing, setStanding] = useState<ReadonlyMap<number, { whole: boolean; check: string[] }>>(new Map());
   const [left, setLeft] = useState<ReadonlySet<number>>(new Set());
   const root = useRef<HTMLDivElement>(null);
   const status = useRef<HTMLParagraphElement>(null);
@@ -95,8 +95,12 @@ function Found({ found: { gaps, template }, asRead, host }: { found: Extract<Dra
     setStates((was) => (now.every((p, i) => p.state === was[i]) ? was : now.map((p) => p.state)));
     if (added.current.size)
       setStanding((was) => {
-        const is = new Map([...added.current].map(([gap, blocks]) => [gap, standsAt(doc, blocks) !== null]));
-        return is.size === was.size && [...is].every(([gap, there]) => was.get(gap) === there) ? was : is;
+        const is = new Map<number, { whole: boolean; check: string[] }>();
+        for (const [gap, { blocks, check }] of added.current) {
+          const whole = standsAt(doc, blocks) !== null;
+          if (whole || anyLeft(doc, blocks)) is.set(gap, { whole, check });
+        }
+        return is.size === was.size && [...is].every(([gap, { whole }]) => was.get(gap)?.whole === whole) ? was : is;
       });
   }, []);
   useEffect(() => {
@@ -130,18 +134,19 @@ function Found({ found: { gaps, template }, asRead, host }: { found: Extract<Dra
   };
   const add = (gap: number, section: NonNullable<Gap["section"]>) =>
     act(gap, () => {
-      const blocks = editor && addSection(editor, section, asRead);
-      if (!blocks) return false;
-      added.current.set(gap, blocks);
-      setStanding((was) => new Map([...was, [gap, true]]));
+      const put = editor && addSection(editor, section, asRead);
+      if (!put) return false;
+      added.current.set(gap, put);
+      setStanding((was) => new Map([...was, [gap, { whole: true, check: put.check }]]));
       return true;
     });
   const takeOut = (gap: number) =>
     act(gap, () => {
-      const blocks = added.current.get(gap);
-      if (!editor || !blocks || !takeBack(editor, blocks)) return false;
-      added.current.delete(gap);
-      setStanding((was) => new Map([...was].filter(([g]) => g !== gap)));
+      const put = added.current.get(gap);
+      const done = editor && put && takeBack(editor, put.blocks);
+      if (!done) return false;
+      const check = checkText(done);
+      if (check) notify(done.mentions.length ? `Renumbered. ${check}` : check, { tone: "info" });
       return true;
     });
 
@@ -162,6 +167,7 @@ function Found({ found: { gaps, template }, asRead, host }: { found: Extract<Dra
   const row = (g: Gap, gap: number) => {
     const made = g.ways.findIndex((_, way) => stateOf(gap, way) === "made");
     const isAdded = standing.has(gap);
+    const toCheck = standing.get(gap)?.check ?? [];
     const settled = made >= 0 || isAdded;
     const open = settled ? [] : g.ways.flatMap((way, i) => (stateOf(gap, i) === "open" ? [{ way, i }] : []));
     const changed = !settled && g.ways.length > 0 && !open.length;
@@ -190,6 +196,11 @@ function Found({ found: { gaps, template }, asRead, host }: { found: Extract<Dra
                 </Button>
               </div>
             ))}
+        {toCheck.length ? (
+          <p className="text-xs text-chip-warn-ink [overflow-wrap:anywhere]">
+            It points to {LISTED.format(toCheck)}. Check that {toCheck.length === 1 ? "it means" : "they mean"} the right section here.
+          </p>
+        ) : null}
         {g.section && !left.has(gap) && !settled ? (
           <details className="rounded-md bg-surface px-3 py-2 text-[13px] text-ink-2">
             <summary className="cursor-pointer font-medium text-ink">Read it</summary>
@@ -205,8 +216,8 @@ function Found({ found: { gaps, template }, asRead, host }: { found: Extract<Dra
         <div className="flex min-h-7 flex-wrap items-center gap-1.5">
           {settled ? (
             <>
-              <span className="text-xs text-muted">{isAdded ? (standing.get(gap) ? "Added" : "Added, and changed since") : "Changed"}</span>
-              {isAdded && !standing.get(gap) ? null : (
+              <span className="text-xs text-muted">{isAdded ? (standing.get(gap)!.whole ? "Added" : "Added, and changed since") : "Changed"}</span>
+              {isAdded && !standing.get(gap)!.whole ? null : (
                 <Button size="sm" variant="ghost" data-act disabled={why !== null} aria-label={`Undo: ${g.says}`} onClick={() => (isAdded ? takeOut(gap) : act(gap, () => editor && unmakeFixes(editor, of(gap, made))))}>
                   Undo
                 </Button>
@@ -218,7 +229,7 @@ function Found({ found: { gaps, template }, asRead, host }: { found: Extract<Dra
             <>
               {changed ? <span className="text-xs text-muted">These words have changed.</span> : null}
               {g.section ? (
-                <Button size="sm" data-act disabled={why !== null} aria-label={`Add “${g.section.title}”`} onClick={() => add(gap, g.section!)}>
+                <Button size="sm" data-act disabled={why !== null} aria-label={`Add it: “${g.section.title}”`} onClick={() => add(gap, g.section!)}>
                   Add it
                 </Button>
               ) : null}
@@ -247,7 +258,7 @@ function Found({ found: { gaps, template }, asRead, host }: { found: Extract<Dra
             </Button>
           ) : isAdded || changed ? null : (
             g.places.map((place, i) => (
-              <Button key={i} size="sm" variant="ghost" aria-label={`Show ${g.places.length > 1 ? `the ${ORDINALS[i] ?? "next"} place` : "it"} in the text: ${g.says}`} onClick={() => show(place)}>
+              <Button key={i} size="sm" variant="ghost" aria-label={`Show ${g.places.length > 1 ? i + 1 : "it"} in the text: ${g.says}`} onClick={() => show(place)}>
                 {g.places.length > 1 ? `Show ${i + 1}` : "Show"}
               </Button>
             ))

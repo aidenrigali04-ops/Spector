@@ -105,6 +105,12 @@ function numbers(word: string): string[] {
   return [word, ...plurals(word), ...one];
 }
 
+/** A term as one and as many, itself first: "Party" and "Parties" are defined by the same words. */
+export const formsOf = (term: string): string[] => {
+  const words = flat(term).split(" ");
+  return [...new Set((/\p{L}$/u.test(term) ? numbers(words.at(-1)!) : [words.at(-1)!]).map((last) => [...words.slice(0, -1), last].join(" ")))];
+};
+
 /** The term as it's written in the text: whole words, any spacing, one or many, its possessive, and all in capitals. */
 function termPattern(term: string): RegExp {
   const parts = flat(term).split(" ");

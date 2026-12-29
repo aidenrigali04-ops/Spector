@@ -284,7 +284,7 @@ test("a draft's loose ends are found beside its text, each with a change to make
   // The template's own section, read first, goes in where the template has it.
   await found.getByText("Read it", { exact: true }).click();
   await expect(found).toContainText(COMPLETE);
-  await found.getByRole("button", { name: `Add “${RESPONSIBILITIES}”` }).click();
+  await found.getByRole("button", { name: `Add it: “${RESPONSIBILITIES}”` }).click();
   await expect(heading).toBeVisible();
   await expect(found).toContainText("4 things to look at. 2 done.");
   await expectAccessible(page);
