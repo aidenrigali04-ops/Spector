@@ -88,19 +88,19 @@ Dec 29, about 5:45 am Pacific, after #367 merged. The newest migration on `main`
 | PR | What it brings | Migration | Waits on |
 | --- | --- | --- | --- |
 | #371 | Clients: log a call or a meeting from rough notes (`clients-log`, goes on as it merges) | None | The AI owner's review and its browser tests |
-| #379 | Docs: defined terms, dates and what changed, found by Spector (`docs-findings`, goes on as it merges) | None | Its checks, then Merge desk |
+| #382 | Docs: a document checked against the firm's records (the same switch, `docs-findings`) | None | Its checks, then Merge desk |
 | #374 | Agreements: a retainer asked for when everyone has signed | `20261228001568` | `main` merged in, and its browser tests |
 | #278 | Our own copy of the court opinions | At its turn | The owner: it needs a second database. It conflicts with `main`; leave it alone until then |
 
 **Migration numbers already given out:** `20261228001567` to Invoicing's lists (expense types and flat fees), `001568` to #374, `001569` to M1's faster conflict search, `001570` to Invoicing's task and activity codes, and `001571` to its sales tax. The live database takes them in number order, so when a later one is ready first, ask Merge desk to swap.
 
-**A test whose rows need an order gives each row its own time.** PGlite's clock ticks in milliseconds, so rows saved one after another can share one, and then which comes first is chance. Two tests failed now and then because of it (#369, #372).
+**A test whose rows need an order gives each row its own time.** PGlite's clock ticks in milliseconds, so rows saved one after another can share one, and then which comes first is chance. Some tables set `created_at` themselves and ignore the one they're given (`matter_facts` does): there, wait for the clock to tick between rows.
 
 **Being built, with no pull request yet.** "Local" means it's only on the owner's computer.
 
 | Module | What | Where | State |
 | --- | --- | --- | --- |
-| M4 | Docs AI: a document checked against the records (Task 38) | `docs/ai-records-check` | Built and in review; its pull request follows #379 |
+| M4 | Docs AI: Smart fill, a document's blanks filled from the records | Local | Started |
 | M5 | The firm's lists: expense types and flat fees | `invoices/slice5d-lists` | Nearly done; task and activity codes and sales tax follow it |
 | Integrations | The rest of Slice 2 (HubSpot) | Local | A real run needs the owner's approval of a HubSpot test account |
 
