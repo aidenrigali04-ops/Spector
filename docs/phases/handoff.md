@@ -207,7 +207,31 @@ E1 updates this same file. Each of E1's updates starts with "E1" and its date, s
 
 **Check the date first.** An update from E1 that isn't dated today may be out of date. Look at `gh pr list` and `main` before you rely on it.
 
-None yet. The one from Dec 23 was out of date and has been replaced by the sections here.
+**"E1", Dec 29: chat changes on a confirm card are finished. Don't build any of this again.** Everything below is merged and on the live site. No migration was needed for any of it.
+
+What's done:
+
+- **Chat reads every section** on the clients and matters a question is about (#246).
+- **Chat offers five kinds of change, each on a card, and nothing changes until someone presses Confirm:** moving an event (#248), an edit to a document as a tracked suggestion and a change to an agreement's draft (#260), a field on a client or matter (#274), and an unsent draft in a firm channel (#280). Sending an invoice or a message stays a person's own click (owner).
+- **The fields chat can change** are a client's email, phone, address, website, industry and status, and a matter's jurisdiction and fee terms. The answer names them correctly (#296).
+- **The answer's words match the card.** With a card it says nothing has changed yet and to confirm below. With no card it says so and why, for example that no single client was found (#283, #292). It waits up to six seconds to learn which before it writes.
+- **A reopened chat says where a card was** (#290). Cards aren't stored. The message keeps a mark, `changeOffered`, in its stored content, and the thread shows one line asking the reader to ask again if they didn't confirm.
+- **Fixes from trying it on the live site:** the composer and the note (#272), the time zone of a moved event (#277), the words on a draft's card (#282).
+- **Eval cases for all five proposers** (#283, #285): 31 cases in `packages/evals/datasets/changes.seed.jsonl`, 20 that should offer a change and 11 that shouldn't. They're built and confirmed by `packages/evals/scripts/build-datasets.ts` (`-- --changes`), so change the builder and not the file. The live run got 31 of 31 on Dec 28 for under one cent. To run it again: `pnpm --filter @spector/evals evals:changes`, which spends money and needs the owner's yes.
+
+Each of these was tried on the live site after its merge and worked.
+
+Where the code is: the proposers in `packages/brain/src/conversation/propose-changes.ts`, the cards and the note in `apps/web/src/server/chat/change-proposals.ts`, the turn in `apps/web/src/lib/chat-server.ts`, the fixed words in `apps/web/src/lib/change-copy.ts`.
+
+What's still open, all of it in OPEN-ITEMS under "From chat changes with a confirm card":
+
+- No gate is set on the 31 cases. That's the owner's to decide.
+- The note that tells the model whether a card is shown has tests but no eval cases.
+- Invoices have no card. They stay with the chat box's shortcut (owner).
+
+Left on the live site's test firm from the trials: one engagement letter with a new name ending in "2027", and one unsent draft in a firm channel. The 17 chats used for the trials have been deleted.
+
+Next for E1: nothing is in progress on chat changes. Ask the owner before starting anything here.
 
 ## Where each module stands
 
