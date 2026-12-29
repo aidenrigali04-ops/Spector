@@ -1,0 +1,452 @@
+import { matterWords, nearestMatters, type MatterNames } from "../calendar/in-words";
+import { addDays } from "../calendar/week";
+import { fold } from "../crm/search";
+import { isDay, NET_DAYS, termsToText, type Terms } from "./dates";
+import { MAX_CENTS, parseMoney } from "./money";
+
+/*
+ * An invoice in words (M5, Slice 6e): "Bill Bellhaven for the contract dispute through December 15, net 15, and leave
+ * out the travel". The matter is found here, before anything is asked of a model. The model then says which of the
+ * words are the days, the terms and the rest, and which of the matter's work they mean. What those words come to is
+ * worked out here, and what can't be is said. Nothing is made: a person makes the draft from it. Browser-safe.
+ */
+
+/** The most that can be typed, in characters. */
+export const INVOICE_WORDS_MAX = 800;
+/** As much of a matter's work as is read for what the words mean. */
+export const INVOICE_WORDS_WORK = 120;
+/** The most lines an invoice holds. */
+const LINES = 500;
+
+/* ───────────────────────────── the days ───────────────────────────── */
+
+/** Days on the firm's calendar, both of them in it. Null is no limit on that side. */
+export interface WorkDays {
+  from: string | null;
+  to: string | null;
+}
+interface Stretch {
+  from: string;
+  to: string;
+}
+/** Which one is meant when words don't give the year: the last there was, the next there is, or the nearer of the two. */
+type Toward = "past" | "next" | "near";
+
+const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+const MONTH = "jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?";
+const DAYS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
+const WEEKDAY = "sun(?:day)?|mon(?:day)?|tue(?:s(?:day)?)?|wed(?:nesday)?|thu(?:rs?(?:day)?)?|fri(?:day)?|sat(?:urday)?";
+const COUNTS: Record<string, number> = { a: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, twelve: 12 };
+const QUARTERS: Record<string, number> = { first: 1, second: 2, third: 3, fourth: 4 };
+
+const pad = (n: number) => String(n).padStart(2, "0");
+const iso = (y: number, m: number, d: number) => `${y}-${pad(m)}-${pad(d)}`;
+const yearOf = (day: string) => Number(day.slice(0, 4));
+const monthOf = (day: string) => Number(day.slice(5, 7));
+const weekdayOf = (day: string) => new Date(`${day}T00:00:00Z`).getUTCDay();
+const lastOf = (y: number, m: number) => iso(y, m, new Date(Date.UTC(y, m, 0)).getUTCDate());
+/** So many whole months, from the first day of one. */
+const months = (y: number, m: number, many = 1): Stretch => {
+  const start = y * 12 + m - 1;
+  const end = start + many - 1;
+  return { from: iso(Math.floor(start / 12), (start % 12) + 1, 1), to: lastOf(Math.floor(end / 12), (end % 12) + 1) };
+};
+const between = (a: string, b: string) => Math.abs(Date.parse(`${a}T00:00:00Z`) - Date.parse(`${b}T00:00:00Z`));
+
+/** Of the same stretch in the years about today, the one that's meant. */
+function inYear(make: (year: number) => Stretch | null, today: string, toward: Toward): Stretch | null {
+  const all = [-1, 0, 1].flatMap((n) => make(yearOf(today) + n) ?? []);
+  const past = all.findLast((s) => s.from <= today);
+  const next = all.find((s) => s.to >= today);
+  if (toward === "past" || !next) return past ?? null;
+  if (toward === "next" || !past) return next;
+  return between(past.to, today) <= between(next.to, today) ? past : next;
+}
+const oneDay = (day: string): Stretch | null => (isDay(day) ? { from: day, to: day } : null);
+
+const LEAD = /^(?:the|all of|on|in|during|over|for|of)\s+/;
+const DATED: readonly (readonly [RegExp, (m: RegExpExecArray) => [year: string | undefined, month: number, day: number]])[] = [
+  [new RegExp(`^(${MONTH}) (\\d{1,2})(?: (\\d{4}))?$`), (m) => [m[3], MONTHS.indexOf(m[1]!.slice(0, 3)) + 1, Number(m[2])]],
+  [new RegExp(`^(\\d{1,2}) (?:day )?(?:of )?(${MONTH})(?: (\\d{4}))?$`), (m) => [m[3], MONTHS.indexOf(m[2]!.slice(0, 3)) + 1, Number(m[1])]],
+  [/^(\d{1,2})\/(\d{1,2})(?:\/(\d{4}|\d{2}))?$/, (m) => [m[3]?.length === 2 ? `20${m[3]}` : m[3], Number(m[1]), Number(m[2])]],
+  [/^(\d{4})-(\d{2})-(\d{2})$/, (m) => [m[1], Number(m[2]), Number(m[3])]],
+];
+
+/** The day, week, month, quarter or year that words name, and nothing more. Null when they name none, or more. */
+function stretch(words: string, today: string, toward: Toward): Stretch | null {
+  // "The 15th" is a day of the month, and "15" alone is only a number.
+  const ordinal = /\d(?:st|nd|rd|th)\b/i.test(words);
+  let s = words.toLowerCase().replace(/(\d)(?:st|nd|rd|th)\b/g, "$1").replace(/[.,]/g, " ").replace(/\s+/g, " ").trim();
+  while (LEAD.test(s)) s = s.replace(LEAD, "");
+  if (!s) return null;
+  if (s === "today" || s === "now") return oneDay(today);
+  if (s === "yesterday") return oneDay(addDays(today, -1));
+  if (s === "tomorrow") return oneDay(addDays(today, 1));
+
+  const edge = /^(end|last day|close|start|beginning|first day|first) of (.+)$/.exec(s) ?? /^(month|quarter|year)[- ](end)$/.exec(s)?.toSpliced(0, 3, s, "end", `this ${s.split(/[- ]/)[0]}`);
+  if (edge) {
+    const its = stretch(edge[2]!, today, toward);
+    return its && oneDay(/^(?:end|last|close)/.test(edge[1]!) ? its.to : its.from);
+  }
+
+  const near = /^(this|current|last|past|previous|prior|next) (week|month|quarter|year)$/.exec(s);
+  if (near) {
+    const by = /^(?:this|current)$/.test(near[1]!) ? 0 : near[1] === "next" ? 1 : -1;
+    if (near[2] === "week") return { from: addDays(today, by * 7 - weekdayOf(today)), to: addDays(today, by * 7 - weekdayOf(today) + 6) };
+    if (near[2] === "month") return months(yearOf(today), monthOf(today) + by);
+    if (near[2] === "quarter") return months(yearOf(today), (Math.ceil(monthOf(today) / 3) + by - 1) * 3 + 1, 3);
+    return months(yearOf(today) + by, 1, 12);
+  }
+  const back = /^(?:last|past|previous|prior) (\d{1,3}|[a-z]+) (day|week|month)s?$/.exec(s);
+  if (back) {
+    const many = Number(back[1]) || COUNTS[back[1]!];
+    if (!many) return null;
+    if (back[2] === "month") {
+      const start = months(yearOf(today), monthOf(today) - many).from;
+      const day = Math.min(Number(today.slice(8)), Number(lastOf(yearOf(start), monthOf(start)).slice(8)));
+      return { from: iso(yearOf(start), monthOf(start), day), to: today };
+    }
+    return { from: addDays(today, -many * (back[2] === "week" ? 7 : 1)), to: today };
+  }
+  const quarter = /^q([1-4])(?: (\d{4}))?$/.exec(s) ?? /^(first|second|third|fourth) quarter(?: (?:of )?(\d{4}))?$/.exec(s);
+  if (quarter) {
+    const q = Number(quarter[1]) || QUARTERS[quarter[1]!]!;
+    const make = (y: number) => months(y, (q - 1) * 3 + 1, 3);
+    return quarter[2] ? make(Number(quarter[2])) : inYear(make, today, toward);
+  }
+  if (/^20\d{2}$/.test(s)) return months(Number(s), 1, 12);
+  const month = new RegExp(`^(${MONTH})(?: (?:of )?(\\d{4}))?$`).exec(s);
+  if (month) {
+    const m = MONTHS.indexOf(month[1]!.slice(0, 3)) + 1;
+    return month[2] ? months(Number(month[2]), m) : inYear((y) => months(y, m), today, toward);
+  }
+  const weekday = new RegExp(`^(?:(last|past|this|next) )?(${WEEKDAY})(?: (.+))?$`).exec(s);
+  if (weekday) {
+    // "Tuesday, December 15" is the date it gives.
+    if (weekday[3]) return weekday[1] ? null : dated(weekday[3], today, toward);
+    const on = DAYS.indexOf(weekday[2]!.slice(0, 3));
+    if (weekday[1] === "next" || toward === "next") return oneDay(addDays(today, (on - weekdayOf(today) + 7) % 7 || (weekday[1] === "next" ? 7 : 0)));
+    return oneDay(addDays(today, -((weekdayOf(today) - on + 7) % 7 || (weekday[1] === "last" || weekday[1] === "past" ? 7 : 0))));
+  }
+  if (ordinal && /^\d{1,2}$/.test(s)) {
+    const all = [-1, 0, 1].flatMap((n) => {
+      const its = months(yearOf(today), monthOf(today) + n).from;
+      return oneDay(iso(yearOf(its), monthOf(its), Number(s))) ?? [];
+    });
+    const [past, next] = [all.findLast((d) => d.from <= today), all.find((d) => d.from >= today)];
+    if (toward === "next") return next ?? null;
+    return toward === "near" && past && next && between(next.from, today) < between(past.from, today) ? next : (past ?? null);
+  }
+  return dated(s, today, toward);
+}
+
+function dated(s: string, today: string, toward: Toward): Stretch | null {
+  for (const [form, read] of DATED) {
+    const m = form.exec(s);
+    if (!m) continue;
+    const [year, month, day] = read(m);
+    return year ? oneDay(iso(Number(year), month, day)) : inYear((y) => oneDay(iso(y, month, day)), today, toward);
+  }
+  return null;
+}
+
+const ANYTHING = /^(?:everything|anything|all(?: (?:of it|time|work|hours|unbilled|open|the)\b)*|to date|so far|(?:up )?(?:to|until|till|through) (?:now|date)|since (?:the |our |my |their )?(?:last|previous) (?:invoice|bill|billing)|since (?:we|i) (?:last )?billed(?: them)?(?: last)?)$/;
+const ABOUT = /^(?:for|in|during|over|covering|dated|recorded|entered|done|work|time|all|everything|anything|only|just|the period|the work|the time|hours|expenses)\s+/;
+
+/**
+ * The days that words give for the work on a bill: "through December 15", "in November", "Dec 1-15", "since October".
+ * A day without its year is the last there was; the last day of the work, the nearest there is. Null when they give none
+ * that can be worked out.
+ */
+export function daysInWords(words: string, today: string): WorkDays | null {
+  let s = words.toLowerCase().replace(/[“”"]/g, "").replace(/[.,;]+$/, "").replace(/\s+/g, " ").trim();
+  if (ANYTHING.test(s)) return { from: null, to: null };
+  while (ABOUT.test(s) && !/^(?:on or|over the)/.test(s)) s = s.replace(ABOUT, "");
+  s = s.replace(/ (?:so far|to date)$/, "");
+  if (ANYTHING.test(s)) return { from: null, to: null };
+
+  const until = /^(?:on or before|(?:no|not) later than|as (?:of|at)|up (?:to|through|until)(?: and including)?|through|thru|until|till|to|ending(?: on)?)\s+(.+)$/.exec(s);
+  if (until) {
+    const its = stretch(until[1]!, today, "near");
+    return its && { from: null, to: its.to };
+  }
+  const before = /^(?:before|prior to)\s+(.+)$/.exec(s);
+  if (before) {
+    const its = stretch(before[1]!, today, "past");
+    return its && { from: null, to: addDays(its.from, -1) };
+  }
+  const after = /^after\s+(.+)$/.exec(s);
+  if (after) {
+    const its = stretch(after[1]!, today, "past");
+    return its && { from: addDays(its.to, 1), to: null };
+  }
+  // From one day to another. A hyphen joins two only where it can't be inside one.
+  const range = /^(?:from |between |since )?(.+?)(?: (?:to|through|thru|until|till) | ?[–—] ?| - )(.+)$/.exec(s) ?? /^between (.+?) and (.+)$/.exec(s) ?? new RegExp(`^(?:from )?((?:${MONTH})\\.? \\d{1,2})-(\\d{1,2}(?:,? \\d{4})?|(?:${MONTH})\\b.*)$`).exec(s) ?? /^(?:from )?(\d{1,2}\/\d{1,2})-(\d{1,2}\/\d{1,2}(?:\/\d{2,4})?)$/.exec(s);
+  if (range) {
+    const year = /\b(20\d{2})$/.exec(range[2]!)?.[1];
+    const month = new RegExp(`^(?:${WEEKDAY})?,? ?(${MONTH})\\b`).exec(range[1]!)?.[1];
+    // "December 1 to 15", and "November 1 to November 30, 2026", each half as the other has it.
+    const last = month && /^\d{1,2}(?:st|nd|rd|th)?(?:,? \d{4})?$/.test(range[2]!) ? `${month} ${range[2]}` : range[2]!;
+    const first = year && !/\b20\d{2}\b/.test(range[1]!) && !/\//.test(range[1]!) ? `${range[1]} ${year}` : range[1]!;
+    const to = stretch(last, today, "past");
+    const from = stretch(first, today, "past");
+    if (!from || !to) return null;
+    return from.from <= to.to ? { from: from.from, to: to.to } : null;
+  }
+  const since = /^(?:since|from|starting(?: on| from)?|beginning(?: on)?|on or after)\s+(.+?)(?: (?:on|onwards?|forward))?$/.exec(s);
+  if (since) {
+    const its = stretch(since[1]!, today, "past");
+    return its && { from: its.from, to: null };
+  }
+  const its = stretch(s, today, "past");
+  return its && { from: its.from, to: its.to };
+}
+
+/* ───────────────────────────── the terms and the amounts ───────────────────────────── */
+
+const NUMBERS: Record<string, number> = { fifteen: 15, thirty: 30, "forty-five": 45, "forty five": 45, sixty: 60 };
+
+/** When an invoice is due, as words say it, among the terms an invoice has. Null for any other, and for a day gone by. */
+export function dueInWords(words: string, today: string): Terms | null {
+  const s = words.toLowerCase().replace(/[“”"]/g, "").replace(/[.;,]+$/, "").replace(/\s+/g, " ").trim();
+  const net = /\bnet[ -]?(\d{1,3})\b/.exec(s) ?? new RegExp(`\\b(\\d{1,3}|${Object.keys(NUMBERS).join("|")})[ -]?days?\\b`).exec(s);
+  if (net) {
+    const days = Number(net[1]) || NUMBERS[net[1]!]!;
+    // "30 days after the hearing" isn't Net 30.
+    if (/\bdays? (?:before|from|after|of) (?!(?:the |this )?(?:invoice|receipt|today|now|date of)\b)/.test(s)) return null;
+    return (NET_DAYS as readonly number[]).includes(days) ? { kind: "net", days: days as (typeof NET_DAYS)[number] } : null;
+  }
+  if (/\b(?:on|upon) receipt\b|\bimmediately\b|\bright away\b/.test(s)) return { kind: "on_receipt" };
+  const day = stretch(s.replace(/^(?:(?:is|are|be|make it|with|payment|payable|due|pay|paid|on|by|no later than|before)\s+)+/, ""), today, "next");
+  return day && day.from === day.to && day.to >= today ? { kind: "date", date: day.to } : null;
+}
+
+const MONEY = /\$\s?\d[\d,]*(?:\.\d+)?\s?k?\b|(?<![\w$.,/-])\d[\d,]*(?:\.\d+)?\s?(?:k\b|(?:us )?dollars?\b|usd\b)|(?<![\w$.,/%-])\d[\d,]*(?:\.\d{2})?(?![\w%/-]|[.,]\d)/gi;
+
+/** The one amount that words give, in cents: "$2,500", "2500 dollars", "$2.5k". Null for none, and for more than one. */
+export function moneyInWords(words: string): number | null {
+  const said = [...words.matchAll(MONEY)].map((m) => m[0]);
+  // With a dollar sign on one of them, a bare number beside it is something else.
+  const marked = said.filter((s) => /[$k]|dollar|usd/i.test(s));
+  const all = marked.length ? marked : said;
+  if (all.length !== 1) return null;
+  const thousands = /k$/i.test(all[0]!);
+  const figure = all[0]!.replace(/[^\d.,]/g, "").replace(/[.,]+$/, "");
+  if (thousands) {
+    const [whole = "", part = ""] = figure.replace(/,/g, "").split(".");
+    if (part.length > 3) return null;
+    const cents = (Number(whole) * 1000 + Number(part.padEnd(3, "0"))) * 100;
+    return cents > 0 && cents <= MAX_CENTS ? cents : null;
+  }
+  const cents = parseMoney(figure);
+  return cents !== null && cents > 0 ? cents : null;
+}
+
+export type WordsDiscount = { kind: "percent"; basisPoints: number } | { kind: "amount"; cents: number };
+
+/** A discount as words give it: "10% off", "a $500 courtesy discount". */
+export function discountInWords(words: string): WordsDiscount | null {
+  const percent = [...words.matchAll(/(?<![\d.])(\d{1,3})(?:\.(\d{1,2}))?\s?(?:%|per ?cent\b)/gi)];
+  if (percent.length) {
+    const basisPoints = Number(percent[0]![1]) * 100 + Number((percent[0]![2] ?? "").padEnd(2, "0"));
+    return percent.length === 1 && basisPoints > 0 && basisPoints <= 10_000 ? { kind: "percent", basisPoints } : null;
+  }
+  const cents = moneyInWords(words);
+  return cents === null ? null : { kind: "amount", cents };
+}
+
+/* ───────────────────────────── the matter ───────────────────────────── */
+
+/** What isn't a name in a request for a bill: its figures and its days. */
+const FIGURES = new RegExp(
+  `\\$\\s?[\\d,.]+k?\\b|\\b[\\d,.]+\\s?(?:%|percent|dollars|hours?|days?)|\\bnet[ -]?\\d+\\b|\\b(?:${MONTH})\\.?\\s+\\d{1,2}(?:st|nd|rd|th)?(?:-\\d{1,2})?\\b(?:,?\\s+20\\d{2}\\b)?|\\b\\d{1,2}(?:st|nd|rd|th)?\\s+(?:of\\s+)?(?:${MONTH})\\b|\\b\\d{1,2}/\\d{1,2}(?:/\\d{2,4})?\\b|\\b20\\d{2}-\\d{2}-\\d{2}\\b|(?<![\\d-])20\\d{2}\\b(?!-?\\d)|\\b(?:in|during|for|through|since|until|before|after|of|last|this)\\s+(?:${MONTH})\\b(?!['’]s)`,
+  "gi",
+);
+const BILLING = new Set(
+  "add all also amount any anything apply attorney attorneys balance before bill billable billed billing bills but by can charge charged charges client cost costs courtesy create credit date day days did discount do dollars done draft drafts due during email entries entry everything except exclude excluding expense expenses fee fees finalize firm flat get give hour hourly hours i include including invoice invoiced invoices just last leave leaving legal less line lines make me memo minus month months my need net no not note off omit one only open other out over pay payable payment period plus prepare put quarter rate receipt recorded remove right same say saying send services service set since skip so some start sure take taking terms thank thanks that them then they this those through time today tomorrow total travel unbilled until up us want waive was we week weeks were what which without work worked write year years yesterday you".split(
+    " ",
+  ),
+);
+
+/** A matter that can be billed, with every name it may go by. */
+export type MatterToBill = Pick<MatterNames, "id" | "name" | "number" | "clientName" | "also">;
+
+/**
+ * The matters a request may be for: the one it names, or the ones it fits as well as each other. None when it names
+ * nothing of any. "The lease" with one lease on file is still asked about: they may mean one that isn't here.
+ */
+export function matterToBill(words: string, matters: readonly MatterToBill[]): { is: MatterToBill | null; could: MatterToBill[] } {
+  const number = matters.filter((m) => m.number && ` ${fold(words)} `.includes(` ${fold(m.number)} `));
+  if (number.length === 1) return { is: number[0]!, could: [] };
+  const said = matterWords(words.replace(FIGURES, " ")).filter((w) => !BILLING.has(w));
+  if (!said.length) return { is: null, could: [] };
+  const { near, shared, telling } = nearestMatters(said, matters);
+  if (!shared) return { is: null, could: [] };
+  if (near.length > 1) return { is: null, could: near };
+  // Every word of its name was said, and it's more than one: "the lease renewal".
+  const own = matterWords(near[0]!.name);
+  const whole = own.length > 1 && own.every((w) => said.includes(w));
+  return telling || whole ? { is: near[0]!, could: [] } : { is: null, could: near };
+}
+
+/* ───────────────────────────── what it comes to ───────────────────────────── */
+
+/** A piece of recorded work that's on no invoice. */
+export interface WorkToBill {
+  id: string;
+  kind: "time" | "expense";
+  day: string;
+  who: { id: string; name: string } | null;
+  words: string;
+  minutes: number | null;
+  cents: number;
+  /** Recorded as no charge. */
+  noCharge: boolean;
+}
+
+export const WORK_CHOICES = ["only", "leave_out", "no_charge"] as const;
+export type WorkChoice = (typeof WORK_CHOICES)[number];
+
+/** What a request says, part by part, in the lawyer's own words. */
+export interface InvoiceWordsFound {
+  work: "all" | "time" | "expenses" | "none";
+  days: string | null;
+  /** `work` holds the ids of the pieces it means. */
+  choices: { what: WorkChoice; words: string; work: string[] }[];
+  /** Something to bill that isn't recorded work: `words` is what for. `fee` is the id of one of the firm's flat fees. */
+  fees: { words: string; amount: string | null; fee: string | null }[];
+  due: string | null;
+  discount: string | null;
+  memo: string | null;
+  /** What was typed that no part took up, or that an invoice can't do. */
+  left: string[];
+}
+
+export interface InvoiceInWords {
+  /** What goes on the draft, in its order. */
+  work: WorkToBill[];
+  /** Of those, the ones that go on at no charge because the words say so. */
+  free: string[];
+  days: WorkDays | null;
+  choices: { what: WorkChoice; words: string; work: { id: string; day: string; who: string | null; words: string }[] }[];
+  fees: { id: string | null; words: string; cents: number }[];
+  /** As it's stored. Null for the firm's own. */
+  terms: string | null;
+  discount: WordsDiscount | null;
+  memo: string | null;
+  notes: string[];
+}
+
+export interface InvoiceWordsContext {
+  /** The matter's unbilled work, in the order a draft has it. */
+  work: readonly WorkToBill[];
+  /** How many of those the model was given. */
+  given: number;
+  /** Whether the matter's fee terms bill its time. */
+  billsTime: boolean;
+  /** The firm's flat fees. */
+  fees: readonly { id: string; name: string; description: string; priceCents: number }[];
+  /** Who's asking: "my time" is theirs. */
+  me: string;
+  /** The billing clock's day. */
+  today: string;
+}
+
+const plain = (s: string) => (fold(s).replace(/['’]s\b/g, "").match(/[\p{L}\p{N}]+/gu) ?? []) as string[];
+const NOT_WHO = new Set("a all and any anything by did do does entered entries entry everything for from has hour hours in just of on only recorded spent the their time what work worked".split(" "));
+
+/** Whoever's time words mean, when that's all they say: "Sam's time", "my hours". Null when they say more, or could be two people's. */
+function whoseTime(words: string, work: readonly WorkToBill[], me: string): string | null {
+  const said = plain(words).filter((w) => !NOT_WHO.has(w));
+  if (!said.length) return null;
+  if (said.every((w) => /^(?:my|mine|me|i|own)$/.test(w))) return me;
+  const people = new Map(work.flatMap((w) => (w.who ? [[w.who.id, plain(w.who.name)] as const] : [])));
+  const them = [...people].filter(([, name]) => said.every((w) => name.includes(w)));
+  return them.length === 1 ? them[0]![0] : null;
+}
+
+const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+/** A line for the bill from the lawyer's words for it: "the lease review" is "Lease review". */
+const asALine = (words: string) => {
+  const s = words.replace(/\s+/g, " ").trim().replace(/^(?:(?:for|the|a|an|our|my)\s+)+/i, "").replace(/[\s.,;:]+$/, "");
+  return s ? s[0]!.toUpperCase() + s.slice(1) : "";
+};
+
+/** What a request comes to: the work for the draft, its terms and the rest, and what to know before making it. */
+export function invoiceInWords(found: InvoiceWordsFound, { work, given, billsTime, fees, me, today }: InvoiceWordsContext): InvoiceInWords {
+  const notes: string[] = [];
+  const days = found.days === null ? null : daysInWords(found.days, today);
+  if (found.days !== null && !days) notes.push(`Spector can't work out the days in “${found.days}”, so the work isn't limited by day.`);
+  const inDays = (w: WorkToBill) => (!days?.from || w.day >= days.from) && (!days?.to || w.day <= days.to);
+
+  let on = found.work === "none" ? [] : work.filter((w) => inDays(w) && (found.work === "all" || w.kind === (found.work === "time" ? "time" : "expense")));
+  if (!billsTime && on.some((w) => w.kind === "time")) {
+    on = on.filter((w) => w.kind === "expense");
+    notes.push("This matter isn't billed by the hour, so its time isn't on the draft. You can add it in the editor.");
+  }
+
+  // Each choice is among the work the days leave.
+  const among = on;
+  const choices = (found.work === "none" ? [] : found.choices).map(({ what, words, work: ids }) => {
+    const theirs = whoseTime(words, work, me);
+    const its = among.filter((w) => (theirs ? w.who?.id === theirs : ids.includes(w.id)));
+    if (!its.length) notes.push(`None of this work fits “${words}”.`);
+    return { what, words, its };
+  });
+  const only = choices.filter((c) => c.what === "only");
+  if (only.length) on = on.filter((w) => only.some((c) => c.its.includes(w)));
+  on = on.filter((w) => !choices.some((c) => c.what === "leave_out" && c.its.includes(w)));
+  const free = on.filter((w) => !w.noCharge && choices.some((c) => c.what === "no_charge" && c.its.includes(w))).map((w) => w.id);
+  if (choices.length && given < work.length) notes.push(`Spector read the first ${given} of ${work.length} pieces of work for this. Check the rest.`);
+
+  const lines: InvoiceInWords["fees"] = [];
+  for (const { words, amount, fee } of found.fees) {
+    const its = fees.find((f) => f.id === fee) ?? null;
+    const said = amount === null ? null : moneyInWords(amount);
+    const cents = said ?? (amount === null ? (its?.priceCents ?? null) : null);
+    const line = its ? its.description.trim() || its.name : asALine(words);
+    if (cents === null || !line) {
+      notes.push(amount === null ? `“${words}” has no amount, so it isn't on the draft.` : `Spector can't read one amount in “${amount}”, so “${words}” isn't on the draft.`);
+      continue;
+    }
+    if (its && its.priceCents !== cents) notes.push(`Your flat fee “${its.name}” has another price. The draft has the one you typed.`);
+    lines.push({ id: its?.id ?? null, words: line, cents });
+  }
+
+  const room = LINES - lines.length;
+  if (on.length > room) notes.push(`An invoice holds ${LINES} lines, so ${count(on.length - room, "piece of work is", "pieces of work are")} left for another.`);
+
+  const terms = found.due === null ? null : dueInWords(found.due, today);
+  if (found.due !== null && !terms) notes.push(`“${found.due}” isn't among an invoice's terms (on receipt, Net 15, 30, 45 or 60, or a day to come), so your usual terms stay.`);
+  const discount = found.discount === null ? null : discountInWords(found.discount);
+  if (found.discount !== null && !discount) notes.push(`Spector can't read a discount in “${found.discount}”, so there's none on the draft.`);
+  for (const words of found.left) notes.push(`Not used: “${words}”.`);
+  return {
+    work: on.slice(0, room),
+    free,
+    days: days && (days.from || days.to) ? days : null,
+    choices: choices.filter((c) => c.its.length).map(({ what, words, its }) => ({ what, words, work: its.map((w) => ({ id: w.id, day: w.day, who: w.who?.name ?? null, words: w.words })) })),
+    fees: lines,
+    terms: terms && termsToText(terms),
+    discount,
+    memo: found.memo,
+    notes,
+  };
+}
+
+/** What a request for an invoice came to. */
+export type ReadInvoiceWords =
+  /** More than one matter fits, or none does: the person says which. Nothing was asked of a model. */
+  | { status: "which"; matters: { id: string; label: string }[] }
+  | {
+      status: "read";
+      matter: { id: string; label: string };
+      invoice: InvoiceInWords;
+      /** The newest draft the matter already has. */
+      draftId: string | null;
+      /** How it's billed, when that isn't by the hour. */
+      billsTime: boolean;
+    }
+  /** It asks for something other than an invoice. */
+  | { status: "not_an_invoice" }
+  | { status: "refused" };

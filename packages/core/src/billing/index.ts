@@ -17,3 +17,4 @@ export * from "./prebill";
 export * from "./day";
 export * from "./day-words";
 export * from "./terms";
+export * from "./in-words";
