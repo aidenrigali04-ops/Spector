@@ -735,10 +735,10 @@ A new image fits the text's width and 90% of a page's height. A corner drag is o
 
 **8. AI in Docs.** New gateway features with structured outputs, versioned prompts, recordings for replay and an eval set each: Ask about the document (links to paragraphs; reads only this document unless asked to use the matter's files), Summarize (each point linked), Defined terms (findings only), List dates (each with Add to calendar once Calendar exists), Compare versions (each change linked), Translate (a new document). The selection menu (rewrite more protective, plainer, shorter or more formal; explain; tighten; expand; insert a clause; ask). Help me write on an empty line. Smart fill. Draft with AI: the dialog, an editable outline, sections arriving one at a time, each AI paragraph marked until edited or accepted, citations marked unchecked until Phase 2, any section redrafted, the draft discarded.
 
-Built on the pattern in [ai-slices.md](ai-slices.md), in six pull requests:
+Built on the pattern in [ai-slices.md](ai-slices.md), one pull request a task. On 2026-12-28 the owner widened it: what a lawyer would expect of Gemini in Google Docs, and then what only connected products can do. That added Tasks 42 to 45. **In order: 36, 37, 42, 39, 40, 43, 38, Smart fill, 41, 44, 45.**
 
 - **Task 36: Ask and Summarize. Built (2026-12-28), off on the live site** until its live eval passes (`docs-read`). Migration `20261228001028_product_ai_purposes.sql` (work-log names only). The Spector panel beside a document (the title bar's AI button, Tools > Ask Spector, ⌘J), as Agreements has it.
-  - Ask answers from this document only. Each point links to its paragraphs: a click goes there and marks it. A number (in figures or in words) or a quotation that isn't in those paragraphs says "Check against the text", with the number or the words. When the document doesn't say, the panel says so.
+  - Ask answers from this document (and, since Task 42, the firm's records). Each point links to its paragraphs: a click goes there and marks it. A number (in figures or in words) or a quotation that isn't in those paragraphs says "Check against the text", with the number or the words. When the document doesn't say, the panel says so.
   - Summarize gives the document's main points, each linked.
   - The text is saved first, then read on the server as the person asking. Anyone who can open the document can ask, a viewer too. Nothing in the document changes. When someone else has saved since the page was opened, the page shows the newer text, so the links land.
   - A paragraph is found again by its words after an edit, or the panel says the words aren't there any more.
@@ -754,10 +754,22 @@ Built on the pattern in [ai-slices.md](ai-slices.md), in six pull requests:
   - Up to 20 paragraphs or 8,000 characters. Only someone who can edit the document gets the rewrites; a viewer has Explain and Ask.
   - Explain and Ask about this are answered in the panel, about the words selected, each point linked. The server reads those words from the document too, with what's only suggested marked.
   - 17 eval cases (`docs-rewrite.jsonl`): each number, party and "not" must be in the clause it belongs to. Three more for `docs-read`, about a selection.
-- **Task 38: findings.** Defined terms, dates (Add to calendar, confirmed) and Compare versions, each linked.
-- **Task 39: Help me write** on an empty line, and **Smart fill** for merge fields.
-- **Task 40: Draft with AI.** The outline, sections one at a time, each AI paragraph marked until edited or accepted.
+- **Task 42: the firm's records. Built (2026-12-28), off on the live site** with `docs-read`. No migration.
+  - A question in the panel is answered from the document first, then from what the firm has on its client and matter, and on any client or matter the question names: people, parties, facts, agreements, offers, invoices, unbilled time, the calendar, tasks, activity, meetings, pages and other documents.
+  - Each point links to its paragraph, or to the record, which opens in a new tab. When the document and a record disagree, the answer says so and links both.
+  - It's read as the person asking. What they can't open is absent, and nothing says so. A client who declined AI use is left out and named. Settlement instructions, counsel's notes, private meeting notes, mail and messages are never read.
+  - A follow-up ("And when is it due?") keeps the client the last question named.
+  - The summary is still the document's own.
+  - One reader for every product (`server/ai/records.ts`), described in ai-slices.md.
+  - 35 eval cases in `docs-read` now, 11 with an invented matter's file: an answer from one record, one from both, an amount owed told from the total, two clients kept apart, a date already past, a planted instruction, and a question neither answers.
+- **Task 39: Help me write.** At the cursor or on what's selected, in the person's own words, then shorter, more formal, or try again. Plain requests in the panel too ("add a paragraph on late fees"), and @ to bring in a file, client or matter. It goes in as a suggestion.
+- **Task 40: Draft with AI.** A whole document from the matter's file, the firm's templates and clauses first. An outline to edit, then sections one at a time, each AI paragraph marked until edited or accepted. What isn't on file stays a blank that says what's needed. No invented cases or citations.
+- **Task 43: Proofread.** Spelling, grammar and slips, each a suggestion to take one at a time or all at once. It leaves names, citations, defined terms and quoted words alone. The free dictionary check of Slice 3 stays.
+- **Task 38: findings.** Defined terms, dates (Add to calendar, confirmed) and Compare versions, each linked. Then the document against the records: an amount, a date or a name that differs from the agreement, the invoice, the calendar or the client's own page, linked to both. The first part is built and parked on a branch.
+- **Smart fill** for merge fields: the value copied from the record by code, with where it's from.
 - **Task 41: Translate,** into a new document.
+- **Task 44: hand work on.** A date, task, agreement, time entry or message from the document, on the chat's own cards, each confirmed by the person.
+- **Task 45: side by side with Gemini in Google Docs.** What's missing is built or listed before Slice 8 is called done.
 
 **9. Acceptance.** A side-by-side review against Google Docs' home and editor, the screen-reader pass of the editor and its menus, the phone layout, and the acceptance list below as Playwright tests.
 

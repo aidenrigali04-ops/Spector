@@ -5,8 +5,8 @@ import type { RawRewrite } from "./rewrite";
 
 /**
  * The Docs assistant's recorded answers (`packages/evals/fixtures/features/docs-read.json`). A recording is for a document
- * that has the words in `when`, and names passages by words they hold, not by place, so an edit above them changes
- * nothing. A document nobody recorded a summary of gets a stand-in made of its own first lines.
+ * that has the words in `when`, and names passages, and the firm's records, by words they hold, not by place, so an
+ * edit above them changes nothing. A document nobody recorded a summary of gets a stand-in made of its own first lines.
  */
 const RecordedReading = z.object({
   /** The question; null for a summary. */
@@ -32,13 +32,18 @@ function passagesIn(user: string): { n: number; heading: boolean; text: string }
   }));
 }
 
+/** The firm's records in a turn, by the numbers the prompt gave them. */
+const recordsIn = (user: string) =>
+  [...user.slice(user.lastIndexOf("</document>")).matchAll(/^<record n="(\d+)" kind="\w+" title="([^"]*)" of="[^"]*">([\s\S]*?)<\/record>$/gm)].map((m) => ({ n: Number(m[1]), text: `${m[2]} ${m[3]}` }));
+
 export function recordedReadings(recordings: readonly RecordedReading[]): { docs_ask: RecordedReply; docs_summarize: RecordedReply } {
   const reply = (user: string, question: string | null): RawReading | null => {
     const passages = passagesIn(user);
     const has = (words: string) => passages.filter((p) => plain(p.text).includes(plain(words)));
     const recorded = recordings.find((r) => (r.question === null ? question === null : question !== null && plain(r.question) === plain(question)) && has(r.when).length > 0);
     if (!recorded) return null;
-    return { found: recorded.found, points: recorded.points.map((p) => ({ text: p.text, passages: p.from.flatMap((words) => has(words).slice(0, 1).map((h) => h.n)) })) };
+    const held = (words: string) => [...has(words), ...recordsIn(user).filter((r) => plain(r.text).includes(plain(words)))].slice(0, 1).map((h) => h.n);
+    return { found: recorded.found, points: recorded.points.map((p) => ({ text: p.text, passages: p.from.flatMap(held) })) };
   };
   return {
     docs_ask: (user) => {

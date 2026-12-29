@@ -80,7 +80,7 @@ Dec 28, late evening Pacific, after #320 merged. The newest migration on `main`,
 
 | Test | Cases | About | When to ask |
 | --- | --- | --- | --- |
-| `docs-read`: ask about a document, with the firm's records | 34 | $0.55 | Once the records are in, so it's paid for once |
+| `docs-read`: ask about a document, with the firm's records | 35 | $0.55 | Once the records are in, so it's paid for once |
 | `docs-rewrite`: rewriting what's selected | 17 | $0.25 | Once Task 37 is merged |
 | `docs-findings` | 16 | $0.25 | Once Task 38 is merged |
 | Messages: asking and summaries, and Catch me up | 24 so far, more to come | Not worked out | All together, from the M3 owner |
@@ -296,7 +296,8 @@ Restarted on Dec 23. Slice 1 comes first, then Slice 2 is rebased on it.
 - 🔄 Slice 8: AI in Docs. The AI owner's, in six pull requests ([m4-docs.md](m4-docs.md), Tasks 36 to 41), each off on the live site until its live eval passes. The pattern every AI slice follows is [ai-slices.md](ai-slices.md).
   - ✅ Task 36: ask about the document and its summary (migration `20261228001028_product_ai_purposes.sql`). Its open items are in OPEN-ITEMS under "From the Docs assistant".
   - ✅ Task 37: Spector on what's selected: rewrites that go in as suggestions, Explain and Ask (no migration).
-  - ⬜ Tasks 38 to 41: findings, Help me write and Smart fill, Draft with AI, Translate.
+  - ✅ Task 42: a question is answered from the firm's records too, read as the person asking (no migration). Every product's AI reads them through `server/ai/records.ts`; how is in [ai-slices.md](ai-slices.md).
+  - ⬜ Next, in order: Help me write (39), Draft with AI (40), Proofread (43), findings and checks against the records (38), Smart fill, Translate (41), handing work on (44), a side-by-side with Gemini (45).
 - The owner has a short private list of other Docs follow-ups. Ask for it.
 
 ### M5. Invoicing

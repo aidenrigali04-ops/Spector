@@ -3,7 +3,9 @@ import { DOC_ABOUT_MAX, DOC_EARLIER_ANSWER_MAX, DOC_EARLIER_MAX, DOC_QUESTION_MA
 import { unstable_rethrow } from "next/navigation";
 import { z } from "zod";
 import { aiFeatureOn } from "@/lib/ai-features";
+import { firmDbFromEnv } from "@/lib/db";
 import { currentMember } from "@/lib/member";
+import { firmRecords } from "@/server/ai/records";
 import { runAiFeature } from "@/server/ai/run";
 import { fromThisSite } from "@/server/docs/from-this-site";
 import { getDocument } from "@/server/docs/queries";
@@ -14,7 +16,7 @@ export const maxDuration = 300;
 
 /** Private to the person who asked: no shared cache may keep it. */
 const PRIVATE = { "Cache-Control": "private, no-store" };
-const answer = (body: { reading: DocReading; revision: number } | { error: string }, status = 200) => Response.json(body, { status, headers: PRIVATE });
+const answer = (body: { reading: DocReading; revision: number; notRead?: string[] } | { error: string }, status = 200) => Response.json(body, { status, headers: PRIVATE });
 
 const Ask = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("summary") }).strict(),
@@ -40,9 +42,12 @@ const NOT_FOUND = "This document isn't available.";
 const FAILED = "Spector couldn't read the document. Try again.";
 
 /**
- * Ask Spector about a document, or for its summary: { kind, question, about, earlier } in, { reading, revision } out
- * (packages/brain/src/features/docs/read.ts). The document is read here, as the person asking, from its last save: the
- * editor saves first; `revision` is the save it read. What's selected is read from it too: the browser only says where. It changes nothing. One behind a wall, or in the trash, is as absent as one that isn't there.
+ * Ask Spector about a document, or for its summary: { kind, question, about, earlier } in, { reading, revision, notRead }
+ * out (packages/brain/src/features/docs/read.ts). A question is answered from the firm's records on its client and
+ * matter too, and on those it names (server/ai/records.ts); `notRead` is what of them wasn't read. The document is read
+ * here, as the person asking, from its last save: the editor saves first; `revision` is the save it read. What's
+ * selected is read from it too: the browser only says where. It changes nothing. One behind a wall, or in the trash, is
+ * as absent as one that isn't there.
  */
 export async function POST(request: Request, ctx: RouteContext<"/api/docs/[id]/assistant">) {
   if (!fromThisSite(request)) return answer({ error: "This can only be asked from Spector." }, 403);
@@ -62,19 +67,30 @@ export async function POST(request: Request, ctx: RouteContext<"/api/docs/[id]/a
     // Nothing in it, or too much: said without using one of their questions for the day.
     const given = docGiven(read);
     if ("stop" in given) return answer({ reading: given.stop, revision: doc.revision });
+    // What the client and the matter have on file, for a question. A summary is the document's own.
+    const db = ask.kind === "question" ? await firmDbFromEnv(process.env) : null;
+    const filed =
+      db && ask.kind === "question"
+        ? await firmRecords(db, member, {
+            scopes: [doc.matter ? { matterId: doc.matter.id } : { clientId: doc.client.id }],
+            words: ask.question,
+            earlier: ask.earlier.map((e) => e.question),
+            except: id,
+          })
+        : undefined;
     const run = await runAiFeature({
       feature: "docs-read",
       member,
-      clientIds: [doc.client.id],
+      clientIds: [doc.client.id, ...(filed?.clientIds ?? [])],
       matterId: doc.matter?.id ?? null,
       signal: request.signal,
       recorded: docsFixtureModel,
       call: (model, context) => {
         const input = { ...read, context, signal: request.signal };
-        return ask.kind === "summary" ? summarizeDocument(input, model) : askDocument({ ...input, question: ask.question, earlier: ask.earlier, about }, model);
+        return ask.kind === "summary" ? summarizeDocument(input, model) : askDocument({ ...input, question: ask.question, earlier: ask.earlier, about, records: filed }, model);
       },
     });
-    return run.ok ? answer({ reading: run.data, revision: doc.revision }) : answer({ error: run.message }, run.status);
+    return run.ok ? answer({ reading: run.data, revision: doc.revision, notRead: filed?.notRead }) : answer({ error: run.message }, run.status);
   } catch (err) {
     unstable_rethrow(err);
     console.error("[spector] Couldn't answer from a document", err);

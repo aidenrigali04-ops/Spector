@@ -34,5 +34,23 @@
       { "text": "The amendment gives the landlord no matching right to end early.", "from": [] }
     ]
   },
+  {
+    "question": "What has the client agreed to pay us?",
+    "when": "FIRST AMENDMENT TO LEASE",
+    "found": true,
+    "points": [
+      { "text": "The engagement letter sets hourly rates, currently $450 per hour for Dana Okafor.", "from": ["currently $450 per hour"] },
+      { "text": "It also asks for a $5,000 retainer, held in trust and applied to the final invoice.", "from": ["currently $450 per hour"] }
+    ]
+  },
+  {
+    "question": "What's coming up for this client?",
+    "when": "FIRST AMENDMENT TO LEASE",
+    "found": true,
+    "points": [
+      { "text": "The expert disclosure is due, and Dana Okafor is responsible for it.", "from": ["deadline: Expert disclosure due"] },
+      { "text": "There is a hearing on the motion to compel in Room 412.", "from": ["hearing: Hearing: motion to compel"] }
+    ]
+  },
   { "question": "Who pays for parking?", "when": "FIRST AMENDMENT TO LEASE", "found": false, "points": [] }
 ]

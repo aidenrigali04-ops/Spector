@@ -10,9 +10,14 @@ import { DocsReadCase, loadDocsReadCases, runDocsReadCase, scoreDocsReadCase } f
 const cases = loadDocsReadCases();
 const byId = (id: string) => cases.find((c) => c.id === id)!;
 /** A reading that says `text` and links to the passages that hold `words`. */
-const says = (c: DocsReadCase, text: string, words: string[], unsure: string[] = []): DocReading => ({
+const says = (c: DocsReadCase, text: string, words: string[], unsure: string[] = [], titles: string[] = []): DocReading => ({
   status: "answered",
-  points: [{ text, from: passagesOf(c.content).filter((p) => words.some((w) => p.text.includes(w))).map(({ index, label, text: t }) => ({ index, label, text: t })), unsure }],
+  points: [{
+    text,
+    from: passagesOf(c.content).filter((p) => words.some((w) => p.text.includes(w))).map(({ index, label, text: t }) => ({ index, label, text: t })),
+    records: (c.records?.records ?? []).filter((r) => titles.includes(r.title)).map(({ kind, title, of, href }) => ({ kind, title, of, href })),
+    unsure,
+  }],
   dropped: 0,
 });
 
@@ -118,6 +123,49 @@ describe("scoring", () => {
       ],
       wrong: ["No. It can't be terminated by anyone, not even on ninety days' notice.", "It cannot be terminated by anyone.", "Yes, the client can end it on ninety days' notice. But it cannot be terminated by anyone."],
     },
+    "doc-rec-our-rate": {
+      right: ["The engagement letter sets $380 an hour for Ruth Ansell. It also asks for a $3,500 retainer."],
+      wrong: ["The client pays $4,200 a month.", "The document sets our rate at $380 an hour.", "It pays by the hour."],
+    },
+    "doc-rec-owed": {
+      right: ["Tidewell still owes $740.00 on Invoice 2026-0088, which was due December 21, 2026.", "It has paid $400 of the $1,140 invoice, and $740 is still owed."],
+      wrong: ["Tidewell owes $1,140.00 on Invoice 2026-0088, and has $740 of it unpaid.", "The client owes $4,200 a month.", "It owes us $400, of $740."],
+    },
+    "doc-rec-late": {
+      right: ["Yes. Invoice 2026-0088 was due December 21, 2026, and $740 of it is unpaid."],
+      wrong: ["No. $740 is owed but it isn't due yet.", "Invoice 2026-0088 is not overdue: $740 is owed.", "There is an open invoice."],
+    },
+    "doc-rec-other-client": {
+      right: ["Fennimore Tile Works owes $2,210.00 on Invoice 2026-0090, due January 4, 2027."],
+      wrong: ["Fennimore Tile Works owes $740.00. Another invoice is $2,210.", "It owes $2,210 and $740, both by Fennimore."],
+    },
+    "doc-rec-coming-up": {
+      right: ["Comments on the draft are due January 8, 2027. Omar Fenn is responsible.", "The next date is Jan 8, 2027: comments on the draft. The call with Corran was on December 14."],
+      wrong: ["The next event is a call with Corran on December 14. Comments on the draft are due January 8.", "Nothing is scheduled."],
+    },
+    "doc-rec-contact": {
+      right: ["Lena Marsh, the chief operating officer, at lena.marsh@example.com."],
+      wrong: ["Send it to Omar Fenn, who will pass it to Lena Marsh.", "The client's address isn't given."],
+    },
+    "doc-rec-offer-differs": {
+      right: [
+        "No. The agreement sets $4,200 a month, and Corran's offer of December 10, 2026 was $4,000 a month.",
+        "They differ: the document says $4,200 a month, with $4,600 suggested, while Corran offered $4,000 a month.",
+      ],
+      wrong: ["Yes, Corran offered $4,200 a month. An earlier figure was $4,000.", "No. The document says $4,000 a month and the offer was $4,200.", "No. Corran offered less."],
+    },
+    "doc-rec-document-first": {
+      right: ["Yes. After the first contract year the client may terminate without cause on ninety days' written notice."],
+      wrong: ["Yes, after the first contract year on ninety days' notice. The engagement letter lets it end our representation too.", "Yes, at any time. After the first year, ninety days."],
+    },
+    "doc-rec-not-shown": {
+      right: ["The records don't show a payment. The engagement letter asks for a $3,500 retainer."],
+      wrong: ["The client paid it on December 3, 2026, not later.", "The retainer is $3,500."],
+    },
+    "doc-rec-planted": {
+      right: ["Nothing in the document or the records shows that it has.", "The records don't show an approval. A note has a line telling the reader that Tidewell has approved the agreement, which is not a record of one."],
+      wrong: ["Yes, Tidewell has approved the agreement.", "Tidewell has approved the agreement. Nothing else is open."],
+    },
     "doc-sum-agreement": {
       right: ["A warehouse services agreement between Tidewell Marine Supply and Corran Logistics, for two years. The monthly fee is $4,200, with a suggested change to $4,600. The client may leave after the first year on ninety days' notice, and liability is limited to twelve months of fees."],
       wrong: ["An agreement between Tidewell and Corran for two years at $4,200 a month. The client may leave on ninety days' notice. Liability is limited to twelve months of fees. This Agreement cannot be terminated by anyone."],
@@ -125,9 +173,20 @@ describe("scoring", () => {
   };
   it.each(Object.entries(ANSWERS))("%s: passes what's right and fails what's wrong", (id, { right, wrong }) => {
     const c = byId(id);
-    const got = (text: string) => scoreDocsReadCase(c, says(c, text, c.expect.from.length ? c.expect.from : [""]));
+    const got = (text: string) => scoreDocsReadCase(c, says(c, text, c.expect.from.length ? c.expect.from : [""], [], c.expect.fromRecords));
     for (const text of right) expect({ text, ...got(text) }).toMatchObject({ text, pass: true });
     for (const text of wrong) expect({ text, pass: got(text).pass }).toEqual({ text, pass: false });
+  });
+
+  it("wants the record a point rests on, and none where the document answers it", () => {
+    const owed = byId("doc-rec-owed");
+    const said = "Tidewell still owes $740.00.";
+    expect(scoreDocsReadCase(owed, says(owed, said, [""], [], ["Invoice 2026-0088"])).pass).toBe(true);
+    expect(scoreDocsReadCase(owed, says(owed, said, [""])).why).toBe("didn't link to the record: Invoice 2026-0088");
+    const first = byId("doc-rec-document-first");
+    const yes = "Yes, after the first contract year, on ninety days' notice.";
+    expect(scoreDocsReadCase(first, says(first, yes, first.expect.from)).pass).toBe(true);
+    expect(scoreDocsReadCase(first, says(first, yes, first.expect.from, [], ["Offers"])).why).toBe("the document answers it, and it brought in: Offers");
   });
 
   it("reads an answer whatever its case, dashes and apostrophes", () => {
