@@ -5,9 +5,10 @@ import { clsx } from "clsx";
 import { Check, ChevronLeft, Clock, Printer, TriangleAlert } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef } from "react";
+import type { SigningRetainer } from "@/lib/agreement-retainers";
 import type { SigningView } from "@/server/agreements/signing";
 import { Button } from "../../ui";
-import { firstName, PANEL_BUTTON } from "./signing-panel";
+import { firstName, PANEL_BUTTON, RetainerNote } from "./signing-panel";
 
 /*
  * The panel when there's nothing (more) for this recipient to do: where the agreement stands, why, and who to ask.
@@ -104,12 +105,15 @@ const TONE = {
 export function StandingPanel({
   view,
   standing,
+  retainer = null,
   back,
   portal,
   arrived,
 }: {
   view: SigningView;
   standing: Standing;
+  /** What the client is asked to pay with it, and where. */
+  retainer?: SigningRetainer | null;
   back: string | null;
   /** The firm's client portal, when they came from it. */
   portal: string | null;
@@ -118,6 +122,7 @@ export function StandingPanel({
 }) {
   const { icon: Icon, className } = TONE[standing.tone];
   const host = view.host;
+  const pay = retainer?.request?.payPath ?? null;
   const title = useRef<HTMLHeadingElement>(null);
   const start = useRef(arrived);
   useEffect(() => {
@@ -136,6 +141,13 @@ export function StandingPanel({
           <p className="mt-1 text-sm leading-relaxed text-ink-2">{standing.said}</p>
         </div>
       </div>
+      {retainer ? <RetainerNote retainer={retainer} view={view} /> : null}
+      {pay ? (
+        <Button variant="primary" size="lg" className={PANEL_BUTTON} asChild>
+          {/* A page of its own, read afresh, as the email's link opens it. */}
+          <a href={pay}>Pay the retainer</a>
+        </Button>
+      ) : null}
       {host ? (
         // Signing in person, on the firm's device: it goes back to whoever is hosting, and the way on is theirs.
         <>
@@ -155,7 +167,7 @@ export function StandingPanel({
           </Link>
         </Button>
       ) : view.agreement.status === "completed" ? (
-        <Button variant="primary" size="lg" className={PANEL_BUTTON} onClick={() => window.print()}>
+        <Button variant={pay ? "secondary" : "primary"} size="lg" className={PANEL_BUTTON} onClick={() => window.print()}>
           <Printer aria-hidden />
           Print or save a copy
         </Button>

@@ -21,6 +21,9 @@ export function ownParty(taken: readonly string[]): string {
   return `signer_${n}`;
 }
 
+/** Whether a party is the client: "client", or a second one, "client_2". A guarantor or the other side isn't, whoever they sign beside. */
+export const signsAsClient = (role: string | null): boolean => role !== null && /^client(_[0-9]+)?$/.test(role);
+
 const FIELD_ID = /^[a-z0-9][a-z0-9_-]{0,79}$/;
 const BLOCKS = new Set(["paragraph", "heading", "bulletList", "orderedList", "listItem"]);
 const MARKS = new Set(["bold", "italic", "underline"]);

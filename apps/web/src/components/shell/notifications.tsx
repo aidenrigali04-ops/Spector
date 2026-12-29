@@ -7,6 +7,7 @@ import Link from "next/link";
 import { Popover as RadixPopover } from "radix-ui";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { markAllRead, markRead, markUnread } from "@/app/(paper)/(app)/notification-actions";
+import { UNASKED_BECAUSE } from "@/lib/agreement-retainers";
 import { CHECK_NAMES } from "@/lib/closing-names";
 import type { Notice, NoticeKey } from "@/server/notifications";
 import { Avatar, Button, EmptyState, IconButton, Segmented, Skeleton, Tip, floating } from "../ui";
@@ -70,7 +71,7 @@ export function noticeBy(n: Notice): string {
 }
 
 /** A notice no one sent, or that doesn't say who did: a deadline's reminder, an agreement that expired, a request that was declined. It reads on its own, with its record under it. */
-const fromNoOne = (n: Notice) => n.kind === "deadline" || n.kind === "agreement_expired" || n.kind === "bar_check" || n.kind === "dispute" || n.kind === "budget" || (n.kind === "access_answer" && !n.key.actor) || words(n) === null;
+const fromNoOne = (n: Notice) => n.kind === "deadline" || n.kind === "agreement_expired" || n.kind === "bar_check" || n.kind === "dispute" || n.kind === "budget" || n.kind === "retainer_unasked" || (n.kind === "access_answer" && !n.key.actor) || words(n) === null;
 
 /** The notice in words, after the name noticeBy gives; one that no one sent, in words of its own. */
 export const noticeText = (n: Notice): string => words(n) ?? "There's something new here. Reload the page to see what it is.";
@@ -193,6 +194,10 @@ function words(n: Notice): string | null {
       if (n.count > 1) return `${about(n)} have used ${all ? "all" : "80%"} of their fee budgets`;
       return all ? "The fee budget is all used" : "80% of the fee budget is used";
     }
+    case "retainer_unasked":
+      return n.count > 1
+        ? `${n.count} signed agreements didn't ask for their retainers. Ask for them yourself`
+        : `The retainer in a signed agreement wasn't asked for: ${UNASKED_BECAUSE[n.unasked ?? "other"]}`;
     case "agreement_expired":
       return n.count > 1 ? `${n.count} agreements expired before they were finished` : `Expired before it was finished: ${n.ending?.title ?? "an agreement"}`;
     default:
@@ -463,6 +468,10 @@ export function NotificationsRow({ narrow }: { narrow: boolean }) {
                           aria-hidden
                           className={clsx("mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full", n.dispute?.state === "opened" ? "bg-danger-soft text-danger" : "bg-surface text-icon")}
                         >
+                          <Landmark className="size-3.5" />
+                        </span>
+                      ) : n.kind === "retainer_unasked" ? (
+                        <span aria-hidden className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full bg-warn-soft text-warn">
                           <Landmark className="size-3.5" />
                         </span>
                       ) : n.kind === "budget" ? (

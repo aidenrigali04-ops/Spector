@@ -380,6 +380,12 @@ describe("Notifications in the rail", () => {
     expect(noticeText(at(100, { count: 2, recordName: null }))).toBe("2 matters have used all of their fee budgets");
   });
 
+  it("a retainer that couldn't be asked for says why, from no one", () => {
+    const n = (more: object = {}) => notice({ actor: "", kind: "retainer_unasked", actorName: "Former member", unasked: "closed", ...more });
+    expect(noticeText(n())).toBe("The retainer in a signed agreement wasn't asked for: the matter was closed");
+    expect(noticeText(n({ count: 2 }))).toBe("2 signed agreements didn't ask for their retainers. Ask for them yourself");
+  });
+
   it("a deadline's reminder says how far off it is and on which matter, and opens its week with its card", async () => {
     reminders = [reminder("Opposition due", 3, "Bellhaven contract dispute"), reminder("Notice of claim due", 0, null), reminder("Answer due", 1, null)];
     await render();

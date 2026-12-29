@@ -39,6 +39,7 @@ import {
 import type { Queryable } from "@spector/db";
 import { call, row, rows } from "../sql";
 import type { FirmRole } from "../viewer";
+import { setAgreementRetainerOn } from "./retainers";
 
 /*
  * Agreements, read and written as the signed-in member: row-level security and the matter walls decide what they
@@ -975,6 +976,8 @@ export interface SendInput {
   remind_every_days: number | null;
   /** The lawyer sending it signs first: the others' links open once they have. */
   sign_first?: boolean;
+  /** Asked of the client once everyone has signed; none for nothing, whatever an earlier sending asked for. */
+  retainer?: { amount_cents: number; due_in_days: number } | null;
 }
 
 export interface SendResult {
@@ -1002,6 +1005,8 @@ export async function sendAgreementOn(q: Queryable, reader: AgreementReader, inp
   );
   const unready = draft ? (hasWords(draft.content) ? feeTableGaps(draft.content, draft.variables)[0] : NO_WORDS) : undefined;
   if (unready) throw Object.assign(new Error(unready), { hint: "agreement_not_ready" });
+  // A lawyer's alone: anyone else is refused below, in the words for it.
+  if (draft && canSend(reader.role)) await setAgreementRetainerOn(q, input.agreement_id, input.retainer ?? null);
   return call<SendResult>(q, "public.send_agreement($1, $2, $3, $4, $5, $6)", [
     input.agreement_id,
     input.subject ?? null,
