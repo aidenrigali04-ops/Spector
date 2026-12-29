@@ -36,6 +36,7 @@ import {
   saveRecalledFrom,
   saveSummary,
   settleAnswer,
+  TAKEN_OUT,
   markChangeOffered,
   saveSuggestions,
   summaryDue,
@@ -399,6 +400,21 @@ export async function removeChatDocument(db: SpectorDb, member: Actor, conversat
   if (store) await removeFiles(store, refs);
 }
 
+/** Takes a kept file out and then marks it so, or neither: the mark is all that's left to find the file by. */
+async function takeOut(db: SpectorDb, firmId: string, store: DocumentFileStore, ref: string): Promise<boolean> {
+  try {
+    await store.remove(ref);
+  } catch (err) {
+    // One that is already gone needs no removing.
+    if (await fileThere(store, ref)) {
+      console.error("Removing a stored chat document failed", errorSummary(err));
+      return false;
+    }
+  }
+  await chatFileTakenOut(db, firmId, ref);
+  return true;
+}
+
 /**
  * Takes out the files kept with the firm's chats from before a client said no to AI use, whoever's chats they are
  * (`chatFilesFromBeforeADecline`). Each chat still names its document, and asks for it again when it's next read. A file
@@ -407,18 +423,7 @@ export async function removeChatDocument(db: SpectorDb, member: Actor, conversat
 export async function removeFilesFromBeforeADecline(db: SpectorDb, firmId: string, store: DocumentFileStore | null): Promise<void> {
   if (!store) return;
   try {
-    for (const ref of await chatFilesFromBeforeADecline(db, firmId)) {
-      try {
-        await store.remove(ref);
-      } catch (err) {
-        // One that is already gone needs no removing.
-        if (await fileThere(store, ref)) {
-          console.error("Removing a stored chat document failed", errorSummary(err));
-          continue;
-        }
-      }
-      await chatFileTakenOut(db, firmId, ref);
-    }
+    for (const ref of await chatFilesFromBeforeADecline(db, firmId)) await takeOut(db, firmId, store, ref);
   } catch (err) {
     console.error("Taking out the files kept from before a client's choice failed", errorSummary(err));
   }
@@ -435,8 +440,7 @@ export async function removeFilesFromBeforeADecline(db: SpectorDb, firmId: strin
  *   it is asked for again. One bad file never breaks the chat's later turns;
  * - neither (the chip removed): nothing is attached, and the stored document is cleared with its file (a
  *   retry, which may come from before a reload, clears nothing).
- * The file reference stays on the server: it is never in an event, a stored message or a response. `askedAt`: from before
- * the clients' choices were read for this turn, so a file counts as kept since then and not since it was stored.
+ * The file reference stays on the server: it is never in an event, a stored message or a response.
  */
 export async function turnDocuments(
   db: SpectorDb,
@@ -445,7 +449,6 @@ export async function turnDocuments(
   turn: Turn,
   store: DocumentFileStore | null,
   signal?: AbortSignal,
-  askedAt: Date = new Date(),
 ): Promise<TurnDocuments> {
   const none: TurnDocuments = { documents: [], documentGone: false };
   if (!turn.document) {
@@ -459,18 +462,21 @@ export async function turnDocuments(
       return none;
     }
     const stored = await chatDocument(db, member, conversationId);
-    if (stored?.gone) {
-      await clearChatDocument(db, member, conversationId, stored.fileRef);
-      return { documents: [], documentGone: true };
-    }
     // Its text isn't kept, so it can't be read again for the name of a client who declined AI use after it was sent: it's
     // asked for again, and read then. Not knowing is the same.
-    const declinedSince = stored && (await anyoneDeclinedAi(db, member.firmId, stored.savedAt).catch(() => null));
+    const declinedSince = stored && !stored.gone && (await anyoneDeclinedAi(db, member.firmId, stored.savedAt).catch(() => null));
     if (stored && declinedSince !== false) {
-      if (declinedSince) await removeChatDocument(db, member, conversationId, store).catch((err: unknown) => console.error("Clearing a chat's document failed", errorSummary(err)));
+      // One that can't be taken out now keeps its row, to be tried again.
+      if (declinedSince) {
+        try {
+          if (await takeOut(db, member.firmId, store, stored.fileRef)) await clearChatDocument(db, member, conversationId, TAKEN_OUT);
+        } catch (err) {
+          console.error("Clearing a chat's document failed", errorSummary(err));
+        }
+      }
       return { documents: [], documentGone: true };
     }
-    if (stored && (await fileThere(store, stored.fileRef, signal))) {
+    if (stored && !stored.gone && (await fileThere(store, stored.fileRef, signal))) {
       return { documents: [{ name: stored.name, text: null, fileRef: stored.fileRef, chars: stored.chars }], documentGone: false };
     }
     if (stored) await clearChatDocument(db, member, conversationId, stored.fileRef);
@@ -484,14 +490,19 @@ export async function turnDocuments(
   try {
     const stored = await chatDocument(db, member, conversationId);
     if (stored?.sha256 === hash) {
-      if (!stored.gone && (await fileThere(store, stored.fileRef, signal))) return { documents: [{ name, text, fileRef: stored.fileRef }], documentGone: false };
-      // Gone: its row is dropped and the text stored again below.
-      await clearChatDocument(db, member, conversationId, stored.fileRef);
+      // Kept from before a client declined, it's on its way out. This turn's text was read for their name, so it's stored anew.
+      const declinedSince = !stored.gone && (await anyoneDeclinedAi(db, member.firmId, stored.savedAt));
+      if (declinedSince) await takeOut(db, member.firmId, store, stored.fileRef);
+      else {
+        if (!stored.gone && (await fileThere(store, stored.fileRef, signal))) return { documents: [{ name, text, fileRef: stored.fileRef }], documentGone: false };
+        // Gone: its row is dropped and the text stored again below.
+        await clearChatDocument(db, member, conversationId, stored.fileRef);
+      }
     }
     const ref = await storeChatDocument(store, text, signal);
     let saved: Awaited<ReturnType<typeof saveChatDocument>>;
     try {
-      saved = await saveChatDocument(db, member, { conversationId, name, sha256: hash, chars: text.length, fileRef: ref, askedAt });
+      saved = await saveChatDocument(db, member, { conversationId, name, sha256: hash, chars: text.length, fileRef: ref });
     } catch (err) {
       await removeFiles(store, [ref]);
       throw err;

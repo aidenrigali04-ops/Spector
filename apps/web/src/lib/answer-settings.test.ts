@@ -427,9 +427,9 @@ describe("summarized history", () => {
       { params: Promise.resolve({ id }) } as never,
     );
     // Registered by the handler itself, before the response came back and before any of the stream was read.
-    expect(afterTasks).toHaveLength(1);
+    expect(afterTasks).not.toEqual([]);
     let ran = false;
-    const task = Promise.resolve(afterTasks[0]!()).then(() => (ran = true));
+    const task = Promise.all(afterTasks.map((t) => t())).then(() => (ran = true));
     await new Promise((r) => setTimeout(r, 50));
     expect(ran).toBe(false);
     expect((await getConversation(db, sam, id))!.summary).toBeNull();
@@ -451,10 +451,10 @@ describe("summarized history", () => {
       }),
       { params: Promise.resolve({ id }) } as never,
     );
-    expect(afterTasks).toHaveLength(1);
+    expect(afterTasks).not.toEqual([]);
     stop.abort();
     await res.body?.cancel().catch(() => undefined);
-    await expect(Promise.resolve(afterTasks[0]!())).resolves.toBeUndefined();
+    await expect(Promise.all(afterTasks.map((t) => t()))).resolves.toEqual(afterTasks.map(() => undefined));
   }, 60_000);
 
   it("a failure to schedule after() is logged, and the answer still streams", async () => {

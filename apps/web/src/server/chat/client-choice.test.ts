@@ -12,8 +12,14 @@ import { fixtureCheckDeps } from "../../../../../packages/brain/test/conversatio
  * everything a model is given kept, so "nothing went to a model" is read and not assumed.
  */
 
-vi.mock("next/server", () => ({ connection: async () => undefined, after: (task: () => unknown) => void after.push(Promise.resolve(task())) }));
-const after: Promise<unknown>[] = [];
+vi.mock("next/server", () => ({ connection: async () => undefined, after: (task: () => unknown) => {
+  if (!schedules) throw new Error("after() was called outside a request scope");
+  after.push(task);
+} }));
+let schedules = true;
+/** What's to run once an answer is out, as `after` keeps it. */
+const after: (() => unknown)[] = [];
+const settled = () => Promise.all(after.splice(0).map((task) => task()));
 
 let member: MemberRow | null = null;
 vi.mock("@/lib/member", async (importActual) => ({ ...(await importActual<typeof import("@/lib/member")>()), currentMember: async () => member }));
@@ -72,7 +78,7 @@ vi.mock("@/server/ai/consent", async (importActual) => {
 const { AI_DECLINED_COPY, chatsOfClientsWhoDeclinedAi, clientInDraftWhoDeclinedAi } = await import("@/server/ai/consent");
 const { CHAT_READ_DECLINED_COPY, earlierNamesDeclinedCopy, namesDeclinedCopy, RECALL_DECLINED_COPY } = await import("./client-choice");
 const { DECLINED_IS } = await import("./firm-context");
-const { CHAT_UNAVAILABLE_COPY, chatFileStore, removeFilesFromBeforeADecline, turnDocuments } = await import("@/lib/chat-server");
+const { CHAT_UNAVAILABLE_COPY, chatFileStore, removeFilesFromBeforeADecline } = await import("@/lib/chat-server");
 const { saveProperty } = await import("@/app/(paper)/(app)/clients/property-actions");
 const { bulkRevert, bulkUpdate } = await import("@/app/(paper)/(app)/clients/bulk-actions");
 const { REMEMBERED_COPY } = await import("@/lib/answer-settings-copy");
@@ -130,7 +136,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
-  await Promise.all(after.splice(0));
+  await settled();
   vi.unstubAllEnvs();
 });
 
@@ -516,15 +522,17 @@ describe("what's found for an answer", () => {
     const files = () => chatFileStore(process.env) as MemoryFileStore;
     let sam: MemberRow;
     /** A chat of `who`'s with a file kept, and the file's reference. */
-    async function holding(who: MemberRow, text: string) {
+    async function holding(who: MemberRow, text: string, minutes = 0) {
       member = who;
       const id = await newChat();
       expect((await ask(id, about, { document: { name: "Notes.txt", text } })).status).toBe(200);
-      await Promise.all(after.splice(0));
+      if (minutes) await later(id, minutes);
+      await settled();
       member = dana;
       return { id, who, ref: (await chatDocument(db, who, id))!.fileRef };
     }
-    const settled = () => Promise.all(after.splice(0));
+    /** As if it had been kept this many minutes later. */
+    const later = (id: string, minutes: number) => db.asServer((q) => q.query("update public.conversation_documents set created_at = now() + make_interval(mins => $2) where conversation_id = $1", [id, minutes]));
     const save = (value: boolean | null, expected: boolean | null = null) => saveProperty({ object: "client", id: bellhaven, property: "ai_consent", expected, value });
     /** Out of the store, with the document's name still on the chat. */
     const out = async (chats: { id: string; who: MemberRow; ref: string }[]) => {
@@ -545,6 +553,8 @@ describe("what's found for an answer", () => {
       await settled();
       for (const { ref } of chats) expect(files().get(ref)).toBeDefined();
       expect(await save(false)).toMatchObject({ ok: true, value: false });
+      // Saving doesn't wait for it.
+      for (const { ref } of chats) expect(files().get(ref)).toBeDefined();
       await settled();
       await out(chats);
       // The choice taken back doesn't bring a file back: it's asked for, then kept again.
@@ -575,7 +585,7 @@ describe("what's found for an answer", () => {
     it("go with anyone's next question when the choice was saved another way; one added since stays", async () => {
       const before = await holding(sam, "Paid late in May.");
       await choose(bellhaven, false);
-      const since = await holding(dana, "Paid late in June.");
+      const since = await holding(dana, "Paid late in June.", 6);
       await out([before]);
       expect(files().get(since.ref)).toBe("Paid late in June.");
       expect((await ask(await newChat(), GENERAL)).status).toBe(200);
@@ -609,24 +619,105 @@ describe("what's found for an answer", () => {
       await out([stuck]);
     }, 60_000);
 
-    it("count as kept from when their question was asked, not from when they were stored", async () => {
-      const id = await newChat();
-      const turn = { text: about, mode: "quick" as const, slash: null, retry: false, keepDocument: false, document: { name: "Notes.txt", text: "Paid late in May." } };
-      const askedAt = new Date();
+    it("don't hold up a save or an answer when their removal can't be scheduled, and go the next time", async () => {
+      const kept = await holding(sam, "Paid late in May.");
+      const said = vi.spyOn(console, "error").mockImplementation(() => undefined);
+      schedules = false;
+      try {
+        expect(await save(false)).toMatchObject({ ok: true, value: false });
+        const { status, events } = await ask(await newChat(), GENERAL);
+        expect(status).toBe(200);
+        expect(events.some((e) => e.type === "final")).toBe(true);
+        expect(said).toHaveBeenCalledWith("Taking out the files kept from before a client's choice failed", expect.anything());
+      } finally {
+        schedules = true;
+        said.mockRestore();
+      }
+      expect(files().get(kept.ref)).toBeDefined();
+      await ask(await newChat(), GENERAL);
+      await settled();
+      await out([kept]);
+    }, 60_000);
+
+    it("go with a question that's refused too", async () => {
+      const kept = await holding(sam, "Paid late in May.");
       await choose(bellhaven, false);
-      await turnDocuments(db, dana, id, turn, files(), undefined, askedAt);
-      const ref = (await chatDocument(db, dana, id))!.fileRef;
+      await refused(await newChat(), `What does ${BELLHAVEN} owe?`, namesDeclinedCopy(BELLHAVEN));
+      await settled();
+      await out([kept]);
+    }, 60_000);
+
+    it("count as from before for as long as a question may have been running when the choice was saved", async () => {
+      const [during, since] = [await holding(dana, "Paid late in May."), await holding(sam, "Paid late in June.")];
+      await choose(bellhaven, false);
+      await Promise.all([later(during.id, 4), later(since.id, 6)]);
+      const asked = async ({ id, who }: typeof during) => {
+        member = who;
+        return (await ask(id, about, { keepDocument: true })).events.filter((e) => e.type === "clarify").map((e) => e.question);
+      };
+      expect(await asked(during)).toEqual([DOCUMENT_GONE_COPY]);
+      expect(files().get(during.ref)).toBeUndefined();
+      expect(await asked(since)).toEqual([]);
+      await settled();
+      expect(files().get(since.ref)).toBeDefined();
+    }, 60_000);
+
+    it("are kept anew when the same one is sent again after the choice, read for the client's name then", async () => {
+      const { id, ref } = await holding(dana, "Paid late in May.");
+      await choose(bellhaven, false);
+      given.length = 0;
+      expect((await ask(id, about, { document: { name: "Notes.txt", text: "Paid late in May." } })).status).toBe(200);
+      const now = (await chatDocument(db, dana, id))!;
+      expect(now.fileRef).not.toBe(ref);
+      expect(files().get(ref)).toBeUndefined();
+      expect(files().get(now.fileRef)).toBe("Paid late in May.");
+      expect(given.join("\n")).not.toContain(ref);
+    }, 60_000);
+
+    it("keep their place on the list when a question finds the store down", async () => {
+      const { id, ref } = await holding(dana, "Paid late in May.");
+      await choose(bellhaven, false);
+      const said = vi.spyOn(console, "error").mockImplementation(() => undefined);
+      const remove = vi.spyOn(files(), "remove").mockRejectedValue(new Error("the store is down"));
+      try {
+        const { events } = await ask(id, about, { keepDocument: true });
+        expect(events.filter((e) => e.type === "clarify").map((e) => e.question)).toEqual([DOCUMENT_GONE_COPY]);
+        await settled();
+      } finally {
+        remove.mockRestore();
+        said.mockRestore();
+      }
+      expect((await chatDocument(db, dana, id))?.fileRef).toBe(ref);
       await removeFilesFromBeforeADecline(db, SEED.firmId, files());
       await out([{ id, who: dana, ref }]);
     }, 60_000);
 
-    it("stay another firm's own", async () => {
+    it("go by their own firm's clients, and only its own go", async () => {
+      const [firm, client, theirs] = ["d0d00000-0000-4000-8000-0000000000f1", "d0d00000-0000-4000-8000-0000000000f2", "d0d00000-0000-4000-8000-0000000000f3"];
       const kept = await holding(dana, "Paid late in May.");
-      await choose(bellhaven, false);
-      await removeFilesFromBeforeADecline(db, "00000000-0000-4000-8000-0000000000ff", files());
+      const theirRef = await files().put("Another firm's.");
+      await db.asServer(async (q) => {
+        await q.query("insert into public.workspaces (id, name, kind, created_by) select $1, 'Another firm', w.kind, w.created_by from public.workspaces w where w.id = $2", [firm, SEED.firmId]);
+        await q.query("insert into public.clients (id, workspace_id, kind, name, created_by) values ($1, $2, 'organization', 'Elsewhere LLC', $3)", [client, firm, dana.userId]);
+        await q.query("insert into public.conversations (id, workspace_id, created_by) values ($1, $2, $3)", [theirs, firm, dana.userId]);
+        await q.query("insert into public.conversation_documents (workspace_id, conversation_id, name, sha256, chars, file_ref, created_by) values ($1, $2, 'Theirs.txt', $3, 15, $4, $5)", [firm, theirs, "a".repeat(64), theirRef, dana.userId]);
+      });
+      // Their client declines: ours stays. Then ours does: theirs is gone already, and nothing else of theirs is touched.
+      await choose(client!, false);
+      await removeFilesFromBeforeADecline(db, SEED.firmId, files());
       expect(files().get(kept.ref)).toBeDefined();
+      expect(files().get(theirRef)).toBeDefined();
+      await choose(client!, null);
+      await choose(bellhaven, false);
+      await removeFilesFromBeforeADecline(db, firm!, files());
+      expect(files().get(kept.ref)).toBeDefined();
+      await removeFilesFromBeforeADecline(db, SEED.firmId, files());
+      expect(files().get(theirRef)).toBeDefined();
+      await out([kept]);
+      // With chat off there is no store, and nothing is marked.
+      const again = await holding(dana, "Paid late in July.");
       await removeFilesFromBeforeADecline(db, SEED.firmId, null);
-      expect((await chatDocument(db, dana, kept.id))?.fileRef).toBe(kept.ref);
+      expect((await chatDocument(db, dana, again.id))?.fileRef).toBe(again.ref);
     }, 60_000);
   });
 

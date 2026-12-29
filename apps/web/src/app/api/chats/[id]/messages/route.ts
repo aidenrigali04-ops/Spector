@@ -70,6 +70,8 @@ export async function POST(request: Request, ctx: RouteContext<"/api/chats/[id]/
   // The member and the chat first: a file is never read for a chat they can't use.
   const readable = await turnContext(db, member, id);
   if (!readable) return error(404, CHAT_NOT_FOUND_COPY);
+  // A client's choice is followed for the files of all the firm's chats, however it was saved and whatever is answered here.
+  takeOutFilesAfterADecline(member.firmId);
 
   const parsed = await parseTurnRequest(request, (file, name) =>
     verifyClientFromEnv(process.env).documentText(file, name),
@@ -84,7 +86,6 @@ export async function POST(request: Request, ctx: RouteContext<"/api/chats/[id]/
   const { turn } = names;
 
   // The client's own choice on AI use, on every question and before anything of it is sent, stored or counted.
-  const askedAt = new Date();
   let choice: TurnByChoice = { ok: true, named: names.named, memories: readable.memories };
   if (!remember) {
     try {
@@ -117,7 +118,7 @@ export async function POST(request: Request, ctx: RouteContext<"/api/chats/[id]/
     checking,
     remember
       ? { documents: [], documentGone: false }
-      : turnDocuments(db, member, id, turn, chatFileStore(process.env), request.signal, askedAt),
+      : turnDocuments(db, member, id, turn, chatFileStore(process.env), request.signal),
   ]);
   if (!built.ok) return error(503, built.message);
   const { check } = built;
@@ -132,8 +133,6 @@ export async function POST(request: Request, ctx: RouteContext<"/api/chats/[id]/
   // A long chat's summarizing is scheduled now, inside the request, and runs once the turn has ended:
   // never delaying the answer.
   const onDone = scheduleSummary(after, db, member, id, model);
-  // A choice saved another way than on the client's page (an import, a merge) is followed here, for all the firm's chats.
-  takeOutFilesAfterADecline(member.firmId);
   const events = runTurn({
     db,
     member,

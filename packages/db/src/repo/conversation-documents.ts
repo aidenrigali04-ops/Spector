@@ -66,14 +66,13 @@ export async function chatDocument(db: SpectorDb, m: Actor, conversationId: stri
  * Makes `doc` the chat's stored document, in one transaction with the chat locked. A different document the chat
  * held, or one whose file was taken out, is replaced: its reference is in `replaced`, for the caller to remove. The same document (by hash) keeps
  * the file saved first: `fileRef` is the one kept, which differs from `doc.fileRef` when another turn saved it
- * first (the caller then removes its own). `askedAt` is when the turn that sent it began: its text was read for what a
- * client chose then, so that's what it was stored as of. Null when the member can't read the chat, or it is gone (deleted
+ * first (the caller then removes its own). Null when the member can't read the chat, or it is gone (deleted
  * mid-turn): the caller removes its upload.
  */
 export async function saveChatDocument(
   db: SpectorDb,
   m: Actor,
-  doc: { conversationId: string; name: string; sha256: string; chars: number; fileRef: string; askedAt?: Date },
+  doc: { conversationId: string; name: string; sha256: string; chars: number; fileRef: string },
 ): Promise<{ fileRef: string; replaced: string[] } | null> {
   if (!isUuid(doc.conversationId)) return null;
   return asServerFor(db, m, async (q) => {
@@ -83,11 +82,11 @@ export async function saveChatDocument(
       [doc.conversationId, m.firmId, doc.sha256, TAKEN_OUT],
     );
     const inserted = await q.query<{ fileRef: string }>(
-      `insert into public.conversation_documents (workspace_id, conversation_id, name, sha256, chars, file_ref, created_by, created_at)
-       values ($2, $1, $3, $4, $5, $6, $7, least(now(), $8::timestamptz))
+      `insert into public.conversation_documents (workspace_id, conversation_id, name, sha256, chars, file_ref, created_by)
+       values ($2, $1, $3, $4, $5, $6, $7)
        on conflict (conversation_id) do nothing
        returning file_ref as "fileRef"`,
-      [doc.conversationId, m.firmId, doc.name, doc.sha256, Math.round(doc.chars), doc.fileRef, m.userId, doc.askedAt?.toISOString() ?? null],
+      [doc.conversationId, m.firmId, doc.name, doc.sha256, Math.round(doc.chars), doc.fileRef, m.userId],
     );
     const kept =
       inserted.rows[0] ??
