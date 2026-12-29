@@ -714,11 +714,23 @@ Two PRs: **budgets**, then **retainer requests**.
 
 **Retainer requests: tasks**
 
-- [ ] **Database:** `retainer_requests` with row-level security, the view-only guard and its audit lines; payments that belong to a request; its link and page; the events that settle it. Every reader of payments checked, since a payment may now have no invoice: its read policy, the Payments list, exports (`paymentSheetOn`), the Overview, the clock, refunds and disputes. The view-only guard on payments, their events and refunds finds the matter through the request too. Tests: trust only, card fee from operating, paid once under two clicks, a walled matter, who can read a payment on a request, and a viewer writing one.
-- [ ] **Asking:** Request retainer from a matter's Billing section and from the Retainers page, with a preview of the email.
-- [ ] **Paying:** the payment page, by card or bank transfer, and Record payment for the rest.
-- [ ] **The list,** with status and search, and the request's own page with its timeline.
-- [ ] **Seed and browser spec:** ask, pay as the client, see it in the list, and see that the card fee is the firm's.
+- [x] **Database:** `retainer_requests` with row-level security, the view-only guard and its audit lines; payments that belong to a request; its link and page; the events that settle it. Every reader of payments checked, since a payment may now have no invoice: its read policy, the Payments list, exports (`paymentSheetOn`), the Overview, the clock, refunds and disputes. The view-only guard on payments, their events and refunds finds the matter through the request too. Tests: trust only, card fee from operating, paid once under two clicks, a walled matter, who can read a payment on a request, and a viewer writing one.
+- [x] **Asking:** Request retainer from a matter's Billing section and from the Retainers page, with a preview of the email.
+- [x] **Paying:** the payment page, by card or bank transfer, and Record payment for the rest.
+- [x] **The list,** with status and search, and the request's own page with its timeline.
+- [x] **Seed and browser spec:** ask, pay as the client, see it in the list, and see that the card fee is the firm's.
+
+**Retainer requests: built** (`20261228001563_retainer_requests.sql`)
+
+- `retainer_ask`, `retainer_send`, `retainer_cancel` and `retainer_payment_record` are for whoever sees the matter's billing and can do more than view it. `retainer_page` and `retainer_payment_start` serve the payment page by its token, and only the server can call them with one.
+- A payment has an invoice or a request, never both, and one on a request must be to trust (a check on the table). An open request holds one unfinished online payment at a time.
+- `payment_apply_event`, `email_outbox_claim` and `email_outbox_finish` handle both kinds. What they did for invoices is unchanged.
+- **Asking** is in a matter's Billing section, where its open requests are listed, and on the Retainers tab. The email is previewed as it is written, and goes to the outbox.
+- **The payment page** is the invoice's, with the request's amount and a line saying the money is held in trust.
+- **The Retainers tab** filters by All, Waiting, Paid and Canceled, and has a search. Each request has its own page with what is left to pay, its payments and its history. Both say that what is left in trust is in the firm's trust accounting.
+- Payments and its export name the request where an invoice's number would be, so that column is now called For.
+- Until the migration is applied, the tab leads back to Invoices and matters don't offer to ask.
+- **Tests.** `packages/db/test/retainer-requests.test.ts` (27), one in `seed-invoices.test.ts`, `apps/web/src/server/billing/retainers.test.ts` (10) and `apps/web/src/components/billing/retainers.test.tsx` (12). Browser: `local-run-retainers` (8).
 
 ### 5d tasks: billing settings
 

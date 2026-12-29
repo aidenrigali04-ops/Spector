@@ -58,9 +58,14 @@ export function RequestRetainer({
   const formId = useId();
   // Only the matter chosen last fills the form in, however the answers come back.
   const asked = useRef("");
+  /** Whether Send to holds what the person typed, which the matter's contacts then don't replace. */
+  const typed = useRef(false);
 
   const load = (id: string) => {
     asked.current = id;
+    // Another matter's client is somebody else.
+    typed.current = false;
+    setTo("");
     setSetup(null);
     setError(null);
     void retainerSetup(id).then(
@@ -68,7 +73,7 @@ export function RequestRetainer({
         if (asked.current !== id) return;
         if (!r.ok) return setError(r.message);
         setSetup(r.setup);
-        setTo(r.setup.emailOn ? listed(r.setup.contacts) : "");
+        if (!typed.current) setTo(r.setup.emailOn ? listed(r.setup.contacts) : "");
         setDueOn((d) => d || daysAfter(r.setup.today, DAYS_TO_PAY));
       },
       () => {
@@ -209,7 +214,14 @@ export function RequestRetainer({
               Spector has no mail server to send from. Create the request, then copy its payment link and send it from your own mail.
             </Callout>
           ) : (
-            <SendTo value={to} onChange={setTo} hint="Separate addresses with commas. Leave it empty to copy the payment link and send it yourself." />
+            <SendTo
+              value={to}
+              onChange={(v) => {
+                typed.current = true;
+                setTo(v);
+              }}
+              hint="Separate addresses with commas. Leave it empty to copy the payment link and send it yourself."
+            />
           )}
           {preview ? <EmailPreview subject={preview.subject} text={preview.text} /> : null}
           {error ? <Callout tone="danger">{error}</Callout> : null}

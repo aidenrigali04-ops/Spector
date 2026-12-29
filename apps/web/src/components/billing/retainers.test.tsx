@@ -126,6 +126,17 @@ describe("asking", () => {
     expect(document.querySelector('[role="dialog"]')).toBeNull();
   });
 
+  it("keeps an address typed before the matter's contacts are in", async () => {
+    let arrive: (v: unknown) => void = () => {};
+    actions.retainerSetup.mockReturnValue(new Promise((done) => (arrive = done)));
+    await show(<RequestRetainer matterId="m1" />);
+    await click("Request retainer");
+    await type(field("Send to"), "ap@bellhaven.example");
+    await act(async () => arrive({ ok: true, setup: setup() }));
+    expect(field("Send to").value).toBe("ap@bellhaven.example");
+    expect(field("Pay by").value).toBe("2027-01-12");
+  });
+
   it("with email off, makes the request and gives the link to copy", async () => {
     actions.retainerSetup.mockResolvedValue({ ok: true, setup: setup({ emailOn: false }) });
     actions.requestRetainer.mockResolvedValue({ ok: true, id: "r9", path: "/pay/tok", sent: null });
