@@ -656,6 +656,7 @@ Migration `20261228001557_billing_exports.sql`. Browser spec `apps/web/e2e/local
 - **Someone who can only view the matter** exports with the codes as they are, and can't change them.
 - **An old page never undoes a newer code or tax ID.** If someone changed them since, the dialog shows what they are now and asks for another look. Only owners and admins send the tax ID; everyone else's file has the one that is kept.
 - **A LEDES file is never wrong about the total.** If the lines didn't add up to the invoice, no file would be made.
+- **For Clients, next:** migration `20261228001558_client_due.sql` puts a client's overdue invoices and what they owe at the end of `client_index`, so they are live before the Clients page reads them. Someone who can't see billing gets 0. `packages/db/test/client-due.test.ts` holds what the list may cost with 250 clients.
 - **Tests.** `packages/core/src/billing/ledes.test.ts` (14, against `ledes-1998b.txt`, written by hand from the LEDES field list), `packages/db/test/billing-exports.test.ts` (8), `apps/web/src/server/billing/exports.test.ts` (9) and `apps/web/src/components/billing/export-dialogs.test.tsx` (7).
 
 ### 5c tasks: budgets and retainer requests
