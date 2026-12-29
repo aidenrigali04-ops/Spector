@@ -74,7 +74,7 @@ describe("a draft of the recap", () => {
     expect(await draft({ points: [{ text: "Discovery ends March 12.", passages: [5] }, { text: "Please send the receipts by June 9.", passages: [2] }], leftOut: [3] })).toEqual({
       status: "drafted",
       text: "Discovery ends March 12.\n\nPlease send the receipts by June 9.",
-      unsure: ["9"],
+      unsure: ["June 9"],
       leftOut: ["Internal: our delay claim is thin."],
       dropped: 0,
     });

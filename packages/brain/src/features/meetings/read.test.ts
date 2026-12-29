@@ -125,7 +125,7 @@ describe("what's kept of an answer", () => {
   it("drops a point that rests on nothing given, and marks a figure its lines don't have", async () => {
     expect(await ask({ found: true, points: [{ text: "It's March 12.", passages: [2] }, { text: "They may appeal.", passages: [99] }, { text: "They will pay.", passages: [] }] })).toMatchObject({ status: "answered", dropped: 2, points: [{ text: "It's March 12." }] });
     expect(await ask({ found: true, points: [{ text: "They may appeal.", passages: [] }] })).toEqual({ status: "unbacked" });
-    expect(await ask({ found: true, points: [{ text: "The cutoff is March 21.", passages: [2] }] })).toMatchObject({ points: [{ unsure: ["21"] }] });
+    expect(await ask({ found: true, points: [{ text: "The cutoff is March 21.", passages: [2] }] })).toMatchObject({ points: [{ unsure: ["March 21"] }] });
   });
 
   it("says nobody typed it, says a refusal, and passes on any other failure", async () => {
