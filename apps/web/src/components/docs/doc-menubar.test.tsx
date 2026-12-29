@@ -90,10 +90,19 @@ it("leaves a menu that already has the keyboard alone, when what closed before i
 
 it("moves the keyboard to the text in that frame, not a frame later", () => {
   const waiting = frames.length;
-  const view = { hasFocus: () => document.activeElement === text(), focus: () => text().focus() };
-  focusText({ isDestroyed: false, view, commands: { scrollIntoView: () => true } } as unknown as Editor);
-  expect(document.activeElement).toBe(text());
+  const desk = document.body.appendChild(document.createElement("div"));
+  desk.dataset.docDesk = "";
+  const dom = desk.appendChild(document.createElement("div"));
+  dom.tabIndex = 0;
+  desk.getBoundingClientRect = () => new DOMRect(0, 100, 800, 600);
+  desk.scrollTop = 1_000;
+  const caret = { top: 720, bottom: 740 };
+  const view = { dom, hasFocus: () => document.activeElement === dom, focus: () => dom.focus(), state: { selection: { head: 1 } }, coordsAtPos: () => caret };
+  focusText({ isDestroyed: false, view } as unknown as Editor);
+  expect(document.activeElement).toBe(dom);
   expect(frames).toHaveLength(waiting);
+  // The caret was 40 under the desk's foot: the desk moves that far, and a little more.
+  expect(desk.scrollTop).toBe(1_045);
 });
 
 /*

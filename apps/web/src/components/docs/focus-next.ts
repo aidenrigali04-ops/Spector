@@ -1,4 +1,5 @@
 import type { Editor } from "@tiptap/react";
+import { showCaret } from "./desk";
 
 /** A menu, or a box from the toolbar, that's open; one that's closing says so in data-state. */
 const OPEN = ":is([role='menu'], [role='listbox'], [role='dialog'])[data-state='open']";
@@ -17,5 +18,5 @@ export function focusNext(focus: () => void): void {
 export function focusText(editor: Editor): void {
   if (editor.isDestroyed || editor.view.hasFocus()) return;
   editor.view.focus();
-  editor.commands.scrollIntoView();
+  showCaret(editor.view);
 }
