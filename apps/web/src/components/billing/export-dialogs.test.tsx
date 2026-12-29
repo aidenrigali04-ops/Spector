@@ -109,7 +109,7 @@ describe("Export LEDES file", () => {
     await type(field("Firm's tax ID"), "987654321");
     await type(field("Client's matter number"), "7731");
     await click(button("Export"));
-    expect(exportLedes).toHaveBeenCalledWith({ invoiceId: "i1", taxId: "987654321", clientCode: "BELL-01", matterCode: "7731" });
+    expect(exportLedes).toHaveBeenCalledWith({ invoiceId: "i1", taxId: "987654321", clientCode: "BELL-01", matterCode: "7731", was: { taxId: null, clientCode: "BELL-01", matterCode: null } });
     expect(saveFile).toHaveBeenCalledWith("HO-2026-0412.txt", "LEDES1998B[]", "text/plain;charset=us-ascii");
   });
 
@@ -124,6 +124,20 @@ describe("Export LEDES file", () => {
     await type(input, "B");
     expect(input.getAttribute("aria-invalid")).not.toBe("true");
     expect(text()).not.toContain("Enter the code this client's billing system expects.");
+  });
+
+  it("shows what someone changed since the page was opened, and keeps what was typed beside it", async () => {
+    const now = { taxId: "12-3456789", clientCode: "BELL-02", matterCode: null };
+    exportLedes.mockResolvedValueOnce({ ok: false, message: "Someone changed these since you opened the page.", now });
+    show();
+    await type(field("Client's matter number"), "7731");
+    await click(button("Export"));
+    expect(document.querySelector("[role=alert]")!.textContent).toBe("Someone changed these since you opened the page.");
+    expect([field("Client ID")!.value, field("Client's matter number")!.value]).toEqual(["BELL-02", "7731"]);
+    exportLedes.mockResolvedValue({ ok: true, name: "HO-2026-0412.txt", content: "LEDES1998B[]", now: { ...now, matterCode: "7731" } });
+    await click(button("Export"));
+    // Someone who isn't shown the tax ID doesn't send one.
+    expect(exportLedes).toHaveBeenLastCalledWith({ invoiceId: "i1", taxId: null, clientCode: "BELL-02", matterCode: "7731", was: now });
   });
 
   it("asks someone who can't set the tax ID to have an owner do it", () => {

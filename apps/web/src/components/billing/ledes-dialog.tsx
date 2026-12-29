@@ -2,7 +2,7 @@
 
 import { LEDES_CODE_MAX, ledesGaps, ledesTimekeeperId } from "@spector/core";
 import { type ChangeEvent, useId, useState, useTransition } from "react";
-import { exportLedes, type LedesResult } from "@/app/(paper)/(app)/invoices/export-actions";
+import { exportLedes, type LedesKept, type LedesResult } from "@/app/(paper)/(app)/invoices/export-actions";
 import { saveFile } from "@/lib/save-file";
 import type { LedesSetup } from "@/server/billing/exports";
 import { useShell } from "../shell/shell-context";
@@ -33,13 +33,15 @@ export function LedesDialog({
 }) {
   const { notify } = useShell();
   const formId = useId();
+  // What is kept, as far as this page knows, and what the fields say.
+  const [kept, setKept] = useState<LedesKept>({ taxId: setup.taxId, clientCode: setup.clientCode, matterCode: setup.matterCode });
   const [taxId, setTaxId] = useState(setup.taxId ?? "");
   const [clientCode, setClientCode] = useState(setup.clientCode ?? "");
   const [matterCode, setMatterCode] = useState(setup.matterCode ?? "");
   const [failed, setFailed] = useState<Extract<LedesResult, { ok: false }> | null>(null);
   const [busy, start] = useTransition();
-  const says = (field: "taxId" | "clientCode" | "matterCode") => (failed?.field === field ? failed.message : undefined);
-  const typed = (field: "taxId" | "clientCode" | "matterCode", set: (value: string) => void) => (e: ChangeEvent<HTMLInputElement>) => {
+  const says = (field: keyof LedesKept) => (failed?.field === field ? failed.message : undefined);
+  const typed = (field: keyof LedesKept, set: (value: string) => void) => (e: ChangeEvent<HTMLInputElement>) => {
     set(e.target.value);
     if (failed?.field === field) setFailed(null);
   };
@@ -50,10 +52,21 @@ export function LedesDialog({
   const linesHave = (n: number) => (time === 1 ? "The time line has" : n === time ? `The ${time} time lines have` : `${n} of the ${time} time lines ${n === 1 ? "has" : "have"}`);
   const keepers = [...new Map(setup.lines.flatMap((l) => (l.kind === "time" && l.timekeeperId ? [[l.timekeeperId, l.timekeeperName ?? "Former member"] as const] : [])))];
 
+  /** Someone changed them since: a field shows the newer value, unless that one didn't change. */
+  const show = (now: LedesKept) => {
+    if (now.taxId !== kept.taxId) setTaxId(now.taxId ?? "");
+    if (now.clientCode !== kept.clientCode) setClientCode(now.clientCode ?? "");
+    if (now.matterCode !== kept.matterCode) setMatterCode(now.matterCode ?? "");
+    setKept(now);
+  };
+
   const run = () =>
     start(async () => {
       setFailed(null);
-      const done = await exportLedes({ invoiceId, taxId, clientCode, matterCode }).catch(() => ({ ok: false as const, message: "Couldn't reach Spector. Check your connection and try again." }));
+      const done = await exportLedes({ invoiceId, taxId: administers ? taxId : null, clientCode, matterCode, was: kept }).catch(
+        (): LedesResult => ({ ok: false, message: "Couldn't reach Spector. Check your connection and try again." }),
+      );
+      if (done.now) show(done.now);
       if (!done.ok) return setFailed(done);
       saveFile(done.name, done.content, "text/plain;charset=us-ascii");
       onOpenChange(false);

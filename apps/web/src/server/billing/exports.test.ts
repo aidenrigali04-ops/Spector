@@ -44,7 +44,7 @@ const table = (content: string | Uint8Array) => {
     .replace(/^\uFEFF/, "")
     .trimEnd()
     .split("\r\n")
-    .map((r) => [...r.matchAll(/(?:^|,)("[^"]*"|[^,]*)/g)].map((m) => m[1]!.replace(/^"|"$/g, "")));
+    .map((r) => [...`,${r}`.matchAll(/,("[^"]*"|[^,]*)/g)].map((m) => m[1]!.replace(/^"|"$/g, "")));
   return rows.map((r) => Object.fromEntries(header!.map((h, i) => [h, r[i] ?? ""])));
 };
 const csv = async (ask: Parameters<typeof exportBilling>[0]) => {
@@ -111,6 +111,16 @@ describe("the invoice list as a file", () => {
     expect(all.count).toBe((await run<{ n: number }>("select count(*)::int as n from public.invoice_index where workspace_id = $1", [firmId])).rows[0]!.n);
   });
 
+  it("keeps an amount below zero a number, and what people typed no formula", async () => {
+    const d = (await run<{ id: string; version: number }>("select id::text, version from public.invoice_create_draft($1)", [contractDispute])).rows[0]!;
+    await run("select public.invoice_save_draft($1, $2, '{}'::jsonb, $3::jsonb)", [d.id, d.version, JSON.stringify([{ kind: "adjustment", quantity: 1, rate_cents: -5000, description: "Courtesy" }])]);
+    await run("select public.time_entry_save(null, null, $1::jsonb)", [JSON.stringify({ matter_id: contractDispute, minutes: 6, rate_cents: 20000, narrative: "=1+1", timekeeper_id: dana, work_date: today })]);
+    as("dana");
+    expect((await csv({ list: "invoices", format: "csv", params: "tab=draft" })).rows.map((r) => r.Total)).toContain("-50.00");
+    const time = await csv({ list: "time", format: "csv", from: today, to: today, everyone: true });
+    expect(time.rows.map((r) => r.Description ?? r.Narrative)).toContain("'=1+1");
+  });
+
   it("holds only what the reader can open, and is refused to a paralegal", async () => {
     const lease = await invoice(leaseRenewal, [{ kind: "flat_fee", quantity: 1, rate_cents: 5000, description: "Lease" }]);
     as("dana");
@@ -174,9 +184,11 @@ describe("a LEDES file", () => {
     ]);
     as("sam");
     expect(await setup(made.id)).toMatchObject({ taxId: null, clientCode: null, matterCode: null, matterNumber: "2026-0001" });
-    const ask = { invoiceId: made.id, taxId: "123456789", clientCode: "BELL-01", matterCode: "7731" };
+    const none = { taxId: null, clientCode: null, matterCode: null };
+    const ask = { invoiceId: made.id, taxId: "123456789", clientCode: "BELL-01", matterCode: "7731", was: none };
     // An attorney can't set the firm's tax ID, and nothing else is kept when it is refused.
     expect(await exportLedes(ask)).toMatchObject({ ok: false, field: "taxId" });
+    expect(await exportLedes({ ...ask, taxId: null })).toMatchObject({ ok: false, message: expect.stringMatching(/^The firm's tax ID isn't set\./) });
     expect(await setup(made.id)).toMatchObject({ clientCode: null });
     as("dana");
     expect(await exportLedes({ ...ask, taxId: "12" })).toMatchObject({ ok: false, field: "taxId" });
@@ -194,7 +206,31 @@ describe("a LEDES file", () => {
     // Kept: an attorney exports the next one without the tax ID being asked for.
     as("sam");
     expect(await setup(made.id)).toMatchObject({ taxId: "12-3456789", clientCode: "BELL-01", matterCode: "7731" });
-    expect(await exportLedes({ ...ask, taxId: "12-3456789" })).toMatchObject({ ok: true });
+    const kept = { taxId: "12-3456789", clientCode: "BELL-01", matterCode: "7731" };
+    expect(file.now).toEqual(kept);
+    expect(await exportLedes({ ...ask, taxId: null, was: kept })).toMatchObject({ ok: true, now: kept });
+  });
+
+  it("never undoes what someone changed since the page was opened", async () => {
+    const made = await invoice(contractDispute, [{ kind: "flat_fee", quantity: 1, rate_cents: 5000, description: "Filing" }]);
+    const old = { taxId: "12-3456789", clientCode: "BELL-01", matterCode: "7731" };
+    const ask = { invoiceId: made.id, clientCode: "BELL-01", matterCode: "7731", was: old };
+    as("dana");
+    // Another owner's page corrects the tax ID: an attorney's file has the new one, and an owner's old page is told.
+    expect(await exportLedes({ ...ask, taxId: "98-7654321" })).toMatchObject({ ok: true });
+    as("sam");
+    const file = await exportLedes({ ...ask, taxId: null });
+    expect(file.ok && file.content).toContain("|98-7654321|");
+    as("dana");
+    const now = { ...old, taxId: "98-7654321" };
+    expect(await exportLedes({ ...ask, taxId: "12-3456789" })).toEqual({ ok: false, message: expect.stringContaining("Someone changed these"), now });
+    // The same of a code, whoever has the old page.
+    expect(await exportLedes({ ...ask, taxId: "12-3456789", clientCode: "BELL-02", was: now })).toMatchObject({ ok: true });
+    as("sam");
+    expect(await exportLedes({ ...ask, taxId: null })).toMatchObject({ ok: false, now: { ...old, clientCode: "BELL-02" } });
+    expect(await setup(made.id)).toMatchObject({ ...old, clientCode: "BELL-02" });
+    as("dana");
+    expect(await exportLedes({ ...ask, taxId: "12-3456789", was: { ...old, clientCode: "BELL-02" } })).toMatchObject({ ok: true });
   });
 
   it("knows the client's code from their other matters, and not to someone who can't open those", async () => {
@@ -203,6 +239,6 @@ describe("a LEDES file", () => {
     expect(await setup(lease.id)).toMatchObject({ clientCode: "BELL-01", matterCode: null });
     as("sam");
     expect(await setup(lease.id)).toBeNull();
-    expect(await exportLedes({ invoiceId: lease.id, taxId: "12-3456789", clientCode: "X", matterCode: "" })).toMatchObject({ ok: false });
+    expect(await exportLedes({ invoiceId: lease.id, taxId: null, clientCode: "X", matterCode: "", was: { taxId: null, clientCode: null, matterCode: null } })).toMatchObject({ ok: false });
   });
 });

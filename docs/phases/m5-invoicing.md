@@ -654,8 +654,9 @@ Migration `20261228001557_billing_exports.sql`. Browser spec `apps/web/e2e/local
 - **The audit log** says "Exported 12 invoices to Excel", and for LEDES names the invoice, on its matter.
 - **LEDES 1998B** is in an issued invoice's More menu. It asks for the firm's tax ID, the client's code and the client's matter number, keeps them, and starts the client's next matter from the same code. Before the download it says which time lines have no task code or timekeeper, and lists the timekeeper IDs the file uses, for the firm to register with the client.
 - **Someone who can only view the matter** exports with the codes as they are, and can't change them.
+- **An old page never undoes a newer code or tax ID.** If someone changed them since, the dialog shows what they are now and asks for another look. Only owners and admins send the tax ID; everyone else's file has the one that is kept.
 - **A LEDES file is never wrong about the total.** If the lines didn't add up to the invoice, no file would be made.
-- **Tests.** `packages/core/src/billing/ledes.test.ts` (14, against `ledes-1998b.txt`, written by hand from the LEDES field list), `packages/db/test/billing-exports.test.ts` (8), `apps/web/src/server/billing/exports.test.ts` (7) and `apps/web/src/components/billing/export-dialogs.test.tsx` (6).
+- **Tests.** `packages/core/src/billing/ledes.test.ts` (14, against `ledes-1998b.txt`, written by hand from the LEDES field list), `packages/db/test/billing-exports.test.ts` (8), `apps/web/src/server/billing/exports.test.ts` (9) and `apps/web/src/components/billing/export-dialogs.test.tsx` (7).
 
 ### 5c tasks: budgets and retainer requests
 

@@ -1,6 +1,6 @@
 "use server";
 
-import { isLedesCode, parseInvoiceQuery, parseTaxId, toCsv, toXlsx, type XlsxCell } from "@spector/core";
+import { csvField, isLedesCode, parseInvoiceQuery, parseTaxId, toXlsx, type XlsxCell } from "@spector/core";
 import type { Queryable } from "@spector/db";
 import { z } from "zod";
 import {
@@ -50,7 +50,9 @@ async function sheetOn(q: Queryable, v: Viewer, ask: BillingExportAsk): Promise<
 
 const isMoney = (cell: BillingCell): cell is { cents: number } => cell !== null && typeof cell === "object" && "cents" in cell;
 const forExcel = (cell: BillingCell): XlsxCell => (isMoney(cell) ? cell.cents / 100 : cell);
-const forCsv = (cell: BillingCell) => (isMoney(cell) ? (cell.cents / 100).toFixed(2) : csvText(cell));
+/** Amounts as plain numbers, a minus included: only what people typed is guarded against being read as a formula. */
+const forCsv = (cell: BillingCell) => (isMoney(cell) ? (cell.cents / 100).toFixed(2) : csvField(csvText(cell)));
+const csvOf = (rows: readonly (readonly BillingCell[])[]) => rows.map((r) => `${r.map(forCsv).join(",")}\r\n`).join("");
 
 /** One of billing's lists as a file. */
 export async function exportBilling(input: BillingExportAsk): Promise<BillingFile> {
@@ -78,21 +80,36 @@ export async function exportBilling(input: BillingExportAsk): Promise<BillingFil
     name: exportFileName({ title: sheet.title, view: sheet.of }, ask.format, new Date(), timeZone),
     count: sheet.rows.length,
     // A byte-order mark, so Excel reads the CSV as UTF-8.
-    content: ask.format === "csv" ? `\uFEFF${toCsv([sheet.header, ...sheet.rows.map((r) => r.map(forCsv))])}` : toXlsx(sheet.title, [sheet.header, ...sheet.rows.map((r) => r.map(forExcel))]),
+    content: ask.format === "csv" ? `\uFEFF${csvOf([sheet.header, ...sheet.rows])}` : toXlsx(sheet.title, [sheet.header, ...sheet.rows.map((r) => r.map(forExcel))]),
   };
 }
 
-const Ledes = z.object({ invoiceId: z.uuid(), taxId: z.string().max(40), clientCode: z.string().trim().max(200), matterCode: z.string().trim().max(200) });
-export type LedesResult = { ok: true; name: string; content: string } | { ok: false; message: string; field?: "taxId" | "clientCode" | "matterCode" };
+/** What a LEDES file needs and is kept from one to the next. */
+export type LedesKept = { taxId: string | null; clientCode: string | null; matterCode: string | null };
+const Kept = z.string().max(200).nullable();
+const Ledes = z.object({
+  invoiceId: z.uuid(),
+  /** Null from someone who isn't shown it: the file has the firm's. */
+  taxId: z.string().max(40).nullable(),
+  clientCode: z.string().trim().max(200),
+  matterCode: z.string().trim().max(200),
+  /** What was kept when the reader opened the page. */
+  was: z.object({ taxId: Kept, clientCode: Kept, matterCode: Kept }),
+});
+export type LedesAsk = z.infer<typeof Ledes>;
+export type LedesResult = { ok: true; name: string; content: string; now: LedesKept } | { ok: false; message: string; field?: keyof LedesKept; now?: LedesKept };
 const CODE_RULE = "Use up to 20 plain letters, digits and marks, without |, [ or ].";
 
-/** One issued invoice as a LEDES file. Keeps the tax ID (from an owner or admin) and the matter's codes for next time. */
-export async function exportLedes(input: { invoiceId: string; taxId: string; clientCode: string; matterCode: string }): Promise<LedesResult> {
+/**
+ * One issued invoice as a LEDES file. Keeps the tax ID (from an owner or admin) and the matter's codes for next time. If
+ * someone changed those since the reader's page loaded, nothing is written and the reader is shown what they are now.
+ */
+export async function exportLedes(input: LedesAsk): Promise<LedesResult> {
   const read = Ledes.safeParse(input);
   if (!read.success) return { ok: false, message: FAILED };
-  const { invoiceId, clientCode, matterCode } = read.data;
-  const taxId = parseTaxId(read.data.taxId);
-  if (!taxId) return { ok: false, field: "taxId", message: "Enter the nine digits of the firm's tax ID, like 12-3456789." };
+  const { invoiceId, clientCode, matterCode, was } = read.data;
+  const typedTaxId = read.data.taxId === null ? null : parseTaxId(read.data.taxId);
+  if (read.data.taxId !== null && !typedTaxId) return { ok: false, field: "taxId", message: "Enter the nine digits of the firm's tax ID, like 12-3456789." };
   if (!clientCode) return { ok: false, field: "clientCode", message: "Enter the code this client's billing system expects." };
   if (!isLedesCode(clientCode)) return { ok: false, field: "clientCode", message: CODE_RULE };
   if (matterCode && !isLedesCode(matterCode)) return { ok: false, field: "matterCode", message: CODE_RULE };
@@ -101,9 +118,15 @@ export async function exportLedes(input: { invoiceId: string; taxId: string; cli
     if (!setup) return { said: "This invoice can't be exported any more. Reload the page." };
     if (!setup.matterNumber) return { said: "Give the matter a number first: LEDES needs one." };
     if (!isLedesCode(setup.matterNumber)) return { said: "The matter's number is too long for LEDES, or has marks it can't hold. It takes up to 20 plain characters." };
-    if (setup.taxId !== taxId) await q.query("select public.billing_set_tax_id($1, $2)", [v.firm.id, taxId]);
+    const now: LedesKept = { taxId: setup.taxId, clientCode: setup.clientCode, matterCode: setup.matterCode };
+    if ((typedTaxId && now.taxId !== was.taxId) || now.clientCode !== was.clientCode || now.matterCode !== was.matterCode) {
+      return { said: "Someone changed these since you opened the page. This is what they are now: check them and export again.", now };
+    }
+    const taxId = typedTaxId ?? now.taxId;
+    if (!taxId) return { said: "The firm's tax ID isn't set. An owner or an admin can enter it by exporting this invoice once." };
+    if (now.taxId !== taxId) await q.query("select public.billing_set_tax_id($1, $2)", [v.firm.id, taxId]);
     await q.query("select public.invoice_ledes_export($1, $2, $3)", [invoiceId, clientCode, matterCode]);
-    return { file: await ledesFileOn(q, invoiceId) };
+    return { file: await ledesFileOn(q, invoiceId), now: { taxId, clientCode, matterCode: matterCode || null } };
   });
   if (error) {
     if (error.code === "SP403") return { ok: false, field: "taxId", message: "Only an owner or an admin can set the firm's tax ID." };
@@ -112,7 +135,7 @@ export async function exportLedes(input: { invoiceId: string; taxId: string; cli
     console.error("[spector] Could not export an invoice as LEDES", error.code, error.message);
     return { ok: false, message: FAILED };
   }
-  if (data?.said) return { ok: false, message: data.said };
+  if (data?.said) return { ok: false, message: data.said, now: data.now };
   if (!data?.file) return { ok: false, message: FAILED };
-  return { ok: true, name: `${data.file.number}.txt`, content: data.file.text };
+  return { ok: true, name: `${data.file.number}.txt`, content: data.file.text, now: data.now };
 }
