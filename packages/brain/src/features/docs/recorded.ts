@@ -2,6 +2,7 @@ import { WRITTEN_KINDS } from "@spector/core/docs";
 import { z } from "zod";
 import { FixtureFeatureModel, readRecording, type RecordedReply } from "../fixture";
 import type { RawChange } from "./change";
+import type { RawOutline } from "./draft";
 import type { RawDocAnswer } from "./read";
 import type { RawRewrite } from "./rewrite";
 import type { RawWriting } from "./write";
@@ -41,8 +42,8 @@ function passagesIn(user: string): { n: number; heading: boolean; text: string }
 }
 
 /** The firm's records in a turn, by the numbers the prompt gave them. */
-const recordsIn = (user: string) =>
-  [...user.slice(Math.max(0, user.lastIndexOf("</document>"))).matchAll(/^<record n="(\d+)" kind="\w+" title="([^"]*)" of="[^"]*">([\s\S]*?)<\/record>$/gm)].map((m) => ({ n: Number(m[1]), text: `${m[2]} ${m[3]}` }));
+const recordsIn = (user: string, after = Math.max(0, user.lastIndexOf("</document>"))) =>
+  [...user.slice(after).matchAll(/^<record n="(\d+)" kind="\w+" title="([^"]*)" of="[^"]*">([\s\S]*?)<\/record>$/gm)].map((m) => ({ n: Number(m[1]), text: `${m[2]} ${m[3]}` }));
 
 export function recordedReadings(recordings: readonly Recorded[]): { docs_ask: RecordedReply; docs_summarize: RecordedReply } {
   const reply = (user: string, question: string | null): RawDocAnswer | null => {
@@ -186,10 +187,56 @@ export function recordedWritings(recordings: readonly RecordedWriting[]): Record
   };
 }
 
+/**
+ * Recorded drafts (`packages/evals/fixtures/features/docs-draft.json`), for a request that has the words in `when`: the
+ * outline, or the outline once `change` was asked for, and its sections by name. A section nobody recorded, one the
+ * person added or renamed, is a blank that says what goes there.
+ */
+const RecordedDraft = z.object({
+  when: z.string(),
+  change: z.string().optional(),
+  can: z.boolean().default(true),
+  why: z.string().default(""),
+  outline: z
+    .object({
+      title: z.string(),
+      numbered: z.boolean(),
+      sections: z.array(z.object({ name: z.string(), covers: z.string(), titled: z.boolean() })),
+      missing: z.array(z.string()).default([]),
+      from: z.array(z.string()).default([]),
+    })
+    .default({ title: "", numbered: false, sections: [], missing: [], from: [] }),
+  sections: z.record(z.string(), RecordedWriting.shape.blocks).default({}),
+});
+export type RecordedDraft = z.infer<typeof RecordedDraft>;
+
+export function recordedDrafts(recordings: readonly RecordedDraft[]): { docs_outline: RecordedReply; docs_section: RecordedReply } {
+  const within = (user: string, tag: string) => (user.includes(`<${tag}>`) ? plain(user.slice(user.lastIndexOf(`<${tag}>`) + tag.length + 2, user.lastIndexOf(`</${tag}>`))) : null);
+  const wanted = (user: string) => recordings.filter((r) => within(user, "request")?.includes(plain(r.when)));
+  // Its records come before the document, and carry none of our tags.
+  const held = (user: string) => (words: string) => [...passagesIn(user), ...recordsIn(user, 0)].filter((g) => plain(g.text).includes(plain(words))).slice(0, 1).map((g) => g.n);
+  return {
+    docs_outline: (user): RawOutline | null => {
+      const change = within(user, "change");
+      const recorded = wanted(user).find((r) => (r.change ? change?.includes(plain(r.change)) : change === null));
+      return recorded ? { can: recorded.can, why: recorded.why, ...recorded.outline, from: recorded.outline.from.flatMap(held(user)) } : null;
+    },
+    docs_section: (user): RawWriting | null => {
+      const n = /<write n="(\d+)"\/>/.exec(user)?.[1];
+      const [, name = "", covers = ""] = new RegExp(`^<section n="${n}" name="([^"]*)"[^>]*>([\\s\\S]*?)</section>$`, "m").exec(user) ?? [];
+      const all = wanted(user);
+      if (!all.length || !name) return null;
+      const blocks = all.flatMap((r) => (r.sections[name] ? [r.sections[name]] : []))[0];
+      return { can: true, why: "", blocks: blocks?.map((b) => ({ ...b, from: b.from.flatMap(held(user)) })) ?? [{ kind: "paragraph", text: `[NEEDED: ${(covers || name).replace(/[[\]]/g, "")}]`, from: [] }] };
+    },
+  };
+}
+
 export const loadRecordedReadings = (): RecordedReading[] => z.array(RecordedReading).parse(readRecording("docs-read"));
 export const loadRecordedRewrites = (): RecordedRewrite[] => z.array(RecordedRewrite).parse(readRecording("docs-rewrite"));
 export const loadRecordedChanges = (): RecordedChange[] => z.array(RecordedChange).parse(readRecording("docs-change"));
 export const loadRecordedWritings = (): RecordedWriting[] => z.array(RecordedWriting).parse(readRecording("docs-write"));
+export const loadRecordedDrafts = (): RecordedDraft[] => z.array(RecordedDraft).parse(readRecording("docs-draft"));
 
 /** What answers the Docs features on a local copy. Reads the recordings on first use. */
 export function docsFixtureModel(): FixtureFeatureModel {
@@ -197,6 +244,8 @@ export function docsFixtureModel(): FixtureFeatureModel {
   let rewrites: RecordedReply | undefined;
   let changes: RecordedReply | undefined;
   let writings: RecordedReply | undefined;
+  let drafts: ReturnType<typeof recordedDrafts> | undefined;
+  const draft = () => (drafts ??= recordedDrafts(loadRecordedDrafts()));
   const read = () => (readings ??= recordedReadings(loadRecordedReadings()));
   return new FixtureFeatureModel({
     docs_ask: (user) => read().docs_ask(user),
@@ -204,5 +253,7 @@ export function docsFixtureModel(): FixtureFeatureModel {
     // One of the menu's ways, or their own words.
     docs_rewrite: (user) => (user.includes("\n<ask>") ? (changes ??= recordedChanges(loadRecordedChanges())) : (rewrites ??= recordedRewrites(loadRecordedRewrites())))(user),
     docs_write: (user) => (writings ??= recordedWritings(loadRecordedWritings()))(user),
+    docs_outline: (user) => draft().docs_outline(user),
+    docs_section: (user) => draft().docs_section(user),
   });
 }

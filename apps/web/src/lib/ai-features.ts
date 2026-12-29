@@ -15,6 +15,8 @@ export const AI_FEATURES = [
   "docs-rewrite",
   /** Docs: new text written at the cursor, to put in as a suggestion (Help me write). */
   "docs-write",
+  /** Docs: a whole document from an outline the person edits, section by section (Draft with AI). */
+  "docs-draft",
   /** Messages: a question about the open conversation, and a thread's summary. */
   "messages-read",
   /** Messages: what's new since someone was last there, in one channel or all of them. */

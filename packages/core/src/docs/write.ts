@@ -15,6 +15,8 @@ export type WrittenKind = (typeof WRITTEN_KINDS)[number];
 export interface WrittenBlock {
   kind: WrittenKind;
   text: string;
+  /** What in it nothing backs, when that's kept for each block (a draft's sections). */
+  unsure?: string[];
 }
 
 /** The longest request, and the longest thing said about a draft ("shorter, and add a late charge"). */

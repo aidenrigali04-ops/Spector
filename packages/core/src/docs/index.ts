@@ -7,6 +7,7 @@ export * from "./suggestions";
 export * from "./templates";
 export * from "./compare";
 export * from "./diff";
+export * from "./draft";
 export * from "./contents";
 export * from "./export";
 export * from "./find";

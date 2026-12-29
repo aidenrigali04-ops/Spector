@@ -1,0 +1,113 @@
+import type { RecordLink } from "../ai-records";
+import type { DocJSON } from "./build";
+import { TEXT_BLOCK_TYPES } from "./text";
+import { writtenContent, type WrittenBlock } from "./write";
+
+/*
+ * Draft with AI (Slice 8, Task 40): a whole document from a person's own words and what's on file. First an outline
+ * they edit, then its sections one at a time, each put in as it's written. What Spector wrote is marked paragraph by
+ * paragraph (`drafted`) until someone changes it or keeps it, so nobody takes a paragraph for read that wasn't.
+ */
+
+/** The most sections a draft has, and the longest name of one and the longest line on what it covers. */
+export const DRAFT_SECTIONS_MAX = 20;
+export const DRAFT_NAME_MAX = 120;
+export const DRAFT_COVERS_MAX = 600;
+/** A document's own title is no longer than this. */
+export const DRAFT_TITLE_MAX = 200;
+/** The most that's said of what's not on file. */
+export const DRAFT_MISSING_MAX = 12;
+
+export interface DraftSection {
+  /** What the outline calls it, and its heading when it has one. */
+  name: string;
+  /** What it says, in a line or two. */
+  covers: string;
+  /** Whether its name stands over it in the document: a contract's sections, and not a letter's opening. */
+  titled: boolean;
+}
+
+export interface DraftOutline {
+  title: string;
+  /** Its sections are numbered, as a contract's are. */
+  numbered: boolean;
+  sections: DraftSection[];
+}
+
+export type DocOutlining =
+  | {
+      status: "outlined";
+      outline: DraftOutline;
+      /** What the document needs and nothing on file gives ("the closing date"): to say now, or be left blank. */
+      missing: string[];
+      /** What's on file that it was planned from. */
+      records: RecordLink[];
+    }
+  /** It couldn't, in its own words. */
+  | { status: "declined"; why: string }
+  | { status: "unusable" }
+  | { status: "refused" };
+
+/** The paragraph attribute that says Spector wrote it and nobody has read it yet: what in it to check, or an empty list. */
+export const DRAFTED = "drafted";
+
+/** What there is to check in a paragraph Spector wrote; null for one that's a person's own. */
+export function draftedOf(value: unknown): string[] | null {
+  return Array.isArray(value) ? value.filter((v): v is string => typeof v === "string") : null;
+}
+
+/** Sets or takes off the mark on every text block of `blocks`: `unsure` says what to check in the block's own words. */
+const marked = (node: DocJSON, unsure: (text: string) => string[]): DocJSON =>
+  TEXT_BLOCK_TYPES.has(node.type ?? "")
+    ? { ...node, attrs: { ...node.attrs, [DRAFTED]: unsure((node.content ?? []).map((c) => c.text ?? "").join("")) } }
+    : { ...node, ...(node.content ? { content: node.content.map((c) => marked(c, unsure)) } : {}) };
+
+/** Takes the marks off: what's saved for other documents (a clause) is nobody's draft. */
+export function withoutDrafted(node: DocJSON): DocJSON {
+  const { [DRAFTED]: gone, ...attrs } = node.attrs ?? {};
+  return {
+    ...node,
+    ...(gone === undefined ? {} : { attrs }),
+    ...(node.content ? { content: node.content.map(withoutDrafted) } : {}),
+  };
+}
+
+/** How the parts of a drafted document look: numbered sections count 1., and their clauses 1.1, as a contract's do. */
+export const DRAFT_SCHEME = "legal";
+
+/** The first lines of a drafted document: its title. */
+export const draftTitle = (title: string): DocJSON[] => [
+  { type: "paragraph", attrs: { namedStyle: "title", [DRAFTED]: [] }, content: [{ type: "text", text: title }] },
+];
+
+/** A section as the document's own blocks: its heading, then what was written, every paragraph marked. */
+export function draftedSection({ name, titled }: DraftSection, blocks: readonly WrittenBlock[], numbered: boolean): DocJSON[] {
+  const level = numbered ? 1 : 2;
+  const checks = new Map<string, string[]>();
+  for (const b of blocks) if (b.unsure?.length) checks.set(b.text, [...new Set([...(checks.get(b.text) ?? []), ...b.unsure])]);
+  const body = writtenContent(blocks, { level: titled ? Math.min(level + 1, 3) : level, scheme: numbered ? DRAFT_SCHEME : null });
+  const heading: DocJSON[] = titled && name.trim() ? [{ type: "heading", attrs: { level }, content: [{ type: "text", text: name.trim() }] }] : [];
+  return [...heading, ...body].map((b) => marked(b, (text) => checks.get(text) ?? []));
+}
+
+export interface DraftedLeft {
+  /** How many paragraphs Spector wrote are still to be read. */
+  paragraphs: number;
+  /** Of those, how many have something to check. */
+  toCheck: number;
+}
+
+/** How much of a document Spector wrote and nobody has kept or changed yet. An empty line isn't counted. */
+export function draftedLeft(content: DocJSON): DraftedLeft {
+  const left: DraftedLeft = { paragraphs: 0, toCheck: 0 };
+  const visit = (node: DocJSON) => {
+    const drafted = TEXT_BLOCK_TYPES.has(node.type ?? "") && node.content?.length ? draftedOf(node.attrs?.[DRAFTED]) : null;
+    if (drafted) {
+      left.paragraphs++;
+      if (drafted.length) left.toCheck++;
+    }
+    node.content?.forEach(visit);
+  };
+  visit(content);
+  return left;
+}
