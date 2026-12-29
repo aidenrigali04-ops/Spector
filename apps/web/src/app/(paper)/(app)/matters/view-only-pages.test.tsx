@@ -37,6 +37,7 @@ vi.mock("@/server/viewer", () => ({
   administers: (role: string) => role === "owner" || role === "admin", getViewer: async () => viewer(), getViewerOrNull: async () => viewer(),
 }));
 vi.mock("@/lib/member", async (original) => ({ ...(await original<typeof import("@/lib/member")>()), requireMember: async () => ({ userId: signedIn, firmId: SEED.firmId, role: viewer().role }) }));
+vi.mock("@/components/viewer", async (original) => ({ ...(await original<typeof import("@/components/viewer")>()), useViewer: () => viewer(), useViewerOrNull: () => viewer() }));
 vi.mock("@/components/shell/shell-context", async (original) => {
   const preview = { open: false };
   const shell = new Proxy({ notify: () => {}, startChat: () => {}, preview }, { get: (t, k) => (k in t ? t[k as keyof typeof t] : undefined) });
@@ -49,6 +50,9 @@ const MatterPage = (await import("./[id]/page")).default;
 const ClientPage = (await import("../clients/[id]/page")).default;
 const RecordPage = (await import("./[id]/records/[fileId]/page")).default;
 const ReviewTablePage = (await import("../review-tables/[id]/page")).default;
+const TheoryPage = (await import("./[id]/theory/page")).default;
+const { theoryAction } = await import("./[id]/theory/actions");
+const MeetingPage = (await import("../meetings/[id]/page")).default;
 
 const MIGRATIONS = fileURLToPath(new URL("../../../../../../../supabase/migrations/", import.meta.url));
 let dir: string;
@@ -106,7 +110,7 @@ async function page(Page: (props: never) => unknown, id: string, who: string, qu
 }
 
 /** What somebody who only reads can press: a chat of their own, and ways to see more or less of what's there. */
-const READS = new Set(["Chat", "Conflicts history", "All properties", "All", "Notes", "Emails", "Calls", "Meetings", "Tasks", "Stages", "Agreements"]);
+const READS = new Set(["Chat", "Compare versions", "Conflicts history", "All properties", "All", "Notes", "Emails", "Calls", "Meetings", "Tasks", "Stages", "Agreements"]);
 const changes = (controls: string[]) => controls.filter((c) => !READS.has(c) && !/^(Note|Call|Meeting): /.test(c));
 
 describe("a matter's page", () => {
@@ -164,5 +168,45 @@ describe("the matter's records", () => {
     expect(seen.html).toContain("Export");
     const lead = await page(ReviewTablePage, table, dana);
     expect(lead.controls).toEqual(expect.arrayContaining(["Rename", "Add question", "Add documents"]));
+  });
+});
+
+describe("the matter's case theory", () => {
+  it("is read, with what was assumed at intake, and not written, marked or restored", async () => {
+    signedIn = dana;
+    const put = async (input: Parameters<typeof theoryAction>[1]) => {
+      const r = await theoryAction(matter, input);
+      if (!r.ok) throw new Error(JSON.stringify(r));
+    };
+    const publish = (reason: string, base: number) => put({ op: "publish", matter_id: matter, issues: [{ title: "Was notice given?", priority: "high" }], assumptions: ["The dock was open"], evidence: [], reason, base });
+    await publish("First look", 0);
+    await publish("After the call", 1);
+    await put({ op: "add_assumption", matter_id: matter, question: "Did they give notice?", state: "unknown" });
+
+    const seen = await page(TheoryPage, matter, ALEX);
+    for (const words of ["You can view this matter. Ask Dana Okafor if you need to work on it.", "Was notice given?", "The dock was open", "After the call", "Did they give notice?"]) expect(seen.html).toContain(words);
+    expect(changes(seen.controls)).toEqual([]);
+    const lead = await page(TheoryPage, matter, dana);
+    expect(lead.html).not.toContain("You can view this matter");
+    expect(lead.controls).toEqual(expect.arrayContaining(["Publish a new version", "Restore"]));
+  });
+});
+
+describe("a meeting on the matter", () => {
+  it("is read, its team's notes first, with only their own attendance, consent and private notes to add", async () => {
+    const call = await one(
+      `insert into public.meeting_sessions (workspace_id, matter_id, client_id, title, organizer_id, created_by, starts_at, ends_at, time_zone)
+       values ($1, $2, $3, 'Dock call', $4, $4, now() - interval '2 hours', now() - interval '1 hour', 'America/New_York')`, [SEED.firmId, matter, client, dana]);
+    await q("insert into public.meeting_notes (session_id, workspace_id, author_id, body, visibility) values ($1, $2, $3, 'The dock opens in May.', 'matter')", [call, SEED.firmId, dana]);
+    await q("insert into public.meeting_participants (session_id, workspace_id, user_id, invited, added_by) values ($1, $2, $3, true, $3)", [call, SEED.firmId, dana]);
+    await q("insert into public.tasks (workspace_id, matter_id, client_id, title, assignee_id, created_by, meeting_id, from_text) values ($1, $2, $3, 'Send the plan', $4, $4, $5, 'send the plan')", [SEED.firmId, matter, client, dana, call]);
+
+    const seen = await page(MeetingPage, call, ALEX);
+    for (const words of ["You can view this matter. Ask Dana Okafor if you need to work on it.", "Dock call", "Team notes", "Private notes · only you", "Send the plan"]) expect(seen.html).toContain(words);
+    for (const words of ["Share and move", "Open in Docs", "Everyone who can open this meeting reads these notes"]) expect(seen.html).not.toContain(words);
+    expect(changes(seen.controls).filter((c) => !/^(My notes|Team notes)/.test(c))).toEqual([]);
+    const lead = await page(MeetingPage, call, dana);
+    expect(lead.html).not.toContain("You can view this matter");
+    expect(lead.controls).toEqual(expect.arrayContaining(["Edit", "Mark completed", "Mark done: Send the plan"]));
   });
 });

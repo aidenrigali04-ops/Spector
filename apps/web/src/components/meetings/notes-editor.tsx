@@ -44,6 +44,7 @@ export function NotesEditor({
   timeZone = "UTC",
   onTaskMade,
   onNotepad,
+  readOnly = false,
 }: {
   meetingId: string;
   /** The person's shared note, if they've written one. */
@@ -57,6 +58,8 @@ export function NotesEditor({
   onTaskMade?: (message: string) => void;
   /** The notepad's editor, once it's made: for a template's headings. */
   onNotepad?: (editor: Editor) => void;
+  /** They can only look at the matter (Firm setup, Slice 4b): the notepad is the team's, and private notes stay theirs. */
+  readOnly?: boolean;
 }) {
   const [selected, setSelected] = useState<{ text: string; block: NoteVisibility } | null>(null);
   const [making, setMaking] = useState<{ text: string; noteId: string | null } | null>(null);
@@ -66,24 +69,31 @@ export function NotesEditor({
 
   return (
     <section aria-label="Notes" className="mt-6">
-      <div className="flex items-center justify-end gap-3">
-        <SaveState saver={notepad} />
-      </div>
-      <NotesBody
-        label="Notes"
-        placeholder="Write notes as the meeting goes…"
-        content={noteContent(shared)}
-        onChange={(doc, text) => notepad.change(doc, text)}
-        onSelect={(text) => setSelected(text ? { text, block: "matter" } : null)}
-        onBlur={() => void notepad.flush()}
-        onReady={onNotepad}
-        describedBy="notepad-hint"
-        className="min-h-[220px]"
-      />
-      <p id="notepad-hint" className="mt-2 text-xs text-muted">
-        Everyone who can open this meeting reads these notes. They&apos;re marked privileged and confidential.
-      </p>
-      <NoteError saver={notepad} id="notepad-error" />
+      {readOnly ? (
+        // What they wrote while they worked on it is still there to read.
+        shared ? <NotesBody label="Notes" content={noteContent(shared)} editable={false} /> : null
+      ) : (
+        <>
+          <div className="flex items-center justify-end gap-3">
+            <SaveState saver={notepad} />
+          </div>
+          <NotesBody
+            label="Notes"
+            placeholder="Write notes as the meeting goes…"
+            content={noteContent(shared)}
+            onChange={(doc, text) => notepad.change(doc, text)}
+            onSelect={(text) => setSelected(text ? { text, block: "matter" } : null)}
+            onBlur={() => void notepad.flush()}
+            onReady={onNotepad}
+            describedBy="notepad-hint"
+            className="min-h-[220px]"
+          />
+          <p id="notepad-hint" className="mt-2 text-xs text-muted">
+            Everyone who can open this meeting reads these notes. They&apos;re marked privileged and confidential.
+          </p>
+          <NoteError saver={notepad} id="notepad-error" />
+        </>
+      )}
 
       <section aria-labelledby="private-notes" className="mt-6 rounded-lg border border-line bg-surface/50 px-4 py-3">
         <div className="mb-1 flex items-center gap-2">
@@ -105,7 +115,7 @@ export function NotesEditor({
         <NoteError saver={mine} id="private-error" />
       </section>
 
-      {members.length ? (
+      {members.length && !readOnly ? (
         <div className="mt-2 flex items-center justify-end gap-3">
           <p className="text-xs text-muted">{selected ? null : "Select words in your notes to make them a task."}</p>
           <Button
