@@ -19,6 +19,7 @@ const CALLERS: Record<string, { how: string; asks?: string; at?: string[] }> = {
   "app/api/chats/[id]/messages/route.ts": { how: "Asked on every question, before anything of it is sent or stored.", asks: "turnByClientChoice" },
   "app/api/chats/[id]/route.ts": { how: "Only takes out the file kept with a chat that's deleted." },
   "app/api/chats/[id]/document/route.ts": { how: "Only takes out the file kept with a chat." },
+  "server/chat/after-a-decline.ts": { how: "Only takes out the files kept with the firm's chats from before a client declined." },
 };
 
 /** What makes a model or gives one, and a provider's own package. */

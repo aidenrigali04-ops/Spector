@@ -920,6 +920,28 @@ Where it is: the rules in `packages/core/src/billing/day.ts`, the reading in `ap
 
 Where it is: the call and what's kept of its answer in `packages/brain/src/features/invoices/day-words.ts`, what each thing holds and the check for other clients' names in `apps/web/src/server/billing/day-words.ts`, the route, and `WriteWords` in `components/billing/day-sheet.tsx`. At most twelve things are written at once; the button then offers the rest.
 
+### 6d tasks: narrative cleanup
+
+Switch `invoices-narratives`, no migration. Two parts, in one pull request.
+
+**First part: a draft.**
+
+- [x] In the draft's editor, "Check descriptions" beside "Add item" saves the draft and shows each time line whose words could be better, as it is and as it would be. Use one or all, and undo any. One that leaves words out is used by itself. Nothing changes before that.
+- [x] Only the words can change. The model isn't given hours, dates, people or rates, and has no place to answer with one. The time entry behind a line keeps its own words.
+- [x] Three things are said and left to the person: more than one piece of work under one time (block billing), too little for a client to see what it was, and words that say what the firm thinks. For the last, the better words leave them out.
+- [x] Code holds the new words to the line's own: no work, name, figure, day, quotation, length of time or money that isn't in it, and no work, figure or day lost. What doesn't hold up isn't shown, and the line says so.
+- [x] `POST /api/billing/invoices/[id]/descriptions`, on the last save, as the person asking. Forty lines a call; the sheet says how many are left and offers the next.
+- [x] Tests: what's kept and dropped, the route (walls, off, declined, a finalized invoice), the sheet, a browser spec on recordings, and the cases.
+
+Where it is: the call in `packages/brain/src/features/invoices/narratives.ts`, whether two descriptions are the same work in `same-work.ts` beside it (every word that says something comes from the line, in its order, and none is lost), what both description features may never say in `checks.ts`, the reading in `apps/web/src/server/billing/narratives.ts`, and the sheet in `components/billing/check-descriptions.tsx`. What proves it: `narratives.test.ts`, `server/billing/narratives-route.test.ts`, `check-descriptions.test.tsx`, the cases in `invoices-narratives.jsonl` and the browser spec `local-run-descriptions`.
+
+**Second part: time that isn't on an invoice yet.**
+
+- [x] The same check on one time entry, from its own form, before it's saved: "Check narrative" under the narrative. A person checks only their own words, or those of an entry they may edit. What was said goes as soon as the narrative says something else.
+- [x] `POST /api/billing/time/check`, with the matter and the words as typed. Nothing on file is read but whose matter it is, so it works the same for a paralegal, who sees no rates.
+
+Where it is: `CheckNarrative` in `components/billing/check-descriptions.tsx`, used by the entry's form in `time-sheet.tsx`. What proves it: the same test files and browser spec as the first part.
+
 ### 6e tasks: an invoice from words
 
 "Bill Bellhaven for the contract dispute through December 15, net 15, and leave out the travel", typed in New invoice. Spector says how it reads that, and Create draft makes the draft and opens it in the editor. Nothing is made before that, and nothing is ever finalized or sent from here. The switch is `invoices-draft`, and it starts off.
@@ -928,36 +950,38 @@ The model writes nothing. It copies out the lawyer's own words for each part, an
 
 **Which matter: `packages/core/src/billing/in-words.ts`**
 
-- [ ] Found in code, from the words and the names of the matters this person can bill, before any call. Dates, amounts and billing words aren't names. One that fits is used. When several fit, or none, the person is asked, and no call is made until they say. A matter that was chosen already (the form's own, or a link from its page) is used as it is.
-- [ ] A client who declined AI: no call when the words name one, whichever matter is chosen, and none for that client's matters.
+- [x] Found in code, from the words and the names of the matters this person can bill, before any call. Dates, amounts and billing words aren't names. One that fits is used. When several fit, or none, the person is asked, and no call is made until they say. A matter that was chosen already (the form's own, or a link from its page) is used as it is.
+- [x] A client who declined AI: no call when the words name one, whichever matter is chosen, and none for that client's matters.
 
 **The call: `packages/brain/src/features/invoices/from-words.ts`**
 
-- [ ] In: the words, the client and the matter by name, the matter's unbilled work (day, who, kind and its words, with no hours, rates or amounts), and the names of those of the firm's flat fees that the words may mean. One matter, and at most 120 pieces of work.
-- [ ] Out: whether it asks for an invoice at all; which recorded work (all, time, expenses, none); and, copied word for word, the days, each choice among the work (only these, leave these out, no charge for these) with the pieces it means, any amount to bill that isn't recorded work, when it's due, a discount, a note for the client, and what was asked that an invoice can't do.
-- [ ] Code keeps a part only when its words are in what was typed, and a piece of work only when it's one that was given. What was typed and that no part took up is said to the person.
+- [x] In: the words, the client and the matter by name, the matter's unbilled work (day, who, kind and its words, with no hours, rates or amounts), and the names of those of the firm's flat fees that the words may mean. One matter, and at most 120 pieces of work.
+- [x] Out: whether it asks for an invoice at all; which recorded work (all, time, expenses, none); and, copied word for word, the days, each choice among the work (only these, leave these out, no charge for these) with the pieces it means, any amount to bill that isn't recorded work, when it's due, a discount, a note for the client, and what was asked that an invoice can't do.
+- [x] Code keeps a part only when its words are in what was typed, and a piece of work only when it's one that was given. What was typed and that no part took up is said to the person.
 
 **What it comes to, in core**
 
-- [ ] The days: "through December 15", "in November", "since October 1", "Dec 1-15", "last month", "Q3", "to date". Today is the billing clock's. A choice by person ("only Sam's time") is every entry of theirs, worked out in code.
-- [ ] The fee terms decide what's billed, as in a billing run: on a flat fee, a contingency or pro bono, time stays off the draft and it says so.
-- [ ] Terms are the ones an invoice has (on receipt, Net 15, 30, 45 or 60, a date). An amount is one figure in dollars, a discount a percentage or an amount. One of the firm's flat fees goes in at its own price, unless the words give another.
-- [ ] Anything that can't be worked out is left as the firm has it, and said, with the words it was about.
+- [x] The days: "through December 15", "in November", "since October 1", "Dec 1-15", "last month", "Q3", "to date". Today is the billing clock's. A choice by person ("only Sam's time") is every entry of theirs, worked out in code.
+- [x] The fee terms decide what's billed, as in a billing run: on a flat fee, a contingency or pro bono, time stays off the draft and it says so.
+- [x] Terms are the ones an invoice has (on receipt, Net 15, 30, 45 or 60, a date). An amount is one figure in dollars, a discount a percentage or an amount. One of the firm's flat fees goes in at its own price, unless the words give another.
+- [x] Anything that can't be worked out is left as the firm has it, and said, with the words it was about.
+- [x] An amount they type with no entry behind it is a flat fee, or an expense when its words are a cost ("$400 for the filing fee"). It says it's from their words, a cost that's also recorded at the same amount is said, and so are the hours billed beside a flat fee.
 
 **The page and its action**
 
-- [ ] `POST /api/billing/invoices/words`, read as the person asking, for those who see billing. It writes nothing.
-- [ ] A box at the top of New invoice, in the dialog on Invoices and on its own page, with the matter list under it as before. The answer shows the matter, what goes on the draft and what it comes to at the recorded rates, each choice with the pieces it took, the terms, the discount and the note, and what was left.
-- [ ] `createInvoiceFromWords` makes the draft and fills it in one step, so a failure leaves nothing behind. Rates, hours and days are read again from the work itself, and work billed meanwhile stops it.
+- [x] `POST /api/billing/invoices/words`, read as the person asking, for those who see billing. It writes nothing.
+- [x] A box at the top of New invoice, in the dialog on Invoices and on its own page, with the matter list under it as before (one form, `components/billing/start-invoice.tsx`). The answer shows the matter, what goes on the draft and what it comes to at the recorded rates, each choice with the pieces it took, the terms, the discount and the note, and what was left.
+- [x] `createInvoiceFromWords` makes the draft and fills it in one step, so a failure leaves nothing behind. Rates, hours and days are read again from the work itself, and work billed meanwhile stops it.
+- [x] An expense on a draft that no recorded expense is behind says so, in the editor and on the draft's page, for whoever approves it. It's never printed.
 
 **What proves it**
 
-- [ ] Core's tests for the matter, the days, the terms, the amounts and the choices. The call's tests on made-up replies, wrong ones included: a word nobody typed (such as "filed", "sent", "signed" or "paid"), a piece of work that wasn't given, an amount the words don't have. The route's: off, signed out, a role that doesn't see billing, a walled matter, a client who declined, several matters and no call, and that nothing is written. The action's: what's saved, and a failure that leaves no draft. The component's, and one browser spec, with axe and at 390 pixels.
-- [ ] An eval set built from invented requests, with the right answer following from the words by construction.
+- [x] Core's tests for the matter, the days, the terms, the amounts and the choices. The call's tests on made-up replies, wrong ones included: a word nobody typed (such as "filed", "sent", "signed" or "paid"), a piece of work that wasn't given, an amount the words don't have. The route's: off, signed out, a role that doesn't see billing, a walled matter, a client who declined, several matters and no call, and that nothing is written. The action's: what's saved, and a failure that leaves no draft. The component's, and one browser spec, with axe and at 390 pixels.
+- [x] An eval set built from invented requests, with the right answer following from the words by construction.
 
-### 6d, 6f and 6g
+### 6f and 6g
 
-- [ ] 6d, narrative cleanup (`invoices-narratives`). 6f, collections drafts (`invoices-collections`). 6g, billing answers in the chat. Each gets its tasks here before it's built.
+- [ ] 6f, collections drafts (`invoices-collections`). 6g, billing answers in the chat. Each gets its tasks here before it's built.
 
 ## Slice 7: acceptance
 

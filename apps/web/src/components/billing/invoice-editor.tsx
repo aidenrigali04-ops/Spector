@@ -39,6 +39,7 @@ import { ActivityOptions, TaskOptions } from "./code-options";
 import { BudgetNotice } from "./matter-budget";
 import { NativeSelect } from "./native-select";
 import { AgreementTerms } from "./agreement-terms";
+import { CheckDescriptions, focusLine } from "./check-descriptions";
 import { isFault, PrebillItems, PrebillNote } from "./prebill-findings";
 import { UnbilledWork } from "./unbilled-work";
 
@@ -763,9 +764,12 @@ export function InvoiceEditor({
   takesCodes = false,
   emailOn = false,
   termsOn = false,
+  wordsOn = false,
 }: {
   /** The matter has a signed agreement, and Spector may be asked to read its terms. */
   termsOn?: boolean;
+  /** Whether Spector may be asked for better words for its time lines. */
+  wordsOn?: boolean;
   /** Whether Spector can send email here, so the review can offer "Finalize and send". */
   emailOn?: boolean;
   invoice: InvoiceDetail;
@@ -1311,6 +1315,9 @@ export function InvoiceEditor({
                   Update to today&apos;s rates
                 </Button>
               ) : null}
+              {wordsOn && state.lines.some((l) => l.kind === "time" && l.description.trim()) ? (
+                <CheckDescriptions me={me} invoiceId={id} lines={state.lines} disabled={Boolean(stale)} save={flush} onWords={(n, description) => dispatch({ type: "line", index: n - 1, patch: { description } })} />
+              ) : null}
             </div>
             {opNote ? (
               <p role="status" className="text-sm text-muted">
@@ -1453,7 +1460,7 @@ export function InvoiceEditor({
           goToRef.current = null;
           e.preventDefault();
           if (n === null) reviewButtonRef.current?.focus();
-          else document.querySelector<HTMLElement>(`[aria-label="Line ${n} description"]`)?.focus();
+          else focusLine(n);
         }}
         title="Review invoice"
         footer={

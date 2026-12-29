@@ -14,6 +14,8 @@ type Word = readonly [start: number, end: number, left: number, top: number, rig
  */
 export interface PagePlaces {
   words: Word[] | null;
+  /** The words it can't say a place for: where each starts and ends in the page's text. */
+  unplaced: (readonly [start: number, end: number])[];
   printedPage: string | null;
 }
 
@@ -42,3 +44,17 @@ export function boxesOf(words: readonly Word[], { start, end }: Span): Box[] {
   }
   return boxes;
 }
+
+/** The words of a page's text that have no place on its image. Marks that stand alone, such as a dash, aren't counted. */
+export function unplacedIn(text: string, words: readonly Word[]): PagePlaces["unplaced"] {
+  const unplaced: PagePlaces["unplaced"] = [];
+  let at = 0;
+  for (const [start, end] of [...words, [text.length, text.length] as const]) {
+    for (const m of text.slice(at, start).matchAll(/\S*[\p{L}\p{N}]\S*/gu)) unplaced.push([at + m.index, at + m.index + m[0].length]);
+    at = Math.max(at, end);
+  }
+  return unplaced;
+}
+
+/** Whether a stretch of the page's text has a word without a place. */
+export const missesWords = (unplaced: PagePlaces["unplaced"], { start, end }: Span): boolean => unplaced.some(([from, to]) => to > start && from < end);

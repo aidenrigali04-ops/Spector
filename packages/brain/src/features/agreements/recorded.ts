@@ -4,6 +4,7 @@ import { recordedChanges, RecordedChange, RecordedFill, recordedFills, RecordedP
 import type { RawWriting } from "../docs/write";
 import { FixtureFeatureModel, readRecording, type RecordedReply } from "../fixture";
 import type { RawImprovement } from "./improve";
+import type { RawAgreementPlan } from "./plan";
 import type { RawAgreementWriting } from "./write";
 
 /** Recorded rewordings (`packages/evals/fixtures/features/agreements-reword.json`), found as Docs finds a change: by words of what was asked and of the selection. */
@@ -68,6 +69,51 @@ export const recordedImprovements =
 /** Recorded fills (`packages/evals/fixtures/features/agreements-fill.json`), found as Docs finds a document's. */
 export const loadRecordedAgreementFills = (): RecordedFill[] => z.array(RecordedFill).parse(readRecording("agreements-fill"));
 
+/**
+ * Recorded plans (`packages/evals/fixtures/features/agreements-draft.json`), found by words of the request, and by the
+ * template the lawyer chose where they did (`use`, "none" for none). Its template, sections and blanks are given by name,
+ * and it answers only where that template was given.
+ */
+const RecordedPlan = z.object({
+  ask: z.array(z.string()).min(1),
+  use: z.string().optional(),
+  template: z.string().default(""),
+  kind: z.array(z.string()).default([]),
+  called: z.string().default(""),
+  parts: z.array(z.object({ name: z.string(), words: z.array(z.string()).default([]), covers: z.string().default(""), how: z.enum(["there", "change", "add"]).default("add"), section: z.string().default("") })),
+  values: z.array(z.object({ blank: z.string(), words: z.string() })).default([]),
+  signing: z.array(z.string()).default([]),
+});
+export type RecordedPlan = z.infer<typeof RecordedPlan>;
+export const loadRecordedPlans = (): RecordedPlan[] => z.array(RecordedPlan).parse(readRecording("agreements-draft"));
+
+export const recordedPlans =
+  (recordings: readonly RecordedPlan[]): RecordedReply =>
+  (user): RawAgreementPlan | null => {
+    const request = /<request>([\s\S]*?)<\/request>/.exec(user)?.[1]?.toLowerCase() ?? "";
+    const use = /<use template="(\w+)"\/>/.exec(user)?.[1];
+    const templates = [...user.matchAll(/<template n="(\d+)" name="([^"]*)"[\s\S]*?<\/template>/g)];
+    for (const r of recordings) {
+      if (!r.ask.every((w) => request.includes(w.toLowerCase()))) continue;
+      const chosen = use === undefined ? undefined : use === "none" ? "none" : templates[0]?.[2];
+      if (chosen !== (r.use === undefined ? undefined : escapeAttr(r.use))) continue;
+      const template = templates.find((t) => t[2] === escapeAttr(r.template));
+      if (r.template && !template) continue;
+      const numbered = (tag: string, name: string, called: string) => Number([...(template?.[0] ?? "").matchAll(new RegExp(`<${tag} n="(\\d+)" ${name}="([^"]*)"`, "g"))].find((m) => m[2] === escapeAttr(called))?.[1] ?? 0);
+      return {
+        can: true,
+        why: "",
+        template: Number(template?.[1] ?? 0),
+        kind: r.kind,
+        called: r.called,
+        parts: r.parts.map(({ section, ...p }) => ({ ...p, section: section ? numbered("section", "title", section) : 0 })),
+        values: r.values.map(({ blank, words }) => ({ blank: numbered("blank", "name", blank), words })),
+        signing: r.signing,
+      };
+    }
+    return null;
+  };
+
 /** What answers in Agreements on a local copy. Reads the recordings on first use. */
 export function agreementsFixtureModel(): FixtureFeatureModel {
   let rewordings: RecordedReply | undefined;
@@ -75,11 +121,13 @@ export function agreementsFixtureModel(): FixtureFeatureModel {
   let proofs: RecordedReply | undefined;
   let improvements: RecordedReply | undefined;
   let fills: RecordedReply | undefined;
+  let plans: RecordedReply | undefined;
   return new FixtureFeatureModel({
     agreements_reword: (user) => (rewordings ??= recordedChanges(loadRecordedRewordings()))(user),
     agreements_write: (user) => (clauses ??= recordedClauses(loadRecordedClauses()))(user),
     agreements_proofread: (user) => (proofs ??= recordedProofs(loadRecordedAgreementProofs()))(user),
     agreements_improve: (user) => (improvements ??= recordedImprovements(loadRecordedImprovements()))(user),
     agreements_fill: (user) => (fills ??= recordedFills(loadRecordedAgreementFills()))(user),
+    agreements_draft: (user) => (plans ??= recordedPlans(loadRecordedPlans()))(user),
   });
 }

@@ -55,10 +55,14 @@ export const AI_FEATURES = [
   "agreements-improve",
   /** Agreements: a draft's blanks filled in from its client's records, each beside where it's from. */
   "agreements-fill",
+  /** Agreements: a whole one from a lawyer's own words, from the closest template, with what it lacks to add one at a time. */
+  "agreements-draft",
   /** Invoicing: a draft beside the billing terms of the agreement the client signed. */
   "invoices-prebill",
   /** Invoicing: descriptions for a person's time, from what they did that day. */
   "invoices-time",
+  /** Invoicing: better words for a draft's time lines, each to use or leave, and what its bill shouldn't say. */
+  "invoices-narratives",
   /** Invoicing: an invoice asked for in words, read into a draft for a person to check and make. */
   "invoices-draft",
   /** Clients: rough notes of a call or a meeting, written out as it's logged, with tasks and changes to accept. */

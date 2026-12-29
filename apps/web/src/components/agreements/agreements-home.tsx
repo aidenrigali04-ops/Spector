@@ -59,6 +59,8 @@ export interface DeskProps {
   /** The first lines of each agreement drawn as a page, by id. */
   previews: Record<string, PreviewLine[]>;
   templates: AgreementTemplate[];
+  /** One can be described in words, for Spector to find the template ("agreements-draft"). */
+  describes?: boolean;
   clientName: string | null;
   /** The matter the list is narrowed to, by number and name. */
   matterName: string | null;
@@ -226,6 +228,7 @@ export function AgreementsHome(props: DeskProps) {
         open={creating !== null}
         initialTemplate={creating?.template ?? null}
         templates={templates}
+        describes={props.describes}
         onOpenChange={(open) => {
           if (!open) setCreating(null);
         }}

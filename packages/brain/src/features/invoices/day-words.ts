@@ -8,6 +8,7 @@ import type { StructuredModel } from "../../providers/types";
 import type { CallContext } from "../../worklog/purposes";
 import { notIn } from "../docs/checks";
 import { orRefused } from "../docs/read";
+import { BEGUN, CONCLUDED, DONE, flat, GOES_ON, HANDED_ON, MONEY, namesNotIn, NOT_YET, TOOK } from "./checks";
 
 /**
  * The words of a person's time entries (Invoicing, Slice 6c, second part): each thing they did on one matter on one day,
@@ -97,36 +98,9 @@ export function workThatFits(text: string): { text: string; cut: boolean } {
   return { text: (line > DAY_WORK_TEXT_MAX / 2 ? some.slice(0, line) : some).trimEnd(), cut: true };
 }
 
-const flat = (s: string) => s.replace(/\s+/g, " ").trim();
 /** All a description may rest on: this one thing. */
 const sourceOf = (w: DayWork) => [w.what, w.name, w.did, w.first, w.text].join("\n");
 
-const COUNT = "(?:\\d+(?:[.,]\\d+)?|an?|half(?:\\s+an?)?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty|thirty|forty|fifty|sixty|ninety|several|a\\s+few)";
-/** Hours are the person's to say, in their own field. "A three-year lease" and "30 days' notice" are what work was about. */
-const TOOK = new RegExp(`\\b${COUNT}[\\s-]+(?:hours?|hrs?|minutes?|mins?)\\b|\\b\\d+(?:\\.\\d+)?\\s?h\\b|\\b(?:all|half|full|whole|entire)[\\s-]+(?:an?\\s+|the\\s+)?(?:morning|afternoon|evening|night|day|week)\\b|\\bspent\\s+(?:${COUNT}|all|most|much|the)\\b`, "i");
-const MONEY = /[$€£¥]|\b(?:dollars?|usd|euros?)\b|\b\d[\d.,]*\s?(?:k|mm?|million|thousand)\b/i;
-/** What the work came to is the firm's advice, and not for a bill: what was looked into is. */
-const CONCLUDED = /\b(?:found|concluded|determined)\s+that\b/i;
-
-/** Said to be done, and what a finished task's name may ask for: "File the answer", done, is an answer filed. "Update the service list" is nothing served. */
-const DONE: readonly (readonly [said: string, asked: string])[] = [
-  ["filed", "file"],
-  ["served", "serve"],
-  ["(?:sent|e-?mailed|mailed|forwarded)", "(?:send|e-?mail|mail|forward)"],
-  ["signed", "sign"],
-  ["executed", "execute"],
-  ["submitted", "submit"],
-  ["argued", "argue"],
-  ["settled", "settle"],
-  ["(?:finali[sz]ed|completed|finished)", "(?:finali[sz]e|complete|finish)"],
-];
-const NOT_YET = /\b(?:be|not|never|once|if|until|unless|before|should|must|needs?)\b|n['’]t\b/i;
-/** Up to a verb that opens a description or goes on with it: "Drafted the answer and", "Drafted, then". */
-const GOES_ON = /(?:^|[.,;:&/(–—-]\s*|\b(?:and|or|but|plus|then|also)\s+)(?:(?:then|also|later|now|\p{L}+ly)\s+)*$/iu;
-/** Up to a verb that's part of what the work was about: "Discussed the motion Coldwell". "Motion to compel" has no work in it yet. */
-const BEGUN = /\b\p{L}+ed\b|\b(?:met|spoke|wrote|read|began|call|voicemail|meeting|conference|hearing|deposition|e-?mail)\b/iu;
-/** In a task's name, before what it asks for: somebody else is to do it, or it waits for something. */
-const HANDED_ON = /\b(?:ask|tell|remind|get|have|has|had|let|make|ensure|wait|chase|help|will|whether|if|when|once|until|unless|that|who|not)\b|n['’]t\b/i;
 /** In a line that opens with the verb: it wasn't done yet, or not by the person. "Filed by Coldwell", "Sent me the lease", "Filed: no". */
 const NOT_THEIRS = /\b(?:no|by|us|me|against)\b|[?:=]/i;
 const sentencesOf = (text: string) => text.split(/(?<=[.!?;])\s+|\n/);
@@ -151,15 +125,6 @@ const saysDone = (words: string, w: DayWork, done: (typeof DONE)[number]) =>
     const before = words.slice(0, index);
     return GOES_ON.test(before) || !BEGUN.test(before) ? theyDid(w, done) : wasDone(w, new RegExp(`\\b${done[0]}\\b`, "i"));
   });
-
-/** Capitalized on many a bill without being anybody's name. */
-const COMMON = new Set("court judge counsel plaintiff plaintiffs defendant defendants client section exhibit schedule board state county district united states".split(" "));
-
-/** Names in what was written that its thing doesn't have: capitalized, and not only because a sentence starts there. */
-function namesNotIn(words: string, source: string): string[] {
-  const known = new Set([...(source.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []), ...COMMON]);
-  return [...words.matchAll(/(?<![\p{L}\p{N}]|^|[.!?:]\s)\p{Lu}[\p{L}\p{N}]+/gu)].map((m) => m[0]).filter((name) => !known.has(name.toLowerCase()));
-}
 
 /** Whether a description says no more than its own thing does, and nothing a bill's words shouldn't. */
 function holdsUp(words: string, w: DayWork, matter: string): boolean {

@@ -4,7 +4,6 @@ import { useContext, useRef, useState, type ReactNode } from "react";
 import { templatesForNewAgreement } from "@/app/(paper)/(app)/agreements/actions";
 import type { AgreementAbout } from "../composer/composer-parts";
 import { templateAsked } from "@/lib/template-asked";
-import type { AgreementTemplate } from "@/server/agreements/queries";
 import type { PickedClient } from "../docs/client-combobox";
 import { ShellContext } from "../shell/shell-context";
 import { NewAgreementDialog } from "./new-agreement-dialog";
@@ -32,7 +31,7 @@ export function useAgreementStarter({
 }): { start: (about?: AgreementAbout) => Promise<void>; dialog: ReactNode } {
   // Read without requiring it, as the chat's other pieces do: a chat is shown in the shell, its tests without.
   const shell = useContext(ShellContext);
-  const [templates, setTemplates] = useState<AgreementTemplate[] | null>(null);
+  const [templates, setTemplates] = useState<Awaited<ReturnType<typeof templatesForNewAgreement>>>(null);
   // The matter's client, looked up when the page didn't say it.
   const [found, setFound] = useState<PickedClient | null>(null);
   const [open, setOpen] = useState(false);
@@ -77,8 +76,9 @@ export function useAgreementStarter({
         shut.current = !on;
         setOpen(on);
       }}
-      templates={templates}
-      initialTemplate={about && templates ? templateAsked(about.asks, templates) : null}
+      templates={templates?.templates ?? null}
+      describes={templates?.describes}
+      initialTemplate={about && templates ? templateAsked(about.asks, templates.templates) : null}
       initialClient={filedUnder}
       initialMatter={named ? named.matter : filedUnder ? matter : null}
       initialSigner={named?.person ?? null}

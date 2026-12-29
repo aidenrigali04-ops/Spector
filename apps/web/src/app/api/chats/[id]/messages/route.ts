@@ -1,6 +1,7 @@
 import { after, connection } from "next/server";
 import { changeNote, proposedChanges } from "@/server/chat/change-proposals";
 import { turnByClientChoice, type TurnByChoice } from "@/server/chat/client-choice";
+import { takeOutFilesAfterADecline } from "@/server/chat/after-a-decline";
 import { firmLinesForChat } from "@/server/chat/firm-context";
 import {
   profileForMode,
@@ -69,6 +70,8 @@ export async function POST(request: Request, ctx: RouteContext<"/api/chats/[id]/
   // The member and the chat first: a file is never read for a chat they can't use.
   const readable = await turnContext(db, member, id);
   if (!readable) return error(404, CHAT_NOT_FOUND_COPY);
+  // A client's choice is followed for the files of all the firm's chats, however it was saved and whatever is answered here.
+  takeOutFilesAfterADecline(member.firmId);
 
   const parsed = await parseTurnRequest(request, (file, name) =>
     verifyClientFromEnv(process.env).documentText(file, name),

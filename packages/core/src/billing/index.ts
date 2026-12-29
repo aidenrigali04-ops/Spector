@@ -16,5 +16,6 @@ export * from "./tax";
 export * from "./prebill";
 export * from "./day";
 export * from "./day-words";
+export * from "./narratives";
 export * from "./terms";
 export * from "./in-words";

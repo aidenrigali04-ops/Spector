@@ -1,26 +1,27 @@
 "use client";
 
 import { TEMPLATE_CATEGORIES, TEMPLATE_CATEGORY_LABELS } from "@spector/core/agreements";
-import { clsx } from "clsx";
 import { ArrowLeft, FileText, Plus, Search } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useEffect, useId, useState, useTransition } from "react";
-import { agreementAction, clientForAgreement } from "@/app/(paper)/(app)/agreements/actions";
-import type { AgreementTemplate, ClientForAgreement } from "@/server/agreements/queries";
-import { ClientCombobox, type PickedClient } from "../docs/client-combobox";
+import { useState, useTransition } from "react";
+import { agreementAction } from "@/app/(paper)/(app)/agreements/actions";
+import type { AgreementTemplate } from "@/server/agreements/queries";
+import { SpectorMark } from "../brand/logos";
+import type { PickedClient } from "../docs/client-combobox";
 import { useShell } from "../shell/shell-context";
-import { Button, Callout, Dialog, DialogClose, Field, Input, pillClasses, Select, Skeleton } from "../ui";
+import { Button, Callout, Dialog, DialogClose, Field, Input, pillClasses, Skeleton } from "../ui";
 import { BLANK } from "./blank";
+import { DESCRIBE_IT, DescribeAgreement } from "./describe-agreement";
+import { calledFor, FiledUnder, NAME_MAX, PICK_A_CLIENT, SignsForClient, signsForClient, useFiledFor, type StartedFrom } from "./filed-for";
 
 /*
  * New agreement, as PandaDoc's "Create new document": pick a template from the gallery (search and categories) or a
  * blank page, then say whose it is: the client, one of its matters (or none) and the person who signs for them. Spector fills
- * the client, matter, firm, lawyer and date from the record, and opens the draft.
+ * the client, matter, firm, lawyer and date from the record, and opens the draft. Or they say what they need, and Spector
+ * finds the template (describe-agreement.tsx).
  */
 
 const CATEGORIES = [{ value: "all", label: "All" }, ...TEMPLATE_CATEGORIES.map((c) => ({ value: c, label: TEMPLATE_CATEGORY_LABELS[c] }))];
-
-const NO_MATTER = "";
 
 /** "Mutual NDA" inside a sentence: "mutual NDA". What's written in capitals stays in them. */
 const inSentence = (name: string) => name.replace(/\S+/g, (w) => (w === w.toUpperCase() ? w : w.toLowerCase()));
@@ -33,6 +34,7 @@ export function NewAgreementDialog({
   initialClient,
   initialMatter,
   initialSigner,
+  describes = false,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -45,32 +47,34 @@ export function NewAgreementDialog({
   initialMatter?: string | null;
   /** Started for someone: they sign for the client, when they can. */
   initialSigner?: string | null;
+  /** One can be described in words, for Spector to find the template ("agreements-draft"). */
+  describes?: boolean;
 }) {
   const [template, setTemplate] = useState<AgreementTemplate | null>(initialTemplate);
+  const [describing, setDescribing] = useState(false);
   const [shownFor, setShownFor] = useState(open);
   if (open !== shownFor) {
     setShownFor(open);
-    if (open) setTemplate(initialTemplate);
+    if (open) {
+      setTemplate(initialTemplate);
+      setDescribing(false);
+    }
   }
+  const from: StartedFrom = { initialClient: initialClient ?? null, initialMatter: initialMatter ?? null, initialSigner: initialSigner ?? null };
   return (
     <Dialog
       open={open}
       onOpenChange={onOpenChange}
-      width={template ? 560 : 920}
+      width={template ? 560 : describing ? 620 : 920}
       title={template ? `New ${inSentence(template.name)}` : "New agreement"}
-      description={template ? "Say whose agreement it is. The record fills in the rest." : `${initialClient ? `For ${initialClient.name}. ` : ""}Start from a template, or a blank page.`}
+      description={template ? "Say whose agreement it is. The record fills in the rest." : describing ? "Spector finds the closest of your templates, and lists what it lacks." : `${initialClient ? `For ${initialClient.name}. ` : ""}Start from a template, or a blank page.`}
     >
       {template ? (
-        <Filing
-          key={template.id}
-          template={template}
-          initialClient={initialClient ?? null}
-          initialMatter={initialMatter ?? null}
-          initialSigner={initialSigner ?? null}
-          onBack={() => setTemplate(null)}
-        />
+        <Filing key={template.id} template={template} {...from} onBack={() => setTemplate(null)} />
+      ) : templates && describing ? (
+        <DescribeAgreement templates={templates} {...from} onBack={() => setDescribing(false)} />
       ) : templates ? (
-        <Gallery templates={templates} onPick={setTemplate} />
+        <Gallery templates={templates} onPick={setTemplate} onDescribe={describes ? () => setDescribing(true) : undefined} />
       ) : (
         <GalleryLoading />
       )}
@@ -102,7 +106,7 @@ function GalleryLoading() {
   );
 }
 
-function Gallery({ templates, onPick }: { templates: AgreementTemplate[]; onPick: (t: AgreementTemplate) => void }) {
+function Gallery({ templates, onPick, onDescribe }: { templates: AgreementTemplate[]; onPick: (t: AgreementTemplate) => void; onDescribe?: () => void }) {
   const [q, setQ] = useState("");
   const [category, setCategory] = useState("all");
   const words = q.trim().toLowerCase();
@@ -115,6 +119,19 @@ function Gallery({ templates, onPick }: { templates: AgreementTemplate[]; onPick
   );
   return (
     <div className="flex flex-col gap-4 px-5 pb-5">
+      {onDescribe ? (
+        <button
+          type="button"
+          onClick={onDescribe}
+          className="flex w-full items-center gap-3 rounded-md border border-line bg-card px-3 py-2.5 text-left transition-colors hover:border-cta focus-visible:border-cta"
+        >
+          <SpectorMark size={20} />
+          <span className="min-w-0">
+            <span className="block text-sm font-medium text-ink">{DESCRIBE_IT}</span>
+            <span className="block text-xs text-muted">Say what you need. Spector finds the closest template, and lists what it lacks.</span>
+          </span>
+        </button>
+      ) : null}
       <div className="flex flex-wrap items-center gap-2">
         <div className="relative min-w-[220px] flex-1">
           <Search aria-hidden className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-icon" />
@@ -196,60 +213,19 @@ export function TemplateThumb({ preview }: { preview: string[] }) {
   );
 }
 
-/** What was read for one client. Anything else (a client picked since) is still loading. */
-type Fetched = { for: string; data: ClientForAgreement | null };
-
-function Filing({
-  template,
-  initialClient,
-  initialMatter,
-  initialSigner,
-  onBack,
-}: {
-  template: AgreementTemplate;
-  initialClient: PickedClient | null;
-  initialMatter: string | null;
-  initialSigner: string | null;
-  onBack: () => void;
-}) {
+function Filing({ template, onBack, ...from }: StartedFrom & { template: AgreementTemplate; onBack: () => void }) {
   const router = useRouter();
   const { notify } = useShell();
-  const ids = useId();
-  const [client, setClient] = useState<PickedClient | null>(initialClient);
-  const [fetched, setFetched] = useState<Fetched | null>(null);
-  const [matter, setMatter] = useState(NO_MATTER);
-  const [contact, setContact] = useState("");
+  const filed = useFiledFor(from);
+  const { client, matter, contact, data } = filed;
   const [title, setTitle] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [creating, startCreating] = useTransition();
-
-  useEffect(() => {
-    if (!client) return;
-    let live = true;
-    const id = client.id;
-    clientForAgreement(id).then((data) => {
-      if (!live) return;
-      setFetched({ for: id, data });
-      if (!data) return;
-      const open = data.matters.filter((m) => !m.closed);
-      // The matter it was started from, while it's this client's; else the client's one open matter.
-      setMatter(data.matters.some((m) => m.id === initialMatter) ? initialMatter! : open.length === 1 ? open[0]!.id : NO_MATTER);
-      setContact((data.people.find((p) => p.id === initialSigner) ?? data.people[0])?.id ?? "");
-    });
-    return () => {
-      live = false;
-    };
-  }, [client, initialMatter, initialSigner]);
-
-  const loaded = !client ? "idle" : fetched?.for !== client.id ? "loading" : fetched.data ? "ready" : "failed";
-  const data = loaded === "ready" ? fetched!.data : null;
-  const matterName = data?.matters.find((m) => m.id === matter)?.title;
-  const suggested = client ? `${template.name} · ${matterName ?? client.name}` : template.name;
-  const signsForClient = template.roles.some((r) => r.key === "client" || r.key === "party_a");
+  const suggested = calledFor(template.name, filed.whose);
 
   const create = () => {
     if (!client) {
-      setError("Pick the client this agreement is for.");
+      setError(PICK_A_CLIENT);
       return;
     }
     setError(null);
@@ -279,62 +255,14 @@ function Filing({
         create();
       }}
     >
-      <Field label="Client" error={error && !client ? error : undefined}>
-        {({ id, describedBy, invalid }) => (
-          <ClientCombobox id={id} describedBy={describedBy} invalid={invalid} picked={client} onPick={setClient} autoFocus={!client} />
-        )}
-      </Field>
-
-      {loaded === "loading" ? (
-        <div className="flex flex-col gap-2">
-          <Skeleton className="h-4 w-24" />
-          <Skeleton className="h-8 w-full" />
-        </div>
-      ) : null}
-      {loaded === "failed" ? <Callout tone="danger">That client couldn&apos;t be read. Pick another.</Callout> : null}
+      <FiledUnder filed={filed} error={error && !client ? error : undefined} autoFocus />
 
       {data ? (
         <>
-          <fieldset className="flex flex-col gap-1.5">
-            <legend className="mb-1.5 text-sm font-medium text-ink">Matter</legend>
-            <label className="flex items-center gap-2 text-sm">
-              <input type="radio" name={`${ids}-matter`} checked={matter === NO_MATTER} onChange={() => setMatter(NO_MATTER)} />
-              No matter <span className="text-muted">(filed under the client)</span>
-            </label>
-            {data.matters.map((m) => (
-              <label key={m.id} className={clsx("flex items-center gap-2 text-sm", m.closed && "text-muted")}>
-                <input type="radio" name={`${ids}-matter`} checked={matter === m.id} onChange={() => setMatter(m.id)} />
-                <span className="tabular-nums text-muted">{m.number}</span> {m.title}
-                {m.closed ? <span className="text-xs">(closed)</span> : null}
-              </label>
-            ))}
-          </fieldset>
-
-          {signsForClient ? (
-            <Field
-              label="Signs for the client"
-              hint={data.people.length === 0 ? "No one at this client has an email yet. Add recipients on the next screen." : undefined}
-            >
-              {({ id, describedBy }) => (
-                <Select
-                  id={id}
-                  aria-describedby={describedBy}
-                  value={contact || undefined}
-                  onValueChange={setContact}
-                  disabled={data.people.length === 0}
-                  placeholder="No one yet"
-                  options={data.people.map((p) => ({
-                    value: p.id,
-                    label: `${p.name}${p.title ? `, ${p.title}` : ""}`,
-                    hint: p.email,
-                  }))}
-                />
-              )}
-            </Field>
-          ) : null}
+          {signsForClient(template.roles) ? <SignsForClient filed={filed} /> : null}
 
           <Field label="Name">
-            {({ id }) => <Input id={id} value={title} placeholder={suggested} onChange={(e) => setTitle(e.target.value)} maxLength={200} />}
+            {({ id }) => <Input id={id} value={title} placeholder={suggested} onChange={(e) => setTitle(e.target.value)} maxLength={NAME_MAX} />}
           </Field>
         </>
       ) : null}

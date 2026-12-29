@@ -20,7 +20,7 @@ import { NewAgreementDialog, TemplateThumb } from "./new-agreement-dialog";
 
 const CATEGORIES = [{ value: "all", label: "All" }, ...TEMPLATE_CATEGORIES.map((c) => ({ value: c, label: TEMPLATE_CATEGORY_LABELS[c] }))];
 
-export function TemplatesPage({ templates, canSend = false }: { templates: AgreementTemplate[]; /** The reader is a lawyer, who sends. */ canSend?: boolean }) {
+export function TemplatesPage({ templates, canSend = false, describes = false }: { templates: AgreementTemplate[]; /** The reader is a lawyer, who sends. */ canSend?: boolean; /** A new one can be described in words ("agreements-draft"). */ describes?: boolean }) {
   const [q, setQ] = useState("");
   const [category, setCategory] = useState("all");
   const [using, setUsing] = useState<AgreementTemplate | null>(null);
@@ -115,7 +115,7 @@ export function TemplatesPage({ templates, canSend = false }: { templates: Agree
           )}
         </section>
       </div>
-      <NewAgreementDialog open={using !== null} onOpenChange={(o) => !o && setUsing(null)} templates={templates} initialTemplate={using} />
+      <NewAgreementDialog open={using !== null} onOpenChange={(o) => !o && setUsing(null)} templates={templates} initialTemplate={using} describes={describes} />
       {bulk ? <BulkSendDialog template={bulk} canSend={canSend} onClose={() => setBulk(null)} /> : null}
       {making ? <NewTemplateDialog onClose={() => setMaking(false)} /> : null}
       {removing ? <RemoveTemplateDialog template={removing} onClose={() => setRemoving(null)} /> : null}

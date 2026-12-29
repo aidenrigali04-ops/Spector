@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { boxesOf } from "./page-places";
+import { boxesOf, missesWords, unplacedIn } from "./page-places";
 
 /** Which boxes cover a stretch of a page's text. */
 
@@ -33,5 +33,26 @@ describe("boxesOf", () => {
       [5, 9, 1000, 1000, 1400, 1100],
     ] as const;
     expect(boxesOf(columns, { start: 0, end: 9 })).toHaveLength(2);
+  });
+});
+
+describe("unplacedIn", () => {
+  const text = "Rent is due\non the first";
+
+  it("is the words no box covers, wherever on the page they are", () => {
+    expect(unplacedIn(text, WORDS)).toEqual([]);
+    expect(unplacedIn(text, WORDS.filter(([start]) => start !== 5 && start !== 19))).toEqual([[5, 7], [19, 24]]);
+    expect(unplacedIn("Rent is", [])).toEqual([[0, 4], [5, 7]]);
+  });
+
+  it("leaves out a mark that stands alone, and words past the end of a text that was cut", () => {
+    expect(unplacedIn("Rent \u2014 due", [[0, 4, 0, 0, 1, 1], [7, 10, 2, 0, 3, 1]])).toEqual([]);
+    expect(unplacedIn("Rent is", WORDS)).toEqual([]);
+  });
+
+  it("tells whether a passage has one of them", () => {
+    expect(missesWords([[5, 7]], { start: 0, end: 5 })).toBe(false);
+    expect(missesWords([[5, 7]], { start: 0, end: 6 })).toBe(true);
+    expect(missesWords([[5, 7]], { start: 7, end: 11 })).toBe(false);
   });
 });

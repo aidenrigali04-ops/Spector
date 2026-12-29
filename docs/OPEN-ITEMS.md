@@ -811,7 +811,7 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 ### From D, Slice 7 (portable citations; 2026-12-21)
 
 - No Docs citation mark: a citation pasted into a draft is plain text with its link. The mark needs a `DOC_SCHEMA` bump and waits for the Docs recovery fix.
-- A citation gives the file's page, not the number printed on the page, and no transcript line numbers: neither is captured when a record is read.
+- A citation gives the file's page, not the number printed on the page, and no transcript line numbers. The printed number is worked out when a page's image is shown (Case Review, slice 2) and isn't kept; line numbers aren't read at all.
 - Only the Defense Report offers the spreadsheet file. Chat copies one citation at a time.
 - Chat builds a citation's link from the address in the browser; the report builds it from `SPECTOR_SITE_URL`. On a preview address the two differ. Where the site address isn't set, the report's text has a relative link and the spreadsheet file isn't offered.
 - A quote that starts with `-`, `+`, `=` or `@` gets a leading apostrophe in the spreadsheet file, which some spreadsheets show. The quote in that cell is then not character for character the page's.
@@ -1026,6 +1026,25 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - A document counts when the person saved it that day. Reading it, or commenting on it, leaves nothing to suggest. Messages and emails aren't read either.
 - A call or a meeting written up in Clients is suggested to whoever wrote it, not to a colleague who was there.
 - One day at a time, and what ran past midnight is on the day it began.
+
+### From M5, Slice 6e (an invoice from words; 2026-12-29)
+
+- It hasn't been run on the real model. The cases are written (`invoices-draft`, 26).
+- One matter an invoice, as invoices are. "Bill Bellhaven for both matters" asks which.
+- It starts a new draft and can't change one that's there. It says when the matter has a draft, with a link.
+- It gives the model the first 120 pieces of unbilled work. On a matter with more, a choice by words ("leave out the travel") is made among those, and it says so. A choice by person or by days is made by code, among all of it.
+- A sales tax, a trust balance or a split between clients isn't taken from the words. What it can't do is said as "Not used".
+- An hourly amount typed for work that isn't recorded ("bill 2 hours for the call") isn't made into a time line. Record the time first.
+
+### From M5, Slice 6d (narrative cleanup; 2026-12-29)
+
+- It hasn't been run on the real model. The cases are written (`invoices-narratives`, 19).
+- New words are kept only when every word that says something comes from the line, in its order, and none is lost. A good rewording in other words ("Conferred with" for "Call with") is refused, and the line says that Spector's words aren't shown.
+- An abbreviation is written out by its letters, so code can't tell two readings of one apart ("PSA"). A small slip can stay too: one exhibit or several, "prepared deposition" for "prep for deposition". The person sees both before using one.
+- Which lines are vague, or bill several things under one time, is the model's to say. Code only checks that a line said to have several has a place where one could end.
+- Whether a line says what the firm thinks is the model's to find. The review of a bill doesn't warn about it by itself.
+- A line used here isn't changed on its time entry, so billing that entry on another draft starts from its own words.
+- What was found goes when the sheet is closed. Pressing the button again asks again.
 
 ### From M5, Slice 6c, second part (the words; 2026-12-29)
 
@@ -1525,12 +1544,10 @@ Built: `case_index_*` tables, the loader (`pnpm --filter @spector/db case-index`
 - **Several photos of one document are several records.** Nothing joins them into one.
 - **A very wide picture is shrunk to 2,576 dots across,** the most the page reader takes as it is, so the small print of a wide spreadsheet's picture may be lost. A long one is cut into pages instead; a wide one isn't.
 - **A scan that shows fewer than 20 letters counts as a page nobody could read** (`MIN_OCR_CHARS` in `packages/brain/src/evidence/ingest.ts`): a photo of an exhibit sticker, a sheet with only a stamped number. Its page is flagged, and a search counts it among the pages it couldn't look at.
-- **A record that couldn't be read has no "Try again".** It has to be removed and added again.
 - **The Word reader was checked against the file format's rules, not against Word.** Numbers of lists, page breaks and which page has which header haven't been compared with Word's own printout. A number only Word can work out is marked "[Number]" and flags its page.
 - **A shape drawn over words doesn't take them out of a Word page's text.** Where a shape lies isn't worked out, so the words under a black box are read, with "[Drawing]" next to them. Words in the color of their highlight, their shading or the paper are told beside the page. White words stay in the text when something wide and colored is drawn behind their page, since they may stand on it.
 - **A Word page has no picture beside its text.** Whoever has to see the layout opens the original.
 - **Chat doesn't read a Word page's deletions and comments,** so it can't answer "what did they take out of the lease?". They're shown beside the page and found by the search.
-- **A quote with a word that a line breaks in two isn't marked on its page.** The search finds the word, but `locateOccurrences` (`packages/core/src/review/passage.ts`) looks for the letters without the break.
 - **Words in a photo or a scan are found only when a model has transcribed them.** Until then its page says it couldn't be read, and every search counts it.
 - **Old Word files (.doc), .rtf, spreadsheets and emails can't be records.** They have to be saved as PDFs first.
 - **Search knows English endings only** ("sprained" finds "sprain"). In another language a word is found as it's written, or by its start.
@@ -1716,6 +1733,8 @@ Built: `case_index_*` tables, the loader (`pnpm --filter @spector/db case-index`
 - A printed number is given only when it's certain. Roman numerals, a number up the side of a page, and one in a line with other words ("Smith deposition 12") aren't recognized. A production number needs the page before or after to go on counting, so a one-page record's isn't given.
 - A page whose text was corrected has no marks on its image: the places are in the text it had.
 - A mark darkens what's under it, so on white letters in a black box, such as a table's heading, it can't be seen.
+- A word that a line breaks in two keeps a soft hyphen in the page's text, which a screen shows only at a line's end. So a claim number printed "CLM-" and "00123" on two lines reads "CLM00123" in the page's text, and in a quote or a citation taken from it. Beside a digit it was always a printed hyphen and could be shown as one; between two letters nothing says whether the word has a hyphen of its own.
+- A quote without the hyphen isn't found where a line breaks its word after one or two letters, or after a prefix such as "pre" or "under" ("de-" and "fendant" on two lines): the hyphen may be the word's own. Broken after "re", a word isn't found with the hyphen either, since "resigned" isn't "re-signed". The citation is dropped, as before. A list of English words would tell most of them apart.
 
 ### From Case Review, what's kept and a second reading (2026-12-29)
 
