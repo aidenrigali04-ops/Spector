@@ -7,6 +7,7 @@ vi.mock("server-only", () => ({}));
 vi.mock("workflow/api", () => ({ getRun: vi.fn(), start: vi.fn() }));
 vi.mock("@/workflows/checked-word", () => ({ checkedWordWorkflow: async () => undefined }));
 vi.mock("@/workflows/draft-document", () => ({ draftDocumentWorkflow: async () => undefined }));
+vi.mock("@/lib/check-retention", () => ({ workflowRunData: { removeData: vi.fn() } }));
 vi.mock("@/lib/check-start", () => ({ checkSettings: () => ({ ok: true, settings: { SPECTOR_DAILY_RUN_CAP: 100 } }) }));
 vi.mock("@/lib/db", () => ({ firmDbFromEnv: async () => null, firmDbOn: () => false }));
 vi.mock("@/lib/shared-stores", () => ({ chooseAppSpendStore: () => undefined, productionLiveRefusal: async () => null, connectorRunCounter: vi.fn(), connectorDemoCounter: vi.fn(), appRunCounter: vi.fn() }));
@@ -43,6 +44,7 @@ function setup(over: { cap?: boolean; statuses?: (string | null)[]; owned?: stri
   const counter = vi.fn(() => ({ tryStart: async () => over.cap ?? true }));
   const addRun = vi.fn(async () => (over.addRun === false ? Promise.reject(new Error("db")) : undefined));
   const cancel = vi.fn(async () => undefined);
+  const remove = vi.fn(async () => undefined);
   const ownsRun = vi.fn(async (linkId: string) => (over.owned ?? ["l1"]).includes(linkId));
   const draftRuns = { store: { ownsRun: vi.fn(async () => false) }, runs: { status: vi.fn(async () => null) } };
   const deps = {
@@ -59,10 +61,11 @@ function setup(over: { cap?: boolean; statuses?: (string | null)[]; owned?: stri
     },
     isExport: vi.fn(async () => over.isExport ?? true),
     start,
+    remove,
     output: vi.fn(async () => (over.output === undefined ? null : over.output)),
     drafts: { runs: draftRuns, isDraft: vi.fn(async () => false), output: vi.fn(async () => null) },
   } as unknown as Parameters<typeof exportWord>[0];
-  return { deps, start, counter, addRun, cancel, ownsRun };
+  return { deps, start, counter, addRun, cancel, remove, ownsRun };
 }
 const found = (over: Record<string, unknown> = {}) => ({ kind: "findings", runId: "wrun_c1", findings: FINDINGS, version: versionOf(TEXT), ...over });
 const OUTPUT = (input: CheckedWordInput): CheckedWordOutput => ({ kind: "checked-word", ...input });
@@ -86,13 +89,29 @@ describe("placing a check's corrections", () => {
     expect(wrapped.paragraphs[1]!.filter((s) => s.change)).toEqual([{ text: "waits", change: "deletion" }, { text: "delays", change: "insertion" }]);
     const twice = { citation: "X", replace: "the seller", replaceWith: "the vendor" };
     const nowhere = { citation: "Y", replace: "words that are not there", replaceWith: "other words" };
-    const same = { citation: "Z", replace: "no more", replaceWith: "no more" };
-    const none = placeChanges(TEXT, [twice, nowhere, same, { citation: "E", replace: "  ", replaceWith: "x" }]);
+    const none = placeChanges(TEXT, [twice, nowhere, { citation: "E", replace: "  ", replaceWith: "x" }]);
     expect(none.placed).toBe(0);
-    expect(none.unplaced).toHaveLength(4);
+    expect(none.unplaced).toHaveLength(3);
+    // A quote already as the source has it, white space aside, is no correction and nothing to do by hand.
+    const same = placeChanges(TEXT, [{ citation: "Z", replace: "no more", replaceWith: "no more" }, { citation: "W", replace: "a buyer who waits forfeits", replaceWith: "a buyer  who waits\nforfeits" }]);
+    expect([same.placed, same.unplaced.length]).toEqual([0, 0]);
     expect(none.paragraphs.map((p) => p.map((s) => s.text).join(""))).toEqual(TEXT.split("\n\n"));
     // A quote with a pattern's own characters is read as text.
     expect(placeChanges("Pay $5 (five) [sic].", [{ citation: "P", replace: "$5 (five) [sic]", replaceWith: "$6 (six) [sic]" }]).placed).toBe(1);
+  });
+
+  it("keeps a tracked change to one line: the source's line ends are dropped, and a change across the text's own is left for the lawyer", () => {
+    const laid = placeChanges(TEXT, [{ ...HARLOW, replaceWith: "notice need only apprise\nthe seller of the\n claimed defect" }]);
+    expect(laid.paragraphs[0]!.filter((s) => s.change === "insertion")).toEqual([{ text: "apprise the seller of the claimed", change: "insertion" }]);
+    const across = placeChanges(TEXT, [{ citation: "V", replace: "a buyer who waits forfeits the remedy.", replaceWith: "a buyer who sleeps loses the remedy." }]);
+    expect(across.placed).toBe(0);
+    expect(across.unplaced).toHaveLength(1);
+    expect(across.paragraphs[1]).toEqual([{ text: TEXT.split("\n\n")[1] }]);
+  });
+
+  it("makes the same correction once when two findings carry it", () => {
+    const laid = placeChanges(TEXT, [HARLOW, { ...HARLOW, citation: "Harlow, 512 F.3d at 884" }]);
+    expect([laid.placed, laid.unplaced.length]).toEqual([1, 0]);
   });
 
   it("places one of two corrections that would overlap, and leaves the other for the lawyer's hand", () => {
@@ -143,6 +162,10 @@ describe("export_word for a checked document", () => {
     const lost = setup({ addRun: false });
     expect(await exportWord(lost.deps, MEMBER, { id: "wrun_c1", text: TEXT, title: undefined }, "o")).toEqual({ kind: "message", text: WORD_UNAVAILABLE_COPY });
     expect(lost.cancel).toHaveBeenCalledWith("wrun_w1");
+    // The run may already have ended, so its text is removed, not only stopped.
+    expect(lost.remove).toHaveBeenCalledWith("wrun_w1");
+    // A run that has not ended when the wait is over gets no link: the file could not be made yet.
+    expect(await exportWord(setup({ statuses: ["running"] }).deps, MEMBER, { id: "wrun_c1", text: TEXT, title: undefined }, "o")).toEqual({ kind: "message", text: WORD_UNAVAILABLE_COPY });
     expect(await exportWord(setup({ statuses: ["running", "failed"] }).deps, MEMBER, { id: "wrun_c1", text: TEXT, title: undefined }, "o")).toEqual({ kind: "message", text: WORD_UNAVAILABLE_COPY });
     // The default title, when none is given.
     expect(await exportWord(setup({ statuses: ["running", "completed"] }).deps, MEMBER, { id: "wrun_c1", text: TEXT, title: undefined }, "o")).toMatchObject({ kind: "checked-word", title: "Checked draft" });

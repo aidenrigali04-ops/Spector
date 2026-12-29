@@ -471,3 +471,11 @@ Not done, and known:
 - No comments in the margin: a citation that is not Verified is listed on the last page, not marked in place.
 - The review panel (an MCP App) is not built.
 - `get_check` on an export's id reads as a check that did not finish (the run's kind is still not stored).
+
+From the review of this slice (2026-12-28), fixed: a tracked change keeps to one line (the source's own line ends
+are dropped, and a change across the text's line end is left for the lawyer's hand); a long title no longer
+fails the call; an export that could not be recorded has its text removed, not only stopped; a link is given
+only once the file can be made; the same correction from two findings is made once, and a quote already right is
+not listed as work to do. Deferred: a draft's or export's id sent with text reads as a check that did not
+finish; each export counts as a run with no reuse for the same check; the text is held twice in the run (input
+and output).

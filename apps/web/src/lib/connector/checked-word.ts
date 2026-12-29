@@ -2,6 +2,7 @@ import "server-only";
 import { DEFAULT_PAGE_SETUP, doc, downloadName, heading, numbered, para, type DocJSON } from "@spector/core/docs";
 import type { ConnectorLink } from "@spector/db";
 import { getRun, start } from "workflow/api";
+import { workflowRunData } from "@/lib/check-retention";
 import { exportModel } from "@/server/docs/word/model";
 import { writeDocx } from "@/server/docs/word/write-docx";
 import { checkedWordWorkflow, type CheckedWordChange, type CheckedWordInput, type CheckedWordOutput } from "@/workflows/checked-word";
@@ -36,6 +37,8 @@ export interface CheckedWordDeps {
   /** Whether the run is a Word export's. */
   isExport(runId: string): Promise<boolean>;
   start(input: CheckedWordInput): Promise<string>;
+  /** Removes a run's data: the text it holds. */
+  remove(runId: string): Promise<void>;
   output(runId: string): Promise<CheckedWordOutput | null>;
 }
 
@@ -44,6 +47,7 @@ export function checkedWordDepsFromEnv(runs: RunsDeps): CheckedWordDeps {
     runs,
     isExport: async (runId) => (await getRun(runId).workflowName).endsWith("checkedWordWorkflow"),
     start: async (input) => (await start(checkedWordWorkflow, [input])).runId,
+    remove: async (runId) => void (await workflowRunData.removeData(runId)),
     output: async (runId) => {
       const value = (await getRun(runId).returnValue) as Partial<CheckedWordOutput> | null | undefined;
       return value && value.kind === "checked-word" && typeof value.text === "string" ? (value as CheckedWordOutput) : null;
@@ -77,7 +81,11 @@ export interface Placed {
   /** The text's paragraphs, each as what stays, what goes and what comes in. */
   paragraphs: Segment[][];
   placed: number;
-  /** Corrections whose quote is not in the text exactly once, or runs into another: left for the lawyer's hand. */
+  /**
+   * Corrections left for the lawyer's hand: the quote is not in the text exactly once, runs into another
+   * correction, or its change crosses a line's end (a tracked change keeps to one line, so accepting or rejecting
+   * it leaves the lines as they were).
+   */
   unplaced: CheckedWordChange[];
 }
 
@@ -90,12 +98,22 @@ export function placeChanges(text: string, changes: readonly CheckedWordChange[]
     const quote = change.replace.trim();
     const hits = quote ? paragraphs.flatMap((body, p) => [...body.matchAll(finder(quote))].map((m) => ({ p, at: m.index, end: m.index + m[0].length, found: m[0] }))) : [];
     const hit = hits.length === 1 ? hits[0]! : null;
-    const d = hit ? difference(hit.found, change.replaceWith.trim()) : null;
-    if (!hit || !d || (!d.gone && !d.put) || spots.some((s) => s.p === hit.p && s.at < hit.end && hit.at < s.end)) {
+    if (!hit) {
       unplaced.push(change);
       continue;
     }
-    spots.push({ p: hit.p, at: hit.at, end: hit.end, put: [{ text: d.before }, { text: d.gone, change: "deletion" as const }, { text: d.put, change: "insertion" as const }, { text: d.after }].filter((s) => s.text) });
+    // The source's words on one line: its own line ends are not the text's.
+    const d = difference(hit.found, change.replaceWith.trim().replace(/\s+/g, " "));
+    // Already as the source has it (white space aside): nothing to change, and nothing for the lawyer to do.
+    if (!d.gone.trim() && !d.put.trim()) continue;
+    const put: Segment[] = [{ text: d.before }, { text: d.gone, change: "deletion" as const }, { text: d.put, change: "insertion" as const }, { text: d.after }].filter((s) => s.text);
+    // The same correction from a second finding is already made.
+    if (spots.some((s) => s.p === hit.p && s.at === hit.at && s.end === hit.end && JSON.stringify(s.put) === JSON.stringify(put))) continue;
+    if (/[\r\n]/.test(d.gone) || spots.some((s) => s.p === hit.p && s.at < hit.end && hit.at < s.end)) {
+      unplaced.push(change);
+      continue;
+    }
+    spots.push({ p: hit.p, at: hit.at, end: hit.end, put });
   }
   return {
     paragraphs: paragraphs.map((body, p) => {
@@ -207,15 +225,19 @@ export async function exportWord(
   try {
     await deps.runs.store.addRun(link.id, runId, deps.runs.now());
   } catch {
-    await deps.runs.cancel(runId).catch(() => console.error(`Spector could not cancel unrecorded Word export ${runId}.`));
+    // A run its link could never read, or the purge reach: stopped if it is still going, and its text removed.
+    await deps.runs.cancel(runId).catch(() => undefined);
+    await deps.remove(runId).catch(() => console.error(`Spector could not remove unrecorded Word export ${runId}.`));
     return message(WORD_UNAVAILABLE_COPY);
   }
+  let ready = false;
   try {
     // The link is given once the file can be made: the run has nothing to do but end.
     const until = deps.runs.now().getTime() + deps.runs.settings.waitSeconds * 1000;
     for (;;) {
       const status = await deps.runs.runs.status(runId);
-      if (status === "completed") break;
+      ready = status === "completed";
+      if (ready) break;
       if (status === null || ENDED.has(status)) return message(WORD_UNAVAILABLE_COPY);
       const left = until - deps.runs.now().getTime();
       if (left <= 0) break;
@@ -224,6 +246,8 @@ export async function exportWord(
   } catch {
     return message(WORD_UNAVAILABLE_COPY);
   }
+  // A link is given only to a file that can be made now.
+  if (!ready) return message(WORD_UNAVAILABLE_COPY);
   return { kind: "checked-word", id: runId, url: draftWordUrl(origin, runId), title, version, changes: laid.placed, unplaced: laid.unplaced.length, flagged: input.flagged.length };
 }
 

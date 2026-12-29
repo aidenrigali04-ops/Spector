@@ -240,7 +240,7 @@ export function buildConnectorServer(deps: ConnectorServerDeps): McpServer {
           inputSchema: {
             id: z.string().describe("The id of a finished Spector draft, or of a finished check."),
             text: z.string().optional().describe("For a check's id only: the full text that check covered, exactly as it was sent."),
-            title: z.string().max(120).optional().describe("For a check's id only: the document's title, used as the file's name."),
+            title: z.string().optional().describe("For a check's id only: the document's title, used as the file's name."),
           },
           annotations: { readOnlyHint: true },
         },
