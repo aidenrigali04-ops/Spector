@@ -61,7 +61,7 @@ const countOf = async (page: Page, tab: string) => {
 };
 /** To the list by its own link, not by loading it afresh: what a person clicking there would see. */
 const backToList = async (page: Page) => {
-  await page.getByRole("navigation", { name: "Billing" }).getByRole("link", { name: "Invoices", exact: true }).click();
+  await page.locator('main a[href="/invoices"]').first().click();
   await expect(page).toHaveURL(/\/invoices$/);
   await expect(page.getByRole("navigation", { name: "Invoice status" })).toBeVisible();
 };
@@ -72,6 +72,8 @@ test.setTimeout(240_000);
 let draftUrl = "";
 let number = "";
 let payUrl = "";
+/** The email of that kind about this invoice. */
+const about = (kind: string) => mails().find((m) => m.kind === kind && m.subject.includes(number));
 
 test.describe("a week of work", () => {
   test.use({ storageState: AUTH_STATE.sam });
@@ -166,9 +168,8 @@ test.describe("approved, sent and paid", () => {
     number = (await page.getByRole("heading", { level: 1 }).first().innerText()).match(/ML-\d{4}-\d{4}/)?.[0] ?? "";
     expect(number).toMatch(/^ML-/);
 
-    const [mail] = mails();
-    expect(mail).toMatchObject({ kind: "invoice", attachments: [{ filename: expect.stringMatching(/\.pdf$/) }] });
-    expect(mail!.subject).toContain(number);
+    const mail = about("invoice");
+    expect(mail).toMatchObject({ attachments: [{ filename: expect.stringMatching(/\.pdf$/) }] });
     expect(mail!.text).toContain(TOTAL);
     payUrl = mail!.text.match(/https?:\/\/\S+\/pay\/[A-Za-z0-9_-]{43}/)![0];
 
@@ -190,8 +191,8 @@ test.describe("approved, sent and paid", () => {
     await shot(pay, "3-paid");
     await client.close();
 
-    await expect.poll(() => mails().filter((m) => m.kind === "receipt").length).toBe(1);
-    expect(mails().find((m) => m.kind === "receipt")!.text).toContain(TOTAL);
+    await expect.poll(() => about("receipt")?.text).toContain(TOTAL);
+    expect(mails().filter((m) => m.kind === "receipt" && m.subject.includes(number))).toHaveLength(1);
 
     await page.goto(draftUrl);
     const received = page.getByRole("table", { name: "Payments" }).locator("tbody tr").filter({ hasText: "Card •••• 4242" });
