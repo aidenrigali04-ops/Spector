@@ -20,6 +20,24 @@ export async function clientsWhoDeclinedAi(db: SpectorDb, firmId: string, client
   return new Set(rows.map((r) => r.id));
 }
 
+/**
+ * Which of these people belong with a client who said no to AI use: they're at that client, or a party on a matter of
+ * theirs. For a feature that reads people across the firm. Read with the server's own rights, as above.
+ */
+export async function peopleOfClientsWhoDeclinedAi(db: SpectorDb, firmId: string, personIds: readonly string[]): Promise<Set<string>> {
+  if (!personIds.length) return new Set();
+  const { rows } = await db.asServer((q) =>
+    q.query<{ id: string }>(
+      `select p.id from public.people p
+       where p.workspace_id = $1 and p.id = any($2::uuid[]) and exists (
+         select 1 from public.clients c where c.workspace_id = $1 and c.ai_consent is false
+           and (c.id = p.client_id or exists (select 1 from public.matters m join public.matter_parties mp on mp.matter_id = m.id where m.client_id = c.id and mp.person_id = p.id)))`,
+      [firmId, [...new Set(personIds)]],
+    ),
+  );
+  return new Set(rows.map((r) => r.id));
+}
+
 const plain = (s: string) => fold(s).replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 /** A name without the ending a letterhead may leave out ("LLC"). */
 const short = (name: string) => plain(name).replace(/( (?:llc|l l c|inc|incorporated|co|corp|corporation|company|ltd|limited|llp|lp|pllc|pc|plc))+$/, "");
@@ -28,10 +46,7 @@ const short = (name: string) => plain(name).replace(/( (?:llc|l l c|inc|incorpor
 const says = (text: string) => {
   const said = ` ${plain(text)} `;
   const lines = new Set(text.split(/[\n\r\t|•·]+/).map(plain));
-  return (name: string): boolean => {
-    const [whole, less] = [plain(name), short(name)];
-    return whole !== "" && (said.includes(` ${whole} `) || (less.includes(" ") ? said.includes(` ${less} `) : lines.has(less)));
-  };
+  return ({ whole, less }: { whole: string; less: string }): boolean => whole !== "" && (said.includes(` ${whole} `) || (less.includes(" ") ? said.includes(` ${less} `) : lines.has(less)));
 };
 
 interface Declined {
@@ -40,35 +55,44 @@ interface Declined {
   names: string[] | null;
   emails: string[] | null;
 }
+/** The firm's clients who said no, with what a text can name them by. */
+const DECLINED = `select c.name, c.domain,
+    (select array_agg(a.alias) from public.name_aliases a where a.client_id = c.id) as names,
+    array_remove((select array_agg(p.email) from public.people p where p.client_id = c.id and p.deleted_at is null) || c.email, null) as emails
+  from public.clients c
+  where c.workspace_id = $1 and c.deleted_at is null and c.ai_consent is false
+  order by c.name`;
+
+/** The first of these clients a text names: by any name they go by, their website, or an email of theirs or of someone at theirs. */
+function namedIn(declined: readonly Declined[]): (text: string) => string | null {
+  const known = declined.map((c) => ({ ...c, names: [c.name, ...(c.names ?? [])].map((n) => ({ whole: plain(n), less: short(n) })), emails: new Set((c.emails ?? []).map((e) => e.toLowerCase())) }));
+  return (text) => {
+    const said = says(text);
+    const addresses = (text.toLowerCase().match(/[^\s<>()[\],;:"“”/]+\.[^\s<>()[\],;:"“”/]+/g) ?? []).map((a) => a.replace(/[.]+$/, ""));
+    const found = known.find((c) => c.names.some(said) || addresses.some((a) => c.emails.has(a) || (c.domain && (a === c.domain || a.endsWith(`.${c.domain}`) || a.endsWith(`@${c.domain}`)))));
+    return found?.name ?? null;
+  };
+}
 
 /**
- * The first client in a text who said no to AI use, by any name they go by, their website, or an email of theirs or of
- * someone at theirs. Read as the person asking: one they can't open isn't found, because saying that a text can't be
- * read would tell them of a client behind a wall.
+ * The first client in a text who said no to AI use. Read as the person asking: one they can't open isn't found, because
+ * saying that a text can't be read would tell them of a client behind a wall.
  */
 export async function clientInTextWhoDeclinedAi(db: SpectorDb, member: Pick<Member, "userId" | "firmId">, text: string): Promise<string | null> {
-  const declined = await db.asMember(member.userId, (q) =>
-    rows<Declined>(
-      q,
-      `select c.name, c.domain,
-         (select array_agg(a.alias) from public.name_aliases a where a.client_id = c.id) as names,
-         array_remove((select array_agg(p.email) from public.people p where p.client_id = c.id and p.deleted_at is null) || c.email, null) as emails
-       from public.clients c
-       where c.workspace_id = $1 and c.deleted_at is null and c.ai_consent is false
-       order by c.name`,
-      [member.firmId],
-    ),
-  );
-  if (!declined.length) return null;
-  const said = says(text);
-  const addresses = (text.toLowerCase().match(/[^\s<>()[\],;:"“”/]+\.[^\s<>()[\],;:"“”/]+/g) ?? []).map((a) => a.replace(/[.]+$/, ""));
-  const found = declined.find(
-    (c) =>
-      [c.name, ...(c.names ?? [])].some(said) ||
-      (c.emails ?? []).some((e) => addresses.includes(e.toLowerCase())) ||
-      (c.domain && addresses.some((a) => a === c.domain || a.endsWith(`.${c.domain}`) || a.endsWith(`@${c.domain}`))),
-  );
-  return found?.name ?? null;
+  const declined = await db.asMember(member.userId, (q) => rows<Declined>(q, DECLINED, [member.firmId]));
+  return declined.length ? namedIn(declined)(text) : null;
+}
+
+/**
+ * Which of these texts name a client who said no to AI use. For a feature that reads records across the firm and leaves
+ * those out without a word, so it's read with the server's own rights: a no counts when the person asking can't open
+ * the client too.
+ */
+export async function textsNamingWhoDeclinedAi(db: SpectorDb, firmId: string, texts: readonly string[]): Promise<Set<string>> {
+  const declined = texts.length ? await db.asServer((q) => rows<Declined>(q, DECLINED, [firmId])) : [];
+  if (!declined.length) return new Set();
+  const named = namedIn(declined);
+  return new Set([...new Set(texts)].filter((t) => named(t) !== null));
 }
 
 /** Whether a call's or a meeting's notes can be tidied as they're logged: not for a client who said no. The route checks again. */
