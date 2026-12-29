@@ -564,8 +564,7 @@ const suggestPeople = (typed: string, people: ComposerData["people"], picks: rea
 /** A name that's picked and in the text, as it is there. */
 const suggestKept = (pick: MentionPick): Suggestion => {
   const { id, kind, label, name = label } = pick;
-  const Icon = kind && RECORD_ICON[kind];
-  return { key: id, label: name, about: kind && RECORD_NAME[kind], art: Icon ? <Icon aria-hidden className="size-4 shrink-0 text-muted" /> : <Avatar name={name} size="xs" />, insert: `@${label}`, pick };
+  return { key: id, label: name, about: kind && RECORD_NAME[kind], art: kind ? <RecordIcon kind={kind} /> : <Avatar name={name} size="xs" />, insert: `@${label}`, pick };
 };
 
 const WIDE: Suggestion[] = [

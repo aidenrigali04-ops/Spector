@@ -1,4 +1,4 @@
--- M3 Messages, Slice 7, the last of five (013230).
+-- M3 Messages, Slice 7, the last of five (000530).
 
 -- ───────────────────────────── reading in a large firm ─────────────────────────────
 -- Row-level security asks of each row whether the caller may read its conversation. That's quick for a page of messages,

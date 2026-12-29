@@ -1,4 +1,4 @@
--- M3 Messages, Slice 7, the third of five (013230).
+-- M3 Messages, Slice 7, the third of five (000530).
 
 -- ───────────────────────────── the sidebar ─────────────────────────────
 -- The sidebar, as in Slice 4, and with what's marked unread from a message of the reader's own.

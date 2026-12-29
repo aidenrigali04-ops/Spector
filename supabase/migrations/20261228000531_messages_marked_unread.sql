@@ -1,4 +1,4 @@
--- M3 Messages, Slice 7, the second of five (013230).
+-- M3 Messages, Slice 7, the second of five (000530).
 
 -- ───────────────────────────── marked unread ─────────────────────────────
 -- What you wrote isn't new to you, so a conversation marked unread from a message of your own (a note to yourself, say)

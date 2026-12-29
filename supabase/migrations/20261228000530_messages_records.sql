@@ -1,7 +1,7 @@
 -- M3 Messages, Slice 7: a message is found by the records its chips name, the firm's log says who deleted one, and
 -- Messages stays quick in a firm with thousands of conversations (docs/phases/m3-messages.md).
 --
--- In five files, this one to 013234, each changing a table or two: people are using them, and one that held several while
+-- In five files, this one to 000534, each changing a table or two: people are using them, and one that held several while
 -- it waited for more would fail on a deadlock, or have someone's request fail on one.
 
 -- ───────────────────────────── the records a message names ─────────────────────────────

@@ -1,4 +1,4 @@
--- M3 Messages, Slice 7, the fourth of five (013230).
+-- M3 Messages, Slice 7, the fourth of five (000530).
 
 -- Reactions by when they were made: Activity looks for the latest.
 lock table public.message_reactions in access exclusive mode;
