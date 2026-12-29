@@ -133,6 +133,7 @@ Dec 29, about 11 am Pacific, after #407 merged. The newest migration on `main`, 
 | --- | --- | --- | --- |
 | #409 | Agreements AI: find a draft's loose ends (`agreements-improve`) | None | The AI owner's review and a browser run |
 | #411 | Chat follows AI use on the client's page | None | A new version from the AI owner |
+| #412 | Sheets and dialogs give the keyboard back to what opened them when they close | None | A browser run |
 | #413 | Integrations: a HubSpot tab in Data quality, to choose between two values that differ. HubSpot stays off | `20261228001582` | Case Review's migration, which goes first, and a browser run |
 | #278 | Our own copy of the court opinions | At its turn | The owner: it needs a second database. It conflicts with `main`; leave it alone until then |
 
@@ -146,12 +147,11 @@ Dec 29, about 11 am Pacific, after #407 merged. The newest migration on `main`, 
 | --- | --- | --- | --- |
 | M1 | Case Review: a notice before a firm's first upload, and Try again on a record, which also reads pages left unread (`20261228001581`). After it, a passage marked on the page's image, with the printed page number | `case-review/records-notice` | The migration is written and read. Browser tests next |
 | M3 | Agreements AI: fill a draft's blanks from the firm's records, never a signature | `agreements/ai-fill` | Being built |
-| M5 | The shared `Sheet` gives the keyboard back when it closes, as `Dialog` does. About two dozen places open one from code | Local | Being built |
 | Integrations | A browser spec with a made-up HubSpot, for the import, the switch and the tab | Local | After #413. It comes before HubSpot is switched on, and a real HubSpot run needs the owner's approval of a HubSpot test account |
 
 **Not started:**
 
-- **M5:** the rest of Slice 6 (narrative cleanup, an invoice from words, collections drafts, billing answers in chat), with the M5 owner session, after the `Sheet`.
+- **M5:** the rest of Slice 6 (narrative cleanup, an invoice from words, collections drafts, billing answers in chat), with the M5 owner session, after #412.
 - **AI owner,** after #411: Calendar, starting with an event made from words. Then Review Tables. Later, a mark in a document that links a statement to the exact passage of a record, the Defense Report for a draft, and a side-by-side with Gemini in Google Docs.
 - **Case Review,** the rest: deleting a closed matter's records for good waits for the owner's decision. Slices 3 to 5 are held until the owner says.
 - **The connector:** the review panel, `find_authorities` and the demo test (see its section below).
