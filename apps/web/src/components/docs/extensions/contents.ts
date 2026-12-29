@@ -17,6 +17,7 @@ import {
 import type { Decoration, EditorView, NodeView } from "@tiptap/pm/view";
 import { scrollWithin } from "@/lib/scroll-within";
 import { deskTop } from "../desk";
+import { focusSelection } from "../focus-selection";
 import { textOf } from "./footnote";
 import { numberingKey } from "./numbering";
 import { PAGE_BREAK_INSERTED } from "./page-break";
@@ -103,7 +104,7 @@ function jumpTo(view: EditorView, pos: number) {
   const { state } = view;
   if (state.doc.nodeAt(pos)?.type.name !== "heading") return;
   view.dispatch(state.tr.setSelection(TextSelection.create(state.doc, pos + 1)));
-  view.dom.focus({ preventScroll: true });
+  focusSelection(view);
   const heading = view.nodeDOM(pos);
   if (!(heading instanceof HTMLElement)) return;
   const desk = heading.closest<HTMLElement>("[data-doc-desk]");

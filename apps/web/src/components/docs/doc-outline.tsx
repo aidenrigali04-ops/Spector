@@ -10,6 +10,7 @@ import { Popover } from "radix-ui";
 import { useCallback, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { floating, Tip } from "../ui";
 import { deskTop } from "./desk";
+import { focusSelection } from "./focus-selection";
 import { usePersonSetting } from "./person-setting";
 import { textIndex } from "./text-index";
 
@@ -99,8 +100,7 @@ function jumpTo(editor: Editor, entry: OutlineEntry) {
   const block = textIndex(state.doc).blocks[entry.index];
   if (!block) return;
   view.dispatch(state.tr.setSelection(TextSelection.create(state.doc, block.pos)));
-  // A document that can't be edited takes the keyboard too, to read and select from there.
-  view.dom.focus({ preventScroll: true });
+  focusSelection(view);
   const heading = view.nodeDOM(block.pos - 1);
   if (!(heading instanceof HTMLElement)) return;
   const desk = heading.closest<HTMLElement>("[data-doc-desk]");
