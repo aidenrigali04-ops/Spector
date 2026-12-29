@@ -253,6 +253,53 @@ describe("import runs", () => {
     ]);
   });
 
+  it("two rows that match only each other are found once spaces, capitals and blanks are cleaned up", async () => {
+    const got = await asUser(db, SAM, async (tx) => ({
+      clients: await importRows(
+        tx,
+        [
+          { n: 2, values: { name: "Birch Mill", email: " Ops@Birch.example " } },
+          { n: 3, values: { name: "Oak Lumber", email: "ops@birch.example" } },
+          { n: 4, values: { name: "Cedar Works", domain: "CEDAR.example" } },
+          { n: 5, values: { name: "Pine Labs", domain: " cedar.example " } },
+          { n: 6, values: { name: " Dune  Partners" } },
+          { n: 7, values: { name: "dune partners ", kind: " " } },
+          // A blank type is an organization: a shared phone and first word are enough.
+          { n: 8, values: { name: "Elm Dental", kind: " ", phone: "(555) 0190" } },
+          { n: 9, values: { name: "Elm Group", kind: "organization", phone: " 555-0190" } },
+        ],
+        { dry: true },
+      ),
+      people: await importRows(
+        tx,
+        [
+          { n: 2, values: { first_name: " Ida ", last_name: "Ross" } },
+          { n: 3, values: { first_name: "IDA", last_name: " ross " } },
+          { n: 4, values: { first_name: "Vance", last_name: " " } },
+          { n: 5, values: { first_name: "vance" } },
+        ],
+        { object: "person", dry: true, file: "people.csv" },
+      ),
+    }));
+    const said = (r: typeof got.clients) => r.rows.map((x) => [x.n, x.outcome, x.detail]);
+    expect(said(got.clients)).toEqual([
+      [2, "created", null],
+      [3, "skipped", "Repeats row 2"],
+      [4, "created", null],
+      [5, "skipped", "Repeats row 4"],
+      [6, "created", null],
+      [7, "skipped", "Repeats row 6"],
+      [8, "created", null],
+      [9, "skipped", "Repeats row 8"],
+    ]);
+    expect(said(got.people)).toEqual([
+      [2, "created", null],
+      [3, "skipped", "Repeats row 2"],
+      [4, "created", null],
+      [5, "skipped", "Repeats row 4"],
+    ]);
+  });
+
   it("people who share an office phone stay two people, in the file and with someone Spector has", async () => {
     const got = await asUser(db, SAM, async (tx) => {
       const run = (rows: Row[], onMatch: "skip" | "update") => importRows(tx, rows, { object: "person", file: "people.csv", onMatch });
