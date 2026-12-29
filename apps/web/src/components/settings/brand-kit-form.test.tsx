@@ -123,7 +123,7 @@ describe("the brand kit form", () => {
 
   it("restyles every preview as the colour changes", () => {
     render();
-    type(byLabel("Brand colour"), "#0f766e");
+    type(byLabel("Brand color"), "#0f766e");
     expect(themes().length).toBeGreaterThan(0);
     for (const t of themes()) expect(t.style.getPropertyValue("--brand")).toBe("#0f766e");
     expect(text()).toContain("Unsaved changes");
@@ -132,10 +132,10 @@ describe("the brand kit form", () => {
 
   it("offers the nearest readable shade for a colour too light, and applies it in one click", async () => {
     render();
-    type(byLabel("Brand colour"), "#ffd400");
-    expect(text()).toContain("This colour is too light to read on white");
+    type(byLabel("Brand color"), "#ffd400");
+    expect(text()).toContain("This color is too light to read on white");
     await click(button("Use #8c7500"));
-    expect(byLabel("Brand colour").value).toBe("#8c7500");
+    expect(byLabel("Brand color").value).toBe("#8c7500");
     expect(text()).not.toContain("too light");
   });
 
@@ -181,7 +181,7 @@ describe("the brand kit form", () => {
   it("compares the portal, an email and an invoice side by side, then publishes", async () => {
     publishBrandKit.mockResolvedValue({ ok: true, changed: true, kit: { ...INITIAL, color: "#0f766e" } });
     render();
-    type(byLabel("Brand colour"), "#0f766e");
+    type(byLabel("Brand color"), "#0f766e");
     await click(button("Review and publish"));
     const dialog = document.querySelector<HTMLElement>("[role=dialog]")!;
     expect([...dialog.querySelectorAll("figure")].map((f) => f.getAttribute("aria-label"))).toEqual([
@@ -189,7 +189,7 @@ describe("the brand kit form", () => {
       "Email preview",
       "Invoice preview",
     ]);
-    expect(dialog.textContent).toContain("Changes: colour");
+    expect(dialog.textContent).toContain("Changes: color");
     await click(button("Publish brand"));
     expect(publishBrandKit).toHaveBeenCalledWith({ kit: { ...INITIAL, color: "#0f766e" }, seen: INITIAL });
     expect(notify).toHaveBeenCalledWith("Brand published");
@@ -279,7 +279,7 @@ describe("the brand kit form", () => {
     await click(byLabelRadio("Inter"));
     await click(button("Review and publish"));
     await click(button("Publish brand"));
-    expect(byLabel("Brand colour").value).toBe("#7c3aed");
+    expect(byLabel("Brand color").value).toBe("#7c3aed");
     expect(themes()[0]!.style.getPropertyValue("--brand")).toBe("#7c3aed");
   });
 
@@ -293,19 +293,19 @@ describe("the brand kit form", () => {
 
   it("takes a colour typed without # and doesn't call it wrong on leaving the field", () => {
     render();
-    const field = byLabel("Brand colour");
+    const field = byLabel("Brand color");
     type(field, "0F766E");
     act(() => field.dispatchEvent(new FocusEvent("focusout", { bubbles: true })));
-    expect(text()).not.toContain("Enter a colour as # and six hex digits");
+    expect(text()).not.toContain("Enter a color as # and six hex digits");
     expect(field.value).toBe("#0f766e");
   });
 
   it("won't save the last good colour while the field shows one that isn't", async () => {
     render();
-    type(byLabel("Brand colour"), "#0f76");
+    type(byLabel("Brand color"), "#0f76");
     await click(button("Save draft"));
     expect(saveBrandDraft).not.toHaveBeenCalled();
-    expect(text()).toContain("Enter a colour as # and six hex digits");
+    expect(text()).toContain("Enter a color as # and six hex digits");
   });
 
   it("puts an address refused during an upload under the address, not the logo", async () => {

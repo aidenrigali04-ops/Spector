@@ -110,7 +110,7 @@ export async function showOnly(calendar: CalendarId): Promise<CalendarResult> {
 /** Gives a calendar a colour from the palette. A calendar not yet in the list keeps whether it's shown. */
 export async function setCalendarColor(calendar: CalendarId, color: CalendarColor): Promise<CalendarResult> {
   if (!isCalendarId(calendar)) return UNKNOWN;
-  if (!isCalendarColor(color)) return { ok: false, message: "Pick one of the calendar colours." };
+  if (!isCalendarColor(color)) return { ok: false, message: "Pick one of the calendar colors." };
   const { data, error } = await tryAsViewer(async (q, viewer) => {
     if (!(await inList(q, viewer, calendar))) return false;
     await q.query(
