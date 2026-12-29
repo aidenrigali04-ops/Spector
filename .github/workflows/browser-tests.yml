@@ -1,0 +1,108 @@
+name: Browser tests
+
+# The Playwright specs, which CI leaves out, on GitHub's computers instead of a laptop. Run them for a branch:
+#
+#   gh workflow run browser-tests.yml --ref <branch> -f specs="local-invoices local-payments"
+#   gh workflow run browser-tests.yml --ref <branch> -f project=messages
+#
+# `specs` names files in apps/web/e2e, with or without `.spec.ts`. With none, the whole project runs. Many files are split
+# over several computers, each with its own server and its own seeded database. Synthetic data and recorded AI replies only.
+# Left out, because a shared computer's timings mean nothing: docs-performance and messages-speed.
+on:
+  workflow_dispatch:
+    inputs:
+      project:
+        description: Which specs' server and sign-ins (docs also runs every local-*.spec.ts)
+        type: choice
+        options: [docs, messages, acceptance]
+        default: docs
+      specs:
+        description: Spec files, separated by spaces. Empty runs them all.
+        type: string
+        default: ""
+  # A change to this file runs everything once, to show that it still works.
+  pull_request:
+    paths: [.github/workflows/browser-tests.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    name: Choose the specs
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      parts: ${{ steps.plan.outputs.parts }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: plan
+        working-directory: apps/web/e2e
+        env:
+          PROJECTS: ${{ inputs.project || 'docs messages' }}
+          SPECS: ${{ inputs.specs }}
+        run: |
+          case "$SPECS" in *[!A-Za-z0-9_./\ -]*) echo "::error::specs takes file names separated by spaces"; exit 1 ;; esac
+          parts='[]'
+          for project in $PROJECTS; do
+            case "$project" in
+              docs) all=$(ls docs-*.spec.ts local-*.spec.ts | grep -v '^docs-performance') ;;
+              messages) all=$(ls messages-*.spec.ts | grep -v '^messages-speed') ;;
+              acceptance) all=$(ls acceptance-*.spec.ts) ;;
+            esac
+            files="$all"
+            if [ -n "${SPECS// /}" ]; then
+              files=""
+              for name in $SPECS; do
+                file="$(basename "$name" .spec.ts).spec.ts"
+                grep -qxF "$file" <<< "$all" || { echo "::error::$file isn't one of the $project specs"; exit 1; }
+                files="$files$file"$'\n'
+              done
+            fi
+            files=$(grep . <<< "$files" | sort -u)
+            n=$(( ($(wc -l <<< "$files") + 7) / 8 ))
+            for i in $(seq 1 "$n"); do
+              parts=$(jq -c --arg project "$project" --arg files "$(awk -v n="$n" -v i="$i" 'NR % n == i % n { print "e2e/" $0 }' <<< "$files" | tr '\n' ' ')" --arg part "$i of $n" '. + [{ project: $project, part: $part, files: $files }]' <<< "$parts")
+            done
+          done
+          echo "parts=$parts" >> "$GITHUB_OUTPUT"
+          jq -r '.[] | "\(.project) \(.part): \(.files)"' <<< "$parts"
+
+  browser:
+    name: ${{ matrix.run.project }}, part ${{ matrix.run.part }}
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      # GitHub runs 20 jobs at once for this account, and CI needs some of them.
+      max-parallel: 8
+      matrix:
+        run: ${{ fromJSON(needs.plan.outputs.parts) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @spector/web exec playwright install --with-deps --only-shell chromium
+      - name: Browser tests
+        working-directory: apps/web
+        env:
+          PROJECT: ${{ matrix.run.project }}
+          FILES: ${{ matrix.run.files }}
+          # Messages is tested on a production build: a dev server drops the page when it goes offline.
+          SPECTOR_E2E_BUILD: ${{ matrix.run.project == 'messages' && 'production' || '' }}
+        run: |
+          read -r -a files <<< "$FILES"
+          pnpm exec playwright test --project="$PROJECT" --reporter=list,github "${files[@]}"
+      # What a failed test saw: npx playwright show-trace <trace.zip>
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: browser-${{ matrix.run.project }}-${{ strategy.job-index }}
+          path: apps/web/test-results
+          retention-days: 3
+          if-no-files-found: ignore
