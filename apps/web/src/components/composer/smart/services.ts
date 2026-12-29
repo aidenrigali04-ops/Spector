@@ -4,6 +4,7 @@ import { findTime } from "@/app/(paper)/(app)/calendar/actions";
 import { useMember } from "@/components/shell/member";
 import { connectTool, disconnectTool, toolStatuses } from "@/lib/integrations/actions";
 import type { ToolConnections } from "@/lib/integrations/tools";
+import { keepHubspotUpdated, lookAtHubspot, readHubspotUpdates } from "@/lib/integrations/updates-actions";
 import type { PersonDay } from "@/lib/smart/day";
 import { loadDocument, loadNames, searchNames, type ComposerDocument, type ComposerNames } from "@/lib/smart/load";
 import type { NameEntry } from "@/lib/smart/names";
@@ -76,7 +77,12 @@ async function readDay(date: string, members: readonly string[]): Promise<readon
   return read?.ok ? read.people : null;
 }
 
-const TOOLS: ToolConnections = { statuses: toolStatuses, connect: connectTool, disconnect: disconnectTool };
+const TOOLS: ToolConnections = {
+  statuses: toolStatuses,
+  connect: connectTool,
+  disconnect: disconnectTool,
+  updates: { hubspot: { read: readHubspotUpdates, keep: keepHubspotUpdated, look: lookAtHubspot } },
+};
 
 /** `on` false (a visitor, or chat off): nothing is asked, and the box has none of it. */
 export function useSmartServices(on: boolean): SmartServices | undefined {

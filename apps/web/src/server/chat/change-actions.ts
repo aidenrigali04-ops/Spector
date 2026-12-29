@@ -1,9 +1,13 @@
 "use server";
 
 import { randomUUID } from "node:crypto";
-import { ChangeProposal } from "@spector/core";
+import { z } from "zod";
+import { addDays, ChangeProposal, zonedTime } from "@spector/core";
 import { DOC_SCHEMA, newSuggestionId, suggestReplace } from "@spector/core/docs";
+import { createEvent, deleteEvent } from "@/app/(paper)/(app)/calendar/actions";
 import { saveProperty } from "@/app/(paper)/(app)/clients/property-actions";
+import { createTask, deleteTask } from "@/app/(paper)/(app)/clients/task-actions";
+import { deleteTimeEntry, saveTimeEntry } from "@/app/(paper)/(app)/invoices/time/actions";
 import { runAgreementAction } from "@/server/agreements/run";
 import { getDocumentOn } from "@/server/docs/queries";
 import { saveDraft } from "@/server/messages/actions";
@@ -99,4 +103,83 @@ export async function confirmMessageDraft(raw: unknown, back = false): Promise<C
   await saveDraft(p.channelId, { text: p.text, mentions: [] });
   // The save says nothing when it is refused: the draft is read back.
   return (await draftIn(p.channelId)) === p.text ? { ok: true, href } : { ok: false, message: "Couldn't save the draft. That channel may not be open to you." };
+}
+
+/** A task's due time when only its day is chosen, on the firm's clocks, as everywhere tasks are made. */
+const DUE_TIME = "09:00";
+const Id = z.string().uuid();
+const NOT_MADE = "Couldn't make that. Check the card and try again.";
+
+/** What a card made, and when it was last changed: once somebody has changed it since, Undo leaves it. */
+export interface Made {
+  id: string;
+  as: string;
+}
+export type MadeResult = { ok: true; href: string; made: Made } | { ok: false; message: string };
+type NewKind = "add_task" | "add_event" | "log_time" | "start_agreement";
+const TABLE: Record<NewKind, string> = { add_task: "tasks", add_event: "events", log_time: "time_entries", start_agreement: "agreements" };
+/** When it was last changed. Null when it's gone, or isn't theirs to see. */
+const lastChanged = (kind: NewKind, id: string): Promise<string | null> =>
+  asViewer(async (q) => (await rows<{ at: string }>(q, `select updated_at::text as at from public.${TABLE[kind]} where id = $1${kind === "log_time" ? "" : " and deleted_at is null"}`, [id]))[0]?.at ?? null);
+
+/**
+ * Makes what a card proposes (a task, an event, a time entry, a draft agreement) as the signed-in member, through that
+ * product's own action, so its checks and permissions apply. `made` is what `undoNew` takes back.
+ */
+export async function confirmNew(raw: unknown): Promise<MadeResult> {
+  const parsed = ChangeProposal.safeParse(raw);
+  if (!parsed.success) return { ok: false, message: NOT_MADE };
+  const p = parsed.data;
+  const made = async (r: { ok: true; id: string } | { ok: false; message: string }, href: (id: string) => string): Promise<MadeResult> =>
+    r.ok ? { ok: true, href: href(r.id), made: { id: r.id, as: (await lastChanged(p.kind as NewKind, r.id)) ?? "" } } : { ok: false, message: r.message };
+  if (p.kind === "add_task") {
+    const { timezone } = (await getViewer()).firm;
+    const target = p.on.matterId ? { object: "matter" as const, id: p.on.matterId } : { object: "client" as const, id: p.on.clientId };
+    const r = await createTask({ title: p.title, dueAt: p.day ? zonedTime(p.day, p.time ?? DUE_TIME, timezone) : null, reminder: p.day && p.remind ? "at_due" : "none", assigneeId: p.assignee.id, target, notes: p.notes });
+    return made(r, () => (p.on.matterId ? `/matters/${p.on.matterId}` : `/clients/${p.on.clientId}`));
+  }
+  if (p.kind === "add_event") {
+    if (!p.day) return { ok: false, message: "Choose the day." };
+    const { timezone } = (await getViewer()).firm;
+    const when = p.time ? { allDay: false, startsAt: zonedTime(p.day, p.time.from, timezone), endsAt: zonedTime(p.day, p.time.to, timezone) } : { allDay: true, startDate: p.day, endDate: addDays(p.day, 1) };
+    const r = await createEvent({ kind: p.type, title: p.title, ...when, timeZone: timezone, ...(p.on.matterId ? { matterId: p.on.matterId } : { clientId: p.on.clientId }), description: p.notes });
+    return made(r, (id) => `/calendar/event/${id}`);
+  }
+  if (p.kind === "log_time") {
+    if (!p.on.matterId || !p.minutes) return { ok: false, message: "Say how long it took." };
+    const r = await saveTimeEntry(null, null, { matterId: p.on.matterId, workDate: p.day, minutes: p.minutes, narrative: p.title, billable: "billable" });
+    return made(r, () => `/invoices/time?week=${p.day}`);
+  }
+  if (p.kind === "start_agreement") {
+    const r = await runAgreementAction("create_agreement", { template_id: p.template?.id ?? null, client_id: p.on.clientId, matter_id: p.on.matterId, title: p.title }, "chat");
+    if (!r.ok) return { ok: false, message: r.message };
+    const { agreement_id: id } = r.data as { agreement_id: string };
+    return made({ ok: true, id }, () => `/agreements/${id}`);
+  }
+  return { ok: false, message: NOT_MADE };
+}
+
+const CHANGED_SINCE: Record<NewKind, string> = {
+  add_task: "The task has been changed since. Open it to delete it.",
+  add_event: "The event has been changed since. Open it to delete it.",
+  log_time: "The time entry has been changed since. Open your time to delete it.",
+  start_agreement: "The agreement has been changed since. Open it to delete it.",
+};
+
+/** Takes back what a card made, through the same product's own delete, while it's still as it was made. */
+export async function undoNew(kind: NewKind, { id, as }: Made): Promise<{ ok: true } | { ok: false; message: string }> {
+  if (!Object.hasOwn(TABLE, kind) || !Id.safeParse(id).success) return { ok: false, message: NOT_MADE };
+  const now = await lastChanged(kind, id);
+  if (now !== null && now !== as) return { ok: false, message: CHANGED_SINCE[kind] };
+  const r =
+    kind === "add_task"
+      ? await deleteTask(id)
+      : kind === "add_event"
+        ? await deleteEvent(id)
+        : kind === "log_time"
+          ? await deleteTimeEntry(id)
+          : kind === "start_agreement"
+            ? await runAgreementAction("delete_agreement", { agreement_id: id }, "chat")
+            : { ok: false as const, message: NOT_MADE };
+  return r.ok ? { ok: true } : { ok: false, message: r.message };
 }

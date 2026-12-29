@@ -46,6 +46,10 @@ One line a version. A new version needs a live eval before it is on ([docs/phase
 
 - `2026-12-29.1`: first version. One call on the quick profile's composer for each part of a document, up to 8,000 characters or 60 passages. The part's passages, with what isn't words and what looks different in tags, and how earlier parts put their terms; out, each passage once and the terms new in it. Code puts back everything that isn't words. It leaves a passage in its own language when something it holds is gone, and lists each figure, month and citation that isn't the original's, and words that lost their look. The eval cases don't judge how well it reads. Not run live yet.
 
+## Docs: handing work on (`docs/hand-on.ts`, `DOC_HAND_ON_PROMPT_VERSION`)
+
+- `2026-12-29.1`: first version. One call on the quick profile's composer, only for a request that code reads as one for a task, a date on the calendar, time, a message to colleagues or an agreement. The model says what each is and copies out the words for who, when and how long; code finds the colleague, works out the day, the time and the minutes, and leaves open what nobody said. An item that names no place in the document and isn't in the lawyer's own words is dropped. A request that turns out to be for none of these is asked as a question. Not run live yet.
+
 ## Messages: reading a conversation (`messages/read.ts`, `CONVERSATION_PROMPT_VERSION`)
 
 - `2026-12-28.1`: first version. Two calls on the quick profile's composer: a question answered from the conversation it was asked in, and a thread summed up as what was decided, what is open and what else was said. The messages go in numbered, with who said each and when, and each point names the messages it rests on. What holds up is decided as for a document. Not run live yet.

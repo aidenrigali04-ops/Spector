@@ -47,6 +47,8 @@ export const WORK_PURPOSES = [
   "docs_proofread",
   /** Translating a document into a new one, a part at a time. */
   "docs_translate",
+  /** Finding what of a document is to be a task, an event, a time entry, a message or an agreement, as it was asked. */
+  "docs_hand_on",
   /** Answering a question about a conversation in Messages, from what was said in it. */
   "messages_ask",
   /** Summing up a thread in Messages. */

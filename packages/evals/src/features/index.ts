@@ -12,6 +12,7 @@ import { docsProofread } from "./docs-proofread";
 import { docsFindings } from "./docs-findings";
 import { docsFill } from "./docs-fill";
 import { docsTranslate } from "./docs-translate";
+import { docsHandOn } from "./docs-hand-on";
 import { docsRecords } from "./docs-records";
 import { docsRead } from "./docs-read";
 import { docsRewrite } from "./docs-rewrite";
@@ -35,6 +36,7 @@ export const FEATURE_EVALS: Readonly<Record<string, FeatureEval>> = {
   [docsDraft.name]: docsDraft,
   [docsProofread.name]: docsProofread,
   [docsTranslate.name]: docsTranslate,
+  [docsHandOn.name]: docsHandOn,
   [messagesRead.name]: messagesRead,
   [messagesCatchUp.name]: messagesCatchUp,
   [messagesSearch.name]: messagesSearch,

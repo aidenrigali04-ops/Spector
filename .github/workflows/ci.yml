@@ -112,6 +112,9 @@ jobs:
       # Two real connections: a share narrowed to view only while its holder is saving.
       - if: matrix.part == 1
         run: bash supabase/tests/share-narrowed-race.sh
+      # Ten real connections: ten invoices finalized at once take ten numbers in a row.
+      - if: matrix.part == 1
+        run: bash supabase/tests/invoice-number-race.sh
       # Diagnostic only: which call shape crashed this image's backend on private.record_work (signal 11, 2026-12-07).
       - name: record_work crash probe
         if: matrix.part == 1
