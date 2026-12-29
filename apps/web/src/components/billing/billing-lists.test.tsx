@@ -93,6 +93,19 @@ describe("expense types", () => {
     expect(sheet()).toBeNull();
   });
 
+  it("stays open while it saves, so an answer never closes another sheet", async () => {
+    await show(<ExpenseTypes types={types} canManage />);
+    await press("Edit Courier");
+    let answer!: (r: object) => void;
+    saveExpenseType.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+    await act(async () => sheet()!.querySelector("form")!.requestSubmit());
+    expect(button("Cancel")!.disabled).toBe(true);
+    await act(async () => void document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+    expect(sheet()).not.toBeNull();
+    await act(async () => answer({ ok: true }));
+    expect(sheet()).toBeNull();
+  });
+
   it("removes one with Undo, which adds it again", async () => {
     await show(<ExpenseTypes types={types} canManage />);
     removeExpenseType.mockResolvedValueOnce({ ok: true, kept: true });

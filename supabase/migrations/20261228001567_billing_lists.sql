@@ -6,6 +6,7 @@
 -- 2. A type in use is never deleted: removing it keeps it on its expenses and out of the choices. "Other" stays, since
 --    an expense that names no type is one.
 -- 3. A flat fee is a way to fill in a line, and the line is then its own. Changing or removing one changes no invoice.
+-- 4. An issued invoice keeps the code each expense went out by: its LEDES file is the same after a type changes.
 --
 -- It replaces one function, private.add_billing_settings (from 20261224005350), which gives a new firm its settings.
 
@@ -21,7 +22,8 @@ begin
       create table private.first_policy ();
       create policy first on private.first_policy using (true);
       drop table private.first_policy;
-      lock table public.expenses in access exclusive mode;
+      lock table public.invoices in share row exclusive mode;
+      lock table public.invoice_lines, public.expenses in access exclusive mode;
       lock table public.workspaces in share row exclusive mode;
       perform set_config('lock_timeout', usual, true);
       return;
@@ -121,6 +123,27 @@ grant all on public.expense_types, public.billing_items to service_role;
 create policy expense_types_read on public.expense_types for select to authenticated using ((select private.is_workspace_member(workspace_id)));
 -- Prices are read by whoever sees billing.
 create policy billing_items_read on public.billing_items for select to authenticated using ((select private.can_see_billing(workspace_id)));
+
+-- ───────────────────────────── an issued invoice's codes ─────────────────────────────
+-- The code an expense line went out by, from its expense's type when the invoice is finalized. Empty on a line typed into
+-- the invoice, on a draft, and on an invoice finalized before this.
+alter table public.invoice_lines add column expense_code text check (expense_code ~ '^E1[0-9]{2}$');
+
+create or replace function private.keep_expense_codes()
+returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+  -- The invoice is still a draft here, so its lines still take it.
+  if old.status = 'draft' and new.status <> 'draft' then
+    update public.invoice_lines l set expense_code = t.ledes_code
+    from public.expenses e join public.expense_types t on t.workspace_id = e.workspace_id and t.key = e.expense_type
+    where l.invoice_id = new.id and l.kind = 'expense' and e.id = l.expense_id;
+  end if;
+  return new;
+end;
+$$;
+revoke all on function private.keep_expense_codes() from public, anon, authenticated;
+create trigger invoices_expense_codes before update of status on public.invoices
+  for each row execute function private.keep_expense_codes();
 
 -- ───────────────────────────── the audit log ─────────────────────────────
 -- Each change a person made. The seven a new firm is given, and a firm's lists going with it, are nobody's change.
@@ -223,6 +246,8 @@ begin
   if p_key = 'other' then
     raise exception 'an expense that names no type is this one, so it stays' using errcode = 'check_violation';
   end if;
+  -- One change to a firm's list at a time, as a save.
+  perform 1 from public.billing_settings s where s.workspace_id = p_workspace for no key update;
   -- Waits for an expense being recorded with it, and is then counted against.
   select x.* into t from public.expense_types x where x.workspace_id = p_workspace and x.key = p_key and x.archived_at is null for update;
   if t.key is null then
@@ -288,6 +313,7 @@ create or replace function public.billing_item_remove(p_workspace uuid, p_id uui
 returns void language plpgsql security definer set search_path = '' as $$
 begin
   perform private.lists_admin(p_workspace);
+  perform 1 from public.billing_settings s where s.workspace_id = p_workspace for no key update;
   delete from public.billing_items x where x.id = p_id and x.workspace_id = p_workspace;
   if not found then
     raise exception 'flat fee not found' using errcode = 'foreign_key_violation';

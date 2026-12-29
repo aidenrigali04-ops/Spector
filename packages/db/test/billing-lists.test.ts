@@ -111,6 +111,26 @@ describe("expense types", () => {
     expect(await refusal(spend("made_up"))).toMatch(/^23514/);
   });
 
+  it("an issued invoice keeps the code an expense went out by, whatever happens to its type", async () => {
+    const key = await saveType(dana, "Tolls", "E109");
+    const spent = await spend(key);
+    const codes = async (id: string) => (await run<{ code: string | null }>(dana, "select expense_code as code from public.invoice_lines where invoice_id = $1 order by position", [id])).rows.map((r) => r.code);
+    const d = (await run<{ id: string; version: number }>(dana, "select id::text, version from public.invoice_create_draft($1)", [dispute])).rows[0]!;
+    const lines = [
+      { kind: "expense", quantity: 1, rate_cents: 10000, description: "Tolls", expense_id: spent.id },
+      { kind: "expense", quantity: 1, rate_cents: 500, description: "Typed in" },
+    ];
+    await run(dana, "select public.invoice_save_draft($1, $2, '{}'::jsonb, $3::jsonb)", [d.id, d.version, JSON.stringify(lines)]);
+    expect(await codes(d.id)).toEqual([null, null]);
+    // Until it is issued it follows the type.
+    await saveType(dana, "Tolls", "E110", key);
+    await run(dana, "select public.invoice_finalize($1, $2, (select version from public.invoices where id = $1))", [d.id, crypto.randomUUID()]);
+    expect(await codes(d.id)).toEqual(["E110", null]);
+    await saveType(dana, "Tolls", "E123", key);
+    expect(await removeType(dana, key)).toBe(true);
+    expect(await codes(d.id)).toEqual(["E110", null]);
+  });
+
   it("a firm that is deleted takes its types and expenses with it", async () => {
     const [{ id: ws }] = (await pg.query<{ id: string }>("insert into public.workspaces (kind, name, created_by) values ('org', 'Leaving', $1) returning id::text", [outsider])).rows as [{ id: string }];
     const client = (await pg.query<{ id: string }>("insert into public.clients (workspace_id, kind, name, created_by) values ($1, 'organization', 'A client', $2) returning id::text", [ws, outsider])).rows[0]!.id;

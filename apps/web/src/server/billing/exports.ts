@@ -283,16 +283,17 @@ export async function ledesFileOn(q: Queryable, invoiceId: string): Promise<{ nu
     [invoiceId],
   );
   if (!found?.firmTaxId || !found.clientCode || !found.matterNumber) return null;
-  const lines = await rows<Omit<LedesLine, "expenseCode"> & { expenseType: string | null; firmId: string }>(
+  const lines = await rows<LedesLine & { expenseType: string | null; firmId: string }>(
     q,
     `select l.kind::text as kind, l.entry_date::text as date, l.minutes, l.quantity, l.rate_cents::float8 as "rateCents", l.list_cents::float8 as "listCents",
             l.amount_cents::float8 as "amountCents", l.description, l.task_code as "taskCode", l.activity_code as "activityCode", x.expense_type as "expenseType",
-            l.workspace_id::text as "firmId", l.timekeeper_id::text as "timekeeperId", l.timekeeper_name as "timekeeperName"
+            to_jsonb(l) ->> 'expense_code' as "expenseCode", l.workspace_id::text as "firmId", l.timekeeper_id::text as "timekeeperId", l.timekeeper_name as "timekeeperName"
      from public.invoice_lines l left join public.expenses x on x.id = l.expense_id
      where l.invoice_id = $1 order by l.position`,
     [invoiceId],
   );
+  // The code it was issued with. An invoice from before those were kept has its types' codes of today.
   const types = lines[0] ? await readExpenseTypesOn(q, lines[0].firmId) : [];
-  const coded = lines.map((l) => ({ ...l, expenseCode: types.find((t) => t.key === l.expenseType)?.ledesCode ?? null }));
+  const coded = lines.map((l) => ({ ...l, expenseCode: l.expenseCode ?? types.find((t) => t.key === l.expenseType)?.ledesCode ?? null }));
   return { number: found.number, text: toLedes1998b({ ...found, description: `Professional services, ${found.matterName}`, lines: coded }) };
 }

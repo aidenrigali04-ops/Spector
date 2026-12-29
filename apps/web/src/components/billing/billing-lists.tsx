@@ -35,6 +35,8 @@ function ListIntro({ children, action }: { children: React.ReactNode; action: Re
   );
 }
 
+/** The table's header and last line stay inside the rounded corners. */
+const CARD = "overflow-hidden rounded-lg border border-line bg-card [&_tbody>tr:last-child>td]:border-b-0";
 const ONLY = " Only owners and admins can change it.";
 
 // ───────────────────────────── expense types ─────────────────────────────
@@ -69,7 +71,7 @@ export function ExpenseTypes({ types, canManage }: { types: FirmExpenseType[]; c
         What people choose from when they record an expense. The LEDES code is how it goes out in an e-billing file.
         {canManage ? null : ONLY}
       </ListIntro>
-      <div className="rounded-lg border border-line bg-card">
+      <div className={CARD}>
         <Table label="Expense types">
           <THead>
             <tr>
@@ -182,7 +184,7 @@ export function FlatFees({ fees, canManage }: { fees: FlatFee[]; canManage: bool
         Work the firm charges a set price for. Add item on an invoice offers these, and changing one here doesn&apos;t change an invoice.
         {canManage ? null : ONLY}
       </ListIntro>
-      <div className="rounded-lg border border-line bg-card">
+      <div className={CARD}>
         {fees.length === 0 ? (
           <EmptyState title="No flat fees yet" action={canManage ? add : undefined}>
             A flat fee keeps a price and what the invoice says, such as forming an LLC.
@@ -341,12 +343,15 @@ function ListSheet({
   return (
     <Sheet
       open
-      onOpenChange={(open) => (open ? undefined : onClose())}
+      // Not while it saves: the answer closes it, or says what is wrong.
+      onOpenChange={(open) => (open || form.saving ? undefined : onClose())}
       title={title}
       description={description}
       footer={
         <>
-          <Button onClick={onClose}>Cancel</Button>
+          <Button onClick={onClose} disabled={form.saving}>
+            Cancel
+          </Button>
           <Button variant="primary" type="submit" form={formId} loading={form.saving}>
             {submit}
           </Button>

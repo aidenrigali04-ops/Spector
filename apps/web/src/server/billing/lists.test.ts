@@ -98,6 +98,12 @@ describe("expense types", () => {
     expect(half).toContain("|E121|");
     // One typed into the invoice has no type, so it goes out as Other.
     expect(typed).toContain("|E124|");
+
+    // The file stays as it was sent when the type's code changes.
+    expect(await saveExpenseType({ key, name: "Mediator", ledesCode: "E123" })).toEqual({ ok: true });
+    const again = await exportLedes({ invoiceId: made, taxId: null, clientCode: "BELL-01", matterCode: "7731", was: { taxId: "12-3456789", clientCode: "BELL-01", matterCode: "7731" } });
+    expect(again).toMatchObject({ ok: true, content: ledes.content });
+    expect(await saveExpenseType({ key, name: "Mediator", ledesCode: "E121" })).toEqual({ ok: true });
   });
 
   it("one in use leaves the choices and keeps its name on what has it", async () => {

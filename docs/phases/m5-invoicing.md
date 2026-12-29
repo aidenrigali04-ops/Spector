@@ -778,11 +778,24 @@ Four PRs: the **settings page**, the **firm's lists** (expense types and flat fe
 
 **The firm's lists: tasks**
 
-- [ ] **Database:** `expense_types` and `billing_items` with row-level security, seeded for every firm and for each new one; `expenses.expense_type` a key into the first; saving and removing for owners and admins, with audit lines. Tests: who may change and read them, a type in use, a type brought back, two types with one name, a new expense with a removed type, a firm that is deleted, and a new firm's list.
-- [ ] **Settings:** the tabs and the two lists, with a sheet to add or change one.
-- [ ] **Expenses** choose from the firm's list. Exports use its names, and the LEDES file its codes.
-- [ ] **The editor's Add item** offers the firm's flat fees.
-- [ ] **Browser spec:** add a type and record an expense with it; remove it; add a flat fee and bill it.
+- [x] **Database:** `expense_types` and `billing_items` with row-level security, seeded for every firm and for each new one; `expenses.expense_type` a key into the first; saving and removing for owners and admins, with audit lines. Tests: who may change and read them, a type in use, a type brought back, two types with one name, a new expense with a removed type, a firm that is deleted, and a new firm's list.
+- [x] **Settings:** the tabs and the two lists, with a sheet to add or change one.
+- [x] **Expenses** choose from the firm's list. Exports use its names, and the LEDES file its codes.
+- [x] **The editor's Add item** offers the firm's flat fees.
+- [x] **Browser spec:** add a type and record an expense with it; remove it; add a flat fee and bill it.
+
+**The firm's lists: built** (`20261228001567_billing_lists.sql`)
+
+- `expense_types` holds each firm's types by a key that never changes, which is what `expenses.expense_type` holds. The seven every firm starts with keep the keys they had, so no recorded expense changed. Any member reads them: a paralegal records expenses too.
+- `billing_items` holds the flat fees. Whoever sees billing reads them.
+- `expense_type_save`, `expense_type_remove`, `billing_item_save` and `billing_item_remove` are owners' and admins'. Each change is an audit line (`billing.expense_type_*`, `billing.flat_fee_*`).
+- An expense that is new, or whose type changes, takes a type the firm has now (`expenses_type_offered`). One recorded with a type that was removed later keeps it, and its sheet shows it as removed.
+- Settings, Invoicing has three tabs, each its own page. Removing a type or a flat fee has Undo, which adds it again by its name.
+- The expense export uses the firm's names. The LEDES file uses its codes, and `invoice_lines.expense_code` keeps the one each expense was issued with (`invoices_expense_codes`), so changing a type's code later doesn't change the file of an invoice already sent. An expense line typed into an invoice has no type, so it goes out as E124, Other.
+- Add item in the editor lists the flat fees under "Your flat fees", with their prices.
+- Until the migration is applied, expenses choose from the seven, there are no flat fees, and the two pages say they open in a few minutes.
+- The local firm starts with three flat fees.
+- **Tests.** `packages/db/test/billing-lists.test.ts` (10), `apps/web/src/server/billing/lists.test.ts` (5) and `apps/web/src/components/billing/billing-lists.test.tsx` (8). Browser: `local-run-lists` (7).
 
 **Task and activity codes: tasks**
 
