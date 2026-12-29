@@ -29,6 +29,8 @@ export const AI_FEATURES = [
   "meetings-tasks",
   /** Meetings: a draft of the recap for the meeting's client. */
   "meetings-recap",
+  /** Clients: the brief at the top of a client's or a matter's page. */
+  "clients-brief",
 ] as const;
 export type AiFeature = (typeof AI_FEATURES)[number];
 
