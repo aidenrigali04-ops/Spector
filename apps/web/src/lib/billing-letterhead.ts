@@ -20,8 +20,14 @@ export interface Letterhead {
   logo: { id: string; type: "image/png" | "image/svg+xml"; width: number | null; height: number | null } | null;
 }
 
-/** A PDF and an email take a PNG. With an SVG they have the firm's name. */
-export const drawnLogo = (l: Letterhead | null) => (l?.logo?.type === "image/png" ? l.logo : null);
+/** The most pixels a logo may have to be drawn: a small file can unpack to hundreds of megabytes. */
+const MOST_PIXELS = 6_000_000;
+
+/** A PDF and an email take a PNG. With an SVG, or a picture far larger than a logo, they have the firm's name. */
+export function drawnLogo(l: Letterhead | null): Letterhead["logo"] {
+  const logo = l?.logo;
+  return logo?.type === "image/png" && (logo.width ?? 0) * (logo.height ?? 0) <= MOST_PIXELS ? logo : null;
+}
 
 /** The size a logo is drawn at, inside `maxWidth` by `maxHeight`: its own shape, never larger than it is. */
 export function logoSize(logo: { width: number | null; height: number | null }, maxWidth: number, maxHeight: number): { width?: number; height: number } {

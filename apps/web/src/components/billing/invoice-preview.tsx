@@ -12,7 +12,7 @@ import { drawnLogo, type Letterhead } from "@/lib/billing-letterhead";
 
 const REDRAW_MS = 500;
 
-/** The firm's logo as the PDF takes it, asked for once. Without it the document has the firm's name. */
+/** The firm's logo as the PDF takes it, asked for until it is had once. Without it the document has the firm's name. */
 const logos = new Map<string, Promise<string | null>>();
 function logoSrc(letterhead: Letterhead | null | undefined): Promise<string | null> {
   const id = drawnLogo(letterhead ?? null)?.id;
@@ -20,8 +20,14 @@ function logoSrc(letterhead: Letterhead | null | undefined): Promise<string | nu
   const asked = logos.get(id);
   if (asked) return asked;
   const src = fetch(`/api/brand/assets/${id}`)
-    .then(async (r) => (r.ok ? `data:image/png;base64,${btoa(Array.from(new Uint8Array(await r.arrayBuffer()), (b) => String.fromCharCode(b)).join(""))}` : null))
-    .catch(() => null);
+    .then(async (r) => {
+      if (!r.ok) throw new Error(`The logo answered ${r.status}`);
+      return `data:image/png;base64,${btoa(Array.from(new Uint8Array(await r.arrayBuffer()), (b) => String.fromCharCode(b)).join(""))}`;
+    })
+    .catch(() => {
+      logos.delete(id);
+      return null;
+    });
   logos.set(id, src);
   return src;
 }

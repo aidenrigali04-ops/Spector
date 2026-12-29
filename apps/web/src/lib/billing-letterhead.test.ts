@@ -16,6 +16,8 @@ describe("a letterhead's logo", () => {
     const png = { id: "a", type: "image/png" as const, width: 480, height: 160 };
     expect(drawnLogo(letterhead(png))).toBe(png);
     expect(drawnLogo(letterhead({ ...png, type: "image/svg+xml" }))).toBeNull();
+    expect(drawnLogo(letterhead({ ...png, width: 3000, height: 2000 }))).not.toBeNull();
+    expect(drawnLogo(letterhead({ ...png, width: 9000, height: 9000 }))).toBeNull();
     expect(drawnLogo(letterhead())).toBeNull();
     expect(drawnLogo(null)).toBeNull();
   });
