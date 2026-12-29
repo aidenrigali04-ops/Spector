@@ -1,3 +1,4 @@
+import { clientsBrief } from "./clients-brief";
 import { docsDraft } from "./docs-draft";
 import { docsProofread } from "./docs-proofread";
 import { docsRead } from "./docs-read";
@@ -28,6 +29,7 @@ export const FEATURE_EVALS: Readonly<Record<string, FeatureEval>> = {
   [meetingsRead.name]: meetingsRead,
   [meetingsTasks.name]: meetingsTasks,
   [meetingsRecap.name]: meetingsRecap,
+  [clientsBrief.name]: clientsBrief,
 };
 
 export interface FeatureOutcome extends FeatureScore {

@@ -28,6 +28,7 @@ import { Badge, Button, Monogram, TabPanel, Tabs, type BadgeTone } from "../ui";
 import { DateCell, EmptyCell, TimeCell } from "./cells";
 import { MatterFollowThroughView, type FollowThroughContext } from "./follow-through";
 import { ConflictsPanel } from "./conflicts-panel";
+import { SpectorBrief } from "./spector-brief";
 import { joinedText } from "./lead-words";
 import { useListHref } from "./list-memory";
 import { ActivityProvider, useActivityActions } from "./log-sheets";
@@ -70,6 +71,7 @@ export function MatterRecordView({
   followThrough,
   leadCan = null,
   viewOnly = null,
+  brief = false,
   viewer,
   now,
   timeZone,
@@ -83,6 +85,8 @@ export function MatterRecordView({
   leadCan?: LeadShutOut;
   /** The matter was shared with the person reading it to view: nothing on it is theirs to change. */
   viewOnly?: ViewOnly | null;
+  /** Whether Spector writes briefs here (its switch, `clients-brief`). */
+  brief?: boolean;
   viewer: { id: string; canReview: boolean };
   /** The firm's own properties of matters, and this matter's values of them. */
   custom: RecordCustom;
@@ -100,7 +104,9 @@ export function MatterRecordView({
 }) {
   const [tab, setTab] = useState<MatterTab>(startTab);
   const router = useRouter();
+  const { startChat } = useShell();
   const { matter, client } = record;
+  const chat = () => startChat("", [{ kind: "matter", id: matter.id, label: matter.name, clientId: client.id }]);
   const reread = () => router.refresh();
   const readOnly = matter.deleted !== null || viewOnly !== null;
   const parties = usePartyChanges({ id: matter.id, name: matter.name }, record.parties);
@@ -149,6 +155,7 @@ export function MatterRecordView({
             deleted={matter.deleted !== null}
             viewing={viewOnly !== null}
             bills={BILLS.has(members.find((m) => m.id === logChoices.viewerId)?.role ?? "")}
+            onChat={chat}
             onChanged={reread}
           />
         }
@@ -201,6 +208,7 @@ export function MatterRecordView({
           ]}
         >
           <TabPanel value="overview" className="pt-5">
+            {brief && !matter.deleted ? <SpectorBrief object="matter" id={matter.id} viewerId={viewer.id} timeZone={timeZone} onAsk={chat} className="mb-6" /> : null}
             {followThrough ? (
               <div className="mb-8">
                 <MatterFollowThroughView
@@ -304,6 +312,7 @@ function Identity({
   deleted,
   viewing,
   bills,
+  onChat,
   onChanged,
 }: {
   record: MatterRecord;
@@ -314,10 +323,10 @@ function Identity({
   viewing: boolean;
   /** The reader sees the firm's money: Create invoice is offered. */
   bills: boolean;
+  onChat: () => void;
   onChanged: () => void;
 }) {
   const listHref = useListHref("matters");
-  const { startChat } = useShell();
   const log = useActivityActions()?.log;
   const tasks = useTaskActions();
   const { matter, client } = record;
@@ -401,7 +410,7 @@ function Identity({
               <QuickAction Icon={CalendarDays} label="Meeting" onClick={(el) => log?.("meeting", el)} />
             </>
           )}
-          <QuickAction Icon={MessageSquarePlus} label="Chat" onClick={() => startChat("", [{ kind: "matter", id: matter.id, label: matter.name, clientId: client.id }])} />
+          <QuickAction Icon={MessageSquarePlus} label="Chat" onClick={onChat} />
           {/* M5: start an invoice on this matter, for whoever sees the firm's money. */}
           {bills && !viewing ? <QuickAction Icon={ReceiptText} label="Invoice" href={`/invoices/new?matter=${matter.id}`} /> : null}
         </div>

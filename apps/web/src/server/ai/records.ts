@@ -76,6 +76,9 @@ const PICKED_MAX = 12_000;
 /** The start of a document they brought in, when none of it holds the words. */
 const PICKED_START = 1_500;
 const MEETINGS_MAX = 4_000;
+const FOLLOWING_MAX = 4_000;
+/** Days a promise, or something waited on, is still read once it's settled. */
+const SETTLED_DAYS = 30;
 const NOTE_MAX = 700;
 const PAGE_MAX = 900;
 /** Letters of a long text looked through for what bears on the words. */
@@ -291,6 +294,99 @@ async function pickedDocuments(db: SpectorDb, member: Actor, ids: readonly strin
   return found.map(standing);
 }
 
+interface Followed {
+  kind: "waiting" | "promise" | "update";
+  clientId: string;
+  matterId: string | null;
+  title: string;
+  /** Where it stands, in a sentence or two. */
+  is: string;
+  /** What was typed of it. */
+  text: string;
+  /** Where it opens. */
+  href: string;
+  at: string | null;
+}
+const CHANNEL: Record<string, string | null> = { email: "email", letter: "letter", portal: "the client portal", text: "text message", other: null };
+
+/** What the firm waits for, what it told the client it would do, and what it told them: what's still open first. */
+async function followedUp(q: Queryable, ids: unknown[], day: (at: string | null) => string | null): Promise<Followed[]> {
+  const name = (id: string) => `(select who.display_name from public.profiles who where who.id = ${id})`;
+  const filed = (t: string) => `${t}.workspace_id = $1 and (${t}.matter_id = any($2::uuid[]) or (${t}.matter_id is null and ${t}.client_id = any($3::uuid[])))`;
+  const waiting = await rows<{ id: string; clientId: string; matterId: string; expected: string; from: string; proof: string | null; owner: string | null; review: string; state: string; at: string | null; parts: { label: string; received: string | null; review: string; note: string | null }[] | null }>(
+    q,
+    `select w.id::text as id, w.client_id::text as "clientId", w.matter_id::text as "matterId", w.expected_result as expected, w.counterparty as from, w.proof_required as proof,
+            ${name("w.owner_id")} as owner, w.review_on::text as review, w.state,
+            greatest(w.created_at, (select max(greatest(x.received_at, x.reviewed_at)) from public.waiting_item_parts x where x.item_id = w.id))::text as at,
+            (select json_agg(json_build_object('label', x.label, 'received', x.received_at, 'review', x.review, 'note', x.review_note) order by x.position, x.created_at) from public.waiting_item_parts x where x.item_id = w.id) as parts
+     from public.waiting_item_status w
+     where ${filed("w")} and (w.state in ('open', 'partly') or (w.state = 'satisfied' and exists (
+       select 1 from public.waiting_item_parts x where x.item_id = w.id and x.reviewed_at > now() - interval '${SETTLED_DAYS} days')))
+     order by w.state = 'satisfied', w.review_on, w.id limit ${ROWS + 1}`,
+    ids,
+  );
+  const promises = await rows<{ id: string; clientId: string; matterId: string | null; words: string; to: string | null; owner: string | null; due: string; status: string; at: string }>(
+    q,
+    `select p.id::text as id, p.client_id::text as "clientId", p.matter_id::text as "matterId", p.words,
+            (select nullif(concat_ws(' ', e.first_name, e.last_name), '') from public.people e where e.id = p.audience_id) as to,
+            ${name("p.owner_id")} as owner, p.due_on::text as due, p.status, coalesce(p.resolved_at, p.created_at)::text as at
+     from public.client_promises p
+     where ${filed("p")} and p.deleted_at is null and (p.status = 'open' or p.resolved_at > now() - interval '${SETTLED_DAYS} days')
+     order by p.status = 'open' desc, case when p.status = 'open' then p.due_on end, p.resolved_at desc, p.id limit ${ROWS + 1}`,
+    ids,
+  );
+  const updates = await rows<{ id: string; clientId: string; matterId: string | null; channel: string; status: string; body: string; sent: string | null; delivered: string | null; at: string }>(
+    q,
+    `select u.id::text as id, u.client_id::text as "clientId", u.matter_id::text as "matterId", u.channel, u.status, u.body, u.sent_at::text as sent, u.delivered_at::text as delivered,
+            coalesce(u.delivered_at, u.sent_at, u.created_at)::text as at
+     from public.client_updates u where ${filed("u")} and u.deleted_at is null
+     order by u.status in ('delivered', 'sent'), coalesce(u.delivered_at, u.sent_at, u.created_at) desc, u.id limit ${ROWS + 1}`,
+    ids,
+  );
+  const PART: Record<string, string> = { accepted: "accepted", returned: "sent back", pending: "received, not checked yet" };
+  // An update that hasn't gone out says so in its own words: a letter may be written from it.
+  const went = (u: (typeof updates)[number]) => {
+    const by = CHANNEL[u.channel] ? ` by ${CHANNEL[u.channel]}` : "";
+    if (u.status === "draft") return "Draft, not sent. The client hasn't seen it.";
+    if (u.status === "held") return "Held for review, not sent. The client hasn't seen it.";
+    if (u.status === "failed") return `Sent${by} ${day(u.sent)}, and it didn't go through. The client hasn't seen it.`;
+    return u.status === "delivered" ? `Delivered to the client${by} ${day(u.delivered)}.` : `Sent to the client${by} ${day(u.sent)}. Not known to have arrived.`;
+  };
+  return [
+    ...waiting.map((w): Followed => ({
+      kind: "waiting",
+      clientId: w.clientId,
+      matterId: w.matterId,
+      title: w.expected,
+      is: `${w.state === "satisfied" ? "The firm was waiting for this, and has all of it" : w.state === "partly" ? "The firm is still waiting for this, and has part of it" : "The firm is waiting for this"}. ${facts({ "Waiting on": w.from, "Followed up by": w.owner, "To look at again on": w.state === "satisfied" ? null : day(w.review) })}`,
+      text: cut([w.proof && `Proof needed: ${flat(w.proof)}`, ...(w.parts ?? []).map((p) => `${flat(p.label)}: ${p.received || p.review === "returned" ? PART[p.review] : "not received"}${p.received ? ` ${day(p.received)}` : ""}${p.review === "returned" && p.note ? ` (${flat(p.note)})` : ""}`)].filter(Boolean).join("\n"), NOTE_MAX),
+      href: `/matters/${w.matterId}#waiting-${w.id}`,
+      at: w.at,
+    })),
+    ...promises.map((p): Followed => ({
+      kind: "promise",
+      clientId: p.clientId,
+      matterId: p.matterId,
+      title: cut(flat(p.words), 120),
+      is: `The firm promised ${p.to ?? "the client"} this. ${facts({ Due: day(p.due), "Who has it": p.owner, Status: p.status === "open" ? "not done yet" : `${p.status} ${day(p.at)}` })}`,
+      text: cut(flat(p.words), NOTE_MAX),
+      // One made to a client about no matter is on the list of all of them, and not on a page of its own.
+      href: p.matterId ? `/matters/${p.matterId}#promises` : "/clients/waiting?tab=promises",
+      at: p.at,
+    })),
+    ...updates.map((u): Followed => ({
+      kind: "update",
+      clientId: u.clientId,
+      matterId: u.matterId,
+      title: u.status === "delivered" || u.status === "sent" ? `Client update, ${day(u.at)}` : u.status === "failed" ? "Client update that didn't go through" : "Client update, not sent",
+      is: went(u),
+      text: cut(flat(u.body), NOTE_MAX),
+      href: u.matterId ? `/matters/${u.matterId}#update-${u.id}` : `/clients/${u.clientId}`,
+      at: u.at,
+    })),
+  ];
+}
+
 /** The firm's records that `ask` is about. A read that fails is named in `notRead`, and the rest still answer. */
 export async function firmRecords(db: SpectorDb, member: Actor, ask: RecordsAsk): Promise<FirmRecords> {
   const { scopes: found, notes, zone } = await scopesOf(db, member, ask);
@@ -315,9 +411,9 @@ export async function firmRecords(db: SpectorDb, member: Actor, ask: RecordsAsk)
   const filed = (t: string) => `${t}.workspace_id = $1 and (${t}.matter_id = any($2::uuid[]) or (${t}.matter_id is null and ${t}.client_id = any($3::uuid[])))`;
 
   const records: AiRecord[] = [];
-  const add = (kind: AiRecordKind, scope: Pick<Scope, "label"> | undefined, title: string, href: string, text: string) => {
+  const add = (kind: AiRecordKind, scope: Pick<Scope, "label"> | undefined, title: string, href: string, text: string, at?: string | null) => {
     if (!scope || !text) return;
-    const record = { kind, title: flat(title), of: scope.label, href, text };
+    const record: AiRecord = { kind, title: flat(title), of: scope.label, href, text, ...(at ? { at } : {}) };
     // A client's pinned note is on each of its matters too.
     if (!records.some((r) => r.kind === kind && r.title === record.title && r.text === text)) records.push(record);
   };
@@ -344,7 +440,7 @@ export async function firmRecords(db: SpectorDb, member: Actor, ask: RecordsAsk)
   const broughtTexts = bearing(brought, ask.words, PICKED_MAX).map((text, i) => text || bearing([brought[i]!], "", PICKED_START)[0]!);
   const partly = brought.filter((d, i) => !d.long && broughtTexts[i]!.includes("[…]") && !d.text.includes("[…]")).map((d) => `“${flat(d.title)}”`);
   if (partly.length) notRead.add(`Only the parts of ${partly.join(", ")} that bear on your words were read: together, what you brought in is too long to read whole.`);
-  brought.forEach((d, i) => add("document", { label: d.of }, d.title, `/docs/${d.id}`, [facts({ "Last changed": day(d.updated), "Suggested changes": SUGGESTED(d) }), broughtTexts[i]].filter(Boolean).join("\n")));
+  brought.forEach((d, i) => add("document", { label: d.of }, d.title, `/docs/${d.id}`, [facts({ "Last changed": day(d.updated), "Suggested changes": SUGGESTED(d) }), broughtTexts[i]].filter(Boolean).join("\n"), d.updated));
   const always = new Set(records);
 
   await tried("The client and matter", async () => {
@@ -434,7 +530,7 @@ export async function firmRecords(db: SpectorDb, member: Actor, ask: RecordsAsk)
       add("agreement", of(a), a.title, `/agreements/${a.id}`, [
         facts({ Status: said(a.status), Value: a.cents === null ? null : money(a.cents, a.currency), Sent: day(a.sent), "Signed by everyone": day(a.completed), Expires: a.completed ? null : day(a.expires), Signers: a.signers }),
         texts[i],
-      ].filter(Boolean).join("\n"));
+      ].filter(Boolean).join("\n"), a.completed);
   });
 
   await tried("Offers", async () => {
@@ -446,7 +542,7 @@ export async function firmRecords(db: SpectorDb, member: Actor, ask: RecordsAsk)
           ...n.events
             .filter((e) => e.correctedByRevision === null)
             .map((e) => `${day(e.loggedAt)}: ${said(e.kind)} by ${e.madeBy === "ours" ? "our side" : "the other side"}${e.amountCents === null ? "" : `, ${money(e.amountCents, e.currency)}`}. ${facts({ Payment: e.paymentTerms, Conditions: e.conditions, "Other terms": e.otherTerms, Expires: day(e.expiresAt) })}`.trim()),
-        ].filter(Boolean).join("\n"));
+        ].filter(Boolean).join("\n"), n.events.map((e) => e.loggedAt).toSorted().at(-1));
   });
 
   await tried("Invoices", async () => {
@@ -499,19 +595,20 @@ export async function firmRecords(db: SpectorDb, member: Actor, ask: RecordsAsk)
       add: (r, s) => {
         const next = nextDates(r, zone);
         if (!next) return;
+        const line = rowLine("calendar", next[0] ? { ...r, value: { ...r.value, ...next[0], recurrence: null } } : r, zone);
+        // When someone is busy with something else says nothing of this matter, however often it repeats.
+        if (!line) return;
         const more = next.slice(1).map((o) => day(o.startsAt ?? o.startDate));
-        add("event", s, str(r.value.title) ?? "Event", r.value.busyOnly === true ? s.href : `/calendar/event/${r.source.id}`, [
-          rowLine("calendar", next[0] ? { ...r, value: { ...r.value, ...next[0], recurrence: null } } : r, zone),
-          next[0] && (more.length ? `repeats, next also on ${more.join("; ")}` : "repeats"),
-        ].filter(Boolean).join(", "));
+        add("event", s, str(r.value.title) ?? "Event", `/calendar/event/${r.source.id}`, [line, next[0] && (more.length ? `repeats, next also on ${more.join("; ")}` : "repeats")].filter(Boolean).join(", "));
       },
     },
-    tasks: { what: "Tasks", add: (r, s) => add("task", s, str(r.value.title) ?? "Task", "/clients/tasks", rowLine("tasks", r, zone) ?? "") },
+    tasks: { what: "Tasks", add: (r, s) => add("task", s, str(r.value.title) ?? "Task", "/clients/tasks", rowLine("tasks", r, zone) ?? "", str(r.value.completedAt)) },
     activity: {
       what: "Notes",
       add: (r, s) => {
         const body = str(r.value.body);
-        add("note", s, str(r.value.title) ?? said(str(r.value.kind) ?? "note"), s.href, [`${said(str(r.value.kind) ?? "note")}, ${day(str(r.value.occurredAt)) ?? "no date"}${r.value.marked ? `, marked ${String(r.value.marked)}` : ""}.`, body && cut(flat(body), NOTE_MAX)].filter(Boolean).join(" "));
+        const outcome = str(r.value.outcome);
+        add("note", s, str(r.value.title) ?? said(str(r.value.kind) ?? "note"), s.href, [`${said(str(r.value.kind) ?? "note")}${outcome ? ` (${said(outcome)})` : ""}, ${day(str(r.value.occurredAt)) ?? "no date"}${r.value.marked ? `, marked ${String(r.value.marked)}` : ""}.`, body && cut(flat(body), NOTE_MAX)].filter(Boolean).join(" "), str(r.value.occurredAt));
       },
     },
   };
@@ -547,7 +644,7 @@ export async function firmRecords(db: SpectorDb, member: Actor, ask: RecordsAsk)
     if (unread.length) notRead.add(`Notes weren't read where someone in the meeting said no to AI use: ${unread.join("; ")}.`);
     const kept = listed.map((s) => (refused.has(s.id) ? { ...s, text: "" } : s));
     const texts = bearing(kept, ask.words, MEETINGS_MAX);
-    kept.forEach((s, i) => add("meeting", of(s), s.title, `/meetings/${s.id}`, [`Meeting, ${day(s.starts)}.`, texts[i]].filter(Boolean).join("\n")));
+    kept.forEach((s, i) => add("meeting", of(s), s.title, `/meetings/${s.id}`, [`Meeting, ${day(s.starts)}.`, texts[i]].filter(Boolean).join("\n"), s.starts));
   });
 
   await tried("The record", async () => {
@@ -570,7 +667,20 @@ export async function firmRecords(db: SpectorDb, member: Actor, ask: RecordsAsk)
     const kept = latest("Documents", all).map(standing);
     long("documents", kept);
     const texts = bearing(kept, ask.words, DOCUMENTS_MAX);
-    kept.forEach((d, i) => add("document", of(d), d.title, `/docs/${d.id}`, [facts({ "Last changed": day(d.updated), Owner: d.owner, "Suggested changes": SUGGESTED(d) }), texts[i]].filter(Boolean).join("\n")));
+    kept.forEach((d, i) => add("document", of(d), d.title, `/docs/${d.id}`, [facts({ "Last changed": day(d.updated), Owner: d.owner, "Suggested changes": SUGGESTED(d) }), texts[i]].filter(Boolean).join("\n"), d.updated));
+  });
+
+  // Last, so that when nothing in the words is about them they give way to what's above.
+  await tried("What's being followed up", async () => {
+    const found = await asMember((q) => followedUp(q, ids, day));
+    const kept = [
+      ...latest("What the firm is waiting for", found.filter((f) => f.kind === "waiting")),
+      ...latest("Promises to the client", found.filter((f) => f.kind === "promise")),
+      ...latest("Client updates", found.filter((f) => f.kind === "update")),
+    ];
+    const texts = bearing(kept, ask.words, FOLLOWING_MAX);
+    // What it says of itself is always there: that an update never went out, that a promise is kept.
+    kept.forEach((f, i) => add(f.kind, of(f), f.title, f.href, [f.is, texts[i]].filter(Boolean).join("\n"), f.at));
   });
 
   for (const r of records) if (ALWAYS.has(r.kind)) always.add(r);

@@ -27,15 +27,6 @@ const ART: Readonly<Record<string, ReactNode>> = {
       <ellipse cx="8.75" cy="12" rx="2.6" ry="3.1" fill="none" stroke="#fff" strokeWidth="1.8" />
     </>
   ),
-  sheets: (
-    <>
-      <rect x=".4" y=".4" width="23.2" height="23.2" rx="5.6" fill="#fff" stroke="#dfe3ea" strokeWidth=".8" />
-      <path d="M7.2 3.8h7.2L18.8 8.2v11a1.1 1.1 0 0 1-1.1 1.1H7.2a1.1 1.1 0 0 1-1.1-1.1V4.9a1.1 1.1 0 0 1 1.1-1.1z" fill="#0F9D58" />
-      <path d="M14.4 3.8v4.4h4.4z" fill="#87CEAC" />
-      <rect x="8.6" y="11" width="7.6" height="6.4" rx=".4" fill="#fff" />
-      <path d="M8.6 13.1h7.6M8.6 15.3h7.6M11.4 11v6.4" stroke="#0F9D58" strokeWidth=".9" />
-    </>
-  ),
   hubspot: (
     <>
       <rect width="24" height="24" rx="6" fill="#FF7A59" />
@@ -80,15 +71,6 @@ const ART: Readonly<Record<string, ReactNode>> = {
       <rect width="24" height="24" rx="6" fill="#0B5CFF" />
       <rect x="4.6" y="8" width="10.2" height="8" rx="2" fill="#fff" />
       <path d="M15.8 11.1 19.4 8.7v6.6l-3.6-2.4z" fill="#fff" />
-    </>
-  ),
-  slack: (
-    <>
-      <rect x=".4" y=".4" width="23.2" height="23.2" rx="5.6" fill="#fff" stroke="#dfe3ea" strokeWidth=".8" />
-      <rect x="8.4" y="4" width="3" height="8.6" rx="1.5" fill="#36C5F0" />
-      <rect x="11.4" y="8.4" width="8.6" height="3" rx="1.5" fill="#2EB67D" />
-      <rect x="12.6" y="11.4" width="3" height="8.6" rx="1.5" fill="#ECB22E" />
-      <rect x="4" y="12.6" width="8.6" height="3" rx="1.5" fill="#E01E5A" />
     </>
   ),
 };

@@ -63,6 +63,8 @@ export const WORK_PURPOSES = [
   "meetings_tasks",
   /** Drafting the recap a meeting's client reads, for a person to edit and send. */
   "meetings_recap",
+  /** The Spector brief on a client's or a matter's page: what's next, what's waiting, what changed. */
+  "clients_brief",
   /** A call whose caller named no purpose. */
   "unspecified",
 ] as const;

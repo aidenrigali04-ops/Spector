@@ -1536,3 +1536,9 @@ Built: `case_index_*` tables, the loader (`pnpm --filter @spector/db case-index`
 - **All of somebody's open tasks on it go to one person.** To split them, change who has a task on the matter's Overview first.
 - **What's left with somebody is shown where the share is,** on the matter's file and in Settings → Access. Nobody is reminded of it.
 - **A share that runs out lists nothing.** Their open tasks stay theirs, as before there were levels, though they can't open the matter.
+
+### From M1, the Spector brief (2026-12-29)
+
+- An invoice doesn't say when it was paid, nor an agreement when it was opened or declined, so the brief can't tell whether that was before the last contact. It lets such a sentence through, and the record it links to shows the day.
+- A client update or a promise about the whole client, on no matter, has no place on the client's page (Slice 8 left that card for later). The brief links the promise to the waiting list, and the update to the client's page.
+- A brief on a client reads its three latest open matters, as every AI feature does, and says when there are more.
