@@ -9,7 +9,7 @@ import { CHECKS_UNAVAILABLE_COPY } from "@/lib/check-viewer";
 import { STOP_REASON, UPLOAD_LIMIT_BYTES, type DailyRunCounter } from "@/lib/checks-server";
 import { firmDbFromEnv } from "@/lib/db";
 import { connectorDemoCounter, connectorRunCounter } from "@/lib/shared-stores";
-import { clientInTextWhoDeclinedAi } from "@/server/ai/consent";
+import { clientInDraftWhoDeclinedAi } from "@/server/ai/consent";
 import { connectorSettings, type ConnectorSettings } from "./settings";
 
 type Env = Record<string, string | undefined>;
@@ -79,7 +79,7 @@ export function runsDepsFromEnv(env: Env = process.env, origin: string = ""): Ru
     declined: async (member, text) => {
       const db = await firmDbFromEnv(env);
       if (!db) throw new Error("No firm database");
-      return (await clientInTextWhoDeclinedAi(db, member, text)) !== null;
+      return (await clientInDraftWhoDeclinedAi(db, member, text)) !== null;
     },
     counter: (linkId, cap) => connectorRunCounter(linkId, cap, env),
     demoCounter: (cap) => connectorDemoCounter(cap, env),

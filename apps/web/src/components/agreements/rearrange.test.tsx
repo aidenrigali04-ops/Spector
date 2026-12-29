@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { blankAgreement, docToMarkup, grabAt, markupToDoc, planMove, rearrange, type PMDoc } from "@spector/core/agreements";
+import { blankAgreement, docToMarkup, grabAt, markupToDoc, planMove, rearrange, sectionsMissing, type PMDoc } from "@spector/core/agreements";
 import type { Editor } from "@tiptap/core";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -14,7 +14,8 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 vi.mock("@/app/(paper)/(app)/agreements/actions", () => ({ findClauses: vi.fn(async () => []), saveClause: vi.fn() }));
 const { default: AgreementEditor } = await import("./agreement-editor");
 const { ShellContext } = await import("../shell/shell-context");
-const { caretBlock, docOf, moveTo, nameOf, newSpot, nudge, posOf, putIn, takeOut } = await import("./rearrange");
+const { caretBlock, docOf, moveTo, nameOf, newSpot, nudge, posOf, putIn, takeBack, takeOut } = await import("./rearrange");
+const { addSection } = await import("./improve-at");
 const { insertFieldAt } = await import("./draft-tools");
 const { TooltipProvider } = await import("../ui");
 
@@ -263,5 +264,28 @@ describe("the keys and the grip", () => {
     act(() => void editor.commands.focus());
     caretIn(0);
     expect(document.querySelector("button[aria-haspopup=menu][draggable=true]")?.parentElement?.hidden).toBe(true);
+  });
+});
+
+describe("a section of the template, put in and taken out again", () => {
+  const TEMPLATE = markupToDoc("# S\n\n## 1. Work\n\nAll.\n\n## 2. Disputes\n\n2.1 The parties meet to settle first.\n\n2.2 Then either files a claim in court.\n\n## 3. Records\n\nEach side keeps copies of what it sends the other.");
+  const DOC = markupToDoc("# S\n\n## 1. Work\n\nAll.\n\n## 2. Notices\n\nBy email.");
+  const lines = () => docOf(editor).content.map((b) => (b.content ?? []).map((n) => n.text ?? "").join(""));
+
+  it("counts on from the sections before it, and leaves no gap when an earlier one goes", async () => {
+    await open(DOC);
+    const reads = { values: {}, roles: {} };
+    const [disputes, records] = sectionsMissing(DOC, {}, TEMPLATE).map((s) => ({ ...s, lines: [] }));
+    const [first, second] = [disputes, records].map((s) => {
+      let put: ReturnType<typeof addSection> = null;
+      act(() => void (put = addSection(editor, s!, reads)));
+      return put as ReturnType<typeof addSection>;
+    });
+    expect(lines().slice(5)).toEqual(["3. Disputes", "3.1 The parties meet to settle first.", "3.2 Then either files a claim in court.", "4. Records", "Each side keeps copies of what it sends the other."]);
+    act(() => void expect(takeBack(editor, first!.blocks)).not.toBeNull());
+    expect(lines().slice(5)).toEqual(["3. Records", "Each side keeps copies of what it sends the other."]);
+    // It's the same section still, whatever its number is now.
+    act(() => void expect(takeBack(editor, second!.blocks)).not.toBeNull());
+    expect(docToMarkup(docOf(editor))).toBe(docToMarkup(DOC));
   });
 });

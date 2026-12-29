@@ -1,0 +1,10 @@
+[
+  {
+    "when": "the Deliverables stay with the Firm",
+    "terms": [],
+    "loose": [{ "term": "Deliverables" }],
+    "pairs": [{ "kind": "amount", "about": "When an invoice is due", "words": "within 45 days", "says": "within 30 days" }],
+    "refs": [{ "to": "Section 9" }],
+    "missing": ["Your responsibilities"]
+  }
+]
