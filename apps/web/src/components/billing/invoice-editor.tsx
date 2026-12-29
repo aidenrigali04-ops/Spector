@@ -18,6 +18,7 @@ import {
   termsToText,
   type Discount,
   type LineKind,
+  type PrebillFinding,
   type Terms,
 } from "@spector/core";
 import { clsx } from "clsx";
@@ -26,7 +27,7 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { memo, useCallback, useEffect, useId, useMemo, useReducer, useRef, useState, useSyncExternalStore, type Dispatch } from "react";
-import { draftCredit, finalizeInvoice, moveInvoiceLine, repriceInvoice, requestInvoiceApproval, saveInvoiceDraft, splitInvoiceLine, type Done } from "@/app/(paper)/(app)/invoices/actions";
+import { checkDraft, draftCredit, finalizeInvoice, moveInvoiceLine, repriceInvoice, requestInvoiceApproval, saveInvoiceDraft, splitInvoiceLine, type Done } from "@/app/(paper)/(app)/invoices/actions";
 import { Button, Callout, Dialog, Field, FOCUS_RING, IconButton, Input, Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrigger, Segmented, Select, Sheet, Textarea } from "@/components/ui";
 import { formatDay, formatInstantDay, type DraftInput, type InvoiceDetail, type InvoiceDocData, type InvoiceLine, type InvoiceRecipient } from "@/lib/billing";
 import type { FlatFee } from "@/lib/billing-lists";
@@ -37,6 +38,7 @@ import type { Timekeeper } from "@/server/billing/invoice";
 import { ActivityOptions, TaskOptions } from "./code-options";
 import { BudgetNotice } from "./matter-budget";
 import { NativeSelect } from "./native-select";
+import { isFault, PrebillItems, PrebillNote } from "./prebill-findings";
 import { UnbilledWork } from "./unbilled-work";
 
 /*
@@ -986,18 +988,26 @@ export function InvoiceEditor({
     const read = await draftCredit(id).catch(() => null);
     if (read?.ok) setCreditCents(read.cents);
   }, [id]);
+  // What the draft was checked against as the review opened; null when that couldn't be done.
+  const [findings, setFindings] = useState<PrebillFinding[] | null>(null);
+  const readChecks = useCallback(async () => {
+    const read = await checkDraft(id).catch(() => null);
+    setFindings(read?.ok ? read.findings : null);
+  }, [id]);
+  /** The line a finding was pressed for: the review closes on it. */
+  const goToRef = useRef<number | null>(null);
 
   const openReview = useCallback(async () => {
     if (reviewBusyRef.current || deadRef.current) return;
     reviewBusyRef.current = true;
     if (await flush()) {
-      await readCredit();
+      await Promise.all([readCredit(), readChecks()]);
       setFinalizeError(null);
       setReview({ key: crypto.randomUUID() });
     } else {
       reviewBusyRef.current = false;
     }
-  }, [flush, readCredit]);
+  }, [flush, readCredit, readChecks]);
 
   const closeReview = () => {
     if (finalizingRef.current) return;
@@ -1411,6 +1421,13 @@ export function InvoiceEditor({
         onOpenChange={(open) => {
           if (!open) closeReview();
         }}
+        onCloseAutoFocus={(e) => {
+          const n = goToRef.current;
+          goToRef.current = null;
+          if (n === null) return;
+          e.preventDefault();
+          document.querySelector<HTMLElement>(`[aria-label="Line ${n} description"]`)?.focus();
+        }}
         title="Review invoice"
         footer={
           <>
@@ -1474,15 +1491,24 @@ export function InvoiceEditor({
             <Row label="Terms">{terms ? termsLabel(terms) : ""}</Row>
             <Row label="Due if finalized today">{dueIfToday ?? ""}</Row>
           </dl>
-          {reviewNotes.length ? (
+          {reviewNotes.length || findings?.some(isFault) ? (
             <Callout tone="warn" title="Before you finalize">
-              <ul className="list-disc pl-4">
+              <ul className="flex list-disc flex-col gap-1.5 pl-4">
                 {reviewNotes.map((n) => (
                   <li key={n}>{n}</li>
                 ))}
+                <PrebillItems
+                  findings={findings ?? []}
+                  lines={state.lines}
+                  onLine={(n) => {
+                    goToRef.current = n;
+                    closeReview();
+                  }}
+                />
               </ul>
             </Callout>
           ) : null}
+          {state.lines.length ? <PrebillNote findings={findings} /> : null}
           {finalizeError ? <Callout tone="danger">{finalizeError}</Callout> : null}
           {invoice.canFinalize ? (
             <>

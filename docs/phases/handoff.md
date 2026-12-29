@@ -413,7 +413,8 @@ Restarted on Dec 23. Slice 1 comes first, then Slice 2 is rebased on it.
 - ✅ Slice 5d, last part: sales tax (#384, migration `20261228001573_sales_tax.sql`). Off until a firm adds a rate in Settings, Invoicing, Sales tax. An invoice has one rate or none and keeps its own copy, a line can be marked Not taxed, and a credit note says how much of it is tax. Fees leave tax out. Built: [m5-invoicing.md](m5-invoicing.md), "Sales tax: built"; open items: OPEN-ITEMS, "From M5, Slice 5d (sales tax)".
 - 🔄 Slice 7, first part: the firm's letterhead (no migration). The brand a firm publishes in Settings, Brand is on its invoice and credit note PDFs, billing emails and payment pages: logo, color, contact lines, sender name and reply-to. **Read it with `letterheadSql` or `letterheadOn` in `apps/web/src/server/billing/letterhead.ts`, which never read the draft.** Built: [m5-invoicing.md](m5-invoicing.md), "7a tasks"; open items: OPEN-ITEMS, "From M5, Slice 7a".
 - ⬜ Slice 7, the rest: phones and what the walk found (7b), then the acceptance list (7c). Tasks are in the plan.
-- ⬜ Slice 6 (AI): the M5 owner session builds it, and the AI owner reviews each pull request. The pre-bill check comes first.
+- 🔄 Slice 6a, the pre-bill check by code (no migration, no switch, no model): a draft beside the matter's other invoices, the rates on file, the calendar and the signed agreement's fee table, in the review and on the draft's page. The rules are in `packages/core/src/billing/prebill.ts`. Built: [m5-invoicing.md](m5-invoicing.md), "6a tasks"; open items: OPEN-ITEMS, "From M5, Slice 6a".
+- ⬜ Slice 6 (AI), the rest: the M5 owner session builds it, and the AI owner reviews each pull request. The agreement's written terms come next (6b).
 - Money held for a client goes to the trust account and never pays card fees. The plan has the rules.
 
 ### M6. Agreements, and the client portal's accounts

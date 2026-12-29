@@ -1,6 +1,6 @@
 "use client";
 
-import { billableMinutes, disputeIsOpen, formatHours, formatMoney, parseTerms, PAYMENT_METHODS, paymentMethodLabel, refundableCents, taxLabel, termsLabel, type LineKind, type PaymentMethod } from "@spector/core";
+import { billableMinutes, disputeIsOpen, formatHours, formatMoney, parseTerms, PAYMENT_METHODS, paymentMethodLabel, refundableCents, taxLabel, termsLabel, type LineKind, type PaymentMethod, type PrebillFinding } from "@spector/core";
 import { ChevronDown } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -21,6 +21,7 @@ import { InvoiceCreditNotes } from "./invoice-credit-notes";
 import { InvoicePayments } from "./invoice-payments";
 import { LedesDialog } from "./ledes-dialog";
 import { BudgetNotice } from "./matter-budget";
+import { isFault, PrebillItems } from "./prebill-findings";
 import { SendInvoice } from "./send-invoice";
 import { InvoiceStatusBadge } from "./invoice-status-badge";
 
@@ -57,6 +58,7 @@ export function InvoicePage({
   remindersOn = false,
   ledes = null,
   budget = null,
+  findings = [],
   administers = false,
 }: {
   invoice: InvoiceDetail;
@@ -81,6 +83,8 @@ export function InvoicePage({
   ledes?: LedesSetup | null;
   /** A draft's matter's fee budget. */
   budget?: MatterBudget | null;
+  /** What the pre-bill check found on a draft; null when it couldn't be checked. */
+  findings?: PrebillFinding[] | null;
   /** Whether the reader is an owner or an admin. */
   administers?: boolean;
 }) {
@@ -90,6 +94,7 @@ export function InvoicePage({
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
   const draft = invoice.status === "draft";
+  const faults = (findings ?? []).filter(isFault);
   const terms = parseTerms(invoice.terms);
   const termsText = terms ? termsLabel(terms) : "—";
   const writtenOff = writtenOffCents(invoice.lines);
@@ -263,6 +268,14 @@ export function InvoicePage({
         {error ? <Callout tone="danger">{error}</Callout> : null}
         {draft ? <ApprovalCallout invoice={invoice} readOnly={readOnly} note={note} setNote={setNote} /> : null}
         {draft ? <BudgetNotice budget={budget} /> : null}
+        {draft && findings === null ? <Callout tone="warn">This draft couldn&apos;t be checked against the rest of the file. Reload to try again.</Callout> : null}
+        {draft && faults.length ? (
+          <Callout tone="warn" title={faults.length === 1 ? "1 thing to check on this draft" : `${faults.length} things to check on this draft`}>
+            <ul className="flex list-disc flex-col gap-1.5 pl-4">
+              <PrebillItems findings={faults} lines={invoice.lines} />
+            </ul>
+          </Callout>
+        ) : null}
         {invoice.status === "void" ? <Callout title="Voided">{invoice.voidReason}</Callout> : null}
         {disputes.map((d) => (
           <DisputeNotice key={d.id} invoice={invoice} readOnly={readOnly} dispute={d} payment={payments.find((p) => p.id === d.paymentId)} today={today} remindersOn={remindersOn} />
