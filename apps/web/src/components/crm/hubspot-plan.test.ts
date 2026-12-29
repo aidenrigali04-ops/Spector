@@ -1,7 +1,7 @@
 import type { CustomProperty, HubspotProperty, HubspotRecord } from "@spector/core";
 import { describe, expect, it } from "vitest";
 import type { HubspotSetup } from "@/server/crm/hubspot-setup";
-import { chooseFor, propertiesToRead, readyPart, startPlan, viewPlan, without } from "./hubspot-plan";
+import { chooseFor, leftAfter, nextGo, propertiesToRead, readyPart, rowsIn, startPlan, viewPlan, without, type ReadyPart } from "./hubspot-plan";
 
 const prop = (name: string, label: string, p: Partial<HubspotProperty> = {}): HubspotProperty => ({ name, label, type: "string", fieldType: "text", options: [], own: false, calculated: false, readOnly: false, money: false, ...p });
 const stages = [
@@ -26,6 +26,7 @@ const setup = (o: Partial<HubspotSetup> = {}, counts = stages): HubspotSetup => 
       looked: [{ id: "1", values: { firstname: "Lena", lastname: "Marsh", email: "lena@harbor.example", tier: "Gold" } }],
     },
   },
+  here: { companies: 0, contacts: 0 },
   defs: { client: [], person: [] },
   remembered: { companies: null, contacts: null },
   canMake: true,
@@ -71,9 +72,12 @@ describe("the records that come in", () => {
     expect(without(part, new Set([2]))).toMatchObject({ rows: [{ n: 3 }], ids: ["73"], companies: null });
   });
 
-  it("aren't more than one import holds", () => {
-    const s = setup({}, [{ value: "customer", label: "Customer", count: 12_000 }]);
+  it("aren't more than one import holds, unless HubSpot says whose they are", () => {
+    const many = [{ value: "customer", label: "Customer", count: 12_000 }];
+    const s = setup({}, many);
     expect(viewPlan(s, startPlan(s)).companies.problem).toMatch(/^That's 12,000 companies, and 10,000 come in at a time/);
+    const known = setup({ account: { id: "248", host: "app.hubspot.com" } }, many);
+    expect(viewPlan(known, startPlan(known)).companies.problem).toBeNull();
   });
 
   it("carry each contact's company, which may have come in before", () => {
@@ -83,6 +87,37 @@ describe("the records that come in", () => {
     const view = viewPlan(s, plan).contacts;
     expect(readyPart(s, plan.contacts, view, records)!.part.companies).toEqual(["71"]);
     expect(readyPart(s, plan.contacts, view, [])).toBeNull();
+  });
+});
+
+describe("one go after another", () => {
+  const ready = (from: "companies" | "contacts", ids: string[], companies: (string | null)[] | null = null): ReadyPart => ({
+    part: { from, object: from === "companies" ? "client" : "person", headers: ["Name"], rows: ids.map((id, i) => ({ n: i + 2, cells: [id] })), mapping: {}, make: [], restore: [], ids, companies, sources: ["name"], stages: {} },
+    names: new Map(),
+    misfits: ids.map((_, i) => ({ n: i + 2, header: "Name", value: "x", kept: "none" as const })),
+  });
+  const ids = (parts: readonly ReadyPart[]) => parts.map((r) => [r.part.from, r.part.ids]);
+  const said = (...waiting: number[][]) => ({ atOnce: 1, saved: true, parts: waiting.map((w) => ({ waiting: w })) }) as unknown as Parameters<typeof leftAfter>[2];
+
+  it("takes as many of each as an import holds, and no contact before its company", () => {
+    const all = [ready("companies", ["a", "b", "c"]), ready("contacts", ["1", "2", "3", "4"], ["c", "a", null, "b"])];
+    const first = nextGo(all, 2);
+    // The first is at a company that isn't sent yet.
+    expect(ids(first)).toEqual([["companies", ["a", "b"]], ["contacts", ["2", "3"]]]);
+    expect(first[1]!.misfits.map((m) => m.n)).toEqual([3, 4]);
+    // One company waited, so it's still to come, as is what wasn't sent.
+    const left = leftAfter(all, first, said([3], []));
+    expect([ids(left), rowsIn(left)]).toEqual([[["companies", ["b", "c"]], ["contacts", ["1", "4"]]], 4]);
+    const second = nextGo(left, 2);
+    expect(ids(second)).toEqual([["companies", ["b", "c"]], ["contacts", ["1", "4"]]]);
+    expect(leftAfter(left, second, said([], []))).toEqual([]);
+  });
+
+  it("goes on with the contacts once the companies are in", () => {
+    const all = [ready("contacts", ["1", "2", "3"], ["a", "a", "a"])];
+    const first = nextGo(all, 2);
+    expect(ids(first)).toEqual([["contacts", ["1", "2"]]]);
+    expect(ids(leftAfter(all, first, said([])))).toEqual([["contacts", ["3"]]]);
   });
 });
 

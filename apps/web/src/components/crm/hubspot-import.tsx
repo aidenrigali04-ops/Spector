@@ -10,20 +10,21 @@ import { keepHubspotUpdated, lookAtHubspot, readHubspotUpdates } from "@/lib/int
 import type { HubspotImportRequest, HubspotResult } from "@/server/crm/hubspot-import";
 import type { HubspotSetup } from "@/server/crm/hubspot-setup";
 import { KeepUpToDateSwitch } from "../integrations/keep-up-to-date";
-import { Button, buttonClass, Callout, EmptyState, Skeleton } from "../ui";
+import { Button, buttonClass, Callout, Dialog, EmptyState, Skeleton } from "../ui";
 import { HubspotCheck, type Checked } from "./hubspot-check";
 import { HubspotChoose } from "./hubspot-choose";
-import { onlyWaiting, propertiesToRead, readyPart, startPlan, viewPlan, without, type KindView, type ReadyPart } from "./hubspot-plan";
+import { leftAfter, nextGo, propertiesToRead, readyPart, rowsIn, startPlan, viewPlan, without, type KindView, type ReadyPart } from "./hubspot-plan";
 import { counted, IMPORT_NOUN } from "./import-parts";
 
 /*
  * Bring in from HubSpot: choose, check, bring in. The likely choices are already made, so a firm can go straight to
  * Check. The browser reads HubSpot's records once and keeps them, so what's checked is what comes in; nothing is saved
- * until Bring in, and that's taken back by Undo.
+ * until Bring in, and that's taken back by Undo. More than one go holds come in one go after another while the page is
+ * open. Each is an import of its own, so if it's closed part way, what's in is whole, and another Check finds the rest.
  */
 
 type OnMatch = HubspotImportRequest["onMatch"];
-type Busy = { what: "reading"; kind: HubspotKind; read: number; total: number } | { what: "checking" } | { what: "bringing" } | { what: "undoing" } | null;
+type Busy = { what: "reading"; kind: HubspotKind; read: number; total: number } | { what: "checking" } | { what: "bringing" | "undoing"; read: number; total: number; more: boolean } | null;
 
 const WHY = {
   off: "HubSpot can't be used here any more. Nothing was brought in.",
@@ -37,14 +38,19 @@ const UPDATES = { read: readHubspotUpdates, keep: keepHubspotUpdated, look: look
 const KIND_NOUN = { companies: ["company", "companies"], contacts: ["contact", "contacts"] } as const;
 const and = (parts: readonly string[]) => (parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}` : (parts[0] ?? ""));
 
+/** No answer of Spector's own: it may have been saved all the same. Undo here takes back only what this page heard of. */
+const UNSURE =
+  "Spector didn't hear back, so it can't tell whether the last ones sent came in. Look in Import history in a few minutes. If they're there, undo them there, because Undo on this page doesn't cover them. You can also try again: nobody comes in twice.";
+
 async function send(body: HubspotImportRequest): Promise<{ ok: true; result: HubspotResult } | { ok: false; message: string }> {
   try {
     const response = await fetch("/api/crm/imports/hubspot", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
     const answer = (await response.json().catch(() => null)) as { result?: HubspotResult; message?: string } | null;
     if (response.ok && answer?.result) return { ok: true, result: answer.result };
-    return { ok: false, message: answer?.message ?? "That didn't work, and nothing was brought in. Try again." };
+    // Without words of Spector's own, something on the way gave up waiting, and the import may have gone on.
+    return { ok: false, message: answer?.message ?? (body.dry ? "The check didn't finish. Nothing was brought in. Try again." : UNSURE) };
   } catch {
-    return { ok: false, message: "Spector couldn't be reached. Check your connection and try again." };
+    return { ok: false, message: body.dry ? "Spector couldn't be reached. Check your connection and try again." : UNSURE };
   }
 }
 
@@ -54,32 +60,73 @@ function madeText(parts: readonly { object: "client" | "person"; made: number }[
   return and((["client", "person"] as const).flatMap((o) => (of(o) ? [counted(of(o), IMPORT_NOUN[o])] : [])));
 }
 
-/** "240 clients and 612 people are", those left for the next go; empty when none are. */
-export function waitingText(checked: Checked | null): string {
-  const parts = checked?.result.parts.map((p) => ({ object: p.object, made: p.waiting.length })) ?? [];
-  const said = madeText(parts);
-  return said && `${said} ${parts.reduce((n, p) => n + p.made, 0) === 1 ? "is" : "are"}`;
+/** "4,120 companies and 612 contacts", those still to come in; empty when none are. */
+const leftText = (left: readonly ReadyPart[]) => and(left.map((r) => counted(r.part.rows.length, KIND_NOUN[r.part.from])));
+
+/** What has come in so far, go by go, and what hasn't. */
+interface Brought {
+  results: readonly HubspotResult[];
+  left: readonly ReadyPart[];
 }
 
-export function HubspotImport({ setup }: { setup: HubspotSetup }) {
+export function HubspotImport({ setup: given }: { setup: HubspotSetup }) {
   const router = useRouter();
+  // As it was when the page opened. Refreshing after a go reads it again, and the rest would then say they were read later
+  // than they were: a change in between would never come in.
+  const [setup] = useState(given);
   const [plan, setPlan] = useState(() => startPlan(setup));
   const [onMatch, setOnMatch] = useState<OnMatch>("fill");
   const [busy, setBusy] = useState<Busy>(null);
   const [error, setError] = useState<string | null>(null);
   const [checked, setChecked] = useState<Checked | null>(null);
   const [leaveOut, setLeaveOut] = useState(false);
-  const [done, setDone] = useState<HubspotResult | null>(null);
+  const [done, setDone] = useState<Brought | null>(null);
+  const [stopping, setStopping] = useState(false);
+  const [leaving, setLeaving] = useState<string | null>(null);
   const [undone, setUndone] = useState<{ deleted: number; kept: number } | null>(null);
   // What's been read, and with which properties: going back to change a choice reads again only for what's missing.
   const have = useRef<Partial<Record<HubspotKind, { properties: ReadonlySet<string>; records: readonly HubspotRecord[] }>>>({});
   const working = useRef(false);
+  const stop = useRef(false);
+  // What Undo has taken back, list by list: pressed again after one couldn't be, it goes on from there.
+  const taken = useRef(new Map<string, { deleted: number; kept: number }>());
   const top = useRef<HTMLDivElement>(null);
-  const step = done ? "done" : checked ? "check" : "choose";
+  const step = checked ? "check" : done ? "done" : "choose";
   useEffect(() => {
     // Not returned: Chrome answers scrollTo with a promise, which React would take for the effect's clean-up.
     void top.current?.scrollTo({ top: 0 });
   }, [step]);
+  // Leaving part way leaves the rest behind, so it asks first: the browser when the page is closed, and Spector when it's a
+  // link of its own. However they go, the go on its way is the last.
+  const bringing = busy?.what === "bringing";
+  const saving = bringing || busy?.what === "undoing";
+  useEffect(() => {
+    stop.current = false;
+    return () => {
+      stop.current = true;
+    };
+  }, []);
+  useEffect(() => {
+    if (!bringing) return;
+    const click = (event: MouseEvent) => {
+      const to = event.target instanceof Element ? event.target.closest<HTMLAnchorElement>("a[href]") : null;
+      if (!to || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      if ((to.target && to.target !== "_self") || to.origin !== window.location.origin) return;
+      // To a place on this page.
+      if (to.hash && to.pathname === window.location.pathname && to.search === window.location.search) return;
+      event.preventDefault();
+      setLeaving(`${to.pathname}${to.search}${to.hash}`);
+    };
+    // Before the link hears of it.
+    window.addEventListener("click", click, true);
+    return () => window.removeEventListener("click", click, true);
+  }, [bringing]);
+  useEffect(() => {
+    if (!saving) return;
+    const ask = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener("beforeunload", ask);
+    return () => window.removeEventListener("beforeunload", ask);
+  }, [saving]);
 
   const views = viewPlan(setup, plan);
   const included = [views.companies, views.contacts].filter((v) => v.on);
@@ -96,6 +143,9 @@ export function HubspotImport({ setup }: { setup: HubspotSetup }) {
       setError("Spector couldn't be reached. Check your connection and try again.");
     } finally {
       working.current = false;
+      stop.current = false;
+      setStopping(false);
+      setLeaving(null);
       setBusy(null);
     }
   };
@@ -134,25 +184,19 @@ export function HubspotImport({ setup }: { setup: HubspotSetup }) {
       await checkThese(ready);
     });
 
-  async function checkThese(ready: readonly ReadyPart[]) {
+  async function checkThese(left: readonly ReadyPart[]) {
     setBusy({ what: "checking" });
+    const ready = nextGo(left);
     const answer = await send({ account: setup.account, readFrom: setup.at, parts: ready.map((r) => r.part), onMatch, dry: true });
     if (!answer.ok) return setError(answer.message);
     setLeaveOut(false);
-    setDone(null);
-    setChecked({ ready, result: answer.result });
+    setChecked({ ready, result: answer.result, left: leftAfter(left, ready, answer.result) });
   }
 
-  /** The ones that waited, as they were read and chosen for the first go. */
-  const next = () =>
-    alone(async () => {
-      if (checked) await checkThese(checked.ready.flatMap((r, i) => onlyWaiting(r, checked.result.parts[i]!.waiting) ?? []));
-    });
-
+  /** What was checked, then the rest. */
   const bringIn = () =>
     alone(async () => {
       if (!checked) return;
-      setBusy({ what: "bringing" });
       // Only what the check covered: leaving a name out doesn't let in one that waits.
       const parts = checked.ready
         .map((r, i) => {
@@ -160,27 +204,65 @@ export function HubspotImport({ setup }: { setup: HubspotSetup }) {
           return without(r.part, new Set([...waiting, ...(leaveOut ? adverse.map((a) => a.n) : [])]));
         })
         .filter((p) => p.rows.length > 0);
-      const answer = await send({ account: setup.account, readFrom: setup.at, parts, onMatch, dry: false });
-      if (!answer.ok) return setError(answer.message);
-      setDone(answer.result);
-      router.refresh();
+      const here = parts.reduce((n, p) => n + p.rows.length, 0);
+      const results = [...(done?.results ?? [])];
+      if (parts.length) {
+        setBusy({ what: "bringing", read: 0, total: here + rowsIn(checked.left), more: checked.left.length > 0 });
+        const answer = await send({ account: setup.account, readFrom: setup.at, parts, onMatch, dry: false });
+        if (!answer.ok) return setError(answer.message);
+        results.push(answer.result);
+      }
+      await goOn(results, checked.left, here);
     });
+
+  /** One go after another until they're all in, they press Stop, one fails, or there's a name to ask about. */
+  async function goOn(results: readonly HubspotResult[], from: readonly ReadyPart[], before = 0) {
+    const total = before + rowsIn(from);
+    let left = from;
+    while (left.length && !stop.current) {
+      setBusy({ what: "bringing", read: total - rowsIn(left), total, more: true });
+      const ready = nextGo(left);
+      const answer = await send({ account: setup.account, readFrom: setup.at, parts: ready.map((r) => r.part), onMatch, dry: false, onward: true });
+      if (!answer.ok) {
+        setError(answer.message);
+        break;
+      }
+      const then = leftAfter(left, ready, answer.result);
+      if (!answer.result.saved) {
+        setDone({ results, left });
+        setLeaveOut(false);
+        setChecked({ ready, result: answer.result, left: then });
+        router.refresh();
+        return;
+      }
+      results = [...results, answer.result];
+      if (rowsIn(then) === rowsIn(left)) break;
+      left = then;
+    }
+    setDone({ results, left });
+    setChecked(null);
+    router.refresh();
+  }
 
   const undo = () =>
     alone(async () => {
       if (!done) return;
-      setBusy({ what: "undoing" });
-      let deleted = 0;
-      let kept = 0;
-      // People first, so no client goes while someone is still at it.
-      for (const part of [...done.parts].reverse()) {
-        if (!part.run) continue;
-        const answer = await undoImport(part.run);
-        if (!answer.ok) return setError(answer.message);
-        deleted += answer.undone.deleted;
-        kept += answer.undone.kept.length;
+      // The last go first, and people first in each, so no client goes while someone is still at it. Each list goes back
+      // whole or not at all.
+      const lists = done.results.flatMap((r) => r.parts).filter((p) => p.run).reverse();
+      const size = (of: typeof lists) => of.reduce((n, p) => n + p.counts.created + p.counts.updated, 0);
+      const back = () => size(lists.filter((p) => taken.current.has(p.run!)));
+      for (const part of lists) {
+        if (taken.current.has(part.run!)) continue;
+        setBusy({ what: "undoing", read: back(), total: size(lists), more: lists.length > 1 });
+        // One whose answer was lost, or that somebody undid in Import history, says what was taken back then.
+        const answer: Awaited<ReturnType<typeof undoImport>> = await undoImport(part.run!).catch(() => ({ ok: false, message: "Spector didn't hear back. Try again." }));
+        if (!answer.ok && !answer.undone) return setError(back() ? `${answer.message} ${back().toLocaleString("en-US")} of ${counted(size(lists), ["record", "records"])} are taken back so far. Undo goes on with the rest.` : answer.message);
+        const undone = answer.undone!;
+        taken.current.set(part.run!, { deleted: undone.deleted, kept: undone.kept.length });
       }
-      setUndone({ deleted, kept });
+      const all = [...taken.current.values()];
+      setUndone({ deleted: all.reduce((n, t) => n + t.deleted, 0), kept: all.reduce((n, t) => n + t.kept, 0) });
       router.refresh();
     });
 
@@ -192,21 +274,44 @@ export function HubspotImport({ setup }: { setup: HubspotSetup }) {
   const toMake = checked?.result.parts.map((p, i) => ({ object: p.object, made: p.counts.created - (leaveOut ? flagged[i]! : 0) })) ?? [];
   const toFill = checked?.result.parts.reduce((n, p) => n + p.counts.updated, 0) ?? 0;
   const made = madeText(toMake);
-  const waiting = waitingText(checked);
   const fills = toFill ? `${onMatch === "fill" ? "fill in" : "update"} ${toFill.toLocaleString("en-US")}` : "";
+  const [rest, still] = [checked ? leftText(checked.left) : "", done ? leftText(done.left) : ""];
+  const bring = rest
+    ? done
+      ? "Bring these in and go on"
+      : "Bring them all in"
+    : made
+      ? `Bring in ${made}${fills ? `, ${fills}` : ""}`
+      : fills
+        ? `${fills[0]!.toUpperCase()}${fills.slice(1)} ${toFill === 1 ? "record" : "records"}`
+        : "Nothing to bring in";
+
+  const stopButton =
+    busy?.what === "bringing" && busy.more ? (
+      <Button
+        variant="ghost"
+        disabled={stopping}
+        onClick={() => {
+          stop.current = true;
+          setStopping(true);
+        }}
+      >
+        {stopping ? "Stopping after these" : "Stop"}
+      </Button>
+    ) : null;
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div ref={top} className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto flex w-full max-w-3xl flex-col gap-8 px-4 pt-4 pb-10 md:px-6">
           {error ? <Callout tone="danger">{error}</Callout> : null}
-          {done ? (
+          {checked ? (
+            <HubspotCheck checked={checked} rest={rest} stopped={done !== null} onMatch={onMatch} leaveOut={leaveOut} onLeaveOut={setLeaveOut} />
+          ) : done ? (
             <>
-              <Done result={done} undone={undone} waiting={waiting} />
+              <Done parts={done.results.flatMap((r) => r.parts)} undone={undone} still={still} />
               {setup.account && !undone ? <KeepUpToDateSwitch tool="HubSpot" updates={UPDATES} connected className="flex flex-col gap-2" /> : null}
             </>
-          ) : checked ? (
-            <HubspotCheck checked={checked} waiting={waiting} onMatch={onMatch} leaveOut={leaveOut} onLeaveOut={setLeaveOut} />
           ) : (
             <HubspotChoose setup={setup} plan={plan} views={views} onPlan={setPlan} onMatch={onMatch} onOnMatch={(v) => setOnMatch(v as OnMatch)} disabled={busy !== null} />
           )}
@@ -223,49 +328,75 @@ export function HubspotImport({ setup }: { setup: HubspotSetup }) {
             </Button>
           ) : step === "check" ? (
             <>
-              <Button variant="ghost" onClick={() => setChecked(null)} disabled={busy !== null}>
-                Back
-              </Button>
-              <Button variant="primary" className="max-sm:flex-1" onClick={() => void bringIn()} disabled={!made && !fills} loading={busy !== null}>
-                {made ? `Bring in ${made}${fills ? `, ${fills}` : ""}` : fills ? `${fills[0]!.toUpperCase()}${fills.slice(1)} ${toFill === 1 ? "record" : "records"}` : "Nothing to bring in"}
+              {stopButton ?? (
+                <Button variant="ghost" onClick={() => setChecked(null)} disabled={busy !== null}>
+                  {done ? "Stop here" : "Back"}
+                </Button>
+              )}
+              <Button variant="primary" className="max-sm:flex-1" onClick={() => void bringIn()} disabled={!made && !fills && !rest} loading={busy !== null}>
+                {bring}
               </Button>
             </>
           ) : (
             <>
-              {done?.parts.some((p) => p.run) && !undone ? (
+              {stopButton}
+              {done?.results.some((r) => r.parts.some((p) => p.run)) && !undone && busy?.what !== "bringing" ? (
                 <Button variant="ghost" onClick={() => void undo()} loading={busy !== null}>
                   Undo
                 </Button>
               ) : null}
-              <Link href="/clients/imports" className={buttonClass(waiting && !undone ? "ghost" : "secondary")}>
+              <Link href="/clients/imports" className={buttonClass(still && !undone ? "ghost" : "secondary")}>
                 Import history
               </Link>
-              <Link href="/clients" className={buttonClass(waiting && !undone ? "secondary" : "primary")}>
+              <Link href="/clients" className={buttonClass(still && !undone ? "secondary" : "primary")}>
                 See clients
               </Link>
-              {waiting && !undone ? (
-                <Button variant="primary" className="max-sm:w-full" onClick={() => void next()} loading={busy !== null}>
-                  Check the next ones
+              {still && !undone ? (
+                <Button variant="primary" className="max-sm:w-full" onClick={() => void alone(() => goOn(done!.results, done!.left))} loading={busy !== null}>
+                  Bring in the rest
                 </Button>
               ) : null}
             </>
           )}
         </div>
       </footer>
+      <Dialog
+        open={leaving !== null}
+        onOpenChange={(open) => (open ? null : setLeaving(null))}
+        title="Leave while they're coming in?"
+        description={`The ones on their way still come in.${busy?.what === "bringing" && busy.more ? " The rest wait until you open this page again." : ""}`}
+        footer={
+          <>
+            <Button
+              variant="secondary"
+              onClick={() => {
+                stop.current = true;
+                setStopping(true);
+                setLeaving(null);
+                router.push(leaving!);
+              }}
+            >
+              Leave
+            </Button>
+            <Button variant="primary" onClick={() => setLeaving(null)}>
+              Stay
+            </Button>
+          </>
+        }
+      />
     </div>
   );
 }
 
 function Progress({ busy }: { busy: NonNullable<Busy> }) {
-  if (busy.what !== "reading") {
-    return { checking: "Checking them against what's in Spector…", bringing: "Bringing them in. Keep this page open until it's done.", undoing: "Taking them back…" }[busy.what];
-  }
-  const { read, total, kind } = busy;
+  if (busy.what === "checking") return "Checking them against what's in Spector…";
+  if (busy.what === "undoing" && !busy.more) return "Taking them back…";
+  if (busy.what === "bringing" && !busy.more) return "Bringing them in. Keep this page open until it's done.";
+  const { read, total } = busy;
+  const far = `${Math.min(read, total).toLocaleString("en-US")} of ${total.toLocaleString("en-US")}`;
   return (
     <span className="flex flex-col gap-1.5">
-      <span className="tabular-nums">
-        Reading {kind} from HubSpot: {Math.min(read, total).toLocaleString("en-US")} of {total.toLocaleString("en-US")}
-      </span>
+      <span className="tabular-nums">{busy.what === "reading" ? `Reading ${busy.kind} from HubSpot: ${far}` : `${busy.what === "undoing" ? "Taking them back" : "Bringing them in"}: ${far}. Keep this page open until it's done.`}</span>
       <span aria-hidden className="h-1 w-full max-w-60 overflow-hidden rounded-full bg-surface-strong">
         <span className="block h-full rounded-full bg-cta transition-[width] duration-[var(--dur-slow)]" style={{ width: `${total ? Math.min(100, (read / total) * 100) : 0}%` }} />
       </span>
@@ -273,11 +404,12 @@ function Progress({ busy }: { busy: NonNullable<Busy> }) {
   );
 }
 
-function Done({ result, undone, waiting }: { result: HubspotResult; undone: { deleted: number; kept: number } | null; waiting: string }) {
-  const made = madeText(result.parts.map((p) => ({ object: p.object, made: p.counts.created })));
-  const updated = result.parts.reduce((n, p) => n + p.counts.updated, 0);
-  const joined = result.parts.reduce((n, p) => n + p.joined, 0);
-  const properties = [...new Set(result.parts.flatMap((p) => p.properties))];
+function Done({ parts, undone, still }: { parts: HubspotResult["parts"]; undone: { deleted: number; kept: number } | null; still: string }) {
+  const made = madeText(parts.map((p) => ({ object: p.object, made: p.counts.created })));
+  const updated = parts.reduce((n, p) => n + p.counts.updated, 0);
+  const joined = parts.reduce((n, p) => n + p.joined, 0);
+  const properties = [...new Set(parts.flatMap((p) => p.properties))];
+  const lists = parts.filter((p) => p.run).length;
   if (undone) {
     return (
       <Callout tone="ok" title="Taken back">
@@ -288,13 +420,13 @@ function Done({ result, undone, waiting }: { result: HubspotResult; undone: { de
     );
   }
   return (
-    <Callout tone="ok" title={made ? `Brought in ${made} from HubSpot` : `Updated ${counted(updated, ["record", "records"])} from HubSpot`}>
+    <Callout tone="ok" title={made ? `Brought in ${made} from HubSpot` : updated ? `Updated ${counted(updated, ["record", "records"])} from HubSpot` : "Nothing new came in from HubSpot"}>
       <ul className="flex flex-col gap-1">
         {made && updated ? <li>{counted(updated, ["record", "records"])} already in Spector {updated === 1 ? "was" : "were"} updated.</li> : null}
         {joined ? <li>{counted(joined, IMPORT_NOUN.person)} {joined === 1 ? "is" : "are"} at their client.</li> : null}
         {properties.length ? <li>New properties: {and(properties)}.</li> : null}
-        {waiting ? <li>{waiting} still to come.</li> : null}
-        <li>Import history keeps {result.parts.length === 2 ? "both lists, and can undo them" : "the list, and can undo it"} later too.</li>
+        {still ? <li>Still to come: {still}.</li> : null}
+        {lists ? <li>Import history keeps {lists > 2 ? `all ${lists} lists, and can undo them` : lists === 2 ? "both lists, and can undo them" : "the list, and can undo it"} later too.</li> : null}
       </ul>
     </Callout>
   );

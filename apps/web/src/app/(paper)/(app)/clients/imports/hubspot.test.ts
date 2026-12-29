@@ -33,6 +33,7 @@ vi.mock("@/lib/member", () => ({
 }));
 
 const { importFromHubspot } = await import("@/server/crm/hubspot-import");
+const { alreadyHere } = await import("@/server/crm/hubspot-setup");
 const { importHistory } = await import("@/server/crm/imports");
 const { undoImport } = await import("../import-actions");
 const { POST } = await import("@/app/api/crm/imports/hubspot/route");
@@ -438,6 +439,89 @@ it("brings in new clients some at a time, each with their people, and makes a pr
   expect((await clientNamed("Fir Joinery"))!.properties).toEqual({ timber: "Fir" });
   expect(await one("select c.name as v from public.people p join public.clients c on c.id = p.client_id where p.first_name = 'Timber-F'")).toBe("Fir Joinery");
 }, 60_000);
+
+describe("a go that follows one they checked", () => {
+  const companies = (...names: string[]) => part({ cells: names.map((n) => [n]), ids: names.map((n) => n.toLowerCase().replace(/\W+/g, "-")) });
+  const go = async (parts: HubspotImportPart[]) => {
+    const done = await refused(parts, { onward: true });
+    if (!done.ok) throw new Error(done.message);
+    return done.result;
+  };
+
+  it("is saved, and says which wait", async () => {
+    const names = ["Larch", "Maple", "Oak", "Pine", "Rowan"].map((n) => `${n} Rigging`);
+    const result = await go([companies(...names)]);
+    expect([result.saved, result.parts[0]!.counts.created, result.parts[0]!.waiting]).toEqual([true, 4, [6]]);
+    expect(result.parts[0]!.run).not.toBeNull();
+    expect([await clientNamed("Pine Rigging"), await clientNamed("Rowan Rigging")].map(Boolean)).toEqual([true, false]);
+  }, 60_000);
+
+  it("isn't saved when a name is on the other side of a matter: it comes back as a check, to ask", async () => {
+    await q("insert into public.matter_parties (workspace_id, matter_id, role, organization, created_by) values ($1, $2, 'adverse_party', 'Sallow Stevedoring', $3)", [SEED.firmId, SEED.matters.contractDispute, dana]);
+    const [clear, asked] = [companies("Teak Stevedoring"), companies("Teak Stevedoring", "Sallow Stevedoring")];
+    const before = await counts();
+    const result = await go([asked]);
+    expect(result).toMatchObject({ saved: false, parts: [{ run: null, counts: { created: 2 }, adverse: [{ n: 3 }] }] });
+    expect(await counts()).toBe(before);
+    // Once they've said, it's a go they've checked.
+    const [said] = await bring([asked]);
+    expect([said!.counts.created, said!.adverse]).toEqual([2, []]);
+    // Somebody Spector has already isn't asked about again.
+    expect(await go([asked])).toMatchObject({ saved: true });
+    expect(await go([clear])).toMatchObject({ saved: true });
+  }, 60_000);
+
+  it("is refused once they may no longer import, and what came in before it stays", async () => {
+    signedIn = sam;
+    expect((await go([companies("Umber Rigging")])).saved).toBe(true);
+    await q("update public.workspace_members set role = 'paralegal' where user_id = $1", [sam]);
+    try {
+      const before = await counts();
+      expect(await refused([companies("Vetch Rigging")], { onward: true })).toMatchObject({ ok: false, status: 403 });
+      expect(await counts()).toBe(before);
+      expect([await clientNamed("Umber Rigging"), await clientNamed("Vetch Rigging")].map(Boolean)).toEqual([true, false]);
+    } finally {
+      await q("update public.workspace_members set role = 'attorney' where user_id = $1", [sam]);
+    }
+  }, 60_000);
+
+  it("brings nobody in twice, from two tabs or by two members at once", async () => {
+    const contacts = part({ from: "contacts", headers: ["First name", "Email"], mapping: { "First name": "first_name", Email: "email" }, cells: [["Willa", "willa@rigging.example"]], companies: ["willow-rigging"] });
+    const parts = [companies("Willow Rigging", "Yew Rigging"), contacts];
+    const as = (userId: string) => importFromHubspot({ account, readFrom: new Date().toISOString(), parts, onMatch: "fill", dry: false, onward: true }, { userId, firmId: SEED.firmId });
+    const all = await Promise.all([as(dana), as(dana), as(sam)]);
+    // Each is saved, or is told that someone is bringing these in just now.
+    expect(all.reduce((n, done) => n + (done.ok ? done.result.parts[0]!.counts.created : 0), 0)).toBe(2);
+    const n = (sql: string) => one<number>(`select count(*)::int as v from ${sql} and deleted_at is null`);
+    expect([await n("public.clients where name in ('Willow Rigging', 'Yew Rigging')"), await n("public.people where email = 'willa@rigging.example'")]).toEqual([2, 1]);
+  }, 60_000);
+
+  it("is counted where they left off, without those they can't open or that were deleted", async () => {
+    await go([companies("Aspen Rail", "Bamboo Rail", "Clover Rail"), part({ from: "contacts", headers: ["First name", "Email"], mapping: { "First name": "first_name", Email: "email" }, cells: [["Aspa", "aspa@rail.example"]], companies: ["aspen-rail"] })]);
+    const here = (userId: string) => db!.asMember(userId, (x) => alreadyHere(x, SEED.firmId, account));
+    expect(await here(sam)).toEqual({ companies: 3, contacts: 1 });
+    await q("insert into public.matters (workspace_id, client_id, name, access, lead_id, created_by) values ($1, $2, 'Clover inquiry', 'walled', $3, $3)", [SEED.firmId, (await clientNamed("Clover Rail"))!.id, dana]);
+    await q("update public.clients set deleted_at = now() where name = 'Bamboo Rail'");
+    expect([await here(dana), await here(sam)]).toEqual([{ companies: 2, contacts: 1 }, { companies: 1, contacts: 1 }]);
+    expect(await db!.asMember(dana, (x) => alreadyHere(x, SEED.firmId, null))).toEqual({ companies: 0, contacts: 0 });
+  }, 60_000);
+
+  // Looked up one by one, 200 took 38 seconds among 600 clients, and longer than the database allows among thousands.
+  it("knows which it has among a thousand clients without looking through them for each", async () => {
+    await q("insert into public.clients (workspace_id, kind, name, status, email, created_by) select $1, 'organization', 'Quarry ' || i || ' Stone', 'client', 'q' || i || '@quarry.example', $2 from generate_series(1, 1000) i", [SEED.firmId, dana]);
+    const names = Array.from({ length: 300 }, (_, i) => `Quarry ${i + 1} Stone`);
+    const started = performance.now();
+    const [done] = await bring([companies(...names)], { dry: true });
+    expect(done!.counts).toMatchObject({ created: 0, refused: 0 });
+    expect(performance.now() - started).toBeLessThan(15_000);
+  }, 120_000);
+
+  it("finds the client of a contact whose company came in an earlier go", async () => {
+    await go([companies("Ulmus Freight")]);
+    const contacts = part({ from: "contacts", headers: ["First name", "Email"], mapping: { "First name": "first_name", Email: "email" }, cells: [["Ulma", "ulma@freight.example"]], companies: ["ulmus-freight"] });
+    expect((await go([contacts])).parts[0]).toMatchObject({ counts: { created: 1 }, joined: 1, waiting: [] });
+  }, 60_000);
+});
 
 describe("a record that came in before", () => {
   const linksOf = (object: "client" | "person", id: string) =>
