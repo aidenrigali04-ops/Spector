@@ -12,7 +12,7 @@
 --    exactly the tax it charged, and never more.
 -- 5. A matter's fees are before tax, and so is what a credit takes off them.
 --
--- It replaces: private.total_invoice (from 20261224005350), private.write_invoice_lines (20261228001568),
+-- It replaces: private.total_invoice (from 20261224005350), private.write_invoice_lines (20261228001570),
 -- public.invoice_save_draft (20261224005350), public.invoice_finalize (20261228001020), public.invoice_line_split
 -- (20261224010150), private.copy_to_draft and public.pay_page (20261228001566), public.credit_note_issue
 -- (20261228001020), private.matter_fees (20261228001561) and private.audit_billing_lists (20261228001567).
@@ -253,7 +253,7 @@ end;
 $$;
 
 -- ───────────────────────────── a draft ─────────────────────────────
--- As 20261228001568 has it, and a line says whether it's taxed. One that says nothing is.
+-- As 20261228001570 has it, and a line says whether it's taxed. One that says nothing is.
 create or replace function private.write_invoice_lines(p_invoice uuid, p_lines jsonb)
 returns void language plpgsql security definer set search_path = '' as $$
 declare
