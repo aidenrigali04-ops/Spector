@@ -4,7 +4,8 @@ import { AUTH_STATE, expectAccessible, expectHydrated, shot } from "./docs-suppo
 /*
  * Asking Spector in a conversation (M3 Slice 6): Dana asks with @Spector in the seeded contract dispute's channel, follows
  * the answer to the message it rests on. The firm's records were read for it, so it isn't to share, and one that rests on
- * a record opens it. A thread's summary is given none: she shares it, and Sam, in the same channel, sees nothing until
+ * a record opens it. Asked again of the messages alone, it can be. A channel nobody can post in anymore is asked about
+ * from a field of its own. A thread's summary is given none: she shares it, and Sam, in the same channel, sees nothing until
  * then. A thread is summed up on a phone. What's new to her is told
  * from All unreads, and in a channel from its New line. A search is answered from the messages it finds. What's still to
  * be done in a channel is found, and one of it made a task. And the main chat opens inside Messages. The answers are
@@ -63,6 +64,57 @@ test("Dana asks in a channel, and follows the answer to its message", async ({ p
   // The matter's records were read for it, and not everyone in a channel may open each.
   await expect(card(page)).toContainText("Spector read the firm's records for this");
   await expect(card(page).getByRole("button", { name: "Share here" })).toHaveCount(0);
+
+  // The same question, of the messages alone: that one everyone here could check, so it's one to share.
+  await card(page).getByRole("button", { name: "Answer from the messages only" }).click();
+  await expect(card(page).getByRole("button", { name: "Share here" })).toBeVisible();
+  await expect(card(page)).toContainText("Priya is taking 5.1 and said the redlines will be done by Thursday.");
+  await expect(card(page)).not.toContainText("the firm's records");
+  await expect(card(page).getByRole("button", { name: "Answer from the messages only" })).toHaveCount(0);
+  await expectAccessible(page);
+  await shot(page, "messages-spector-messages-only");
+});
+
+test("a channel nobody can post in is still asked about, and nothing is posted there by it", async ({ page }) => {
+  const name = `closed-${Date.now().toString(36)}`;
+  await page.goto("/messages", { waitUntil: "commit" });
+  const add = page.getByRole("button", { name: "Add channels" });
+  await expectHydrated(add);
+  await add.click();
+  await page.getByRole("menuitem", { name: "Create a channel" }).click();
+  const making = page.getByRole("dialog", { name: "Create a channel" });
+  await expect(making.getByRole("textbox", { name: "Name" })).toBeFocused();
+  await page.keyboard.type(name);
+  await making.getByRole("button", { name: "Create channel" }).click();
+  await expect(page.getByRole("heading", { name })).toBeVisible();
+  await expectHydrated(box(page));
+  await page.keyboard.press("ControlOrMeta+Shift+I");
+  const details = page.getByRole("complementary", { name: "Details" });
+  await details.getByRole("tab", { name: "Settings" }).click();
+  await details.getByRole("button", { name: "Archive channel" }).click();
+  await page.getByRole("dialog", { name: `Archive #${name}?` }).getByRole("button", { name: "Archive channel" }).click();
+  await expect(page.getByText("This channel is archived.")).toBeVisible();
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.reload({ waitUntil: "commit" });
+  const field = page.getByRole("textbox", { name: "Ask Spector about this conversation" });
+  await expectHydrated(field);
+  await expect(page.getByText("Only you will see the answer.")).toBeVisible();
+  await expect(box(page)).toHaveCount(0);
+  await field.fill("What is our hourly rate for Bellhaven?");
+  await field.press("Enter");
+  await expect(card(page)).toContainText("at $450 per hour");
+  await expect(card(page).getByRole("button", { name: "Copy" })).toBeVisible();
+  // There's nowhere to share it, so nothing speaks of sharing.
+  await expect(card(page).getByRole("button", { name: /Share|messages only/ })).toHaveCount(0);
+  await expect(field).toHaveValue("");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await expectAccessible(page);
+  await shot(page, "messages-spector-archived-phone");
+  await card(page).getByRole("button", { name: "Dismiss" }).click();
+  await expect(card(page)).toHaveCount(0);
+  await expect(field).toBeFocused();
+  await expect(log(page).getByText("hourly rate")).toHaveCount(0);
 });
 
 test("a thread's summary is shared in the thread, and nobody sees it until then", async ({ page, browser }) => {

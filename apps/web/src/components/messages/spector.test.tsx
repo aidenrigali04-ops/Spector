@@ -182,6 +182,69 @@ describe("Spector's answer", () => {
   });
 });
 
+describe("an answer that was given the firm's records", () => {
+  const FILED = { share: false, filed: true };
+  const kept = (i: number) => (sent(i).earlier as { kept?: true }[]).map((e) => e.kept ?? false);
+
+  it("can be had from the messages alone instead, which is one to share", async () => {
+    show();
+    fetched.mockImplementationOnce(async () => says(ANSWERED, FILED));
+    await ask("Who has the redlines?");
+    expect(button("Share here")).toBeUndefined();
+    await click("Answer from the messages only");
+    expect(sent(1)).toEqual({ kind: "question", thread: null, question: "Who has the redlines?", namesRecord: false, onlyMessages: true, earlier: [] });
+    expect(onDone).toHaveBeenCalledOnce();
+    expect(button("Answer from the messages only")).toBeUndefined();
+    expect(button("Share here")).toBeDefined();
+    // The next question is as free as the first.
+    await ask("And by when?");
+    expect(sent(2)).not.toHaveProperty("onlyMessages");
+  });
+
+  it("leaves out what was answered from records before it, and keeps the rest", async () => {
+    show();
+    await ask("Who has the redlines?");
+    fetched.mockImplementation(async () => says(ANSWERED, FILED));
+    await ask("What do we charge?");
+    await ask("And who told them?");
+    expect(kept(2)).toEqual([false, true]);
+    await click("Answer from the messages only");
+    expect(kept(3)).toEqual([false]);
+  });
+
+  it("is had again the same way when it's tried again, and says how to have the records read when the messages don't say", async () => {
+    show();
+    fetched.mockImplementationOnce(async () => says(ANSWERED, FILED));
+    await ask("What do we charge?");
+    fetched.mockImplementationOnce(async () => new Response("no", { status: 502 }));
+    await click("Answer from the messages only");
+    fetched.mockImplementationOnce(async () => says({ status: "not_said", since: null }));
+    await click("Try again");
+    expect(sent(2)).toMatchObject({ question: "What do we charge?", onlyMessages: true });
+    expect(card()!.textContent).toContain("Nobody has said, in the messages Spector read.");
+    expect(card()!.textContent).not.toContain("Name a client or matter");
+    fetched.mockImplementationOnce(async () => says(ANSWERED, FILED));
+    await click("Read the firm's records too");
+    expect(sent(3)).not.toHaveProperty("onlyMessages");
+    expect(button("Answer from the messages only")).toBeDefined();
+  });
+
+  it("isn't offered from the messages where that couldn't be shared either", async () => {
+    fetched.mockImplementation(async () => says(ANSWERED, FILED));
+    show({ canPost: false });
+    await ask("What do we charge?");
+    expect(button("Answer from the messages only")).toBeUndefined();
+    show();
+    expect(button("Answer from the messages only")).toBeDefined();
+    await act(async () => void (await api.ask("What do we charge @Tidewell?", true)));
+    expect(button("Answer from the messages only")).toBeUndefined();
+    // It was given no records, and still isn't to share: a message it rests on names one.
+    fetched.mockImplementation(async () => says(ANSWERED, { share: false }));
+    await ask("Who has the redlines?");
+    expect(button("Answer from the messages only")).toBeUndefined();
+  });
+});
+
 describe("sharing it", () => {
   it("posts it once as your message, says it's Spector's, and closes the card", async () => {
     shareAnswer.mockResolvedValue({ ok: true, data: { id: "new" } });

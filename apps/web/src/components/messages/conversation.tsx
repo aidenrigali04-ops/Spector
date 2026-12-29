@@ -18,6 +18,7 @@ import { useGo } from "./connection";
 import { JoinBar } from "./join-bar";
 import { typingLine, useLive } from "./live";
 import { Message, NewLine, useList } from "./message";
+import { NoComposer } from "./no-composer";
 import { usePersonState } from "./presence";
 import { SpectorCard, useSpector } from "./spector";
 import { useCommands } from "./use-commands";
@@ -382,9 +383,9 @@ export function Conversation({ channel, initial, unread, start, reading, announc
           onFocus={onFocus}
         />
       ) : (
-        <p className="m-4 mt-0 rounded-md border border-line bg-surface px-4 py-3 text-sm text-muted" role="status">
+        <NoComposer key={channel.id} ref={box} onAsk={data.spector ? (question) => void spector.ask(question) : undefined}>
           {channel.archivedAt ? "This channel is archived. Its history stays, and no one can post in it." : channel.onlyView ? lookOnly(channel.onlyView, "post in it") : "You can't post in this conversation."}
-        </p>
+        </NoComposer>
       )}
       {commands.dialogs}
     </div>

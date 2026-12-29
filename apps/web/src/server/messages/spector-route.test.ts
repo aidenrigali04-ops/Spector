@@ -215,6 +215,45 @@ describe("asking in a conversation", () => {
     expect((await ask(id, RATE)).body).toMatchObject({ reading: { status: "answered", points: [{ from: [] }] }, share: false });
   });
 
+  it("answers somebody who can only view the matter, from its messages and records, and writes nothing in its channel", async () => {
+    const alex = "5eed0000-0000-4000-8000-0000000a1e00";
+    await server("insert into auth.users (id, email) values ($1, 'alex@example.com')", [alex]);
+    await server("insert into public.workspace_members (workspace_id, user_id, role) values ($1, $2, 'attorney')", [SEED.firmId, alex]);
+    // Nothing in the app gives such a share yet. It counts on a matter that's kept to its team.
+    const access = (to: string) => server<{ was: string }>("with x as (select id, access from public.matters where id = $1) update public.matters m set access = $2 from x where m.id = x.id returning x.access as was", [SEED.matters.contractDispute, to]);
+    const [{ was: open }] = (await access("team")) as [{ was: string }];
+    await server("insert into public.access_grants (workspace_id, grantee_id, matter_id, level, granted_by, created_at) values ($1, $2, $3, 'viewer', $4, now())", [SEED.firmId, alex, SEED.matters.contractDispute, dana]);
+    member = await memberOf(db, alex, SEED.firmId);
+    try {
+      expect((await db.asMember(alex, (q) => q.query<{ only: boolean }>("select private.views_matter_only($1) as only", [SEED.matters.contractDispute]))).rows).toEqual([{ only: true }]);
+      const tables = ["channels", "channel_messages", "channel_members", "channel_typing", "message_drafts", "message_files", "message_mentions", "message_reactions", "message_tasks", "scheduled_messages", "notifications"];
+      const state = () => Promise.all(tables.map((t) => server(`select coalesce(json_agg(to_jsonb(x) order by to_jsonb(x)::text), '[]') as rows from public.${t} x`)));
+      const was = await state();
+      const { status, body } = await ask(channels.dispute);
+      expect(status).toBe(200);
+      expect(body).toMatchObject({ reading: { status: "answered" }, filed: true });
+      expect((await ask(channels.dispute, { kind: "summary", thread: markup })).body).toMatchObject({ reading: { status: "answered" } });
+      expect(await state()).toEqual(was);
+      const logged = await listWork(db, member!, { limit: 5 });
+      expect(logged.map((w) => [w.memberId, w.matterId, w.outcome])).toEqual([[alex, SEED.matters.contractDispute, "ok"], [alex, SEED.matters.contractDispute, "ok"]]);
+      const read = { from: null, to: new Date().toISOString() };
+      expect(await shareAnswer({ channel: channels.dispute, thread: null, typed: { text: "Priya is on it.", mentions: [] }, clientMsgId: randomUUID(), read, from: [markup] })).toEqual({ ok: false, error: "You can view this matter, not change it." });
+      expect(await state()).toEqual(was);
+    } finally {
+      await access(open);
+    }
+  });
+
+  it("answers in a channel nobody can post in anymore", async () => {
+    as("dana");
+    await server("update public.channels set archived_at = now() where id = $1", [channels.dispute]);
+    try {
+      expect(await ask(channels.dispute)).toMatchObject({ status: 200, body: { reading: { status: "answered" } } });
+    } finally {
+      await server("update public.channels set archived_at = null where id = $1", [channels.dispute]);
+    }
+  });
+
   it("is refused signed out, from another site, switched off, over the day's limit, and with a question it can't read", async () => {
     expect((await ask(channels.dispute)).status).toBe(401);
     as("dana");
@@ -244,6 +283,18 @@ describe("answering from the firm's records", () => {
     expect((await ask(channels.general, RATE)).body.reading?.status).toBe("answered");
     await ask(channels.general, { kind: "question", question: "And when does it end?", earlier: [{ question: RATE.question, answer: "$450 per hour." }] });
     expect(prompts[1]!.includes("currently $450 per hour")).toBe(true);
+  });
+
+  it("gives none, nor what was answered from them before, when the messages alone are asked, and that's one to share", async () => {
+    as("dana");
+    const { body } = await ask(channels.dispute, { kind: "question", question: WHO_REDLINES, onlyMessages: true, earlier: [{ question: RATE.question, answer: "$450 per hour.", kept: true }] });
+    expect(body).toMatchObject({ reading: { status: "answered" }, share: true, filed: false, notRead: [] });
+    expect(prompts).toHaveLength(1);
+    expect(prompts[0]).not.toContain("<records ");
+    expect(prompts[0]).not.toContain("450");
+    // One that wasn't answered from records stays, for "and by when?" to follow.
+    await ask(channels.dispute, { kind: "question", question: WHO_REDLINES, onlyMessages: true, earlier: [{ question: "Who sent the markup?", answer: "Sam did." }] });
+    expect(prompts[1]).toContain("Who sent the markup?");
   });
 
   it("gives a thread's summary none of them", async () => {

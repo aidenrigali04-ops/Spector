@@ -31,9 +31,9 @@ const SAYS: Record<Exclude<ConversationReading["status"], "answered">, string> =
   refused: "Spector couldn't answer that. Try asking it another way.",
 };
 
-/** Nobody said it: whether the records don't either, or how to have them read when none were. */
-const notSaid = ({ filed, notRead }: Pick<SpectorAnswer, "filed" | "notRead">) =>
-  filed ? "The messages and records Spector read don't say." : `${SAYS.not_said}${notRead.length ? "" : " Name a client or matter, and it reads the firm's records on them too."}`;
+/** Nobody said it: whether the records don't either, or how to have them read when none were and it was free to. */
+const notSaid = ({ filed, notRead }: Pick<SpectorAnswer, "filed" | "notRead">, onlyMessages: boolean) =>
+  onlyMessages ? SAYS.not_said : filed ? "The messages and records Spector read don't say." : `${SAYS.not_said}${notRead.length ? "" : " Name a client or matter, and it reads the firm's records on them too."}`;
 
 /** Why an answer isn't to share. */
 const keptCopy = (filed: boolean) =>
@@ -46,6 +46,8 @@ interface Question {
   question: string | null;
   /** A record was picked in it with @. */
   namesRecord: boolean;
+  /** Asked again without the firm's records, for an answer that can be shared. */
+  onlyMessages?: true;
   /** What was asked here before and answered, for "and by when?" to follow. */
   earlier: EarlierAsked[];
 }
@@ -65,10 +67,16 @@ export function useSpector(me: string, channelId: string, thread: string | null)
     const was = now();
     return put({ question, namesRecord, earlier: was ? andBefore(was) : [] });
   };
-  /** The same question, and not with the answer it had: what that rests on may have changed. */
-  const again = () => {
+  /**
+   * The same question, and not with the answer it had: what that rests on may have changed. `from` asks it of the
+   * messages alone, without what was answered from records before it, or of the records too.
+   */
+  const again = (from?: "messages" | "records") => {
     const was = now();
-    return was ? put({ question: was.question, namesRecord: was.namesRecord, earlier: was.earlier }) : undefined;
+    if (!was) return undefined;
+    const { question, namesRecord, earlier } = was;
+    const onlyMessages = from ? from === "messages" : was.onlyMessages;
+    return put({ question, namesRecord, ...(onlyMessages ? { onlyMessages: true, earlier: earlier.filter((e) => !e.kept) } : { earlier }) });
   };
   return { asked, ask, again, stop, dismiss };
 }
@@ -104,10 +112,13 @@ export function SpectorCard({
   if (!asked || !reply) return null;
   const said = note?.about === reply ? note : null;
   const answered = reply.status === "read" && reply.reading.status === "answered" ? { ...reply, points: reply.reading.points } : null;
-  const again = () => {
-    void askAgain();
+  const again = (from?: "messages" | "records") => {
+    void askAgain(from);
     onDone();
   };
+  // Without the records it could be shared, unless the question itself names one.
+  const alone = canPost && answered !== null && answered.filed && !answered.share && asked.question !== null && !asked.namesRecord;
+  const unsaid = reply.status === "read" && reply.reading.status === "not_said";
 
   const share = async () => {
     if (!answered || sharing) return;
@@ -154,8 +165,13 @@ export function SpectorCard({
                 </Button>
               ) : null}
               {said?.stale ? (
-                <Button size="sm" onClick={again}>
+                <Button size="sm" onClick={() => again()}>
                   Ask again
+                </Button>
+              ) : null}
+              {alone ? (
+                <Button size="sm" onClick={() => again("messages")}>
+                  Answer from the messages only
                 </Button>
               ) : null}
               <Button size="sm" variant="ghost" onClick={() => void copy()}>
@@ -163,8 +179,12 @@ export function SpectorCard({
               </Button>
             </>
           ) : (reply.status === "read" ? reply.reading.status === "unbacked" : !(reply.status === "failed" && reply.final)) ? (
-            <Button size="sm" onClick={again}>
+            <Button size="sm" onClick={() => again()}>
               Try again
+            </Button>
+          ) : unsaid && asked.onlyMessages ? (
+            <Button size="sm" onClick={() => again("records")}>
+              Read the firm&apos;s records too
             </Button>
           ) : null}
           <p role="status" className={cn("min-w-0 flex-1 text-xs", said?.stale ? "text-danger" : "text-muted")}>
@@ -173,12 +193,12 @@ export function SpectorCard({
         </>
       }
     >
-      <Answer reply={reply} channelId={channelId} rows={rows} />
+      <Answer reply={reply} onlyMessages={asked.onlyMessages ?? false} channelId={channelId} rows={rows} />
     </SpectorFrame>
   );
 }
 
-function Answer({ reply, channelId, rows }: { reply: Reply<SpectorAnswer>; channelId: string; rows: readonly MessageRow[] }) {
+function Answer({ reply, onlyMessages, channelId, rows }: { reply: Reply<SpectorAnswer>; onlyMessages: boolean; channelId: string; rows: readonly MessageRow[] }) {
   if (reply.status === "asking") return <p className="text-muted">Reading the conversation…</p>;
   if (reply.status !== "read") return <p className="text-ink-2">{reply.status === "failed" ? reply.message : "Stopped."}</p>;
   const { reading, read } = reply;
@@ -191,7 +211,7 @@ function Answer({ reply, channelId, rows }: { reply: Reply<SpectorAnswer>; chann
   if (reading.status !== "answered")
     return (
       <div className="flex flex-col gap-1.5">
-        <p className="text-ink-2">{reading.status === "not_said" ? notSaid(reply) : SAYS[reading.status]}</p>
+        <p className="text-ink-2">{reading.status === "not_said" ? notSaid(reply, onlyMessages) : SAYS[reading.status]}</p>
         {back}
       </div>
     );

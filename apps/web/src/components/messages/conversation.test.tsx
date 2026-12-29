@@ -120,9 +120,10 @@ interface Opening extends Partial<ChannelView> {
   prefs?: Partial<MessagePrefs>;
   hasOlder?: boolean;
   catchUp?: boolean;
+  spector?: boolean;
 }
 let root: Root;
-const show = (messages: MessageRow[], target: string | null = null, thread: ThreadPage | null = null, { canModerate = false, unread = null, start = null, prefs, hasOlder = false, catchUp = false, ...channel }: Opening = {}) =>
+const show = (messages: MessageRow[], target: string | null = null, thread: ThreadPage | null = null, { canModerate = false, unread = null, start = null, prefs, hasOlder = false, catchUp = false, spector = false, ...channel }: Opening = {}) =>
   act(async () =>
     root.render(
       <TooltipProvider>
@@ -135,7 +136,7 @@ const show = (messages: MessageRow[], target: string | null = null, thread: Thre
             } as unknown as ChannelView
           }
           initial={{ messages, authors: people, asOf: "2026-12-22T16:00:00.000Z", hasOlder }}
-          composer={{ people: [], draft: null, catchUp }}
+          composer={{ people: [], draft: null, catchUp, spector }}
           opened={{ message: target ? { id: target, at: target } : null, start, thread }}
           unread={unread}
           me={people[0]!}
@@ -587,6 +588,34 @@ describe("the channel of a matter somebody can only look at", () => {
     expect(document.querySelector("textarea")).toBeNull();
     expect(button("Join channel")).toBeUndefined();
     expect(await drop("Plan.pdf")).toBe(false);
+  });
+
+  it("can still be asked about, in its conversation and in a thread, where nothing is posted by it", async () => {
+    const fetched = vi.fn(async () => Response.json({ reading: { status: "not_said", since: null }, read: { from: null, to: "2026-12-22T15:30:00Z" }, share: false, filed: true, notRead: [] }));
+    vi.stubGlobal("fetch", fetched);
+    try {
+      const first = row("m1", "The lease is signed", { replyCount: 1 });
+      await show([first], null, null, viewed);
+      expect(document.querySelector('[aria-label="Ask Spector about this conversation"]')).toBeNull();
+      await show([first], null, { rootId: "m1", channelId: "c", messages: [first, row("m2", "Good", { threadParentId: "m1" })], authors: people, hasOlder: false, following: true, readAt: null, draft: null }, { ...viewed, spector: true });
+      const fields = [...document.querySelectorAll<HTMLInputElement>('[aria-label="Ask Spector about this conversation"]')];
+      expect(fields).toHaveLength(2);
+      for (const field of fields) {
+        await act(async () => {
+          Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(field, "  Who signed it? ");
+          field.dispatchEvent(new Event("input", { bubbles: true }));
+        });
+        await act(async () => field.form!.requestSubmit());
+        expect(field.value).toBe("");
+      }
+      const asked = (fetched.mock.calls as unknown as [string, RequestInit][]).filter(([url]) => url === "/api/messages/c/spector").map(([, init]) => JSON.parse(init.body as string) as object);
+      expect(asked).toMatchObject([
+        { question: "Who signed it?", thread: null, namesRecord: false },
+        { question: "Who signed it?", thread: "m1", namesRecord: false },
+      ]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("offers on a message what's their own, and nothing that changes it or makes work from it", async () => {

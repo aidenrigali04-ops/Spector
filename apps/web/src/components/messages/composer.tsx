@@ -48,7 +48,7 @@ const NOTHING: Typed = { text: "", mentions: [] };
 const SAVE_AFTER_MS = 800;
 /** @here and @channel ask first when they'd reach more people than this. */
 const ASK_ABOVE = 10;
-const ONLY_YOU = "Only you will see the answer.";
+export const ONLY_YOU = "Only you will see the answer.";
 const STILL_UPLOADING = "Your files are still uploading.";
 
 const keepDraft = (channelId: string, thread: string | null, typed: Typed) => void (thread ? saveDraft(channelId, typed, thread) : saveDraft(channelId, typed)).catch(() => undefined);

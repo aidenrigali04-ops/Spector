@@ -1498,6 +1498,5 @@ Built: `case_index_*` tables, the loader (`pnpm --filter @spector/db case-index`
 
 ### From M1, the Viewer level, messages and chat (2026-12-29)
 
-- **Somebody who only views can't ask @Spector in the matter's channel,** since the composer is where it's typed. They can find action items from the channel's header, and ask about the matter in a chat of their own.
 - **Add to matter still lists matters they only view.** A chat nobody else reads goes on one. One they've shared is refused, and says why.
 - **In a chat started on Home, facts are still offered under the first answers** on a matter they only view. Add says they can view the matter, and changes nothing. Opened again, the chat doesn't offer them.
