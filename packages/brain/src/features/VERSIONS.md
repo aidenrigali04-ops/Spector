@@ -113,7 +113,7 @@ One line a version. A new version needs a live eval before it is on ([docs/phase
 
 ## Invoicing: a draft's descriptions (`invoices/narratives.ts`, `INVOICE_NARRATIVES_PROMPT_VERSION`)
 
-- `2026-12-29.1`: first version. One call on the quick profile's composer: the words of up to 40 time lines in, by number, with no hours, day, person or rate; out, only the lines there's something to say of: better words for the same work, whether it's several pieces of work or too little to see what it was, and its own words that say what the firm thinks. Code keeps new words only when each comes from the line, in its order, and none is lost but the ones that say what the firm thinks. Not run live yet.
+- `2026-12-29.1`: first version. One call on the quick profile's composer: the words of up to 40 time lines, or of one time entry, in, by number, with no hours, day, person or rate; out, only the lines there's something to say of: better words for the same work, whether it's several pieces of work or too little to see what it was, and its own words that say what the firm thinks. Code keeps new words only when each comes from the line, in its order, and none is lost but the ones that say what the firm thinks. Not run live yet.
 
 ## Invoicing: the agreement's terms (`invoices/terms.ts`, `INVOICE_TERMS_PROMPT_VERSION`)
 

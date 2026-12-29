@@ -1027,7 +1027,7 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - A call or a meeting written up in Clients is suggested to whoever wrote it, not to a colleague who was there.
 - One day at a time, and what ran past midnight is on the day it began.
 
-### From M5, Slice 6d, first part (a draft's descriptions; 2026-12-29)
+### From M5, Slice 6d (narrative cleanup; 2026-12-29)
 
 - It hasn't been run on the real model. The cases are written (`invoices-narratives`, 19).
 - New words are kept only when every word that says something comes from the line, in its order, and none is lost. A good rewording in other words ("Conferred with" for "Call with") is refused, and the line says that Spector's words aren't shown.

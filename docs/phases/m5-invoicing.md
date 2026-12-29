@@ -922,7 +922,7 @@ Where it is: the call and what's kept of its answer in `packages/brain/src/featu
 
 ### 6d tasks: narrative cleanup
 
-Switch `invoices-narratives`, no migration. Two parts, each a pull request.
+Switch `invoices-narratives`, no migration. Two parts, in one pull request.
 
 **First part: a draft.**
 
