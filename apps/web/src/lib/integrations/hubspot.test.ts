@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { HubspotError, lookAt, readAccount, readChanged, readRecords, type HubspotDeps } from "./hubspot";
+import { HubspotError, lookAt, readAccount, readChanged, readNew, readRecords, type HubspotDeps } from "./hubspot";
 import { accessToken, pipesIdentity, type PipesDeps } from "./pipes";
 
 /** HubSpot, as what it answers each request; the requests it got. */
@@ -134,6 +134,46 @@ describe("what has changed there", () => {
     const { deps, asked } = changed(9);
     expect(await readChanged(deps, "contacts", ["phone"], [], since)).toEqual([]);
     expect(asked).toEqual([]);
+  });
+});
+
+describe("what's new there", () => {
+  const since = new Date("2026-12-29T12:00:00Z");
+  const made = (total: number) => {
+    const asked: { filters: object[] }[][] = [];
+    const { deps } = hubspot((_, body) => {
+      const { limit, after, filterGroups } = body as { limit: number; after?: string; filterGroups: { filters: object[] }[] };
+      asked.push(filterGroups);
+      const from = Number(after ?? 0);
+      const results = Array.from({ length: Math.min(limit, total - from) }, (_, i) => ({ id: `n${from + i}` }));
+      return [200, { total, results, ...(from + limit < total ? { paging: { next: { after: String(from + limit) } } } : {}) }];
+    });
+    return { deps, asked };
+  };
+
+  it("is what was made there since, in the stages they bring in", async () => {
+    const two = made(250);
+    const got = await readNew(two.deps, "companies", ["customer", "lead", ""], since);
+    expect([got.ids.length, got.more, two.asked.length]).toEqual([250, false, 2]);
+    const from = { propertyName: "createdate", operator: "GTE", value: String(since.getTime()) };
+    expect(two.asked[0]).toEqual([
+      { filters: [from, { propertyName: "lifecyclestage", operator: "IN", values: ["customer", "lead"] }] },
+      { filters: [from, { propertyName: "lifecyclestage", operator: "NOT_HAS_PROPERTY" }] },
+    ]);
+    const one = made(0);
+    expect(await readNew(one.deps, "contacts", ["lead"], since)).toEqual({ ids: [], more: false });
+    expect(one.asked[0]).toHaveLength(1);
+  });
+
+  it("stops counting at a thousand, and asks nothing with no stage chosen", async () => {
+    const many = made(4_000);
+    const got = await readNew(many.deps, "contacts", ["lead"], since);
+    expect([got.ids.length, got.more, many.asked.length]).toEqual([1_000, true, 5]);
+    const exact = made(1_000);
+    expect(await readNew(exact.deps, "contacts", ["lead"], since)).toMatchObject({ more: false });
+    const none = made(9);
+    expect(await readNew(none.deps, "contacts", [], since)).toEqual({ ids: [], more: false });
+    expect(none.asked).toEqual([]);
   });
 });
 

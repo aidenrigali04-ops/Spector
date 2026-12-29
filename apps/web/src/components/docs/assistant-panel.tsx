@@ -1,5 +1,6 @@
 "use client";
 
+import type { RecordLink } from "@spector/core";
 import { asksToFill, asksToHandOn, asksToProofread, asksToTranslate, DOC_ABOUT_MAX, DOC_EARLIER_ANSWER_MAX, DOC_EARLIER_MAX, DOC_EARLIER_UNSURE_MAX, DOC_QUESTION_MAX, DOC_UNSURE_CHARS, firstPart, keysFor, matchShortcut, type DocAnswer, type DocEarlier, type DocFill, type DocFindings, type DocRecordCheck, type DocPoint, type DocProof, type DocReading, type DocToDo, type HandOn, type LanguageId, type PassageLink, type RewriteTarget } from "@spector/core/docs";
 import { ArrowUp, Square, SquarePen, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -30,6 +31,7 @@ import { SpectorPanel } from "./spector-panel";
 
 export const ASK_DOC_LABEL = "Ask Spector about this document";
 export const SUMMARIZE = "Summarize this document";
+export const OPEN_COMMENTS = "What's still open in the comments?";
 export const DOC_PROMPTS = [SUMMARIZE, "What does each side have to do, and by when?", "How does it end?", "What's coming up for this client?"];
 /** What's asked of a selection when it's Explain that was picked. */
 export const EXPLAIN = "Explain this in plain words.";
@@ -125,6 +127,8 @@ export interface AssistantPanelProps {
   onTranslate?: ((language: LanguageId | null) => void) | null;
   /** The document's name, where Spector hands work on from it ("docs-hand-on"); null where that's off. */
   handOn?: { title: string } | null;
+  /** The document's comments, where Spector answers about them ("docs-comments"): how many are open, and what opens one. Null where that's off. */
+  comments?: { open: number; has: (id: string) => boolean; onOpen: (id: string) => void } | null;
   /** What a finding needs of the document, where Spector looks for them ("docs-findings"); null where that's off. */
   findIn?: { title: string; matterId: string | null; timeZone: string } | null;
   /** On a narrow screen it covers the page, as a dialog. */
@@ -156,7 +160,7 @@ const earlierOf = (turns: readonly Turn[]): DocEarlier[] =>
     })
     .slice(-DOC_EARLIER_MAX);
 
-export function AssistantPanel({ docId, settle, onRead, onGoTo, writes = false, onToDo, asked, subject = null, proof = null, proofAsks = 0, fill = null, fillAsks = 0, onTranslate = null, handOn = null, findIn = null, modal, hidden, onClose }: AssistantPanelProps) {
+export function AssistantPanel({ docId, settle, onRead, onGoTo, writes = false, onToDo, asked, subject = null, proof = null, proofAsks = 0, fill = null, fillAsks = 0, onTranslate = null, handOn = null, findIn = null, comments = null, modal, hidden, onClose }: AssistantPanelProps) {
   const [turns, setTurns] = useState<Turn[]>([]);
   const [text, setText] = useState("");
   /** What the next question is about, until it's sent or taken off. */
@@ -350,6 +354,15 @@ export function AssistantPanel({ docId, settle, onRead, onGoTo, writes = false, 
     // Covering the page, it gives way to the text it points at.
     if (there && modal) onClose();
   };
+  /** A comment on this document opens where it is, and not in another tab. */
+  const thisComment = ({ href }: RecordLink) => {
+    const [, id] = new RegExp(`^/docs/${docId}\\?comment=([\\w-]+)$`).exec(href) ?? [];
+    if (!id || !comments?.has(id)) return null;
+    return () => {
+      if (modal) onClose();
+      comments.onOpen(id);
+    };
+  };
   const showIn = ({ onShow }: ProofHost): ProofHost["onShow"] => (spot) => {
     onShow(spot);
     if (modal) onClose();
@@ -391,7 +404,7 @@ export function AssistantPanel({ docId, settle, onRead, onGoTo, writes = false, 
           <>
             <p className="text-ink-2">Answers come from this document and from the records you can open on its client and matter, with a link to each source.</p>
             {writes ? <p className="text-ink-2">Ask for new text or a change too. It opens in the document, for you to read before it goes in.</p> : null}
-            <NextPrompts suggestions={about ? SELECTION_PROMPTS : [...DOC_PROMPTS, ...(proof ? [PROOFREAD] : []), ...(hasBlanks ? [FILL_BLANKS] : []), ...(handOn ? [HAND_ON] : [])]} onPick={(picked) => ask(picked)} />
+            <NextPrompts suggestions={about ? SELECTION_PROMPTS : [...DOC_PROMPTS, ...(proof ? [PROOFREAD] : []), ...(hasBlanks ? [FILL_BLANKS] : []), ...(handOn ? [HAND_ON] : []), ...(comments?.open ? [OPEN_COMMENTS] : [])]} onPick={(picked) => ask(picked)} />
           </>
         )}
         {turns.map((turn) => (
@@ -420,6 +433,7 @@ export function AssistantPanel({ docId, settle, onRead, onGoTo, writes = false, 
                   fills={turn.fillFrom !== undefined}
                   find={turn.find}
                   onGoTo={goTo}
+                  here={thisComment}
                   onAgain={turn === latest ? again : undefined}
                   onOpen={writes ? (todo) => openNow(turn, todo) : undefined}
                 />
@@ -498,7 +512,7 @@ export function AssistantPanel({ docId, settle, onRead, onGoTo, writes = false, 
   );
 }
 
-function Answer({ reply, proofread, fills, find, onGoTo, onAgain, onOpen }: { reply: Exclude<Reply, { status: "checked" | "filled" | "no_blanks" | "terms" | "dates" | "changes" | "compared" | "handed" }>; proofread: boolean; fills: boolean; find?: FindingAsk; onGoTo: (link: PassageLink) => void; onAgain?: () => void; onOpen?: (todo: DocToDo) => void }) {
+function Answer({ reply, proofread, fills, find, onGoTo, here, onAgain, onOpen }: { reply: Exclude<Reply, { status: "checked" | "filled" | "no_blanks" | "terms" | "dates" | "changes" | "compared" | "handed" }>; proofread: boolean; fills: boolean; find?: FindingAsk; onGoTo: (link: PassageLink) => void; here: (r: RecordLink) => (() => void) | null; onAgain?: () => void; onOpen?: (todo: DocToDo) => void }) {
   if (reply.status === "asking") return <p className="text-muted">{fills ? "Looking through the records…" : "Reading the document…"}</p>;
   if (reply.status === "to_do") {
     const { opened, waits, at, open } = TO_DO[reply.todo];
@@ -532,7 +546,7 @@ function Answer({ reply, proofread, fills, find, onGoTo, onAgain, onOpen }: { re
                 {point.from.map((link) => (
                   <PassageButton key={link.index} link={link} onGoTo={onGoTo} />
                 ))}
-                <RecordLinks records={point.records ?? []} />
+                <RecordLinks records={point.records ?? []} here={here} />
               </p>
               {point.unsure.length ? <p className="text-xs text-chip-warn-ink">Check against the text: {point.unsure.join(", ")}</p> : null}
             </li>

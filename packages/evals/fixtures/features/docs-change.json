@@ -27,5 +27,10 @@
     "on": "notice prior to the end of the",
     "can": false,
     "why": "That's a question about the paragraph, not a change to it. Ask it beside the document instead."
+  },
+  {
+    "when": "Make it February 26",
+    "on": "The closing takes place",
+    "passages": ["The closing takes place on February 26, 2031 at 10:00 a.m."]
   }
 ]

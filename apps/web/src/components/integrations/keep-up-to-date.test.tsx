@@ -5,7 +5,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import type { KeepUpToDate, ToolUpdates } from "@/lib/integrations/tools";
 import { KeepUpToDateSwitch, updatesLine } from "./keep-up-to-date";
 
-const off: KeepUpToDate = { on: false, stopped: null, checkedAt: null, changed: 0 };
+const off: KeepUpToDate = { on: false, stopped: null, checkedAt: null, changed: 0, waiting: null };
 const updates = { read: vi.fn<ToolUpdates["read"]>(), keep: vi.fn<ToolUpdates["keep"]>(), look: vi.fn<ToolUpdates["look"]>() };
 
 let root: Root;
@@ -70,6 +70,14 @@ describe("keeping what came from a tool up to date", () => {
     await show(stopped);
     expect(updates.look).toHaveBeenCalledTimes(1);
     expect(line()).toContain("Nothing needed updating.");
+  });
+
+  it("says what's new there, which waits for them", async () => {
+    await show({ ...off, on: true, checkedAt: new Date().toISOString(), waiting: "2 companies and 5 contacts" });
+    expect(line()).toContain("New in HubSpot since you last brought some in: 2 companies and 5 contacts.");
+    updates.look.mockResolvedValue({ ok: true, now: { ...off, on: true, checkedAt: new Date().toISOString() } });
+    await press([...document.querySelectorAll("button")].find((b) => b.textContent === "Check now")!);
+    expect(line()).not.toContain("New in HubSpot");
   });
 
   it("says why it isn't running", () => {

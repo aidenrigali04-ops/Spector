@@ -4,7 +4,7 @@ import { cookies, headers } from "next/headers";
 import { unstable_rethrow } from "next/navigation";
 import { authCookieOptions } from "@/lib/auth-cookies";
 import { originOf } from "@/lib/connector/settings";
-import { setUpdates, updatesMember } from "@/server/crm/hubspot-updates";
+import { readUpdates, setUpdates, updatesMember } from "@/server/crm/hubspot-updates";
 import { getViewer } from "@/server/viewer";
 import { newVerifier, PENDING_COOKIE, PENDING_SECONDS, writePending } from "./pending";
 import { endConnection, pipesFromEnv, readConnection, startConnection, type Member } from "./pipes";
@@ -67,9 +67,22 @@ export async function disconnectTool(id: string): Promise<{ ok: boolean }> {
   if (!tool) return { ok: false };
   try {
     const viewer = await getViewer();
-    await endConnection(pipesFromEnv(), { userId: viewer.id, firmId: viewer.firm.id }, tool);
-    // What came in stays, and nothing more does. If this fails, the next look finds the connection gone.
-    if (tool === "hubspot") await setUpdates(updatesMember(viewer), false);
+    const end = () => endConnection(pipesFromEnv(), { userId: viewer.id, firmId: viewer.firm.id }, tool);
+    if (tool !== "hubspot") {
+      await end();
+      return { ok: true };
+    }
+    // What came in stays, and nothing more does. Updates go off first: a check that found the connection gone would tell them
+    // it had stopped, when it was they who ended it.
+    const member = updatesMember(viewer);
+    const wasOn = (await readUpdates(member))?.on;
+    if (!(await setUpdates(member, false)).ok) return { ok: false };
+    try {
+      await end();
+    } catch (err) {
+      if (wasOn) await setUpdates(member, true);
+      throw err;
+    }
     return { ok: true };
   } catch (err) {
     unstable_rethrow(err);

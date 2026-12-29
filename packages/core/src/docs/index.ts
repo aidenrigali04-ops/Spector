@@ -3,6 +3,7 @@ export * from "./blanks";
 export * from "./build";
 export * from "./clauses";
 export * from "./comments";
+export * from "./comment-asks";
 export * from "./suggest-replace";
 export * from "./suggestions";
 export * from "./templates";

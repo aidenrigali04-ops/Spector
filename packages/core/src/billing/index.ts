@@ -14,3 +14,4 @@ export * from "./overview";
 export * from "./budget";
 export * from "./tax";
 export * from "./prebill";
+export * from "./terms";
