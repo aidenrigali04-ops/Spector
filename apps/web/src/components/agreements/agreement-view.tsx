@@ -63,6 +63,7 @@ import { canChangeRecipient, ChangeRecipient } from "./change-recipient";
 import { canSignInPerson, SignInPerson } from "./in-person";
 import { partiesOf, roleName } from "./parties";
 import { HandledNote, MessageActions } from "./outbox";
+import { useKeptPlan, wordsOfReword, wordsOfWriting } from "./plan-rows";
 import { ProgressChip, ProgressStrip } from "./progress-strip";
 import { RecipientDot } from "./recipients";
 import { names, PassItOnDialog, SendDialog } from "./send-dialog";
@@ -286,6 +287,8 @@ export function AgreementView({
     setMode("edit");
     requestAnimationFrame(() => writer.current?.open(asked));
   };
+  /** What was asked for as the draft was made and its template lacks, still to put in ("agreements-draft"). */
+  const plan = useKeptPlan(saved.id);
   /** Why a fix can't go into the text now; null when it can. */
   const cantFix = editing ? null : saves.status === "stale" || saves.status === "locked" ? SAVE_LABEL[saves.status] : "Go back to Edit to make these.";
   /** Shows a place in the text. On a narrow screen Spector steps aside for it. */
@@ -674,6 +677,26 @@ export function AgreementView({
             improveAsks={improveAsks}
             fill={canFill && draft ? { editor, why: cantFix, onShow: showSpot } : null}
             fillAsks={fillAsks}
+            plan={
+              draft && plan.plan
+                ? {
+                    kept: plan,
+                    host: {
+                      editor,
+                      why: cantFix,
+                      toText,
+                      onWrite: canWrite ? askForClause : null,
+                      onReword: canReword
+                        ? ({ request, spots }) => {
+                            writer.current?.putAway();
+                            reword.current?.change({ request, picks: [], spots, found: true });
+                          }
+                        : null,
+                      values: a.variables,
+                    },
+                  }
+                : null
+            }
             settle={settle}
             className={PANEL_WIDTH}
             onFix={fix}
@@ -693,10 +716,19 @@ export function AgreementView({
           readerId={reader.id}
           settle={settle}
           onWrite={canWrite ? askForClause : null}
+          onPut={(pieces, request) => plan.wentIn(request, "spector", wordsOfReword(pieces))}
         />
       ) : null}
       {canWrite && draft && !covered ? (
-        <WriteCard agreement={saved} values={saved.variables} editor={editor} control={writer} editing={editing} settle={settle} />
+        <WriteCard
+          agreement={saved}
+          values={saved.variables}
+          editor={editor}
+          control={writer}
+          editing={editing}
+          settle={settle}
+          onPut={(writing, request) => plan.wentIn(request, writing.kept ? "library" : "spector", wordsOfWriting(writing))}
+        />
       ) : null}
       {sending ? (
         <SendDialog

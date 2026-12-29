@@ -45,8 +45,8 @@ export interface WriteControl {
 export interface WriteInto {
   /** The text block it goes after, by its place among them, as the server counts them. */
   after: (editor: Editor, at: number) => number | null;
-  /** Puts it in. False, and nothing changed, when it can't go there. */
-  putIn: (editor: Editor, writing: Extract<DocWriting, { status: "written" }>, at: number) => boolean;
+  /** Puts it in. False, and nothing changed, when it can't go there. `request`: what it was first asked for by. */
+  putIn: (editor: Editor, writing: Extract<DocWriting, { status: "written" }>, at: number, request?: string) => boolean;
   /** The number each block will have there, and null where it has none. */
   labels: (editor: Editor, at: number, blocks: readonly WrittenBlock[]) => (string | null)[];
 }
@@ -221,7 +221,7 @@ export function HelpMeWrite({ editor, docId, url = `/api/docs/${docId}/write`, i
   const draft = drafts[shown];
   const accept = () => {
     if (!editor || !draft) return;
-    if (at.current === null || !into.putIn(editor, draft, at.current)) return setNote({ text: at.current === null ? placeGone : `This can't go in there. Click where it should go, then open ${words.title} again.`, notRead: [] });
+    if (at.current === null || !into.putIn(editor, draft, at.current, draft.ask.request.trim())) return setNote({ text: at.current === null ? placeGone : `This can't go in there. Click where it should go, then open ${words.title} again.`, notRead: [] });
     stop();
     setOpen(false);
     setRequest("");

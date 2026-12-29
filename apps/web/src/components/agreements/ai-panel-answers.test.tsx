@@ -11,7 +11,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }), usePathname: () => "/agreements/a1" }));
 vi.mock("@/app/(paper)/(app)/matters/[id]/actions", () => ({ approveFactAction: vi.fn() }));
-vi.mock("@/app/(paper)/(app)/agreements/actions", () => ({ templatesForNewAgreement: vi.fn(async () => []) }));
+vi.mock("@/app/(paper)/(app)/agreements/actions", () => ({ templatesForNewAgreement: vi.fn(async () => ({ templates: [], describes: false })) }));
 vi.mock("@/components/agreements/new-agreement-dialog", () => ({ NewAgreementDialog: () => null }));
 
 const { default: AiPanel } = await import("./ai-panel");

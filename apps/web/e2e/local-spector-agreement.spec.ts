@@ -6,9 +6,9 @@ import { AUTH_STATE, CONTRACT, expectAccessible, expectHydrated } from "./docs-s
  * Spector on a draft agreement (AI in Agreements), on local mode's seeded firm with recorded answers. Part 1 rewords
  * what's selected, from the button beside the words and from the toolbar. Part 2 finds or writes a clause, from the
  * toolbar and from the clause library. Part 3 proofreads the draft, in Spector's panel beside it, part 4 finds its
- * loose ends there, and part 5 fills in its blanks. Each is read first, then goes in as the lawyer's own edit and is
- * saved, on its own copy of the seeded letter (part 5 on a new one, with its values still empty): other specs count on
- * the letter itself.
+ * loose ends there, and part 5 fills in its blanks. Part 6 makes one from the lawyer's own words. Each is read first,
+ * then goes in as the lawyer's own edit and is saved, on its own copy of the seeded letter (parts 5 and 6 on a new one,
+ * with its values still empty): other specs count on the letter itself.
  */
 
 const expect = baseExpect.configure({ timeout: 45_000 });
@@ -384,4 +384,100 @@ test("a new draft's blanks are filled from the client's records, each to fill, u
   await fitsPhone(page, sheet);
   await expectAccessible(page);
   await shot(page, "fill-phone");
+});
+
+const NEEDED = "An engagement letter at $350 an hour with a $5,000 retainer. Invoices are due in 15 days, keep their file for ten years, and they can end it at any time. Jordan Pike signs for them.";
+
+test("a new agreement is made from the lawyer's words: the template named first and used word for word, and what it lacks put in one by one", async ({ page }) => {
+  await page.goto(`/clients/${BELLHAVEN_ID}`);
+  const start = page.getByRole("button", { name: "New agreement" }).filter({ visible: true });
+  await expectHydrated(start);
+  await start.click();
+  const dialog = page.getByRole("dialog", { name: "New agreement" });
+  await dialog.getByRole("button", { name: /^Describe it/ }).click();
+  const words = dialog.getByRole("textbox", { name: "What do you need?" });
+  await expect(words).toBeFocused();
+  await dialog.getByRole("radio", { name: new RegExp(CONTRACT.name) }).check();
+  await expectAccessible(page);
+  await shot(page, "describe");
+  await words.fill(NEEDED);
+  await dialog.getByRole("button", { name: "Find a template" }).click();
+
+  // The template is named, with a way to use another or none, before anything is made.
+  const template = dialog.getByRole("region", { name: "Template" });
+  await expect(template).toContainText("Engagement letter");
+  await expect(template).toContainText("The closest of your templates. It goes in word for word.");
+  const asked = dialog.getByRole("region", { name: "What you asked for" }).getByRole("listitem");
+  await expect(asked).toHaveCount(3);
+  await expect(asked.nth(0)).toContainText("“Invoices are due in 15 days”");
+  await expect(asked.nth(0)).toContainText("The template says otherwise under “Fees and billing”. To change.");
+  await expect(asked.nth(1)).toContainText("Not in the template. To add.");
+  await expect(asked.nth(2)).toContainText("The template says it under “Ending the engagement”.");
+  await expect(dialog.getByRole("textbox", { name: "Hourly rate" })).toHaveValue("$350");
+  await expect(dialog).toContainText("“Jordan Pike signs for them”: that's yours to set. Pick who signs for the client here");
+  await expectAccessible(page);
+  await shot(page, "plan");
+  await template.getByRole("button", { name: "None of these" }).click();
+  await expect(template).toContainText("None of your templates is used.");
+  await expect(asked.nth(0)).toContainText("Spector suggests it. To add.");
+  await template.getByRole("button", { name: "Use a template" }).click();
+  await page.getByRole("menuitem", { name: "Engagement letter", exact: true }).first().click();
+  await expect(template).toContainText("The one you picked. It goes in word for word.");
+  await expect(asked).toHaveCount(3);
+  await dialog.getByRole("textbox", { name: "Name" }).fill("Engagement letter · Bellhaven described");
+  await dialog.getByRole("button", { name: "Create agreement" }).click();
+  await expect(page).toHaveURL(/\/agreements\/[0-9a-f-]{36}/);
+  const url = page.url();
+
+  // The template's own words, with what was typed in its blanks, and nothing else yet.
+  await expect(text(page)).toContainText("currently $350 per hour for");
+  await expect(text(page)).toContainText("a retainer of $5,000,");
+  await expect(text(page)).toContainText("each is due within 30 days.");
+  const list = page.getByRole("complementary", { name: /^Spector/ }).getByRole("region", { name: "What you asked for" });
+  await expect(list).toContainText("2 to add or change");
+  await expect(list).toContainText("“Jordan Pike signs for them”: set who signs in Recipients, and where in Fields.");
+  await expectAccessible(page);
+  await shot(page, "plan-list");
+
+  // What the template says otherwise is changed in its own words, read first.
+  await list.getByRole("button", { name: "Change it: Invoices" }).click();
+  const change = page.getByRole("dialog", { name: "Change the agreement" });
+  await expect(change.locator("ins")).toContainText(["15"]);
+  await expect(text(page)).toContainText("each is due within 30 days.");
+  await shot(page, "plan-change");
+  await change.getByRole("button", { name: "Use it" }).click();
+  await expect(text(page)).toContainText("each is due within 15 days.");
+  await expect(list.getByRole("listitem").nth(0)).toContainText("Changed");
+
+  // What it lacks is the clause library's, where that has it.
+  await list.getByRole("button", { name: "Write it: Keeping the file" }).click();
+  const card = page.getByRole("dialog", { name: "Write a clause" });
+  await expect(card.locator("[data-written]")).toContainText("keep our file for ten years");
+  await expect(text(page)).not.toContainText("keep our file for ten years");
+  await expectAccessible(page);
+  await shot(page, "plan-write");
+  await card.getByRole("button", { name: "Use it" }).click();
+  await expect(text(page)).toContainText("keep our file for ten years");
+  await expect(list.getByRole("listitem").nth(1)).toContainText("Added, in Spector's words");
+  await expect(list).toContainText("Nothing left to add");
+  await saved(page);
+
+  // It's all there after a reload, the list too, on a phone.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(url);
+  await expect(text(page)).toContainText("each is due within 15 days.");
+  await expect(text(page)).toContainText("keep our file for ten years");
+  const sheet = page.getByRole("dialog", { name: /^Spector/ });
+  if (!(await sheet.isVisible())) {
+    const ai = page.getByRole("button", { name: "AI: ask Spector about this agreement" });
+    await expectHydrated(ai);
+    await ai.click();
+  }
+  const again = sheet.getByRole("region", { name: "What you asked for" });
+  await expect(again.getByRole("listitem").nth(1)).toContainText("Added");
+  await fitsPhone(page, sheet);
+  await expectAccessible(page);
+  await shot(page, "plan-phone");
+  await again.getByRole("button", { name: "Put this list away" }).click();
+  await expect(again).toBeHidden();
 });
