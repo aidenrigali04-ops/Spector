@@ -1,6 +1,6 @@
 import type { RecordLink } from "../ai-records";
 import { linkMarkup } from "./links";
-import { pickedAt } from "./markup";
+import { noCall, pickedAt } from "./markup";
 import { zonedParts } from "../crm/time";
 import type { MessageRow, Typed } from "./types";
 import { findWhen } from "./when";
@@ -112,7 +112,7 @@ const PARTS: readonly PointPart[] = ["asked", "decided", "open", "changed", "sai
 export const PART_TITLES: Record<PointPart, string> = { asked: "Asked of you", decided: "Decided", open: "Still open", changed: "What changed", said: "Also said" };
 
 /** Words on one line, that notify no one: "@channel" in an answer is somebody's word for it, and not a call. */
-const quiet = (s: string) => s.replace(/\s+/g, " ").trim().replace(/@(?=(here|channel)\b)/g, "@\u2060");
+const quiet = (s: string) => noCall(s.replace(/\s+/g, " ").trim());
 
 /** Before the figures and quotations of a point that aren't in what it rests on. */
 export const checkAgainst = (p: Pick<SaidPoint, "records">): string => `Check against ${p.records?.length ? "where it comes from" : "the messages"}`;

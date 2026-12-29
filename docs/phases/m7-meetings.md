@@ -142,8 +142,12 @@ The owner said yes to the parts that need no AI, transcription or Zoom. Those th
   - the action items
   Private notes never go in. A meeting that isn't filed can't make one yet, and the panel says so.
 - **Schedule the follow-up:** the meeting form, filled with "Follow-up: title", a week later at the same time, and the same matter. It makes the event with Calendar's own `createEvent`, so Calendar's rules hold: the firm's people are invited, behind the matter's wall. It then makes the event's meeting (`meeting_for_event`) and copies everyone onto it: guests from outside the firm, their roles, and the medium. It opens on the new meeting.
+- **Post to the matter's channel** (added after Messages): a message from the person who posts it, with a few words if they like and the meeting's link. A meeting filed to a client alone goes to the client's channel.
+  - The message never holds the title, a note or a name. The link's card shows the title to whoever may open the meeting, and nothing to anyone else. When the meeting comes from an event that's private, or that belongs to another matter or client, the dialog says the link opens only for those who can open that.
+  - If the link is already there, the dialog says who posted it and when, and Post becomes Post again. "@channel" in the words calls nobody.
+  - It goes only to the channel the dialog named, as the person who opened it. If the meeting was moved or someone else signed in meanwhile, it's refused and the dialog says why. When no answer comes, the words stay as they were and trying again can't post it twice.
+  - Somebody who can only view the matter isn't offered it, and the server refuses it too. Nor can anyone post in an archived channel: the dialog says so.
 - **Not offered yet:**
-  - Post to the matter's channel waited for Messages. Channels are there now, so it can be built: it posts the meeting's link, never its notes.
   - Log time waits for time entries (M5).
   - The canvas's Ask Spector chips need Chat to read a meeting, which is live AI.
 
@@ -182,7 +186,7 @@ The owner said yes to the parts that need no AI, transcription or Zoom. Those th
 
 ## AI from the typed notes
 
-The owner opened live AI on 2026-12-28. There is still no recording and no transcript, so this reads what people typed. It's built on the pattern in [ai-slices.md](ai-slices.md), on recordings, with every switch off on the live site until the owner turns it on. No paid run for now (owner, 2026-12-29).
+The owner opened live AI on 2026-12-28. There is still no recording and no transcript, so this reads what people typed. It's built on the pattern in [ai-slices.md](ai-slices.md), on recordings, and on for the live site since 2026-12-29, on the owner's word. No paid run for now (owner, 2026-12-29).
 
 ### Calls made for this slice
 
