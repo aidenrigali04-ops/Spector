@@ -105,7 +105,7 @@ export function ReviewTableGrid({
   return (
     <div className="flex w-full flex-col gap-4 px-4 py-6 md:px-6">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        <p className="mr-auto text-sm text-muted">
+        <p className="min-w-0 flex-1 basis-64 text-sm text-muted">
           <Link href={`/matters/${table.matterId}`} className={`rounded-sm text-ink-2 underline underline-offset-2 ${FOCUS_RING}`}>
             {table.matterLabel}
           </Link>
