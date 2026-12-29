@@ -1,6 +1,7 @@
 "use client";
 
 import { Download, FilePlus2, FileText, ListPlus, MoreHorizontal, Pencil } from "lucide-react";
+import { typedMark } from "@spector/core";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
@@ -289,7 +290,7 @@ function CellView({
               title={`“${source.quote}” · linked by ${source.linkedByName}, ${formatMoment(source.linkedAt, timeZone)}`}
               className={`rounded-sm text-cta-ink underline underline-offset-2 ${FOCUS_RING}`}
             >
-              Source p. {source.pageNo}
+              Source p. {source.pageNo}{typedMark(source.typed)}
             </Link>
           ) : null}
           {source?.stale ? <Badge tone="warn">Source changed</Badge> : null}
@@ -439,7 +440,7 @@ function SourcePicker({
                     setChosen(v);
                     setSpan(null);
                   }}
-                  options={pages.map((p) => ({ value: p.id, label: `Page ${p.pageNo}` }))}
+                  options={pages.map((p) => ({ value: p.id, label: `Page ${p.pageNo}${typedMark(p.typed)}` }))}
                 />
               )}
             </Field>
@@ -825,7 +826,7 @@ function QuestionHistory({ question, timeZone, onClose }: { question: ReviewQues
                         <span className="block whitespace-pre-wrap break-words text-ink">{formatAnswer(v.answerType, k.answer)}</span>
                         <span className="block text-xs text-muted">
                           {`Answered by ${k.answeredByName}, ${formatMoment(k.answeredAt, timeZone)} · ${status ? REVIEW_STATUS_LABELS[status] : "Not reviewed"}`}
-                          {k.sourcePageNo ? ` · Source p. ${k.sourcePageNo}` : ""}
+                          {k.sourcePageNo ? ` · Source p. ${k.sourcePageNo}${typedMark(k.sourceTyped)}` : ""}
                         </span>
                       </li>
                     );

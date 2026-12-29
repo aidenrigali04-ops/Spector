@@ -39,6 +39,9 @@ describe("a member's matter as context", () => {
     expect(c.facts).toEqual([{ label: "Crates delivered", value: "340", source: "client reported; approved by Dana Okafor" }]);
     expect(c.passages).toEqual([{ file: "Invoices.pdf", page: 3, text: "Payment is due net 30 days." }]);
   });
+  it("marks a page that a person typed in, and no other", () => {
+    expect(memberContext(MATTER, READ, [], [HIT, { ...HIT, pageNo: 4, quality: "typed" }]).passages.map((p) => p.typed)).toEqual([undefined, true]);
+  });
   it("lists documents and records by title, dates soonest first without busy blocks, and notes", () => {
     expect(c.documents).toEqual([
       { title: "Opposition brief", detail: "document, by Dana Okafor, updated 2026-12-26" },

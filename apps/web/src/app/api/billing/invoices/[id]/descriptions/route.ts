@@ -45,6 +45,7 @@ export async function POST(request: Request, ctx: RouteContext<"/api/billing/inv
       feature: "invoices-narratives",
       member,
       clientIds: [found.clientId],
+      typed: null,
       matterId: found.matterId,
       signal: request.signal,
       recorded: invoicesFixtureModel,

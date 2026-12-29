@@ -1,5 +1,6 @@
 import "server-only";
 import { checkMatterFacts, type MatterFactSource, type MatterFactsResult } from "@spector/brain";
+import { typedMark } from "@spector/core";
 import type { ConnectorLink } from "@spector/db";
 import { liveModelFromEnv, type LiveModel } from "./live-model";
 import { DECLINED_LEFT_OUT, matterContext, type MatterAnswer, type MatterChoice, type MatterContext, type MatterContextDeps } from "./matter-context";
@@ -50,7 +51,7 @@ export function factSources(c: MatterContext): MatterFactSource[] {
   for (const a of c.agreements) for (const t of a.terms) add(`Agreement: ${a.title}`, t);
   for (const d of c.dates) add("Calendar", `${d.on}: ${d.title} (${d.kind})${d.note ? `. ${d.note}` : ""}`);
   for (const n of c.notes) add(`Note of ${n.on}: ${n.title}`, n.text);
-  for (const p of c.passages) add(`${p.file}, page ${p.page}`, p.text);
+  for (const p of c.passages) add(`${p.file}, page ${p.page}${typedMark(p.typed)}`, p.text);
   return out;
 }
 

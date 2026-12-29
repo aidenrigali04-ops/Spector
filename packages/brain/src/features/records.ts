@@ -32,4 +32,4 @@ export function recordsBlock(records: readonly AiRecord[], first: number, today:
 export const recordPassages = (records: readonly AiRecord[], first: number): DocPassage[] =>
   records.map((r, i) => ({ index: first + i, kind: "text", label: null, text: r.title, runs: [{ text: [r.title, r.of, r.text].join("\n") }], notes: [] }));
 
-export const recordLink = ({ kind, title, of, href }: AiRecord): RecordLink => ({ kind, title, of, href });
+export const recordLink = ({ kind, title, of, href, mark }: AiRecord): RecordLink => ({ kind, title, of, href, ...(mark ? { mark } : {}) });

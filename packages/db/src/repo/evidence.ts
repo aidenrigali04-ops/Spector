@@ -1,4 +1,4 @@
-import { locateOccurrences } from "@spector/core";
+import { locateOccurrences, type CitablePageQuality, type PageQuality, type PageTextSource } from "@spector/core";
 import type { SpectorDb } from "../types";
 import { isUuid } from "./clients";
 import { isRlsRefusal, isViewOnly, pgCode, pgConstraint, type Actor } from "./errors";
@@ -16,8 +16,9 @@ import { refuseIfViewOnly } from "./view-only";
 export const RECORD_KINDS = ["clinical", "billing", "other", "unknown"] as const;
 export type RecordKind = (typeof RECORD_KINDS)[number];
 export type RecordStatus = "queued" | "processing" | "ready" | "failed";
-export type PageTextSource = "layer" | "ocr" | "none";
-export type PageQuality = "ok" | "low_confidence" | "unreadable" | "blank" | "duplicate";
+export type { CitablePageQuality, PageQuality, PageTextSource };
+/** The pages a quote can be from (`isCitablePage`), for a query. */
+export const CITABLE_PAGE = "in ('ok', 'low_confidence', 'typed')";
 
 export const WORD_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 /** What a record's file can be: a PDF, a Word file, a photo or a scan. It's kept as the firm received it. */
@@ -594,7 +595,7 @@ export interface RecordPageHit {
   fileId: string;
   fileName: string;
   pageNo: number;
-  quality: "ok" | "low_confidence";
+  quality: CitablePageQuality;
   /** The reading `text` is, so a quote's offsets say which text they are in. */
   revision: number;
   text: string;
@@ -611,7 +612,7 @@ const PAGE_RANK = `ts_rank('{0.1,0.01,0.01,0.1}', p.search, ${PAGE_QUERY})`;
 
 /**
  * The matter's record pages that best match `about`, best first. Only pages a person could rely on are found:
- * read (or flagged for review), on a ready record that isn't removed; never a blank, unreadable or repeated page.
+ * read (or flagged for review) or typed in by a person, on a ready record that isn't removed; never a blank, unreadable or repeated page.
  * Empty when the member can't read the matter, or nothing matches.
  */
 export async function searchRecordPages(db: SpectorDb, m: Actor, matterId: string, about: string, limit = 8): Promise<RecordPageHit[]> {
@@ -623,7 +624,7 @@ export async function searchRecordPages(db: SpectorDb, m: Actor, matterId: strin
        from public.evidence_pages p
        join public.evidence_files f on f.id = p.file_id
        where p.matter_id = $1 and p.workspace_id = $2 and f.removed_at is null and f.status = 'ready'
-         and p.quality in ('ok', 'low_confidence') and p.search @@ ${PAGE_QUERY}
+         and p.quality ${CITABLE_PAGE} and p.search @@ ${PAGE_QUERY}
        order by score desc, f.created_at, p.page_no
        limit $4`,
       [matterId, m.firmId, about, Math.max(1, Math.min(limit, 20))],
@@ -689,6 +690,19 @@ export async function correctRecordPageText(
   return READING_RESULT[r.rows[0]?.result ?? ""] ?? "not_allowed";
 }
 
+/**
+ * Types in what a page says that nobody could read. The page is marked as typed by a person for good, and its history
+ * keeps who did it and when. `stale`: it has been read, or typed in by somebody else, since the person opened it.
+ */
+export async function typeInRecordPage(db: SpectorDb, m: Actor, input: { pageId: string; revision: number; text: string }): Promise<PageReadingResult> {
+  if (!isUuid(input.pageId)) return "not_allowed";
+  if (!wholeNumber(input.revision) || !input.text.trim() || input.text.length > PAGE_TEXT_MAX) return "invalid";
+  const r = await db.asMember(m.userId, (q) =>
+    q.query<{ result: string }>(`select public.type_in_record_page($1, $2, $3) as result`, [input.pageId, input.revision, input.text]),
+  );
+  return READING_RESULT[r.rows[0]?.result ?? ""] ?? "not_allowed";
+}
+
 export interface PageComparison {
   pageNo: number;
   revision: number;
@@ -726,6 +740,8 @@ export interface PageCorrection {
   revision: number;
   /** The text that reading had, kept as it was. Empty for a page that hadn't been read: this was its first reading. */
   text: string;
+  /** A person typed in what the page says, where nobody could read it: not a correction, nor a reading of Spector's. */
+  typed: boolean;
   /** Why it was corrected; or, for a page that hadn't been read, why not. */
   reason: string;
   byName: string;
@@ -737,7 +753,9 @@ export async function listPageCorrections(db: SpectorDb, m: Actor, fileId: strin
   if (!isUuid(fileId)) return [];
   const r = await db.asMember(m.userId, (q) =>
     q.query<Omit<PageCorrection, "at"> & { at: Date | string }>(
-      `select p.page_no as "pageNo", t.revision, t.text, t.replaced_reason as reason, coalesce(pr.display_name, '') as "byName", t.replaced_at as at
+      `select p.page_no as "pageNo", t.revision, t.text, t.replaced_reason as reason,
+              p.quality = 'typed' and t.revision = max(t.revision) filter (where t.text = '') over (partition by t.page_id) as typed,
+              coalesce(pr.display_name, '') as "byName", t.replaced_at as at
        from public.evidence_page_texts t
        join public.evidence_pages p on p.id = t.page_id
        left join public.profiles pr on pr.id = t.replaced_by
@@ -820,7 +838,7 @@ export async function pickRecordPassage(
     q.query<{ text: string; revision: number; matterId: string }>(
       `select p.text, p.text_revision as revision, p.matter_id::text as "matterId"
        from public.evidence_pages p join public.evidence_files f on f.id = p.file_id and f.removed_at is null
-       where p.id = $1 and p.workspace_id = $2 and p.quality in ('ok', 'low_confidence')`,
+       where p.id = $1 and p.workspace_id = $2 and p.quality ${CITABLE_PAGE}`,
       [input.pageId, m.firmId],
     ),
   );

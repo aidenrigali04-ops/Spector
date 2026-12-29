@@ -55,6 +55,7 @@ export async function POST(request: Request) {
       feature: "invoices-time",
       member,
       clientIds: [found.clientId],
+      typed: null,
       matterId: found.matterId,
       signal: request.signal,
       recorded: invoicesFixtureModel,

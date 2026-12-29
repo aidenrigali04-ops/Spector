@@ -214,7 +214,6 @@ const Pair = ({ pair, onGoTo, children }: { pair: RecordPair; onGoTo: (link: Pas
     </Side>
     <Side says={`On file: “${pair.says}”`}>
       <RecordLinks records={[pair.record]} />
-      {pair.mark ? <span className="text-xs text-chip-warn-ink">{pair.mark}</span> : null}
     </Side>
     {children}
   </li>

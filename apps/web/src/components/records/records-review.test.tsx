@@ -34,6 +34,7 @@ const page = (n: number, over: Partial<Page> = {}): Page => ({
   pageId: `p${n}`,
   fileId: "f1",
   fileName: "Chart.pdf",
+  typed: false,
   pageNo: n,
   seq: n,
   pageKey: `f1:${n}`,
@@ -58,6 +59,7 @@ function view(done: number, over: Partial<ReviewView["review"]> = {}): ReviewVie
       counts: { analyzed: done, excluded: 0, pending: 8 - done, failed: 0 },
       recordsNotReady: 0,
       newRecords: 0,
+      changedPages: 0,
       removedRecords: 0,
       createdAt: "2026-12-21T15:00:00.000Z",
       finishedAt: done === 8 ? "2026-12-21T15:01:00.000Z" : null,
@@ -118,6 +120,17 @@ describe("Review all records", () => {
     expect(document.body.textContent).toContain("A record was added since this review.");
     await click("Refresh");
     expect(startMatterReview).toHaveBeenCalledExactlyOnceWith(MATTER, "rv1");
+  });
+
+  it("a page typed in or corrected since makes it stale too, and Refresh starts from it", async () => {
+    latestMatterReview.mockResolvedValue(view(8, { changedPages: 2 }));
+    startMatterReview.mockResolvedValue({ ok: true, view: view(8) });
+    await mount();
+    expect(document.body.textContent).toContain("The text of 2 pages has changed since this review.");
+    expect(document.body.textContent).toContain("Refresh to read them as they are now; what was already read is kept.");
+    await click("Refresh");
+    expect(startMatterReview).toHaveBeenCalledExactlyOnceWith(MATTER, "rv1");
+    expect(document.body.textContent).not.toContain("since this review");
   });
 
   it("a failed page offers another try, a refusal is said in place, and a reader gets no buttons", async () => {

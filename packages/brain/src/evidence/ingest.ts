@@ -1,3 +1,4 @@
+import type { PageQuality as StoredPageQuality, PageTextSource } from "@spector/core";
 import { z } from "zod";
 import { VerifyRejectedError } from "../citecheck/verify-client";
 import { FIXED_ROLES } from "../profiles";
@@ -92,12 +93,13 @@ export async function readPageImage(
 
 // ───────────────────────────── a page's quality ─────────────────────────────
 
-export type PageQuality = "ok" | "low_confidence" | "unreadable" | "blank" | "duplicate";
+/** What the reader makes of a page. It never types one in. */
+export type PageQuality = Exclude<StoredPageQuality, "typed">;
 
 export interface PageToStore {
   pageNo: number;
   text: string;
-  textSource: "layer" | "ocr" | "none";
+  textSource: Exclude<PageTextSource, "typed">;
   quality: PageQuality;
   qualityReason?: string;
   rotation?: 0 | 90 | 180 | 270;

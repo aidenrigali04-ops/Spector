@@ -5,7 +5,7 @@ import type { StructuredModel } from "@spector/brain";
 import type { NarrativesAnswer } from "@spector/core";
 import { memberOf, openLocalDb, SEED, seedLocalFirm, type LocalDb, type MemberRow } from "@spector/db";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { AI_DECLINED_COPY } from "../ai/consent";
+import { AI_DECLINED_COPY, namesDeclinedCopy } from "../ai/consent";
 
 /**
  * A draft's descriptions, checked through the route (/api/billing/invoices/[id]/descriptions). Against a local Postgres
@@ -205,6 +205,14 @@ describe("one time entry's narrative", () => {
       expect(await check({ matterId: contractDispute, words: "TC w/ OC re MTC" })).toMatchObject({ status: 403, body: { error: AI_DECLINED_COPY } });
     } finally {
       await server("update public.clients set ai_consent = null where id = $1", [clients.bellhaven]);
+    }
+    // Nor when what's typed names one, on anybody's matter.
+    as("dana");
+    await server("update public.clients set ai_consent = false where id = $1", [clients.ridgeway]);
+    try {
+      expect(await check({ matterId: contractDispute, words: "TC w/ Ridgeway Holdings LLC re MTC" })).toMatchObject({ status: 403, body: { error: namesDeclinedCopy("Ridgeway Holdings LLC") } });
+    } finally {
+      await server("update public.clients set ai_consent = null where id = $1", [clients.ridgeway]);
     }
     for (const body of [{ matterId: contractDispute, words: "  " }, { matterId: contractDispute, words: "x".repeat(2_001) }, { matterId: "", words: "Reviewed" }, { matterId: contractDispute, words: "Reviewed", hours: 2 }, null]) expect((await check(body)).status).toBe(400);
     as(null);

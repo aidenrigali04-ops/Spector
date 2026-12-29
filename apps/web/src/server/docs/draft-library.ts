@@ -2,8 +2,9 @@ import "server-only";
 import type { DraftLibrary } from "@spector/brain";
 import { agreementText } from "@spector/core/agreements";
 import { fillMergeFields, mergeFieldLabel, type DocJSON } from "@spector/core/docs";
-import type { Queryable } from "@spector/db";
-import { row, rows } from "@/server/sql";
+import type { Queryable, SpectorDb } from "@spector/db";
+import { textsNamingWhoDeclinedAi } from "@/server/ai/consent";
+import { asViewer, row, rows } from "@/server/sql";
 import { listClausesOn } from "../agreements/library";
 import { docClausesOn } from "./clauses";
 import { mergeValuesOn, type MergeReader } from "./templates";
@@ -18,16 +19,48 @@ import { mergeValuesOn, type MergeReader } from "./templates";
 const CLAUSES = 40;
 const TEMPLATES = 30;
 
-export async function draftLibraryOn(q: Queryable, reader: MergeReader): Promise<DraftLibrary> {
+/** Each with all it says, to look for a name in: an outline is given only how it starts. */
+interface Kept {
+  clauses: { id: string; title: string; starts: string; says: string }[];
+  templates: { id: string; name: string; about: string; says: string }[];
+}
+
+async function keptOn(q: Queryable, reader: MergeReader): Promise<Kept> {
   const clauses = await listClausesOn(q, reader, { limit: CLAUSES });
-  const templates = await rows<{ id: string; name: string; about: string }>(
+  const templates = await rows<{ id: string; name: string; about: string; says: string }>(
     q,
-    `select id, name, coalesce(nullif(description, ''), left(body_text, 200), '') as about from public.document_templates
+    `select id, name, coalesce(nullif(description, ''), left(body_text, 200), '') as about, concat_ws(E'\\n', name, description, body_text) as says from public.document_templates
      where (workspace_id is null or workspace_id = $1) and status = 'approved'
      order by workspace_id is null, name, id limit $2`,
     [reader.firm.id, TEMPLATES],
   );
-  return { clauses: clauses.map(({ id, title, content }) => ({ id, title, starts: agreementText(content) })), templates };
+  return {
+    clauses: clauses.map(({ id, title, content }) => {
+      const starts = agreementText(content);
+      return { id, title, starts, says: `${title}\n${starts}` };
+    }),
+    templates,
+  };
+}
+
+/**
+ * The library for an outline. A clause or a template that names a client who declined AI use, anywhere in it, is left
+ * out without a word, as one saved from their document may. When that can't be told, there's no library: the outline is
+ * planned without one.
+ */
+export async function draftLibrary(db: SpectorDb, firmId: string): Promise<DraftLibrary | undefined> {
+  const { clauses, templates } = await asViewer(keptOn);
+  let naming: Set<string>;
+  try {
+    naming = await textsNamingWhoDeclinedAi(db, firmId, [...clauses, ...templates].map((k) => k.says), "asClient");
+  } catch (err) {
+    console.error("[spector] Couldn't look through the library for a draft", err instanceof Error ? err.name : "unknown");
+    return undefined;
+  }
+  return {
+    clauses: clauses.filter((c) => !naming.has(c.says)).map(({ id, title, starts }) => ({ id, title, starts })),
+    templates: templates.filter((t) => !naming.has(t.says)).map(({ id, name, about }) => ({ id, name, about })),
+  };
 }
 
 /** Text to put in as it is. `missing`: the merge fields nothing on file fills, by name. */

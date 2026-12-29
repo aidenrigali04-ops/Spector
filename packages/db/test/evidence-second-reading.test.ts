@@ -162,7 +162,7 @@ describe("reading a page that was left unread", () => {
     expect(await readUnreadPage(db, dana, id, 1, read(1))).toBe("saved");
   });
 
-  it("nobody can type into a page that was never read, so there's no typed text for a reading to meet", async () => {
+  it("a page that was never read can't be corrected, so a correction never meets its first reading", async () => {
     const id = await record(contract, [unread(1)]);
     const { id: pageId } = await page(id, 1);
     const [typed, was] = await Promise.all([
