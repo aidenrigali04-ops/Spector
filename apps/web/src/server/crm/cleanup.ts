@@ -16,15 +16,15 @@ import {
 import type { SpectorDb } from "@spector/db";
 import { aiFeatureOn } from "@/lib/ai-features";
 import type { Member } from "@/lib/member";
-import { clientsWhoDeclinedAi, peopleOfClientsWhoDeclinedAi } from "@/server/ai/consent";
+import { clientsWhoDeclinedAi, peopleOfClientsWhoDeclinedAi, textsNamingWhoDeclinedAi } from "@/server/ai/consent";
 import { rows } from "@/server/sql";
 import { viewedAmong } from "./view-only";
 
 /*
  * What Cleanup reads (M1, Slice 6): the firm's clients and people whose names look alike, companies written another way
  * than their client's name, and job titles of people with no role, read as whoever asked. Left out: a client who
- * declined AI use and their people, whoever this person can only look at, what Manage duplicates lists already, and what
- * the firm said is fine. A few of each go to Spector at once (packages/brain/src/features/clients/cleanup.ts).
+ * declined AI use, their people and any record that names them, whoever this person can only look at, what Manage
+ * duplicates lists already, and what the firm said is fine. A few of each go to Spector at once (packages/brain/src/features/clients/cleanup.ts).
  */
 
 /** Whether the data quality list can look for more to clean up. */
@@ -81,6 +81,9 @@ export interface CleanupCandidates {
 
 const nameOf = (p: PersonRow) => [p.first, p.last].filter(Boolean).join(" ") || p.email || "Unnamed";
 const shown = (p: PersonRow): CleanupRecord => ({ id: p.id, name: nameOf(p), detail: [p.title, p.client_name].filter(Boolean).join(" · ") || p.email });
+/** What of a record could name another client, each on a line of its own. */
+const clientSays = (c: ClientRow) => [c.name, c.domain, c.email].filter(Boolean).join("\n");
+const personSays = (p: PersonRow) => [nameOf(p), p.company, p.title, p.email].filter(Boolean).join("\n");
 const plain = (s: string | null) => fold(s ?? "").replace(/\s+/g, " ").trim();
 const digits = (s: string | null) => (s ?? "").replace(/\D/g, "").slice(-10);
 const same = (a: string | null, b: string | null) => plain(a) !== "" && plain(a) === plain(b);
@@ -106,9 +109,14 @@ export async function cleanupCandidates(db: SpectorDb, member: Pick<Member, "use
     await rows<{ record_id: string; issue: string; value: unknown }>(q, "select record_id, issue, value from public.data_quality_dismissals where workspace_id = $1 and object = 'person' and issue in ('format:company', 'roles')", [firmId]),
   ]);
   const whose = [...new Set([...clients.map((c) => c.id), ...people.flatMap((p) => p.client_id ?? [])])];
-  const [declined, theirs, viewed] = await Promise.all([clientsWhoDeclinedAi(db, firmId, whose), peopleOfClientsWhoDeclinedAi(db, firmId, people.map((p) => p.id)), viewedAmong("client", whose)]);
-  const ours = clients.filter((c) => !declined.has(c.id) && !viewed.has(c.id));
-  const known = people.filter((p) => !theirs.has(p.id) && !(p.client_id && viewed.has(p.client_id)));
+  const [declined, theirs, naming, viewed] = await Promise.all([
+    clientsWhoDeclinedAi(db, firmId, whose),
+    peopleOfClientsWhoDeclinedAi(db, firmId, people.map((p) => p.id)),
+    textsNamingWhoDeclinedAi(db, firmId, [...clients.map(clientSays), ...people.map(personSays)]),
+    viewedAmong("client", whose),
+  ]);
+  const ours = clients.filter((c) => !declined.has(c.id) && !naming.has(clientSays(c)) && !viewed.has(c.id));
+  const known = people.filter((p) => !theirs.has(p.id) && !naming.has(personSays(p)) && !(p.client_id && viewed.has(p.client_id)));
 
   const apart = new Set(notDuplicates.map((d) => pairKey(d.low_id, d.high_id)));
   const kept = new Map(fine.map((d) => [`${d.record_id}:${d.issue}`, d.value]));

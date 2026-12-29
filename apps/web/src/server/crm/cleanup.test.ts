@@ -205,6 +205,33 @@ describe("what's left out", () => {
     await server("delete from public.people where id = any($1::uuid[])", [[ana, anna]]);
   });
 
+  it("is a record that names a client who declined AI use, whether or not whoever asks can open them", async () => {
+    const other = await client("Fernwood Mills LLC", { domain: "fernwood.example" });
+    await server("insert into public.matters (workspace_id, client_id, name, access, lead_id, created_by) values ($1, $2, 'Mill lease', 'team', $3, $3)", [SEED.firmId, other, dana]);
+    const made = await Promise.all([
+      person("Theodore", "Lowe", { client: bellhaven, company: "Fernwood Mills" }),
+      person("Ted", "Lowe", { client: bellhaven }),
+      person("Iris", "Vance", { client: bellhaven, title: "Buyer, Fernwood Mills", roles: "{}" }),
+      person("Colm", "Drury", { client: bellhaven, title: "Yard foreman", email: "colm@fernwood.example", roles: "{}" }),
+    ]);
+    const twin = [await client("Quarry Lane Builders"), await client("Quary Lane Builders", { domain: "shop.fernwood.example" })];
+    for (const who of ["dana", "priya"] as const) {
+      as(who);
+      await server("update public.clients set ai_consent = null");
+      prompts.length = 0;
+      await look();
+      for (const read of ["Theodore Lowe", "Buyer, Fernwood Mills", "Yard foreman", "Quary Lane Builders"]) expect(prompts[0]).toContain(read);
+      await server("update public.clients set ai_consent = false where id = $1", [other]);
+      prompts.length = 0;
+      await look();
+      expect(prompts[0]).toContain("Robert Ito");
+      expect(prompts.join()).not.toMatch(/fernwood|Lowe|Yard foreman|Quar/i);
+    }
+    await server("delete from public.people where id = any($1::uuid[])", [made]);
+    await server("delete from public.matters where client_id = $1", [other]);
+    await server("delete from public.clients where id = any($1::uuid[])", [[other, ...twin]]);
+  });
+
   it("is a client whoever asks can only look at, with their people", async () => {
     const theirs = await client("Quarry Lane Builders");
     const [twin, clerk] = [await client("Quary Lane Builders"), await person("Wren", "Falk", { client: theirs, title: "Yard foreman", roles: "{}" })];

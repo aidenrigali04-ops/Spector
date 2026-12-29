@@ -111,8 +111,10 @@ One line a version. A new version needs a live eval before it is on ([docs/phase
 
 ## Clients: Filters in words (`clients/filters.ts`, `CLIENT_FILTERS_PROMPT_VERSION`)
 
+- `2026-12-29.2`: a condition's words are all of the part it comes from, with any "not" in it. Code finds what was typed that's in no filter and wasn't said to be left out, and says it too. Not run live yet.
 - `2026-12-29.1`: first version. One call on the quick profile's composer: what a list of clients, people or matters should show, in words, as the list's own filters. It's given the words and what the list can be filtered by, and none of the firm's records. The model names a property by its number and an option by its label. Code keeps a condition only if the list would take it from a person and its words were typed, and says which words it couldn't use. Not run live yet.
 
 ## Clients: Cleanup (`clients/cleanup.ts`, `CLIENT_CLEANUP_PROMPT_VERSION`)
 
+- `2026-12-29.2`: a reason never says two records have an email, a phone number or a website in common, since a pair that does is in Manage duplicates and isn't read here. One that says so, or says they share an address or a job they don't, gives way to code's own. Not run live yet.
 - `2026-12-29.1`: first version. One call on the quick profile's composer: which look-alike clients and people are one and the same, which companies are a client written another way, and what role a job title points to. Code picks what is read, and the model answers by number. A reason with a figure, a date or a quotation that isn't on file gives way to code's own. Not run live yet.

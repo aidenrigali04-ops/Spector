@@ -69,6 +69,37 @@ describe("what the model is given", () => {
   });
 });
 
+describe("words that were left out", () => {
+  const litigation = c("practice_area", "any", ["Litigation"], "litigation");
+  const notUsed = async (words: string, group: Raw[], left: string[] = []) => {
+    const got = await read([group], left, words);
+    return got.status === "filters" ? got.notUsed : got.status;
+  };
+
+  it("are said when a filter for them came in words that weren't typed, or didn't come", async () => {
+    const texas = c("address", "contains", ["Texas"], "clients in Texas");
+    expect(await notUsed("litigation clients down in Texas", [litigation, texas])).toEqual(["down in Texas"]);
+    expect(await notUsed("litigation clients down in Texas", [litigation])).toEqual(["down in Texas"]);
+    expect(await notUsed("Show me litigation clients with no matters, and the ones Hale sent", [litigation])).toEqual(["no matters, and the ones Hale sent"]);
+  });
+
+  it("are said once, and not what only asks", async () => {
+    expect(await notUsed("litigation clients who pay late", [litigation], ["who pay late"])).toEqual(["who pay late"]);
+    expect(await notUsed("litigation clients who pay late", [litigation], ["pay late"])).toEqual(["pay late"]);
+    expect(await notUsed("Please show me all of the clients that we have in litigation", [litigation])).toEqual([]);
+    expect(await notUsed("litigation clients from referrals", [litigation, c("source", "contains", ["referral"], "from referral")])).toEqual([]);
+  });
+
+  it("are said when a filter turns them around", async () => {
+    expect(await notUsed("clients not in litigation", [litigation])).toEqual(["not"]);
+    expect(await notUsed("clients not in litigation", [c("practice_area", "none", ["Litigation"], "not in litigation")])).toEqual([]);
+  });
+
+  it("don't bring back a filter nobody asked for", async () => {
+    expect(await read([[litigation, c("status", "any", ["Client"], "current clients")]], [], "litigation clients")).toEqual({ status: "filters", groups: [[{ property: "practice_area", op: "any", value: ["Litigation"] }]], notUsed: [] });
+  });
+});
+
 describe("the filters", () => {
   it("are the list's own, with ids for names, and the words none of them says", async () => {
     const got = await read(
@@ -112,21 +143,22 @@ describe("the filters", () => {
     ["a number that isn't one", c("open_matters", "gt", ["many"], "litigation")],
     ["no number", c("open_matters", "eq", [""], "litigation")],
   ])("leave out %s, and say whose words those were", async (_, wrong) => {
-    expect(await read([[wrong]])).toEqual({ status: "none" });
-    expect(await read([[c("source", "contains", ["referral"], "referral"), wrong]])).toMatchObject({ groups: [[{ property: "source" }]], notUsed: ["litigation"] });
+    const typed = "Litigation clients from a referral";
+    expect(await read([[wrong]], [], typed)).toEqual({ status: "none" });
+    expect(await read([[c("source", "contains", ["referral"], "referral"), wrong]], [], typed)).toMatchObject({ groups: [[{ property: "source" }]], notUsed: ["litigation"] });
   });
 
   it("have none that nobody asked for", async () => {
-    expect(await read([[c("status", "any", ["Client"], "current clients only"), c("source", "contains", ["referral"], "referral")]])).toEqual({ status: "filters", groups: [[{ property: "source", op: "contains", value: "referral" }]], notUsed: [] });
+    expect(await read([[c("status", "any", ["Client"], "current clients only"), c("source", "contains", ["referral"], "referral")]], [], "clients from a referral")).toEqual({ status: "filters", groups: [[{ property: "source", op: "contains", value: "referral" }]], notUsed: [] });
   });
 
   it("keep their groups apart, and the same condition once in each", async () => {
-    const got = await read([[c("source", "contains", ["referral"], "referral"), c("source", "contains", ["referral"], "a referral")], [c("status", "any", ["Tax"], "open")], [c("practice_area", "any", ["Litigation"], "litigation")]]);
+    const got = await read([[c("source", "contains", ["referral"], "referral"), c("source", "contains", ["referral"], "a referral")], [c("status", "any", ["Tax"], "open")], [c("practice_area", "any", ["Litigation"], "litigation")]], [], "from a referral, or open, or litigation");
     expect(got).toEqual({ status: "filters", groups: [[{ property: "source", op: "contains", value: "referral" }], [{ property: "practice_area", op: "any", value: ["Litigation"] }]], notUsed: ["open"] });
   });
 
   it("are no more than the list holds", async () => {
-    const many = await read(Array.from({ length: 7 }, (_, i) => [c("source", "contains", ["referral"], "referral"), c("last_activity_at", "over_days", [String(i + 1)], "60 days")]));
+    const many = await read(Array.from({ length: 7 }, (_, i) => [c("source", "contains", ["referral"], "referral"), c("last_activity_at", "over_days", [String(i + 1)], "60 days")]), [], "a referral in 60 days");
     expect(many).toMatchObject({ groups: { length: 5 }, notUsed: ["referral", "60 days"] });
   });
 });

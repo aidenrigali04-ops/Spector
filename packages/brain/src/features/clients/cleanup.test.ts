@@ -85,6 +85,17 @@ describe("what comes back", () => {
     expect(await why("  ")).toBe("The names are nearly the same.");
   });
 
+  it("never says the two have an email, a phone or a website in common, nor an address or a job they haven't", async () => {
+    for (const wrong of ["Both records have the same email address and phone number.", "They share a phone number.", "The websites match.", "Same e-mail on both.", "Both are at the same address.", "They have the same job title."])
+      expect(await why(wrong)).toBe("The names are nearly the same.");
+    const at = (address: string) => ({ ...input, pairs: [{ of: "client" as const, how: "letters" as const, a: { name: "Quarry Lane", address: "40 Quarry Lane, Tacoma" }, b: { name: "Quary Lane", address } }] });
+    const said = "Both are at the same address.";
+    expect((await read({ pairs: [{ n: 1, why: said }] }, at("40 Quarry Ln, Tacoma, WA"))).pairs[0]!.why).toBe(said);
+    expect((await read({ pairs: [{ n: 1, why: said }] }, at("9 Pier Road, Olympia"))).pairs[0]!.why).toBe("The names are nearly the same.");
+    // One's own is no claim about the two.
+    expect(await why("The first one's website is fernwood.example, spelled as its name is.")).toContain("fernwood.example");
+  });
+
   it("says when it was refused, and throws what failed", async () => {
     expect(await readForCleanup(input, answering(new BrainError("no", "refusal")))).toEqual({ status: "refused" });
     await expect(readForCleanup(input, answering(new BrainError("down", "provider")))).rejects.toThrow("down");
