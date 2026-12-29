@@ -22,6 +22,12 @@ let db: LocalDb;
 let member: MemberRow | null = null;
 /** What the model was given, call by call. */
 const asked: string[] = [];
+/** The lookup of who is named in a text fails. */
+let unread = false;
+vi.mock("../ai/consent", async (importActual) => {
+  const actual = await importActual<typeof import("../ai/consent")>();
+  return { ...actual, textsNamingWhoDeclinedAi: async (...args: Parameters<typeof actual.textsNamingWhoDeclinedAi>) => (unread ? Promise.reject(new Error("no answer")) : actual.textsNamingWhoDeclinedAi(...args)) };
+});
 vi.mock("@/lib/db", () => ({ firmDbOn: () => true, firmDbFromEnv: async () => db }));
 vi.mock("@/lib/member", async (importActual) => {
   const actual = await importActual<typeof import("@/lib/member")>();
@@ -176,7 +182,14 @@ describe("a draft agreement's loose ends", () => {
       expect((await improve(id)).body.found).toMatchObject({ status: "checked", template: "Engagement letter", skipped: ["Storage"] });
       expect(asked.at(-1)).toContain("park behind the building");
       expect(asked.at(-1)).not.toMatch(/Ridgeway|warehouse/);
+      // When that can't be looked up, none is compared, and each is said the same way.
+      unread = true;
+      const { found } = (await improve(id)).body as { found: Extract<DraftGaps, { status: "checked" }> };
+      expect(found.skipped).toEqual(expect.arrayContaining(["Storage", "Parking"]));
+      expect(found.gaps.filter((g) => g.kind === "missing")).toEqual([]);
+      expect(asked.at(-1)).not.toMatch(/warehouse|park behind the building/);
     } finally {
+      unread = false;
       await server("update public.clients set ai_consent = null, name = $2 where id = $1", [SEED.clients.ridgeway, name]);
       await server("update public.agreement_templates set body = $2 where id = $1", [template_id, was]);
     }

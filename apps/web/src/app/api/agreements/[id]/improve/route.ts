@@ -25,7 +25,8 @@ const HELD = { sent: "This agreement has been sent, so its text can't change.", 
 
 /**
  * The template it was made from, and which of its sections this has nothing like. Null when there's none they can read.
- * `skipped`: those that name a client who declined AI use, by title. The model isn't given them, so they aren't compared.
+ * `skipped`: the titles of those the model isn't given, so they aren't compared: one that names a client who declined AI
+ * use, and every one when that can't be looked up. The person is told which, and never why.
  */
 async function comparedWith({ template_id, content, variables, recipients }: AgreementDetail, db: SpectorDb, firmId: string) {
   const template = template_id ? await asViewer((q, viewer) => getTemplateOn(q, viewer, template_id)) : null;
@@ -33,7 +34,10 @@ async function comparedWith({ template_id, content, variables, recipients }: Agr
   const roles = partyNames(recipients);
   const all = sectionsMissing(content, variables, template.content).map((section) => ({ ...section, lines: clauseLines(section.content, variables, roles) }));
   const saysOf = ({ title, lines }: (typeof all)[number]) => [title, ...lines.map((l) => l.text)].join("\n");
-  const naming = await textsNamingWhoDeclinedAi(db, firmId, all.map(saysOf), "asClient");
+  const naming = await textsNamingWhoDeclinedAi(db, firmId, all.map(saysOf), "asClient").catch((err: unknown) => {
+    console.error("[spector] Couldn't look up which of a template's sections may be compared", (err as Error)?.name);
+    return new Set(all.map(saysOf));
+  });
   return { name: template.name, missing: all.filter((s) => !naming.has(saysOf(s))), skipped: all.filter((s) => naming.has(saysOf(s))).map((s) => s.title) };
 }
 

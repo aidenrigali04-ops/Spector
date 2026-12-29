@@ -191,15 +191,22 @@ function figuresNotIn(a: string, b: string): string[] {
 }
 
 const ONE = /(?:(?<!\p{L})(an?|per)\s+|(\/)\s?)(?:(?:full|whole|single|further|additional|calendar)\s+)?((?:business\s+)?(?:hour|hr|day|week|month|quarter|year|yr))(?!\p{L})/giu;
+/** "half a year", and "a year and a half". */
+const [HALF, AND_A_HALF] = [/(?<!\p{L})(?:one[-\s])?half\s+(?:of\s+)?$/iu, /^\s+and\s+a\s+half(?!\p{L})/iu];
 /** Lengths said without a number: "for a year". `rate`: what something else is counted by, as in "$350 an hour" and "10 hours a week". */
 const onesIn = (text: string): { rate: boolean; unit: string; written: string }[] =>
-  [...text.matchAll(ONE)].map((m) => ({
-    rate: m[1]?.toLowerCase() === "per" || m[2] !== undefined || /(?:\d|%|(?<!\p{L})(?:dollars?|percent|hours?|days?|times|once|twice))\s*$/iu.test(text.slice(0, m.index)),
-    unit: m[3]!.toLowerCase().replace(/\s+/g, " ").replace(/hr$/, "hour").replace(/yr$/, "year"),
-    written: m[0].trim(),
-  }));
-/** The same length by a smaller unit. */
-const SAME: Record<string, string> = { "12 month": "year", "7 day": "week", "24 hour": "day" };
+  [...text.matchAll(ONE)].map((m) => {
+    const [before, after] = [text.slice(0, m.index), text.slice(m.index + m[0].length)];
+    const [half, more] = [HALF.exec(before)?.[0] ?? "", AND_A_HALF.exec(after)?.[0] ?? ""];
+    const unit = m[3]!.toLowerCase().replace(/\s+/g, " ").replace(/hr$/, "hour").replace(/yr$/, "year");
+    return {
+      rate: m[1]?.toLowerCase() === "per" || m[2] !== undefined || /(?:\d|%|(?<!\p{L})(?:dollars?|percent|hours?|days?|times|once|twice))\s*$/iu.test(before),
+      unit: half ? `half ${unit}` : more ? `${unit} and a half` : unit,
+      written: `${half}${m[0]}${more}`.trim(),
+    };
+  });
+/** The same length by a smaller unit, or as a number. */
+const SAME: Record<string, string> = { "12 month": "year", "7 day": "week", "24 hour": "day", "6 month": "half year", "0.5 year": "half year", "18 month": "year and a half", "1.5 year": "year and a half" };
 /** The lengths and rates of `a` that `b` doesn't have, where "a year" is one year. A rate is no length: "$6,000 a month" isn't "within a month". */
 function onesNotIn(a: string, b: string): { rate: boolean; written: string }[] {
   const has = onesIn(b);
@@ -249,7 +256,9 @@ export function checkAgreementPlan(raw: RawAgreementPlan, input: AgreementPlanIn
       if (how !== "there") return { kind: "add", section: named };
       const denies = sections.find((s) => things.every((t) => saysOf(s, t) === "denies"));
       // Nor is it known not to be in what wasn't read.
-      return { kind: partly && !denies ? "add" : "there", section: denies };
+      if (!denies) return { kind: partly ? "add" : "there", section: denies };
+      // Ruled out, but not as they'd have it: "no hiring for two years" where the section says 18 months.
+      return { kind: lacks(said, places, `${denies.title}\n${denies.text}\n${typed}`) ? "change" : "there", section: denies };
     }
     if (!named) return { kind: "add", section: undefined };
     // A figure, a name or a place of theirs that the section doesn't have, and that goes in none of its blanks, isn't there.
