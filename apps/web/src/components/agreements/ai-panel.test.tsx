@@ -24,11 +24,19 @@ vi.mock("@/lib/use-chat", () => ({
 }));
 const router = { push: vi.fn(), refresh: vi.fn() };
 vi.mock("next/navigation", () => ({ useRouter: () => router }));
-vi.mock("../chat/chat-thread", () => ({ ChatTurn: ({ turn, onRetry }: { turn: { question: string }; onRetry: () => void }) => (
-    <p data-testid="turn">
-      {turn.question} <button onClick={onRetry}>Try again</button>
-    </p>
-  ), startCheckFrom: vi.fn() }));
+vi.mock("../chat/chat-thread", async () => {
+  const { usePreview } = await import("../shell/preview-state");
+  const ChatTurn = ({ turn, onRetry }: { turn: { question: string }; onRetry: () => void }) => {
+    const { openCitation } = usePreview();
+    return (
+      <p data-testid="turn">
+        {turn.question} <button onClick={onRetry}>Try again</button> <button onClick={() => openCitation("cite-1")}>Open the source</button>
+      </p>
+    );
+  };
+  return { ChatTurn, startCheckFrom: vi.fn() };
+});
+vi.mock("../results/source-view", () => ({ SourceView: () => <p>The source</p> }));
 
 const { default: AiPanel, ASKING_OFF_COPY, ASK_LABEL } = await import("./ai-panel");
 const { TooltipProvider } = await import("../ui");
@@ -94,7 +102,7 @@ const show = ({ away = false, onShowWords = vi.fn(), ...over }: Partial<Props> &
     root.render(
       <TooltipProvider>
         <Activity mode={away ? "hidden" : "visible"}>
-          <AiPanel agreement={a} steps={steps} todos={[]} timeZone="America/New_York" now={NOW} chatOn asked={1} modal={false} hidden={false} toPassOn={0} onFix={onFix} onPass={onPass} onShowWords={onShowWords} onClose={onClose} {...over} />
+          <AiPanel agreement={a} steps={steps} todos={[]} timeZone="America/New_York" now={NOW} chatOn asked={1} modal={false} hidden={false} toPassOn={0} settle={async () => true} onFix={onFix} onPass={onPass} onShowWords={onShowWords} onClose={onClose} {...over} />
         </Activity>
       </TooltipProvider>,
     ),
@@ -330,5 +338,43 @@ describe("Spector beside an agreement", () => {
     show();
     expect(box().getAttribute("aria-label")).toBe(ASK_LABEL);
     expect(document.getElementById(document.querySelector("aside")!.getAttribute("aria-labelledby")!)!.textContent).toBe("Spector on this agreement");
+  });
+
+  it("proofreads a draft when that's what is asked, in place of the chat, and New chat takes the list away", async () => {
+    const fetched = vi.fn<(url: string) => Promise<Response>>(async () => Response.json({ proof: { status: "checked", fixes: [], next: null, skipped: [] }, reads: { values: {}, roles: {} } }));
+    vi.stubGlobal("fetch", fetched);
+    const proof = { editor: null, why: null, onShow: vi.fn() };
+    show({ agreement: agreement({ status: "draft" }), proof });
+    type("Fix the typos");
+    await press(box(), { key: "Enter" });
+    await act(async () => void (await new Promise((done) => setTimeout(done, 5))));
+    expect(fetched.mock.calls.map(([url]) => url)).toEqual(["/api/agreements/a1/proofread"]);
+    expect(box().value).toBe("");
+    expect(document.querySelector("[aria-label='Check the text']")!.textContent).toContain("Spector found nothing to fix.");
+    // Where Spector doesn't proofread, there's nothing to press.
+    show({ agreement: agreement({ status: "draft" }), proof: null });
+    expect(document.querySelector("[aria-label='Check the text']")).toBeNull();
+  });
+
+  it("shows what a check finds, not the source that was open over the chat, wherever it was asked for", async () => {
+    const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
+    vi.stubGlobal("fetch", async () => (await wait(20), Response.json({ proof: { status: "checked", fixes: [], next: null, skipped: [] }, reads: { values: {}, roles: {} } })));
+    chat = { busy: false, turns: [{ id: "t1", question: "Who pays?", reply: { kind: "answer", final: true, sources: {}, mentions: [{ citation: { id: "cite-1" } }] } }] };
+    const props = { agreement: agreement(), proof: { editor: null, why: null, onShow: vi.fn() } };
+    show(props);
+    const checks = () => document.querySelector("[aria-label='Check the text']")!;
+    for (const ask of [
+      () => (type("Fix the typos"), press(box(), { key: "Enter" })),
+      () => show({ ...props, proofAsks: 1 }),
+    ]) {
+      await act(async () => button("Open the source").click());
+      expect(document.querySelector("[aria-label='Sources']")).not.toBeNull();
+      await ask();
+      await act(() => wait(10));
+      await act(() => wait(30));
+      expect(document.querySelector("[aria-label='Sources']")).toBeNull();
+      expect(checks().closest("[hidden]")).toBeNull();
+      expect(checks().textContent).toContain("Spector found nothing to fix.");
+    }
   });
 });

@@ -73,7 +73,7 @@ const timesIn = (text: string, reads: string) => text.match(new RegExp(alone(rea
  * more often than the clause has it: those stay words.
  */
 export function liveIn(text: string, agreement: StandIns, from?: { stands: StandIns; text: string }): (LiveWords & { empty: boolean })[] {
-  const empties = [agreement, ...(from ? [from.stands] : [])].flatMap((s) => s.variables.filter((v) => v.empty && text.includes(v.reads)));
+  const empties = [agreement, ...(from ? [from.stands] : [])].flatMap((s) => s.variables.filter((v) => v.empty && timesIn(text, v.reads) > 0));
   const filled = (from?.stands.variables ?? []).filter(({ empty, reads }, _, all) => {
     if (empty || !/[^\d\s]/.test(reads) || all.filter((v) => v.reads === reads).length > 1) return false;
     const times = timesIn(text, reads);
@@ -90,7 +90,8 @@ export function liveParts(text: string, live: readonly LiveWords[]): (string | L
   let at = 0;
   for (const m of text.matchAll(any)) {
     if (m.index > at) out.push(text.slice(at, m.index));
-    out.push(live.find((v) => v.reads === m[0])!);
+    // Found with any space between its words: a non-breaking one, or two.
+    out.push(live.find((v) => v.reads === oneLine(m[0])) ?? m[0]);
     at = m.index + m[0].length;
   }
   if (at < text.length) out.push(text.slice(at));

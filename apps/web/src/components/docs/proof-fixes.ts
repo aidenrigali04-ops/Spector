@@ -74,9 +74,13 @@ function stateOf(doc: PMNode, spot: Spot, fix: DocFix, beside?: string): FixStat
 }
 
 const NEAR = 20;
+/** The document as the proofread read it, where the page's own nodes don't say what they read as: an agreement's variables have their values. */
+export type ReadsAs = (content: DocJSON) => DocJSON;
+
 /** The document's paragraphs, as a proofread is given them. */
-function piecesOf(doc: PMNode): ProofPiece[] {
-  const content = doc.toJSON() as DocJSON;
+function piecesOf(doc: PMNode, reads: ReadsAs | undefined): ProofPiece[] {
+  const saved = doc.toJSON() as DocJSON;
+  const content = reads ? reads(saved) : saved;
   const pieces: ProofPiece[] = [];
   for (let from: number | null = 0; from !== null; ) {
     const part = proofPart(content, from);
@@ -87,9 +91,9 @@ function piecesOf(doc: PMNode): ProofPiece[] {
 }
 
 /** Where each fix is: the one place its words are with the ones around them, or where it was read when there are more. */
-export function placeFixes(doc: PMNode, fixes: readonly DocFix[]): PlacedFix[] {
+export function placeFixes(doc: PMNode, fixes: readonly DocFix[], reads?: ReadsAs): PlacedFix[] {
   const { blocks } = textIndex(doc);
-  const pieces = fixes.length ? piecesOf(doc) : [];
+  const pieces = fixes.length ? piecesOf(doc, reads) : [];
   return fixes.map((fix) => {
     const places = pieces.flatMap((piece) => {
       const found: { read: boolean; from: number; to: number }[] = [];
@@ -111,8 +115,8 @@ export function placeFixes(doc: PMNode, fixes: readonly DocFix[]): PlacedFix[] {
 }
 
 /** The same in the document as it's now, when nobody followed it meanwhile. */
-export function placeAgain(doc: PMNode, placed: readonly PlacedFix[]): PlacedFix[] {
-  const anew = placeFixes(doc, placed.map((p) => p.fix));
+export function placeAgain(doc: PMNode, placed: readonly PlacedFix[], reads?: ReadsAs): PlacedFix[] {
+  const anew = placeFixes(doc, placed.map((p) => p.fix), reads);
   return placed.map((p, i) => {
     const state = stateOf(doc, p, p.fix, p.beside);
     return state === "gone" ? anew[i]! : { ...p, state };

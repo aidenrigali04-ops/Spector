@@ -42,6 +42,14 @@ describe("what stands for something else in an agreement's text", () => {
     expect(liveIn("Tidewell pays [Retainer].", stands).map((v) => v.key)).toEqual(["Fee.Retainer"]);
   });
 
+  it("is that variable whatever space is between its words", () => {
+    const named = standInsOf(markupToDoc("{{Client.Name}} pays {{Fee.Retainer}} and {{Fee.HourlyRate}}."), { "Client.Name": "Bellhaven Marine Supply Inc." });
+    const text = "Bellhaven Marine\u00a0Supply  Inc. pays the [Hourly\u00a0rate].";
+    const live = liveIn(text, NONE, { stands: named, text: "Bellhaven Marine Supply Inc. pays." });
+    expect(live.map((v) => v.key)).toEqual(["Client.Name", "Fee.HourlyRate"]);
+    expect(liveParts(text, live)).toEqual([expect.objectContaining({ key: "Client.Name" }), " pays the ", expect.objectContaining({ key: "Fee.HourlyRate" }), "."]);
+  });
+
   it("goes into the agreement as the variable it is", () => {
     const live = [{ reads: "[Retainer]", key: "Fee.Retainer" }, { reads: "$450", key: "Fee.HourlyRate" }];
     expect(liveParts("Pay [Retainer], then $450.", live)).toEqual(["Pay ", live[0], ", then ", live[1], "."]);

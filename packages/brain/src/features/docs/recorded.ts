@@ -247,7 +247,7 @@ export function recordedDrafts(recordings: readonly RecordedDraft[]): { docs_out
 }
 
 /** The slips a document with the words in `when` has. Each is found by its words, in the first passage that has them. */
-const RecordedProof = z.object({ when: z.string(), fixes: z.array(z.object({ was: z.string(), now: z.string() })).default([]) });
+export const RecordedProof = z.object({ when: z.string(), fixes: z.array(z.object({ was: z.string(), now: z.string() })).default([]) });
 export type RecordedProof = z.infer<typeof RecordedProof>;
 
 export const recordedProofs =

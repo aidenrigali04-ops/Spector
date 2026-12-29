@@ -6,7 +6,7 @@ import type { Transaction } from "@tiptap/pm/state";
 import { clsx } from "clsx";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "../ui";
-import { blockAt, blockFrom, carryFixes, carryPlace, makeFixes, placeAgain, placeFixes, type PlacedFix } from "./proof-fixes";
+import { blockAt, blockFrom, carryFixes, carryPlace, makeFixes, placeAgain, placeFixes, type PlacedFix, type ReadsAs } from "./proof-fixes";
 import type { Spot } from "./rewrite-selection";
 
 /*
@@ -18,7 +18,7 @@ import type { Spot } from "./rewrite-selection";
 export const PROOFREAD = "Proofread this document";
 export const PROOFREAD_REST = "Proofread the rest";
 const LOOK: Record<ProofLook, string> = { meaning: "This could change what it says.", name: "This may be a name or a defined term." };
-const SKIPPED: Record<ProofSkipped, string> = { quoted: "quoted passages", suggested: "words that are only suggested", footnotes: "footnotes" };
+const SKIPPED: Record<ProofSkipped, string> = { quoted: "quoted passages", suggested: "words that are only suggested", footnotes: "footnotes", fees: "the fee table" };
 const listed = new Intl.ListFormat("en-US", { type: "conjunction" });
 
 /** What a proofread needs of the document it's of. */
@@ -26,6 +26,8 @@ export interface ProofHost {
   editor: Editor | null;
   /** Why nothing can be changed in it now; null when it can. */
   why: string | null;
+  /** How what isn't text in it reads, when the page's own nodes don't say. */
+  reads?: ReadsAs;
   /** Shows a place in the text. */
   onShow: (spot: Spot) => void;
 }
@@ -37,8 +39,8 @@ export interface ProofedProps {
   onRest: ((from: number) => void) | null;
 }
 
-export function Proofed({ proof: { fixes, next, skipped }, host: { editor, why, onShow }, onRest }: ProofedProps) {
-  const [first] = useState<readonly PlacedFix[]>(() => (editor && !editor.isDestroyed ? placeFixes(editor.state.doc, fixes) : fixes.map((fix) => ({ fix, from: 0, to: 0, state: "gone" as const, beside: "" }))));
+export function Proofed({ proof: { fixes, next, skipped }, host: { editor, why, reads, onShow }, onRest }: ProofedProps) {
+  const [first] = useState<readonly PlacedFix[]>(() => (editor && !editor.isDestroyed ? placeFixes(editor.state.doc, fixes, reads) : fixes.map((fix) => ({ fix, from: 0, to: 0, state: "gone" as const, beside: "" }))));
   /** Where each is now. Drawn from `states`, which changes only when one is fixed, undone or gone: not on every key. */
   const placed = useRef(first);
   /** Where the rest of a long document starts, as it's edited. */
@@ -61,9 +63,9 @@ export function Proofed({ proof: { fixes, next, skipped }, host: { editor, why, 
     };
     editor.on("transaction", changed);
     // It may have been edited since this was drawn, or while the page was put away.
-    follow(placeAgain(editor.state.doc, placed.current));
+    follow(placeAgain(editor.state.doc, placed.current, reads));
     return () => void editor.off("transaction", changed);
-  }, [editor, follow]);
+  }, [editor, follow, reads]);
 
   // The button pressed goes: the keyboard goes on to the next one, or to how many are done.
   const pressed = useRef<number | null>(null);
