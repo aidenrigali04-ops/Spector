@@ -75,3 +75,7 @@ One line a version. A new version needs a live eval before it is on ([docs/phase
 ## Clients: log from notes (`clients/log.ts`, `CLIENT_LOG_PROMPT_VERSION`)
 
 - `2026-12-29.1`: first version. One call on the quick profile's composer: rough notes of a call or a meeting, written out as a note, with what they leave to be done and what they say has changed on file. Tasks are kept by the same code as Meetings' (`noted-tasks.ts`), and changes by the code any filled-in property goes through (`fields.ts`). Code drops a sentence that rests on no line of the notes, and says which figures weren't typed and which lines were left out. Not run live yet.
+
+## Agreements: rewording a selection (`agreements/reword.ts`, `AGREEMENT_REWORD_PROMPT_VERSION`)
+
+- `2026-12-29.1`: first version. One call on the quick profile's composer, for the menu's ways and for a lawyer's own words, on an agreement that's still a draft. It uses Docs' rewrite for the stretches, the ways and the checks (`docs/rewrite.ts`, `docs/change.ts`), and says what an agreement is: the client is bound by it, so nothing a signer fills in, nothing of the firm's own notes or strategy, and no word on whether it's valid. Not run live yet.

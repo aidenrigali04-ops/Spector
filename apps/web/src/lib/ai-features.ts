@@ -39,6 +39,8 @@ export const AI_FEATURES = [
   "docs-findings",
   /** Clients: rough notes of a call or a meeting, written out as it's logged, with tasks and changes to accept. */
   "clients-log",
+  /** Agreements: what's selected in a draft reworded, to use or not. */
+  "agreements-reword",
 ] as const;
 export type AiFeature = (typeof AI_FEATURES)[number];
 

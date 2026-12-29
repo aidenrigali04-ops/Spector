@@ -1,0 +1,29 @@
+[
+  {
+    "when": "Shorter.",
+    "on": "will bill the Client each month",
+    "passages": [
+      "The Firm bills <keep/> monthly for its time."
+    ]
+  },
+  {
+    "when": "plain English",
+    "on": "will bill the Client each month",
+    "passages": [
+      "Each month the Firm sends <keep/> a bill for its time."
+    ]
+  },
+  {
+    "when": "15 days",
+    "on": "will bill the Client each month",
+    "passages": [
+      "The Firm will bill <keep/> each month for the time it spends on the matter, and each bill is due within 15 days."
+    ]
+  },
+  {
+    "when": "sign it for",
+    "on": "will bill the Client each month",
+    "can": false,
+    "why": "Only the people who sign it can fill that in."
+  }
+]
