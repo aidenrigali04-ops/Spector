@@ -91,6 +91,7 @@ describe("the document schema", () => {
             "footer",
             "header",
             "headingNumbering",
+            "language",
             "styles",
           ],
           "footnote": [],

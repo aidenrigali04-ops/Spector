@@ -1,6 +1,6 @@
 "use client";
 
-import type { DocJSON } from "@spector/core/docs";
+import { documentLanguage, type DocJSON } from "@spector/core/docs";
 import Highlight from "@tiptap/extension-highlight";
 import { TaskItem, TaskList } from "@tiptap/extension-list";
 import Subscript from "@tiptap/extension-subscript";
@@ -240,6 +240,11 @@ export interface DocBodyProps {
   keyboardElsewhere?: () => boolean;
 }
 
+const languageAttribute = (doc: ProseMirrorNode): { lang?: string } => {
+  const language = documentLanguage({ attrs: doc.attrs });
+  return language ? { lang: language.id } : {};
+};
+
 function DocBody({
   content,
   editable,
@@ -305,6 +310,8 @@ function DocBody({
     scrollMargin: { top: RULER_HEIGHT + 5, right: 5, bottom: 5, left: 5 },
     attributes: (state: EditorState) => ({
       "aria-label": "Document text",
+      // What a screen reader reads it as, and which letters a browser draws.
+      ...languageAttribute(state.doc),
       "aria-multiline": "true",
       "aria-readonly": String(!editableNow.current),
       "aria-busy": String(busyNow.current),

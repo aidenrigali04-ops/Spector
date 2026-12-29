@@ -114,9 +114,10 @@ describe("the translated document", () => {
     expect(attrs!.footer).toEqual(LEASE.attrs!.footer);
   });
 
-  it("says nothing of a translation into English, and ignores a look or a kept thing that isn't there", () => {
+  it("knows English as the language it is, and ignores a look or a kept thing that isn't there", () => {
     const { attrs, content } = translatedDocument(doc(para("Renta")), [es(0, { text: "Rent", look: 7 }, { keep: 3 })], { language: "en", id: "d2" });
-    expect(attrs!.language).toBeNull();
+    expect(attrs!.language).toBe("en");
+    expect(documentLanguage({ attrs })).toBeNull();
     expect(content![0]!.content).toEqual([{ type: "text", text: "Rent" }]);
   });
 });

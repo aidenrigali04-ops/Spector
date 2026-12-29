@@ -78,6 +78,7 @@ const TOO_LONG = `This document is too long to translate at once: Spector can ta
 const NOT_MADE: Record<NotMade, [string, number]> = {
   missing: [NOT_FOUND, 404],
   view_only: ["Only someone who can add documents here can translate it. The new document is filed beside this one.", 403],
+  unfiled: ["A new document can't be filed where this one is: its client or matter was deleted. Move this one first.", 409],
   too_large: ["The translated document is too large to save. Split this one first.", 413],
   failed: [FAILED, 500],
 };

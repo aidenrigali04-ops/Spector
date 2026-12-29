@@ -1,5 +1,5 @@
 import { docsFixtureModel, proofread } from "@spector/brain";
-import { bodyText, proofPart, type DocProof } from "@spector/core/docs";
+import { bodyText, documentLanguage, proofPart, type DocProof } from "@spector/core/docs";
 import { unstable_rethrow } from "next/navigation";
 import { z } from "zod";
 import { aiFeatureOn } from "@/lib/ai-features";
@@ -41,7 +41,8 @@ export async function POST(request: Request, ctx: RouteContext<"/api/docs/[id]/p
     const part = proofPart(doc.content, body.data.from);
     // Nothing to read uses none of the day's questions.
     if (!part.pieces.length) return answer({ proof: body.data.from ? { status: "checked", fixes: [], next: null, skipped: part.skipped } : { status: "empty" }, revision: doc.revision });
-    const misspelled = await misspelledFor(member);
+    // The dictionary is an English one: in a translated document every slip waits to be looked at.
+    const misspelled = documentLanguage(doc.content) ? undefined : await misspelledFor(member);
     const run = await runAiFeature({
       feature: "docs-proofread",
       member,

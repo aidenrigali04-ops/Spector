@@ -13,11 +13,13 @@ import { MAX_CONTENT } from "./save";
  * original is never written to.
  */
 
-export type NotMade = "missing" | "view_only" | "too_large" | "failed";
+export type NotMade = "missing" | "view_only" | "unfiled" | "too_large" | "failed";
 
 function notMade(error: DbError): NotMade {
   if (error.code === "P0002") return "missing";
   if (onlyViews(error) || error.code === "42501" || (error.code === "P0001" && error.message === "read_only")) return "view_only";
+  // Its client or matter was deleted.
+  if (error.code === "23514" || error.code === "23503") return "unfiled";
   console.error("[spector] Couldn't make a translated document", error.code ?? "");
   return "failed";
 }

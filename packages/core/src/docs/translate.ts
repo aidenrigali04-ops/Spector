@@ -48,7 +48,7 @@ export const LANGUAGES = [
 export type LanguageId = (typeof LANGUAGES)[number]["id"];
 export const LANGUAGE_IDS = LANGUAGES.map((l) => l.id) as [LanguageId, ...LanguageId[]];
 
-/** The document setting that says what language it's in; null for English, or for one nobody said. */
+/** The document setting that says what language it was translated into, English too; null for one nobody translated. */
 export const LANGUAGE = "language";
 export const languageOf = (id: unknown): Language | null => LANGUAGES.find((l) => l.id === id) ?? null;
 /** The language a document says it's in, when that isn't English. */
@@ -277,7 +277,7 @@ export function translatedDocument(content: DocJSON, translated: readonly Transl
     if (!checks.some((c) => c !== null) && !own.some((piece) => checksFor(piece, done.get(piece.n)))) return line;
     return { ...line, attrs: { ...line.attrs, [DRAFTED]: [...new Set(checks.filter((c): c is string => c !== null))], [DRAFT_ID]: id } };
   };
-  const attrs = { ...standing.attrs, [LANGUAGE]: language === "en" ? null : language };
+  const attrs: Record<string, unknown> = { ...standing.attrs, [LANGUAGE]: language };
   for (const attr of HEADER_FOOTER_ATTRS) {
     const own = attrs[attr] as DocJSON | null | undefined;
     if (own) attrs[attr] = withWords(own);
