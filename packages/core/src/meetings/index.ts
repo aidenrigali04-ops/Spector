@@ -274,13 +274,34 @@ export function howItHappened(m: { medium: MeetingMedium | null; videoUrl: strin
   return m.location ? "In person" : null;
 }
 
+/** How many minutes a meeting's times are apart. */
+export const minutesLong = (startsAt: string, endsAt: string) => Math.max(0, Math.round((Date.parse(endsAt) - Date.parse(startsAt)) / 60_000));
+
 /** A meeting's length from its times: "45 min", "1 hr", "1 hr 30 min". */
 export function lengthLabel(startsAt: string, endsAt: string): string {
-  const minutes = Math.max(0, Math.round((Date.parse(endsAt) - Date.parse(startsAt)) / 60_000));
+  const minutes = minutesLong(startsAt, endsAt);
   const h = Math.floor(minutes / 60);
   const m = minutes % 60;
   if (h === 0) return `${m} min`;
   return m === 0 ? `${h} hr` : `${h} hr ${m} min`;
+}
+
+/** How many people the first words of a time entry name, before "and 2 others". */
+const NAMED_AT_MOST = 3;
+
+/**
+ * The first words of a time entry for a meeting, for the person to finish: how it happened and who else was there
+ * ("Phone call with Mara Quinlan"). Never its title or a note, since an entry can end up on the client's bill. Who
+ * attended, or whoever wasn't marked absent when nobody was marked as there.
+ */
+export function timeNarrative(how: string | null, people: readonly { userId: string | null; name: string; attendance: Attendance }[], viewerId: string): string {
+  const what = how === "Phone" ? "Phone call" : how === null || how === "In person" ? "Meeting" : "Video call";
+  const others = people.filter((p) => p.userId !== viewerId);
+  const came = people.some((p) => p.attendance === "attended") ? others.filter((p) => p.attendance === "attended") : others.filter((p) => p.attendance !== "absent");
+  const names = came.map((p) => p.name.trim()).filter(Boolean);
+  if (names.length === 0) return what;
+  const more = names.length - NAMED_AT_MOST;
+  return `${what} with ${new Intl.ListFormat("en").format(more > 0 ? [...names.slice(0, NAMED_AT_MOST), more === 1 ? "1 other" : `${more} others`] : names)}`;
 }
 
 /**
