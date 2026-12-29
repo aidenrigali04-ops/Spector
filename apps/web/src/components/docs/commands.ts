@@ -198,6 +198,8 @@ export interface DocUi {
   toggleAssistant: (() => void) | null;
   /** Insert > Help me write: a card at the caret that takes a request; null where that's off. */
   helpMeWrite: (() => void) | null;
+  /** Insert > Draft with AI: a whole document from a request, beside the page; null where that's off. */
+  draftWithAi: (() => void) | null;
   /** Rewrites what's selected, as a suggestion to look at first: one of the menu's ways, or with null in their own words. Null where that's off. */
   rewriteSelection: ((style: RewriteStyle | null) => void) | null;
   /** Explains what's selected, or takes a question about it, beside the page; null where Ask Spector is off. */
@@ -1175,6 +1177,14 @@ export const COMMANDS: Partial<Record<ShortcutId, DocCommand>> = {
     },
     isEnabled: (editor) => canInsertClause(editor.state),
     isShown: (ui) => ui.helpMeWrite !== null,
+    inHeader: "off",
+  },
+  draft_with_ai: {
+    run: (_editor, ui) => {
+      ui.draftWithAi?.();
+      return ui.draftWithAi !== null;
+    },
+    isShown: (ui) => ui.draftWithAi !== null,
     inHeader: "off",
   },
   clause: {

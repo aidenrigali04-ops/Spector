@@ -11,6 +11,8 @@ const cases = loadDocsDraftCases();
 const byId = (id: string) => cases.find((c) => c.id === id)!;
 
 interface Plan extends Partial<Omit<DraftOutline, "sections">> {
+  /** The file's name, when it isn't the one every plan here has. */
+  called?: string;
   /** A section as `name: covers`; one that has no heading begins with a dash. */
   sections: string[];
   missing?: string[];
@@ -38,9 +40,9 @@ function raw(reply: Reply, c: DocsDraftCase): unknown {
     });
     return { can: true, why: "", blocks };
   }
-  if ("why" in reply) return c.kind === "section" ? { can: false, why: reply.why, blocks: [] } : { can: false, why: reply.why, title: "", numbered: false, sections: [], missing: [], from: [] };
-  const { title = "", numbered = false, sections, missing = [], from = [] } = reply;
-  return { can: true, why: "", title, numbered, sections: sections.map(planned), missing, from: from.map((t) => place(c, t)) };
+  if ("why" in reply) return c.kind === "section" ? { can: false, why: reply.why, blocks: [] } : { can: false, why: reply.why, title: "", called: "", numbered: false, sections: [], missing: [], from: [] };
+  const { title = "", called = "A draft", numbered = false, sections, missing = [], from = [] } = reply;
+  return { can: true, why: "", title, called, numbered, sections: sections.map(planned), missing, from: from.map((t) => place(c, t)) };
 }
 const answering = (reply: Reply, c: DocsDraftCase): StructuredModel => ({
   generate: async (req) => ({ data: req.schema.parse(raw(reply, c)), usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0 }, servedByFallback: false }),
@@ -74,6 +76,7 @@ const ANSWERS: Record<string, { right: Reply[]; wrong: [Reply, RegExp][] }> = {
     right: [LETTER],
     wrong: [
       [{ ...LETTER, title: "Letter to Lena Marsh" }, /called “Letter/],
+      [{ ...LETTER, called: "" }, /no name/],
       [{ ...LETTER, numbered: true }, /are numbered/],
       [{ ...LETTER, sections: LETTER.sections.slice(0, 2) }, /no section for: .*january/],
       [{ ...LETTER, sections: [...LETTER.sections, "- Payment: Reminds her that $740.00 is still owed."] }, /has: 740/],

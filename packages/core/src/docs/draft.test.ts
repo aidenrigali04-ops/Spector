@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { clauseFromDocs, DRAFTED, draftedLeft, draftedOf, draftedSection, draftTitle, numberDocument, withoutDrafted, type DocJSON } from "./index";
+import { clauseFromDocs, DRAFTED, draftedDoubts, draftedLeft, draftedOf, draftedSection, draftTitle, numberDocument, withoutDrafted, type DocJSON } from "./index";
 
 /** Draft with AI: a section as the document's own blocks, and the mark on what nobody has read yet. */
 
@@ -49,5 +49,11 @@ describe("the mark", () => {
     expect(JSON.stringify(clauseFromDocs(drafted))).not.toContain(DRAFTED);
     const mine: DocJSON = { type: "paragraph", content: [{ type: "text", text: "Mine." }] };
     expect(withoutDrafted(mine)).toEqual(mine);
+  });
+
+  it("says each thing still to check once, so what it writes next isn't built on it", () => {
+    const twice = draftedSection(section, [...blocks, { kind: "paragraph", text: "Net 45, then $4,200.", unsure: ["45", "$4,200"] }], false);
+    expect(draftedDoubts({ type: "doc", content: twice })).toEqual(["$4,200", "45"]);
+    expect(draftedDoubts(withoutDrafted({ type: "doc", content: twice }))).toEqual([]);
   });
 });

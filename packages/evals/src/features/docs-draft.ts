@@ -73,6 +73,7 @@ export function scoreOutline(c: OutlineCase, got: DocOutlining): FeatureScore {
   if (status === "declined") return out(false, "planned a document where none was asked for");
   const { outline } = got;
   const sections = outline.sections.map((s) => flat(`${s.name}. ${s.covers}`));
+  if (!got.called) return out(false, "gives the file no name");
   if (title !== undefined && !new RegExp(title).test(flat(outline.title))) return out(false, `called “${outline.title}”`);
   if (numbered !== undefined && outline.numbered !== numbered) return out(false, numbered ? "its sections aren't numbered" : "its sections are numbered");
   const wrong = never.filter((w) => [flat(outline.title), ...sections].some((s) => new RegExp(w).test(s)));

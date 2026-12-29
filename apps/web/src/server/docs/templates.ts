@@ -1,6 +1,6 @@
 import "server-only";
 import { recordVariables, type VariableValues } from "@spector/core/agreements";
-import { bodyText, fillMergeFields, mergeFieldsIn, type DocJSON } from "@spector/core/docs";
+import { bodyText, draftedLeft, fillMergeFields, mergeFieldsIn, withoutDrafted, type DocJSON } from "@spector/core/docs";
 import type { Queryable } from "@spector/db";
 import { row } from "@/server/sql";
 
@@ -70,7 +70,8 @@ export async function mergeValuesOn(
 
 /**
  * Fills a new document's merge fields from its client and matter, as its first save. `missing`: the fields left
- * for the writer, each once, by name. A document with no fields is left alone.
+ * for the writer, each once, by name. What Spector wrote in the template was read when it was approved, so nothing here
+ * is marked unread. A document with neither is left alone.
  */
 export async function fillNewDocument(q: Queryable, reader: MergeReader, docId: string): Promise<{ missing: string[] }> {
   const doc = await row<{ content: DocJSON; revision: number; client_id: string; matter_id: string | null }>(
@@ -78,10 +79,11 @@ export async function fillNewDocument(q: Queryable, reader: MergeReader, docId: 
     "select content, revision, client_id, matter_id from public.documents where id = $1",
     [docId],
   );
-  if (!doc || mergeFieldsIn(doc.content).length === 0) return { missing: [] };
+  const marked = doc ? draftedLeft(doc.content).paragraphs > 0 : false;
+  if (!doc || (mergeFieldsIn(doc.content).length === 0 && !marked)) return { missing: [] };
   const values = await mergeValuesOn(q, reader, doc.client_id, doc.matter_id);
-  const { content, missing } = fillMergeFields(doc.content, values);
-  if (missing.length < mergeFieldsIn(doc.content).length)
+  const { content, missing } = fillMergeFields(marked ? withoutDrafted(doc.content) : doc.content, values);
+  if (marked || missing.length < mergeFieldsIn(doc.content).length)
     await q.query("select public.document_save($1, $2, $3::jsonb, $4)", [
       docId,
       doc.revision,

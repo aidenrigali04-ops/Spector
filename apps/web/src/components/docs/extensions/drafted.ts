@@ -2,6 +2,7 @@ import { DRAFTED, draftedOf } from "@spector/core/docs";
 import { Extension } from "@tiptap/core";
 import type { Node as PMNode } from "@tiptap/pm/model";
 import { Plugin, PluginKey, type EditorState, type Transaction } from "@tiptap/pm/state";
+import type { MapResult } from "@tiptap/pm/transform";
 import { putInAnew } from "../put-in-anew";
 import { asItIs } from "./suggestions";
 
@@ -51,8 +52,9 @@ function readByEditing(trs: readonly Transaction[], before: EditorState, state: 
     // Its own start, and not the end of what was put in before it. One taken out, or put in anew, has nothing to take off.
     let at: number | null = pos;
     for (const { mapping } of trs) {
-      const to = at === null ? null : mapping.mapResult(at, 1);
-      at = !to || to.deletedAfter ? null : to.pos;
+      if (at === null) break;
+      const to: MapResult = mapping.mapResult(at, 1);
+      at = to.deletedAfter ? null : to.pos;
     }
     const node = at === null ? null : state.doc.nodeAt(at);
     if (at === null || !node?.isTextblock || !draftedOf(node.attrs[DRAFTED])) continue;

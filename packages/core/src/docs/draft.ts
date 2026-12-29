@@ -37,6 +37,8 @@ export interface DraftOutline {
 export type DocOutlining =
   | {
       status: "outlined";
+      /** What the file is called: a letter has no title of its own. */
+      called: string;
       outline: DraftOutline;
       /** What the document needs and nothing on file gives ("the closing date"): to say now, or be left blank. */
       missing: string[];

@@ -1,0 +1,182 @@
+import { expect, test, type Page } from "@playwright/test";
+import { AUTH_STATE, CONTRACT, createTestDocument, deleteDocumentsTitledLike, documentContent, documentRow, expectAccessible, expectHydrated, expectLeaseSettled, shot } from "./docs-support";
+
+/*
+ * Draft with AI (Slice 8, Task 40): Dana starts a contract from the Docs home, changes its outline, and Spector writes it
+ * section by section; each paragraph is marked until it's kept or changed. A letter started from the Insert menu is
+ * stopped, gone on with after a reload, and taken out. The answers are recordings (packages/evals/fixtures/features).
+ */
+
+const PREFIX = "Draft spec:";
+const NAMED = "Confidentiality agreement, Coastline Freight";
+const body = (page: Page) => page.getByRole("textbox", { name: "Document text" });
+const panel = (page: Page) => page.getByRole("complementary", { name: "Draft with AI" });
+const band = (page: Page) => page.getByRole("region", { name: "Spector's draft" });
+const names = (page: Page) => panel(page).getByRole("list", { name: "Outline" }).locator("input");
+const outline = (page: Page) => names(page).evaluateAll((all) => all.map((i) => (i as HTMLInputElement).value));
+const unread = (page: Page) => body(page).locator("[data-drafted]");
+
+async function openEmpty(page: Page, title: string) {
+  const id = await createTestDocument({ title: `${PREFIX} ${title}`, matterNumber: CONTRACT.number, content: { type: "doc", content: [{ type: "paragraph" }] } });
+  await page.goto(`/docs/${id}`);
+  await expect(body(page)).toBeVisible();
+  await expectLeaseSettled(page);
+  return id;
+}
+
+test.afterAll(async () => {
+  await deleteDocumentsTitledLike(PREFIX);
+  await deleteDocumentsTitledLike(NAMED);
+});
+
+test.describe("Draft with AI", () => {
+  test.use({ storageState: AUTH_STATE.dana, viewport: { width: 1440, height: 900 } });
+
+  test("from the Docs home: filed, outlined, written a section at a time, and marked until it's read", async ({ page }) => {
+    await page.goto("/docs");
+    const tile = page.getByRole("region", { name: "Start a new document" }).getByRole("button", { name: "Draft with AI" });
+    await expectHydrated(tile);
+    await tile.click();
+    const dialog = page.getByRole("dialog", { name: "Draft with AI" });
+    await dialog.getByRole("combobox", { name: "Client" }).fill("Bellhaven");
+    await page.getByRole("option", { name: /^Bellhaven Marine/ }).first().click();
+    await dialog.getByRole("radio", { name: new RegExp(CONTRACT.number) }).click();
+    await expectAccessible(page);
+    await dialog.getByRole("button", { name: "Next" }).click();
+
+    // The document opens empty, with the request to make beside it.
+    const request = panel(page).getByRole("textbox", { name: "What to draft" });
+    await expect(request).toBeFocused();
+    await expectLeaseSettled(page);
+    await shot(page, "docs-draft-ask");
+    await page.keyboard.type("A mutual confidentiality agreement with Coastline Freight");
+    await page.keyboard.press("Enter");
+
+    await expect(names(page)).toHaveCount(5);
+    expect(await outline(page)).toEqual(["Parties", "Confidential Information", "Use and Care", "Term", "Signatures"]);
+    await expect(panel(page)).toContainText("the state whose law governs");
+    await expect(page.getByRole("heading", { level: 1 }).first()).toHaveText(NAMED);
+    await expect(body(page)).toHaveText("");
+    await expectAccessible(page);
+    await shot(page, "docs-draft-outline");
+
+    // By asking, and by hand.
+    await panel(page).getByRole("textbox", { name: "What to change in the outline" }).fill("Add a section on insurance");
+    await page.keyboard.press("Enter");
+    await expect(names(page)).toHaveCount(6);
+    await panel(page).getByRole("button", { name: "Take out Insurance" }).click();
+    await panel(page).getByRole("button", { name: "Add a section" }).click();
+    await page.keyboard.type("Notices");
+    await panel(page).getByRole("textbox", { name: "What Notices says" }).fill("How each side gives notice.");
+    expect(await outline(page)).toEqual(["Parties", "Confidential Information", "Use and Care", "Term", "Notices", "Signatures"]);
+
+    await panel(page).getByRole("button", { name: "Write the draft" }).click();
+    await expect(panel(page)).toContainText("The draft is in the document.", { timeout: 60_000 });
+    await expect(panel(page)).toContainText("How each side gives notice.");
+    await expect(body(page)).toContainText("The duties in this Agreement last for two years after the last disclosure.");
+    // Its title, its headings numbered, and its clauses under them.
+    await expect(body(page).locator("h1").first()).toHaveText(/Confidential Information$/);
+    await expect(body(page).locator("[data-label='1.1']").first()).toContainText("means information a Party gives the other");
+    const id = new URL(page.url()).pathname.split("/").at(-1)!;
+    await expect.poll(async () => JSON.stringify(await documentContent(id))).toContain('"drafted":["two"]');
+    expect((await documentRow(id)).title).toBe(NAMED);
+    await expectAccessible(page);
+    await shot(page, "docs-draft-written");
+
+    await panel(page).getByRole("button", { name: "Start reading" }).click();
+    await expect(panel(page)).toBeHidden();
+    await expect(body(page)).toBeFocused();
+    const all = await unread(page).count();
+    await expect(band(page)).toContainText(`Spector wrote ${all} paragraphs here that nobody has read yet. One has something to check.`);
+    await band(page).getByRole("button", { name: "Keep it" }).click();
+    await expect(unread(page)).toHaveCount(all - 1);
+    // On to the one with a figure nothing gives.
+    const term = body(page).locator(`[data-drafted='["two"]']`);
+    await term.click();
+    await expect(band(page)).toContainText("Check two.");
+    await expectAccessible(page);
+    await shot(page, "docs-draft-check");
+    await term.getByText("two years").dblclick();
+    await page.keyboard.type("Three");
+    await expect(term).toHaveCount(0);
+    // It's as they left it after a reload.
+    await expect.poll(async () => JSON.stringify(await documentContent(id))).not.toContain('"drafted":["two"]');
+    await page.reload();
+    await expect(unread(page)).toHaveCount(all - 2);
+    await expect(panel(page)).toHaveCount(0);
+    await expectLeaseSettled(page);
+    await band(page).getByRole("button", { name: "Keep all" }).click();
+    await expect(band(page)).toBeHidden();
+    await expect(unread(page)).toHaveCount(0);
+  });
+
+  test("from the Insert menu: stopped, gone on with after a reload, and taken out for another outline", async ({ page }) => {
+    await openEmpty(page, "a letter");
+    const insert = page.getByRole("menubar", { name: "Menus" }).getByRole("menuitem", { name: "Insert", exact: true });
+    await expectHydrated(insert);
+    await insert.click();
+    await page.getByRole("menuitem", { name: "Draft with AI" }).click();
+    const request = panel(page).getByRole("textbox", { name: "What to draft" });
+    await expect(request).toBeFocused();
+    await request.fill("What is the filing fee?");
+    await panel(page).getByRole("button", { name: "Plan it" }).click();
+    await expect(panel(page).locator("[aria-live]")).not.toBeEmpty();
+    await expect(names(page)).toHaveCount(0);
+    await request.fill("A letter to the client on where the dispute stands");
+    await panel(page).getByRole("button", { name: "Plan it" }).click();
+    await expect(names(page)).toHaveCount(4);
+    // The file keeps the name it was given.
+    await expect(page.getByRole("heading", { level: 1 }).first()).toHaveText(`${PREFIX} a letter`);
+
+    // The third section is held up, and they stop there.
+    let asked = 0;
+    await page.route("**/api/docs/*/draft", async (route) => {
+      if (++asked === 3) return;
+      await route.continue();
+    });
+    await panel(page).getByRole("button", { name: "Write the draft" }).click();
+    await expect(panel(page)).toContainText("Writing What comes next, 3 of 4", { timeout: 60_000 });
+    await expect(body(page)).toContainText("Our motion to compel is set for a hearing");
+    await expect(band(page)).toHaveCount(0);
+    await shot(page, "docs-draft-writing");
+    await panel(page).getByRole("button", { name: "Stop" }).click();
+    await expect(band(page)).toBeVisible();
+    await page.unroute("**/api/docs/*/draft");
+
+    await page.reload();
+    const goOn = panel(page).getByRole("button", { name: "Go on with What comes next" });
+    await expect(goOn).toBeEnabled({ timeout: 30_000 });
+    await expectAccessible(page);
+    await goOn.click();
+    await expect(panel(page)).toContainText("The draft is in the document.", { timeout: 60_000 });
+    await expect(body(page)).toContainText("The expert disclosure is the next deadline.");
+    await expect(body(page)).toContainText("Please call with any questions.");
+    await page.keyboard.press("Escape");
+    await expect(panel(page)).toBeHidden();
+  });
+});
+
+test.describe("on a phone", () => {
+  test.use({ storageState: AUTH_STATE.dana, viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+
+  test("it covers the page while it's asked, and gives way to the draft", async ({ page }) => {
+    await openEmpty(page, "phone");
+    const more = page.getByRole("button", { name: "More", exact: true });
+    await expectHydrated(more);
+    await more.tap();
+    await page.getByRole("menuitem", { name: "Draft with AI" }).tap();
+    const over = page.getByRole("dialog", { name: "Draft with AI" });
+    await over.getByRole("textbox", { name: "What to draft" }).fill("A letter to the client on where the dispute stands");
+    await over.getByRole("button", { name: "Plan it" }).tap();
+    await expect(over.getByRole("list", { name: "Outline" }).getByRole("listitem")).toHaveCount(4);
+    await expectAccessible(page);
+    await shot(page, "docs-draft-phone");
+    await over.getByRole("button", { name: "Write the draft" }).tap();
+    await over.getByRole("button", { name: "Start reading" }).tap({ timeout: 60_000 });
+    await expect(over).toBeHidden();
+    await expect(band(page)).toContainText("that nobody has read yet");
+    await expect(body(page)).toContainText("Our motion to compel is set for a hearing");
+    await expectAccessible(page);
+    await shot(page, "docs-draft-phone-read");
+  });
+});

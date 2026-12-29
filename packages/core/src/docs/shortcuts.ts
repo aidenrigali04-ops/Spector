@@ -121,6 +121,8 @@ const TABLE = [
   { id: "merge_field", label: "Merge field", keys: null, group: "Common actions" },
   // New text at the caret, asked for in the person's own words (Slice 8): Insert > Help me write, and by a blank line.
   { id: "help_me_write", label: "Help me write", keys: null, group: "Common actions" },
+  // A whole document from a request (Slice 8, Task 40): Insert > Draft with AI, and from the Docs home.
+  { id: "draft_with_ai", label: "Draft with AI", keys: null, group: "Common actions" },
   // The clause library shared with Agreements (Slice 6b): Insert > Clause, and Insert > Save as clause.
   { id: "clause", label: "Clause", keys: null, group: "Common actions" },
   { id: "save_clause", label: "Save as clause", keys: null, group: "Common actions" },

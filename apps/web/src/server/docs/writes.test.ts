@@ -10,7 +10,7 @@ import {
   type LocalDb,
   type MemberRow,
 } from "@spector/db";
-import { bodyText, DOC_SCHEMA, mergeFieldsIn, parseStyles, type DocJSON } from "@spector/core/docs";
+import { bodyText, DOC_SCHEMA, DRAFTED, draftedLeft, mergeFieldsIn, parseStyles, TEMPLATE_CATEGORIES, type DocJSON } from "@spector/core/docs";
 import { NextRequest } from "next/server";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
@@ -172,6 +172,21 @@ describe("starting a document", () => {
     expect((made as { missing: string[] }).missing).not.toContain("Matter.Name");
     const blank = await actions.createDocument({ clientId: bellhaven, matterId: contractDispute, templateId: null });
     expect(blank).toEqual({ id: expect.any(String), missing: [] });
+  });
+
+  it("from a template saved out of a draft: nothing in the new document is marked as still to be read", async () => {
+    as("dana");
+    const { id } = (await actions.createDocument({ clientId: bellhaven, matterId: null, templateId: null })) as { id: string };
+    const drafted = { type: "doc", content: [{ type: "paragraph", attrs: { [DRAFTED]: ["$4,200"] }, content: [{ type: "text", text: "Fees are $4,200." }] }] };
+    await server("update public.documents set content = $2, body_text = 'Fees are $4,200.' where id = $1", [id, JSON.stringify(drafted)]);
+    const saved = (await actions.saveAsTemplate(id, { name: "Fee letter", category: TEMPLATE_CATEGORIES[0], description: "" })) as { id: string };
+    expect(saved).toMatchObject({ id: expect.any(String) });
+    const made = (await actions.createDocument({ clientId: bellhaven, matterId: null, templateId: saved.id })) as { id: string };
+    const content = (await getDocument(made.id))!.content as DocJSON;
+    expect(bodyText(content)).toBe("Fees are $4,200.");
+    expect(draftedLeft(content)).toEqual({ paragraphs: 0, toCheck: 0 });
+    // The document it came from keeps its own.
+    expect(draftedLeft((await getDocument(id))!.content as DocJSON)).toEqual({ paragraphs: 1, toCheck: 1 });
   });
 
   it("is refused as invalid where the person can't file: behind a wall, another client's matter, a malformed id", async () => {

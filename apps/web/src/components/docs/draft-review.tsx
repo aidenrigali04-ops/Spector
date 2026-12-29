@@ -1,0 +1,66 @@
+"use client";
+
+import type { Editor } from "@tiptap/core";
+import { useEditorState } from "@tiptap/react";
+import { Button } from "../ui";
+import { draftedHere, keepDrafted, nextDrafted } from "./drafted";
+import { draftedIn } from "./extensions/drafted";
+
+/*
+ * The band over a document that has something Spector wrote and nobody has read yet (Slice 8, Task 40): how much is
+ * left, for everyone who opens it, and for whoever is editing, the way from one paragraph to the next and Keep. In one
+ * with something to check, it says what.
+ */
+
+const count = (n: number) => `${n} ${n === 1 ? "paragraph" : "paragraphs"}`;
+
+export function DraftReview({ editor, canWrite, onGoTo }: { editor: Editor; canWrite: boolean; onGoTo: (spot: { from: number; to: number }) => void }) {
+  const { left, toCheck, here } = useEditorState({
+    editor,
+    selector: ({ editor: now }) => {
+      const all = now.isDestroyed ? [] : draftedIn(now.state);
+      const at = all.length ? draftedHere(now) : null;
+      return { left: all.length, toCheck: all.filter((b) => b.checks.length).length, here: at ? at.checks : null };
+    },
+  });
+  if (!left) return null;
+  const next = () => {
+    const block = nextDrafted(editor);
+    if (block) onGoTo({ from: block.pos + 1, to: block.pos + 1 });
+  };
+  const keep = () => {
+    const block = draftedHere(editor);
+    if (block && keepDrafted(editor, [block])) next();
+  };
+  return (
+    <section aria-label="Spector's draft" className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b border-cta-line bg-cta-soft px-4 py-2 text-sm md:px-6">
+      <p role="status" className="min-w-0 flex-1 text-ink">
+        {here?.length ? (
+          <>
+            Check <span className="font-medium">{here.join(", ")}</span>. Spector wrote it, and nothing it was given says so.
+          </>
+        ) : (
+          <>
+            Spector wrote {count(left)} here that nobody has read yet.
+            {toCheck ? ` ${toCheck === 1 ? "One has" : `${toCheck} have`} something to check.` : null}
+          </>
+        )}
+      </p>
+      {canWrite ? (
+        <div className="flex flex-wrap gap-2">
+          <Button size="sm" variant={here ? "secondary" : "primary"} onClick={next}>
+            Next
+          </Button>
+          {here ? (
+            <Button size="sm" variant="primary" onClick={keep}>
+              Keep it
+            </Button>
+          ) : null}
+          <Button size="sm" onClick={() => keepDrafted(editor, draftedIn(editor.state))}>
+            Keep all
+          </Button>
+        </div>
+      ) : null}
+    </section>
+  );
+}

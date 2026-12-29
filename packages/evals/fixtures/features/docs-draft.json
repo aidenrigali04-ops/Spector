@@ -3,6 +3,7 @@
     "when": "where the dispute stands",
     "outline": {
       "title": "",
+      "called": "Letter to the client on the contract dispute",
       "numbered": false,
       "sections": [
         {
@@ -98,6 +99,7 @@
     "when": "confidentiality agreement",
     "outline": {
       "title": "Mutual Confidentiality Agreement",
+      "called": "Confidentiality agreement, Coastline Freight",
       "numbered": true,
       "sections": [
         {
@@ -194,6 +196,7 @@
     "change": "insurance",
     "outline": {
       "title": "Mutual Confidentiality Agreement",
+      "called": "Confidentiality agreement, Coastline Freight",
       "numbered": true,
       "sections": [
         {

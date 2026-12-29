@@ -200,12 +200,13 @@ const RecordedDraft = z.object({
   outline: z
     .object({
       title: z.string(),
+      called: z.string(),
       numbered: z.boolean(),
       sections: z.array(z.object({ name: z.string(), covers: z.string(), titled: z.boolean() })),
       missing: z.array(z.string()).default([]),
       from: z.array(z.string()).default([]),
     })
-    .default({ title: "", numbered: false, sections: [], missing: [], from: [] }),
+    .default({ title: "", called: "", numbered: false, sections: [], missing: [], from: [] }),
   sections: z.record(z.string(), RecordedWriting.shape.blocks).default({}),
 });
 export type RecordedDraft = z.infer<typeof RecordedDraft>;

@@ -18,7 +18,7 @@ const outline: DraftOutline = {
     { name: "Fees", covers: "What the client pays, and a 5% late fee.", titled: true },
   ],
 };
-const raw = (over: Partial<RawOutline> = {}): RawOutline => ({ can: true, why: "", ...outline, missing: [], from: [], ...over });
+const raw = (over: Partial<RawOutline> = {}): RawOutline => ({ can: true, why: "", ...outline, called: "Marlow services agreement", missing: [], from: [], ...over });
 
 function modelOf(reply: unknown): StructuredModel & { asked: StructuredRequest<unknown>[] } {
   const asked: StructuredRequest<unknown>[] = [];
@@ -62,6 +62,7 @@ describe("the outline", () => {
     const got = checkOutline(raw({ sections, missing: ["the closing date", "the closing date", " "], from: [FIRST, FIRST, 3] }), { records: file });
     expect(got).toMatchObject({
       status: "outlined",
+      called: "Marlow services agreement",
       outline: { sections: [{ name: "Fees", covers: "What the client pays.", titled: true }, { name: "Term", covers: "", titled: true }] },
       missing: ["the closing date"],
       records: [{ title: "Engagement letter" }],
@@ -71,6 +72,11 @@ describe("the outline", () => {
     expect(cut.status === "outlined" && cut.outline.sections).toHaveLength(DRAFT_SECTIONS_MAX);
     // A name that only starts like a number is a name.
     expect(checkOutline(raw({ sections: [{ name: "Indemnity", covers: "", titled: true }, { name: "Civil penalties", covers: "", titled: true }] }), {})).toMatchObject({ outline: { sections: [{ name: "Indemnity" }, { name: "Civil penalties" }] } });
+  });
+
+  it("names the file, by its title when it's given no other", () => {
+    expect(checkOutline(raw({ called: " " }), {})).toMatchObject({ called: "Services Agreement" });
+    expect(checkOutline(raw({ called: "Letter to Ana Ruiz\non the lease", title: "" }), {})).toMatchObject({ called: "Letter to Ana Ruiz on the lease", outline: { title: "" } });
   });
 
   it("says why there's none", async () => {
