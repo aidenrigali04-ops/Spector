@@ -73,7 +73,7 @@ Dec 29, about 7:15 am Pacific, after #378 merged. The newest migration on `main`
 
 - **Docs AI:** Draft with AI writes a whole document from an outline the person edits (#353), and puts in the firm's own clauses and templates word for word (#370). Download, Print and Share say so before a draft nobody has read goes out.
 - **Clients AI:** the Spector brief on a client and a matter (#361).
-- **Agreements:** a fee table in an agreement, a template or a clause, with its total worked out from its rows (#369).
+- **Agreements:** a fee table in an agreement, a template or a clause, with its total worked out from its rows (#369). A client can be asked for a retainer as an agreement is signed (#374, `20261228001568`).
 - **Invoicing:** the firm's settings page (#364, `20261228001566`): numbering, terms, rounding of time, reminders, and what an invoice says.
 - **Imports:** two people who share a phone number stay two people, and a large file is much faster (#362, `20261228001565`).
 - **Verify:** a word-for-word quote that holds square brackets, like an agreement's unfilled blank, is no longer marked Mismatch (#365). Answers saved before keep their old mark.
@@ -97,6 +97,7 @@ Dec 29, about 7:15 am Pacific, after #378 merged. The newest migration on `main`
 
 | PR | What it brings | Migration | Waits on |
 | --- | --- | --- | --- |
+| #386 | Agreements: what's selected in a draft reworded (`agreements-reword`, goes on as it merges) | None | Its checks and browser tests. The AI owner and Merge desk have read it |
 | #383 | Clients: Create client, Create person and Import start from a pasted signature, letter or list (`clients-paste`, goes on as it merges) | None | Its checks and browser tests, and the AI owner's review. Merge desk has read it |
 | #389 | Docs AI: Smart fill. A document's blanks filled from the client's page and the firm's records (`docs-fill`, goes on as it merges) | None | Its checks and browser tests |
 | #278 | Our own copy of the court opinions | At its turn | The owner: it needs a second database. It conflicts with `main`; leave it alone until then |
@@ -435,7 +436,7 @@ Restarted on Dec 23. Slice 1 comes first, then Slice 2 is rebased on it.
   - ✅ Part 7, the builder (#276, no migration): a form is changed where it stands, by dragging questions in and moving them. An attorney still has to read the thirteen templates.
 - ✅ Slice 28: fee tables (#369, no migration). A table of what the firm charges, in an agreement, a template or a clause: Fees on the toolbar. The total is worked out from the rows with Invoicing's arithmetic and never saved, and a price or variable left empty stops it being sent. How it works is under Slice 28 in [m6-agreements-next.md](m6-agreements-next.md).
 - ✅ Slice 29: a retainer asked for in the agreement (#374, migration `20261228001568_agreement_retainers.sql`). A switch in the Send dialog: the client is asked as the last person signs, into trust, and pays it from the page they signed on. It's one of Invoicing's own requests. If it can't be made the agreement still completes, and whoever set it up is told why. How it works is under Slice 29 in [m6-agreements-next.md](m6-agreements-next.md).
-- ⬜ AI in Agreements: filling in, improving, adding clauses. The AI owner's, right after Docs' writing tasks. What it does and never does is under "AI slices" above.
+- 🔄 Slice 30: AI in Agreements, in five parts (the M3 owner session's; the AI owner reviews). Part 1 rewords what's selected in a draft, as the lawyer's own edit (switch `agreements-reword`, no migration). Then: writing a clause, spelling and grammar, improving it, and filling it in. How it works is under Slice 30 in [m6-agreements-next.md](m6-agreements-next.md); what it never does is under "AI slices" above.
 
 ### M7. Meetings
 

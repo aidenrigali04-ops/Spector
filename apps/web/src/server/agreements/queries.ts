@@ -6,6 +6,8 @@ import {
   checkAgreementBody,
   esignExclusions,
   fieldsIn,
+  blankProblem,
+  blanksLeft,
   feeTableGaps,
   hasWords,
   insertField,
@@ -996,14 +998,15 @@ export interface SendResult {
  */
 export async function sendAgreementOn(q: Queryable, reader: AgreementReader, input: SendInput): Promise<SendResult> {
   if (!UUID.test(input.agreement_id)) throw new AgreementNotFound();
-  // Nobody signs a blank page, or a fee table with something left to fill in. Everything else that can stop it, the database says.
+  // Nobody signs a blank page, one with a blank Spector left in its text, or a fee table with something left to fill in. Everything else that can stop it, the database says.
   // Held until it's sent, so what goes out is what was read here.
   const draft = await row<{ content: PMDoc; variables: VariableValues }>(
     q,
     "select content, variables from public.agreements where id = $1 and workspace_id = $2 and deleted_at is null and status = 'draft' for update",
     [input.agreement_id, reader.firm.id],
   );
-  const unready = draft ? (hasWords(draft.content) ? feeTableGaps(draft.content, draft.variables)[0] : NO_WORDS) : undefined;
+  const blank = draft && blanksLeft(draft.content)[0];
+  const unready = draft ? (hasWords(draft.content) ? (blank ? blankProblem(blank) : feeTableGaps(draft.content, draft.variables)[0]) : NO_WORDS) : undefined;
   if (unready) throw Object.assign(new Error(unready), { hint: "agreement_not_ready" });
   // A lawyer's alone: anyone else is refused below, in the words for it.
   if (draft && canSend(reader.role)) await setAgreementRetainerOn(q, input.agreement_id, input.retainer ?? null);

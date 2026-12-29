@@ -28,6 +28,7 @@ export * from "./numbering";
 export * from "./outline";
 export * from "./page";
 export * from "./paginate";
+export { readsAs } from "./lines";
 export * from "./passages";
 export * from "./proofread";
 export * from "./findings";

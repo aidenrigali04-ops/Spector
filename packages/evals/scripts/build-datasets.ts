@@ -56,6 +56,7 @@ import { buildDocsRecordsCases } from "./features/docs-records";
 import { buildClientsLogCases } from "./features/clients-log";
 import { buildClientsPasteCases } from "./features/clients-paste";
 import { buildDocsReadCases } from "./features/docs-read";
+import { buildAgreementsRewordCases } from "./features/agreements-reword";
 import { buildDocsChangeCases } from "./features/docs-change";
 import { buildDocsRewriteCases } from "./features/docs-rewrite";
 import { buildDocsDraftCases } from "./features/docs-draft";
@@ -2318,6 +2319,7 @@ export function writeFeatureSets(): void {
     "meetings-tasks": buildMeetingsTasksCases(),
     "meetings-recap": buildMeetingsRecapCases(),
     "clients-brief": buildClientsBriefCases(),
+    "agreements-reword": buildAgreementsRewordCases(),
     "clients-log": buildClientsLogCases(),
     "clients-paste": buildClientsPasteCases(),
   };

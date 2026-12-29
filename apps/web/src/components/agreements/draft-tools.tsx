@@ -15,6 +15,7 @@ import {
   type PMDoc,
   type VariableValues,
 } from "@spector/core/agreements";
+import { REWRITE_STYLES, shortcut, type RewriteStyle } from "@spector/core/docs";
 import type { Editor } from "@tiptap/core";
 import { closeHistory } from "@tiptap/pm/history";
 import { NodeSelection } from "@tiptap/pm/state";
@@ -31,6 +32,7 @@ import {
   ListOrdered,
   Redo2,
   Signature,
+  Sparkles,
   SquareCheck,
   SquareChevronDown,
   TextCursorInput,
@@ -41,7 +43,7 @@ import {
   Undo2,
   User,
 } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { scrollWithin } from "@/lib/scroll-within";
 import { Button, Callout, Field, IconButton, Input, Menu, MenuContent, MenuItem, MenuLabel, MenuTrigger, Select, Switch, Tip } from "../ui";
 import { SaveAsClause } from "./clause-tools";
@@ -369,7 +371,16 @@ type Style = (typeof STYLES)[number]["value"];
  * sideways. `onClauses` opens the clause library beside the page (and lets a selection be saved to it); a clause's
  * own editor has neither.
  */
-export function DraftToolbar({ editor, onClauses }: { editor: Editor | null; onClauses?: () => void }) {
+export function DraftToolbar({
+  editor,
+  onClauses,
+  onReword,
+}: {
+  editor: Editor | null;
+  onClauses?: () => void;
+  /** Has Spector reword what's selected, in one of the menu's ways or, with null, in their own words. */
+  onReword?: (style: RewriteStyle | null) => void;
+}) {
   const state = useEditorState({
     editor,
     selector: ({ editor: e }) =>
@@ -397,7 +408,8 @@ export function DraftToolbar({ editor, onClauses }: { editor: Editor | null; onC
   const groups = [...new Set(VARIABLES.map((v) => v.group))];
   const [feesOpen, setFeesOpen] = useState(false);
   return (
-    <div role="toolbar" aria-label="Formatting" className="scroll-quiet flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto @max-[560px]/tools:pr-5 @max-[560px]/tools:[mask-image:linear-gradient(to_right,black_calc(100%-20px),transparent)]">
+    // While its buttons are all off, before the editor has loaded, there's nothing in it to scroll to, with the keyboard or without.
+    <div role="toolbar" aria-label="Formatting" className={clsx("scroll-quiet flex min-w-0 flex-1 items-center gap-0.5 @max-[560px]/tools:pr-5 @max-[560px]/tools:[mask-image:linear-gradient(to_right,black_calc(100%-20px),transparent)]", off ? "overflow-x-hidden" : "overflow-x-auto")}>
       {/* First, as in Google Docs: still there when the row is too narrow for the rest. */}
       <Toggle label="Undo" keys="⌘Z" disabled={off || !state?.undo} onClick={() => editor?.chain().focus().undo().run()}>
         <Undo2 aria-hidden />
@@ -459,7 +471,7 @@ export function DraftToolbar({ editor, onClauses }: { editor: Editor | null; onC
       </Menu>
       <Button variant="ghost" size="sm" disabled={off} aria-label="Fee table" title="Add a table of fees, with a total" className="shrink-0" onClick={() => setFeesOpen(true)}>
         <ReceiptText aria-hidden />
-        <span className="hidden @min-[700px]/tools:inline">Fees</span>
+        <span className="hidden @min-[700px]/tools:inline">Fee table</span>
       </Button>
       {feesOpen ? (
         <FeeTableDialog
@@ -483,7 +495,40 @@ export function DraftToolbar({ editor, onClauses }: { editor: Editor | null; onC
           <SaveAsClause editor={editor} disabled={off || !state?.selection} />
         </>
       ) : null}
+      {onReword ? <RewordMenu disabled={off || !state?.selection} onReword={onReword} /> : null}
     </div>
+  );
+}
+
+/** The same ways as the button beside what's selected has, for the keyboard and a small screen. */
+function RewordMenu({ disabled, onReword }: { disabled: boolean; onReword: (style: RewriteStyle | null) => void }) {
+  const picked = useRef(false);
+  const item = (style: RewriteStyle | null) => (
+    <MenuItem
+      key={style ?? "words"}
+      onSelect={() => {
+        picked.current = true;
+        onReword(style);
+      }}
+    >
+      {shortcut(`rewrite.${style ?? "words"}`).label}
+    </MenuItem>
+  );
+  return (
+    <Menu onOpenChange={(open) => open && (picked.current = false)}>
+      <MenuTrigger asChild>
+        <Button variant="ghost" size="sm" disabled={disabled} aria-label="Reword what's selected" title="Have Spector reword what's selected" className="shrink-0">
+          <Sparkles aria-hidden />
+          <span className="hidden @min-[700px]/tools:inline">Reword</span>
+        </Button>
+      </MenuTrigger>
+      {/* The card it opens has the keyboard. */}
+      <MenuContent align="end" onCloseAutoFocus={(e) => picked.current && e.preventDefault()}>
+        {item(null)}
+        <MenuLabel>Reword</MenuLabel>
+        {REWRITE_STYLES.map(item)}
+      </MenuContent>
+    </Menu>
   );
 }
 
