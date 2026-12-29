@@ -20,7 +20,7 @@ on:
       project:
         description: Which specs' server and sign-ins (docs also runs every local-*.spec.ts)
         type: choice
-        options: [docs, messages, acceptance]
+        options: [docs, messages, acceptance, integrations]
         default: docs
       specs:
         description: Spec files, separated by spaces. Empty runs them all.
@@ -61,6 +61,7 @@ jobs:
               docs) all=$(ls docs-*.spec.ts local-*.spec.ts | grep -v '^docs-performance') ;;
               messages) all=$(ls messages-*.spec.ts | grep -v '^messages-speed') ;;
               acceptance) all=$(ls acceptance-*.spec.ts) ;;
+              integrations) all=$(ls integrations-*.spec.ts) ;;
             esac
             files="$all"
             if [ -n "${SPECS// /}" ]; then
@@ -116,6 +117,8 @@ jobs:
           # Messages is tested on a production build: a dev server drops the page when it goes offline.
           SPECTOR_E2E_BUILD: ${{ (matrix.run.project == 'messages' || inputs.production) && 'production' || '' }}
           SPECTOR_E2E_VERIFY: "1"
+          # Only these have HubSpot on, a made-up one.
+          SPECTOR_E2E_TOOLS: ${{ matrix.run.project == 'integrations' && '1' || '' }}
           PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ runner.temp }}/results.json
         run: |
           read -r -a files <<< "$FILES"

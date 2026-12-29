@@ -1,6 +1,7 @@
 import { TERM_KINDS } from "@spector/core";
 import { z } from "zod";
 import { FixtureFeatureModel, readRecording, type RecordedReply } from "../fixture";
+import type { RawDayWords } from "./day-words";
 import type { RawInvoiceTerms } from "./terms";
 
 /** Terms recorded for an agreement that has the words `when`; a line of the invoice is found by who did it, its kind and its words. */
@@ -45,10 +46,24 @@ export function recordedTerms(recordings: readonly RecordedTerms[]): RecordedRep
 
 export const loadRecordedTerms = (): RecordedTerms[] => z.array(RecordedTerms).parse(readRecording("invoices-prebill"));
 
+/** A description recorded for a thing whose name or words have `when`. One nobody recorded comes back without words, as when there's too little to go on. */
+const RecordedDayWords = z.object({ when: z.string(), words: z.string() });
+export type RecordedDayWords = z.infer<typeof RecordedDayWords>;
+
+export function recordedDayWords(recordings: readonly RecordedDayWords[]): RecordedReply {
+  return (user): RawDayWords => ({
+    items: [...user.matchAll(/^<work n="(\d+)"([^>]*)>([\s\S]*?)<\/work>$/gm)].map((m) => ({ n: Number(m[1]), words: recordings.find((r) => plain(`${m[2]} ${m[3]}`).includes(plain(r.when)))?.words ?? "" })),
+  });
+}
+
+export const loadRecordedDayWords = (): RecordedDayWords[] => z.array(RecordedDayWords).parse(readRecording("invoices-time"));
+
 /** What answers in Invoicing on a local copy. Reads the recordings on first use. */
 export function invoicesFixtureModel(): FixtureFeatureModel {
   let terms: RecordedReply | undefined;
+  let words: RecordedReply | undefined;
   return new FixtureFeatureModel({
     invoices_prebill: (user) => (terms ??= recordedTerms(loadRecordedTerms()))(user),
+    invoices_time: (user) => (words ??= recordedDayWords(loadRecordedDayWords()))(user),
   });
 }

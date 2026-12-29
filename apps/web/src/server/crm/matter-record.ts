@@ -1,5 +1,6 @@
 import "server-only";
 import type { ClientStatus, ConflictsStatus, EngagementStatus, FeeTerms, RequirableProperty } from "@spector/core";
+import type { MatterAccess } from "@spector/db";
 import { cache } from "react";
 import { asViewer, row as oneRow, rows } from "@/server/sql";
 import { RESTORE_DAYS, type DeletedState, type MatterStatus, type TaskItem } from "./client-record";
@@ -69,6 +70,8 @@ export interface MatterDetail {
   number: string;
   name: string;
   status: MatterStatus;
+  /** Who at the firm can open it. */
+  access: MatterAccess;
   practiceArea: string | null;
   jurisdiction: string | null;
   feeTerms: FeeTerms | null;
@@ -222,6 +225,7 @@ export const getMatterRecord = cache(async (id: string): Promise<MatterRecord | 
         number: string;
         name: string;
         status: MatterStatus;
+        access: MatterAccess;
         practice_area: string | null;
         jurisdiction: string | null;
         fee_terms: FeeTerms | null;
@@ -246,7 +250,7 @@ export const getMatterRecord = cache(async (id: string): Promise<MatterRecord | 
         deleted_by: string | null;
       }>(
         q,
-        `select id, client_id, number, name, status, practice_area, jurisdiction, fee_terms, lead_id, originating_id, engagement_status,
+        `select id, client_id, number, name, status, access::text as access, practice_area, jurisdiction, fee_terms, lead_id, originating_id, engagement_status,
                 conflicts_status, conflicts_checked_at, public.matter_conflict_review(id) as conflicts_review, conflicts_stale,
                 conflicts_on_hold, public.matter_conflicts_reviewers(id) as conflicts_reviewers, public.matter_conflict_rechecks(id) as conflict_rechecks, intake_stage_id, intake_entered_at, work_stage_id, work_entered_at,
                 opened_on, closed_on, created_at, deleted_at, deleted_by
@@ -348,6 +352,7 @@ export const getMatterRecord = cache(async (id: string): Promise<MatterRecord | 
       number: row.number,
       name: row.name,
       status: row.status,
+      access: row.access,
       practiceArea: row.practice_area,
       jurisdiction: row.jurisdiction,
       feeTerms: row.fee_terms,

@@ -145,9 +145,10 @@ export async function checkHubspot(member: UpdatesMember, asked = false): Promis
       const [claim] = await rows<Claimed>(
         q,
         `update public.integration_updates set tried_at = now()
-         where ${MINE} and is_on and (tried_at is null or tried_at < now() - $2::interval)
+         where ${MINE} and is_on and (tried_at is null or tried_at < now() - $2::interval or ($3 and stopped is not null))
          returning account, chosen, since, tried_at as at`,
-        [firmId, asked ? AGAIN : EVERY],
+        // Stopped, it isn't left alone: they may have connected it again a moment after the look that found it so.
+        [firmId, asked ? AGAIN : EVERY, asked],
       );
       if (!claim) return null;
       return { claim, ids: { companies: await linkedIds(q, firmId, claim, "companies"), contacts: await linkedIds(q, firmId, claim, "contacts") } };

@@ -322,6 +322,9 @@ export const addRecords = (matter: string, names: string[], page?: string) =>
 /** Reads a record's first page again as other text, as reprocessing would. */
 export const rewritePage = (name: string, text: string) => ask({ op: "rewritePage", name, text }).then(() => undefined);
 
+/** Leaves a record as a reading that failed for this reason, before its first page was stored, does. */
+export const failRecord = (name: string, failure: string) => ask({ op: "failRecord", name, failure }).then(() => undefined);
+
 /** Deletes the review tables, and the records, whose names start with one of `prefixes`. */
 export const deleteReviewTables = (...prefixes: string[]) =>
   ask({ op: "deleteReviewTables", prefixes }).then(() => undefined);

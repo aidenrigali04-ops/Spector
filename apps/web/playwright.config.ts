@@ -1,6 +1,7 @@
 import { defineConfig, devices } from "@playwright/test";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 
 /*
  * End-to-end tests against the local stack: `pnpm db:reset && pnpm db:seed`, then `pnpm e2e`.
@@ -17,6 +18,10 @@ import { join } from "node:path";
  * The acceptance list (acceptance-*.spec.ts, M1 Slice 7) runs on local mode too: its setup plants Hale & Ortiz LLP
  * and Northgate Law PLLC through the Clients test-data route (/api/crm/e2e) and signs their people in.
  * `SPECTOR_E2E_PORT=3400 pnpm e2e:acceptance` runs it on port 3400.
+ *
+ * The integrations specs (integrations-*.spec.ts) run on local mode with HubSpot turned on, against a WorkOS and a HubSpot
+ * the spec makes up (integrations-support.ts): `SPECTOR_E2E_PORT=3500 pnpm e2e:integrations`. Every other project's server
+ * has every tool off, as the live site does.
  */
 if (existsSync(".env.local")) process.loadEnvFile(".env.local");
 
@@ -54,6 +59,9 @@ const verify = {
   timeout: 180_000,
 };
 
+/* SPECTOR_E2E_TOOLS=1 turns HubSpot on, with what it and WorkOS answer made up by the spec, never asked of the real ones. */
+const tools = process.env.SPECTOR_E2E_TOOLS === "1";
+
 const web = {
   // Empties the run's data first, then binds this computer only (as main's `pnpm dev` does): in local mode
   // "Sign in as" and the test-data route are for the machine in front of it, not the network.
@@ -80,8 +88,9 @@ const web = {
     SPECTOR_WORKFLOW_REVIEW: "true",
     SPECTOR_WORKFLOW_EVENTS: "true",
     // No tool can be connected, whatever .env.local says: a test never asks WorkOS anything.
-    WORKOS_API_KEY: "",
-    SPECTOR_INTEGRATIONS: "",
+    WORKOS_API_KEY: tools ? "made-up" : "",
+    SPECTOR_INTEGRATIONS: tools ? "hubspot" : "",
+    ...(tools ? { SPECTOR_E2E_TOOLS_URL: `http://127.0.0.1:${port + 50}`, NODE_OPTIONS: `--import ${pathToFileURL(join(process.cwd(), "e2e/made-up-tools.mjs")).href}` } : {}),
   },
 };
 
@@ -106,7 +115,7 @@ export default defineConfig({
     },
     {
       name: "chromium",
-      testIgnore: /\/(docs|acceptance|local|help|messages)-[^/]*$/,
+      testIgnore: /\/(docs|acceptance|local|help|messages|integrations)-[^/]*$/,
       use: { ...devices["Desktop Chrome"] },
       dependencies: ["setup"],
     },
@@ -152,6 +161,13 @@ export default defineConfig({
       testMatch: /\/acceptance-[^/]*\.spec\.ts$/,
       use: { ...devices["Desktop Chrome"] },
       dependencies: ["acceptance-setup"],
+    },
+    // Connected tools: `pnpm e2e:integrations`, whose server has HubSpot on.
+    {
+      name: "integrations",
+      testMatch: /\/integrations-[^/]*\.spec\.ts$/,
+      use: { ...devices["Desktop Chrome"] },
+      dependencies: ["docs-setup"],
     },
     // Messages (M3): signs Dana, Sam and Priya in on local mode, once, then runs messages-*.spec.ts.
     {

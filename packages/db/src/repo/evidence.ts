@@ -375,12 +375,15 @@ export async function writeRecordPages(db: SpectorDb, fileId: string, pages: Pag
   });
 }
 
-/** Marks a record ready and records its quality summary, counted from its pages. */
-export async function finishRecordProcessing(db: SpectorDb, id: string): Promise<void> {
+/**
+ * Marks a record ready and records its quality summary, counted from its pages. `note` is what a second reading of a
+ * record that was already read couldn't do: its other pages can still be used, so it isn't failed.
+ */
+export async function finishRecordProcessing(db: SpectorDb, id: string, note: string | null = null): Promise<void> {
   await db.asServer((q) =>
     q.query(
       `update public.evidence_files f
-       set status = 'ready', failure = null, processed_at = now(),
+       set status = 'ready', failure = left($2, 500), processed_at = now(),
            page_count = s.total, pages_text = s.layer, pages_ocr = s.ocr, pages_flagged = s.flagged
        from (
          select count(*)::int as total,
@@ -390,7 +393,7 @@ export async function finishRecordProcessing(db: SpectorDb, id: string): Promise
          from public.evidence_pages where file_id = $1
        ) s
        where f.id = $1 and f.status = 'processing'`,
-      [id],
+      [id, note?.trim() || null],
     ),
   );
 }
@@ -443,6 +446,94 @@ export async function claimRecordProcessing(db: SpectorDb, id: string): Promise<
   );
   const row = r.rows[0];
   return row ? { ...row, bytes: Number(row.bytes) } : null;
+}
+
+/** What a second reading is for: the rest of a record that failed, or the pages of a ready one that were left unread. */
+export type SecondReading = "record" | "pages";
+
+/**
+ * Claims a record for a second reading that `m` asked for, who can work on its matter (the caller checked). One that
+ * failed, or a ready one with pages left unread for `unreadBecause`. Null when it's neither, or somebody else's asking
+ * claimed it first. The audit log says who asked, once for the record however many pages that is.
+ */
+export async function retryRecordProcessing(db: SpectorDb, m: Actor, id: string, unreadBecause: string): Promise<SecondReading | null> {
+  if (!isUuid(id)) return null;
+  return db.asServer(async (q) => {
+    const r = await q.query<{ was: "failed" | "ready"; name: string; matterId: string }>(
+      `with was as (
+         select id, status from public.evidence_files where id = $1 and workspace_id = $2 and removed_at is null for update
+       )
+       update public.evidence_files f set status = 'processing', failure = null
+       from was
+       where f.id = was.id and (was.status = 'failed' or (was.status = 'ready' and exists (
+         select 1 from public.evidence_pages p where p.file_id = f.id and p.quality = 'unreadable' and p.text = '' and p.quality_reason = $3)))
+       returning was.status as was, f.name, f.matter_id::text as "matterId"`,
+      [id, m.firmId, unreadBecause],
+    );
+    const row = r.rows[0];
+    if (!row) return null;
+    await q.query("select private.audit($1::uuid, 'evidence.read_again', $2, 'evidence_file', $3, '{}'::jsonb, $4::uuid, p_matter => $5::uuid)", [
+      m.firmId,
+      row.was === "failed" ? `Had the record ${row.name} read again` : `Had the unread pages of the record ${row.name} read`,
+      id,
+      m.userId,
+      row.matterId,
+    ]);
+    return row.was === "failed" ? "record" : "pages";
+  });
+}
+
+export interface UnreadPage {
+  pageNo: number;
+  /** The revision it's unread at: a page read or changed since isn't read over. */
+  revision: number;
+}
+
+/** A record's pages left unread for `because`, after page `after`, in order. None once the record is removed. */
+export async function unreadRecordPages(db: SpectorDb, fileId: string, because: string, after = 0, limit = 50): Promise<UnreadPage[]> {
+  if (!isUuid(fileId)) return [];
+  const r = await db.asServer((q) =>
+    q.query<UnreadPage>(
+      `select p.page_no as "pageNo", p.text_revision as revision
+       from public.evidence_pages p join public.evidence_files f on f.id = p.file_id and f.removed_at is null
+       where p.file_id = $1 and p.quality = 'unreadable' and p.text = '' and p.quality_reason = $2 and p.page_no > $3
+       order by p.page_no limit $4`,
+      [fileId, because, after, limit],
+    ),
+  );
+  return r.rows;
+}
+
+/** How many pages of each of a matter's records were left unread for `because`, as the member. A record with none isn't there. */
+export async function unreadPageCounts(db: SpectorDb, m: Actor, matterId: string, because: string): Promise<Map<string, number>> {
+  if (!isUuid(matterId)) return new Map();
+  const r = await db.asMember(m.userId, (q) =>
+    q.query<{ fileId: string; n: number }>(
+      `select file_id::text as "fileId", count(*)::int as n from public.evidence_pages
+       where matter_id = $1 and workspace_id = $2 and quality = 'unreadable' and text = '' and quality_reason = $3
+       group by file_id`,
+      [matterId, m.firmId, because],
+    ),
+  );
+  return new Map(r.rows.map((x) => [x.fileId, x.n]));
+}
+
+/** `stale`: it has been read since. */
+export type UnreadPageResult = "saved" | "stale" | "invalid" | "not_found";
+
+/**
+ * Gives a page that was left unread what a later reading found, as its next revision, asked for by `memberId`. That it
+ * was unread, and why, stays in the page's history. A page that has text is never read over.
+ */
+export async function readUnreadPage(db: SpectorDb, memberId: string, fileId: string, revision: number, page: Pick<PageToWrite, "pageNo" | "text" | "textSource" | "quality" | "qualityReason">): Promise<UnreadPageResult> {
+  if (!isUuid(fileId) || !isUuid(memberId)) return "not_found";
+  const r = await db.asServer((q) =>
+    q.query<{ result: UnreadPageResult }>(
+      `select private.read_unread_page(p.id, $3, $4::uuid, $5, $6, $7, $8) as result from public.evidence_pages p where p.file_id = $1 and p.page_no = $2`,
+      [fileId, page.pageNo, revision, memberId, page.text, page.textSource, page.quality, page.qualityReason ?? null],
+    ),
+  );
+  return r.rows[0]?.result ?? "not_found";
 }
 
 /** The highest page number written for a record: where a resumed run starts again. 0 when none. */
@@ -619,8 +710,9 @@ export interface PageCorrection {
   pageNo: number;
   /** The reading that was replaced. */
   revision: number;
-  /** The text that reading had, kept as it was. */
+  /** The text that reading had, kept as it was. Empty for a page that hadn't been read: this was its first reading. */
   text: string;
+  /** Why it was corrected; or, for a page that hadn't been read, why not. */
   reason: string;
   byName: string;
   at: string;
