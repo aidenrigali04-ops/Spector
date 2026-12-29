@@ -347,7 +347,7 @@ test("a new draft's blanks are filled from the client's records, each to fill, u
   await expect(found.getByRole("region", { name: "No clear answer on file" })).toContainText("the start date");
   await expect(found.getByRole("link", { name: /Bellhaven contract dispute/ }).first()).toHaveAttribute("href", /^\/agreements\//);
   // Nothing goes in until it's pressed.
-  await expect(text(page)).toContainText("Our work covers [Scope of work].");
+  await expect(text(page)).toContainText("Our work covers Engagement.Scope.");
   await expectAccessible(page);
   await shot(page, "fill");
 
@@ -360,14 +360,14 @@ test("a new draft's blanks are filled from the client's records, each to fill, u
   await expect(text(page)).toContainText("currently $475 per hour for");
   await expect(found).toContainText("5 filled.");
   await found.getByRole("button", { name: "Undo: Retainer" }).click();
-  await expect(text(page)).toContainText("a retainer of [Retainer],");
+  await expect(text(page)).toContainText("a retainer of Fee.Retainer,");
   await expect(found).toContainText("4 filled.");
   await expect(found.getByRole("button", { name: "Fill: Retainer" })).toBeFocused();
   await expectAccessible(page);
   await shot(page, "filled");
   await saved(page);
   await page.goto(url);
-  for (const kept of [`Our work covers ${SCOPE}.`, "is paid within 30 days.", "a retainer of [Retainer],", "Work starts on [NEEDED: the start date]."]) await expect(text(page)).toContainText(kept);
+  for (const kept of [`Our work covers ${SCOPE}.`, "is paid within 30 days.", "a retainer of Fee.Retainer,", "Work starts on [NEEDED: the start date]."]) await expect(text(page)).toContainText(kept);
 
   // On a phone, asked for in words: only what's still blank is looked for.
   await page.setViewportSize({ width: 390, height: 844 });
