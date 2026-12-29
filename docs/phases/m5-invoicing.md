@@ -619,7 +619,11 @@ Migration `20261228001550_billing_runs.sql` (working number). Browser spec `apps
 - [ ] **Database:** `ar_aging` and the Overview's figures, as functions that read as the member.
 - [ ] **Overview tab:** what is owed by age (current, 1–30, 31–60, 61–90, over 90 days) with the clients behind each, collected this month and in the last twelve, unbilled work by age, and realization and collection by attorney and practice area.
 - [ ] **Exports:** the invoice list as filtered, time, expenses and payments, to CSV and Excel; LEDES 1998B for one invoice, checked against a fixture file.
-- [ ] **Clients** (M1's pages, agreed with its owner first): a Due column, a Billing card on client and matter records, and overdue invoices under Needs attention.
+- [ ] **Clients** (M1's pages, agreed with its owner on Dec 28), as its own PR:
+  - **Billing card** beside `RecordAgreements` on the client and matter records. It loads its own data and only reads and links, so each file gains an import and a line.
+  - **Due column:** in `CLIENT_TABLE.columns` (`packages/core/src/crm/columns.ts`) and not in `CLIENT_DEFAULTS`, so people choose it in Edit columns. Someone who can't see billing isn't offered it, and the export (`server/crm/export.ts`) never gives it to them.
+  - **Needs attention:** the rule is in three places that have to agree: `NEEDS_ATTENTION` in `server/crm/clients.ts`, the `attention` filter in `packages/core/src/crm/filters.ts`, and the cell in `clients-index.tsx`. They read `public.client_index`, so overdue invoices are a count column at its end, 0 for anyone who can't see billing.
+  - **Speed:** the list and its count timed with a few hundred clients, the tables analyzed while nearly empty and then filled.
 
 ### 5c tasks: budgets and retainer requests
 

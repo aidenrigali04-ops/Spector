@@ -108,7 +108,7 @@ export function BillClients({ through, today, candidates, runs, timeZone }: { th
         <Select aria-label="Client" className="w-full sm:w-44" value={client} onValueChange={setClient} options={choices(candidates.map((c) => ({ id: c.clientId, name: c.clientName })), "All clients")} />
         <Select aria-label="Lead attorney" className="w-full sm:w-44" value={lead} onValueChange={setLead} options={choices(candidates.map((c) => ({ id: c.leadId, name: c.leadName })), "All lead attorneys", "No lead attorney")} />
         <Select aria-label="Practice area" className="w-full sm:w-44" value={area} onValueChange={setArea} options={choices(candidates.map((c) => ({ id: c.practiceArea, name: c.practiceArea })), "All practice areas", "No practice area")} />
-        <Input aria-label="Smallest amount" className="w-full sm:w-36" inputMode="decimal" placeholder="Any amount" value={least} invalid={floor === null} aria-describedby={floor === null ? "run-least-error" : undefined} onChange={(e) => setLeast(e.target.value)} />
+        <Input aria-label="Smallest amount" className="w-full sm:w-36" inputMode="decimal" placeholder="At least $0.00" value={least} invalid={floor === null} aria-describedby={floor === null ? "run-least-error" : undefined} onChange={(e) => setLeast(e.target.value)} />
       </div>
       {day !== "" && !valid ? (
         <p id="run-day-error" className="text-sm text-danger">
@@ -122,7 +122,9 @@ export function BillClients({ through, today, candidates, runs, timeZone }: { th
       ) : null}
 
       {candidates.length === 0 ? (
-        <EmptyState title={`No unbilled work through ${formatDay(through)}`}>Choose a later day, or record time and expenses first.</EmptyState>
+        <EmptyState title={`No unbilled work through ${formatDay(through)}`} action={through < today ? <Button onClick={() => setDay(today)}>Show work through today</Button> : undefined}>
+          {through < today ? "Choose a later day, or record time and expenses first." : "Record time and expenses first."}
+        </EmptyState>
       ) : shown.length === 0 ? (
         <EmptyState
           title="No matters match"
@@ -164,8 +166,8 @@ export function BillClients({ through, today, candidates, runs, timeZone }: { th
                     <TD>
                       <Checkbox aria-label={`Bill ${c.matterLabel}`} checked={ticked(c)} onCheckedChange={(on) => setTicks((t) => ({ ...t, [c.matterId]: on === true }))} />
                     </TD>
-                    <TD className="font-medium">
-                      <Link href={`/matters/${c.matterId}`} className={LINK}>
+                    <TD className="py-1 font-medium">
+                      <Link href={`/matters/${c.matterId}`} className={`inline-flex min-h-6 items-center ${LINK}`}>
                         {c.matterLabel}
                       </Link>
                       <Notes candidate={c} />
@@ -208,7 +210,7 @@ function Notes({ candidate: c }: { candidate: RunCandidate }) {
   return (
     <span className="block text-xs font-normal text-muted">
       {c.draftId ? (
-        <Link href={`/invoices/${c.draftId}`} className={`underline ${LINK}`}>
+        <Link href={`/invoices/${c.draftId}`} className={`inline-flex min-h-6 items-center underline ${LINK}`}>
           Has a draft already
         </Link>
       ) : null}

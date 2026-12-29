@@ -311,7 +311,7 @@ function Step({
               {i.matterLabel}
             </Link>
           </TD>
-          <TD>
+          <TD className="py-1.5">
             <InvoiceStatusBadge status={i.displayStatus} daysPastDue={i.daysPastDue} />
             <Needs invoice={i} emailOn={emailOn} />
           </TD>
