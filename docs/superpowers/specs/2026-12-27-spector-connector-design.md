@@ -479,3 +479,8 @@ only once the file can be made; the same correction from two findings is made on
 not listed as work to do. Deferred: a draft's or export's id sent with text reads as a check that did not
 finish; each export counts as a run with no reuse for the same check; the text is held twice in the run (input
 and output).
+
+After the first real export on production (2026-12-28): the comparison is now word by word (the longest run of
+words the text and the source share stays; each other word is struck or put in), where it had struck everything
+between the first and last differing word. A source's capital letter at the start of a quoted sentence is still
+put in as the source has it; the lawyer rejects that change if the quote sits mid-sentence.
