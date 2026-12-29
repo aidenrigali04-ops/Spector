@@ -5,6 +5,7 @@ import type { DocJSON, DocProof } from "@spector/core/docs";
 import { SpellCheck, Square, type LucideIcon } from "lucide-react";
 import { useCallback, useEffect, useRef, type ReactNode } from "react";
 import { scrollWithin } from "@/lib/scroll-within";
+import type { ReadsAs } from "../docs/proof-fixes";
 import { Proofed, type ProofHost } from "../docs/proofread";
 import { Button } from "../ui";
 import { PROOFREAD_IT } from "./card-words";
@@ -102,9 +103,12 @@ export function CheckText({ checking, host }: { checking: TextCheck; host: Draft
   );
 }
 
+/** How the text reads, by what its variables and fields read as in one reading. */
+export const useReadsAs = (reads: Reads): ReadsAs => useCallback((content) => readableBody(content as PMDoc, reads.values, reads.roles) as DocJSON, [reads]);
+
 /** One reading's slips. The rest of a long draft goes on from the last. */
 function Slips({ found: { proof, reads }, last, host, onRest }: { found: ProofRead; last: boolean; host: DraftHost; onRest: ((from: number) => void) | null }) {
-  const readsAs = useCallback((content: DocJSON) => readableBody(content as PMDoc, reads.values, reads.roles) as DocJSON, [reads]);
+  const readsAs = useReadsAs(reads);
   if (proof.status !== "checked") return last ? <p className="text-ink-2">{SAYS[proof.status]}</p> : null;
   return <Proofed proof={last ? proof : { ...proof, next: null }} host={{ ...host, reads: readsAs }} onRest={onRest} />;
 }
