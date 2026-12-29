@@ -109,6 +109,9 @@ jobs:
       # Two real connections: the spend ledger's confirmed reset against a reservation in flight.
       - if: matrix.part == 1
         run: bash supabase/tests/spend-reset-race.sh
+      # Two real connections: a share narrowed to view only while its holder is saving.
+      - if: matrix.part == 1
+        run: bash supabase/tests/share-narrowed-race.sh
       # Diagnostic only: which call shape crashed this image's backend on private.record_work (signal 11, 2026-12-07).
       - name: record_work crash probe
         if: matrix.part == 1

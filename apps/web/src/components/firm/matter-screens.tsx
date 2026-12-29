@@ -94,7 +94,7 @@ export async function MatterScreen({ id }: { id: string }) {
   const joins = matter.access === "open" ? candidates.find((p) => p.id === matter.leadId)?.name : undefined;
   return (
     <PageFrame title={matter.name} nav={nav()}>
-      {looks ? <ViewOnlyBanner object="matter" ask={looks.ask} /> : null}
+      {looks ? <ViewOnlyBanner object="matter" {...looks} /> : null}
       <PageBody>
         <PageIntro
           description={

@@ -27,7 +27,7 @@ export function workItemsOn(
 ): Promise<WorkItem[]> {
   return rows<WorkItem>(
     q,
-    `select ${WORK_SELECT} ${WORK_FROM}
+    `select ${WORK_SELECT}, private.views_matter_only(w.matter_id) as "viewOnly" ${WORK_FROM}
      where w.workspace_id = $1 and w.day between $2::date and $3::date
        and ($4::uuid is null or w.person_id = $4::uuid) and ($5::text is null or w.kind = $5)
      order by w.day desc, w.created_at desc`,
