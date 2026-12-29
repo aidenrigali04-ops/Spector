@@ -428,7 +428,7 @@ A lawyer adds one personal link to their assistant, and it can use Spector from 
 - ✅ Slice 1: `check_draft` and `get_check` (#259, migration `20261228000100_connector_links.sql`), the page (#262) and its place in the site's menu (#288). A free link needs no account and lasts 7 days.
 - ✅ Slice 2: a member's own links, in Settings → Assistants, with their checks saved to their history (#275, migration `20261228000330_connector_member_links.sql`); `get_matter_context`, one read of a matter with where each thing came from (#279); `check_document`, which also compares a draft's facts with the matter's file (#281, migration `20261228000400_work_log_matter_fact_check.sql`).
 - ✅ Slice 3a: `draft_document` and `get_draft`, a first draft from a matter's own file, with a marked blank for whatever the file lacks (#287, #289, migration `20261228000401_work_log_matter_draft.sql`).
-- ✅ Slice 4: `export_word`, a draft or a checked document as a Word file with tracked changes (#297, #302, #304).
+- ✅ Slice 4: `export_word`, a draft or a checked document as a Word file, the checked one with its corrections as tracked changes (#291, #297, #302, #304).
 - 🔄 The review panel, step 0: a test page inside the conversation, only for a link that ends in `?panel=1` (#325). The owner has to open it in their own Claude and ChatGPT before steps 1 to 3 are built.
 - 🔒 `find_authorities`: waits for our own copy of the opinions (#278), or a larger CourtListener allowance.
 - ⬜ The demo test: the whole workflow in Claude and in ChatGPT, on a sample matter with planted mistakes.
