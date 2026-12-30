@@ -170,6 +170,8 @@ export interface ImportRun {
   id: string;
   object: ImportObject;
   fileName: string;
+  /** It came from HubSpot, so there was no file and its rows have no numbers anyone knows. */
+  hubspot: boolean;
   onMatch: "skip" | "update";
   /** The file's columns in their order, which a row's cells follow. */
   headers: string[];
@@ -183,7 +185,8 @@ export interface ImportRun {
   undo: { deleted: number; kept: { id: string; reason: string }[]; reverted: number; unchanged: number } | null;
 }
 
-const RUN = `r.id, r.object, r.file_name as "fileName", r.on_match as "onMatch", r.headers, r.row_count as "rowCount",
+const FROM_HUBSPOT = [...Object.values(HUBSPOT_FILE), ...Object.values(HUBSPOT_CHANGES_FILE)].map((name) => `'${name}'`).join(", ");
+const RUN = `r.id, r.object, r.file_name as "fileName", r.file_name in (${FROM_HUBSPOT}) as hubspot, r.on_match as "onMatch", r.headers, r.row_count as "rowCount",
   json_build_object('created', r.created_count, 'updated', r.updated_count, 'skipped', r.skipped_count, 'refused', r.refused_count) as counts,
   r.created_at as "createdAt", coalesce(nullif(a.display_name, ''), a.email, 'Former member') as "createdBy", r.created_by as "createdById",
   r.undone_at as "undoneAt", coalesce(nullif(b.display_name, ''), b.email) as "undoneBy", r.undo_result as undo`;

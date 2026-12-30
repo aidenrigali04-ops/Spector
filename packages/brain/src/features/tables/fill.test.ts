@@ -107,6 +107,20 @@ describe("by the question's type", () => {
     expect(on("What is the term, in years?", "The term is 36 months.", "36 months")).toBe("unchecked");
     expect(on("How many business days are there to cure?", "Within ten (10) days.", "ten (10) days")).toBe("unchecked");
     expect(on("How many days are there to cure?", "Within ten (10) business days.", "ten (10) business days")).toBe("10");
+    // Money and a share of something are no answer to each other.
+    expect(on("Interest owed in dollars", "The Borrower owes interest of 5% on the balance.", "5%")).toBe("unchecked");
+    expect(on("What percentage is the late fee?", "The late fee is $500.", "$500")).toBe("unchecked");
+    expect(on("What is the cap, in dollars?", "The cap is €500.", "€500")).toBe("unchecked");
+    expect(on("Interest owed in dollars", "Interest of $1,250 is owed.", "$1,250")).toBe("1250");
+    expect(on("What percentage is the late fee?", "The late fee is five percent (5%).", "five percent (5%)")).toBe("5");
+    // A year that's named, and either of two units, are no reason to drop one.
+    expect(on("What is the base rent in year 2?", "Base rent in the second year is $60,000.", "$60,000")).toBe("60000");
+    expect(on("What is the late charge (% or $)?", "A late charge of $50 is due.", "$50")).toBe("50");
+    expect(on("What is the late charge (% or $)?", "A late charge of 5% is due.", "5%")).toBe("5");
+    // An answer that left its unit out has the one beside it.
+    expect(on("Interest owed in dollars", "The Borrower owes interest of 5% on the balance.", "5")).toBe("unchecked");
+    expect(on("How many months of notice?", "On thirty (30) days' notice.", "30")).toBe("unchecked");
+    expect(on("How many days of notice?", "On thirty (30) days' notice.", "thirty (30)")).toBe("30");
   });
 
   it("gives no number that it can't read for certain, rather than a part of one", () => {
@@ -123,6 +137,9 @@ describe("by the question's type", () => {
       ["A term of 1 ½ years.", "1"],
       ["A term of 2 1/2 years.", "2"],
       ["A term of two years and six (6) months.", "two years"],
+      ["A term of two (2) years, six (6) months.", "two (2)"],
+      ["A visit of one hour and thirty minutes.", "one hour"],
+      ["A fee of five dollars and fifty cents.", "five dollars"],
       ["Interest runs at 2½%.", "2½%"],
       ["Interest runs at 2 and one-half percent.", "2 and one-half percent"],
       ["Within three-quarters of a mile.", "three-quarters of a mile"],
@@ -155,6 +172,11 @@ describe("by the question's type", () => {
       ["2.1.3 Thirty (30) days’ notice, on behalf of either party.", "Thirty (30) days", "30"],
       ["5/1/2026   $500   6/1/2026", "$500", "500"],
       ["On 30 days’ notice and a cure period of 10 days.", "30 days", "30"],
+      ["Within ten (10) days and thirty (30) days for other defaults.", "ten (10) days", "10"],
+      ["Within ten (10) days and thirty (30) days for other defaults.", "ten (10)", "10"],
+      ["Within ten (10) days and two (2) months for other defaults.", "ten (10) days", "10"],
+      ["Within ten (10) days and thirty (30) days for other defaults.", "thirty (30) days", "30"],
+      ["On payment of $500 and ten days’ notice.", "$500", "500"],
       ["Rent is $4,200,000 (four million two hundred thousand dollars).", "$4,200,000 (four million two hundred thousand dollars)", "4200000"],
       ["A price of five hundred thousand dollars ($500,000), at closing.", "$500,000", "500000"],
     ];

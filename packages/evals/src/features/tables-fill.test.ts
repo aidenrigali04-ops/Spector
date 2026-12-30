@@ -14,7 +14,7 @@ const answering = (answers: readonly Raw[]): StructuredModel => ({
   generate: async (req) => ({ data: req.schema.parse({ answers }), usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0 }, servedByFallback: false }),
 });
 /** As the page writes each value. */
-const WRITTEN: Record<string, string> = { "14200": "$14,200", "2026-02-01": "February 1, 2026", "2026-04-15": "April 15, 2026", "0.84": "$0.84", "45": "forty-five (45) days", "62500": "$62,500", "6": "six percent (6%)", "5500": "$5,500", "1200": "$1,200" };
+const WRITTEN: Record<string, string> = { "14200": "$14,200", "2026-02-01": "February 1, 2026", "2026-04-15": "April 15, 2026", "0.84": "$0.84", "45": "forty-five (45) days", "62500": "$62,500", "6": "six percent (6%)", "5500": "$5,500", "1200": "$1,200", "5": "five percent (5%)", "10": "ten (10) days" };
 const right = (c: TablesFillCase): Raw[] =>
   c.expect.flatMap((e, i) => (e.status === "found" ? [{ question: i + 1, page: e.page, passage: e.rests, answer: e.has?.join(" and ") ?? WRITTEN[e.answer!] ?? e.answer! }] : []));
 /** What else those pages say, which has to be named beside the answer. */

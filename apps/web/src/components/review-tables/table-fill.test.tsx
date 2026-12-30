@@ -176,6 +176,25 @@ describe("a suggestion in a cell", () => {
     expect(text()).toContain("Not found in the pages Spector read: 1 to 3 of 3.");
   });
 
+  it("leaves the keyboard on its cell, even when the next frame comes before the cell is drawn", async () => {
+    // A busy page: the frame that was asked for comes at once.
+    const frame = vi.spyOn(globalThis, "requestAnimationFrame").mockImplementation((then) => (then(0), 0));
+    try {
+      await show([suggestion(), suggestion({ id: "s2", rowId: "r2" })]);
+      accept.mockResolvedValueOnce({ ok: true, taken: false, cell: cell() });
+      await press(`Accept: ${LEASE}`);
+      expect(document.activeElement?.getAttribute("data-cell")).toBe("r1:q1");
+      expect(document.activeElement?.textContent).toContain("Answered by Dana Okafor");
+      dismiss.mockResolvedValue({ ok: true });
+      await press(`Dismiss: ${LETTER}`);
+      expect(document.activeElement?.textContent).toContain("Add answer");
+      await press(`Undo dismissing the suggestion: ${LETTER}`);
+      expect(document.activeElement?.getAttribute("aria-label")).toBe(`Change: ${LETTER}`);
+    } finally {
+      frame.mockRestore();
+    }
+  });
+
   it("is dismissed, and brought back", async () => {
     await show([suggestion()]);
     dismiss.mockResolvedValue({ ok: true });
@@ -219,6 +238,58 @@ it("reads five documents for a question at a press, says how many are left, and 
   expect(fetched).toHaveBeenCalledTimes(8);
   expect(text()).toContain("0 answered · 8 suggestions to check");
   expect(text()).not.toContain("more to read");
+});
+
+describe("a press over more than one cell", () => {
+  const TWO = table().questions.concat({ ...table().questions[0]!, id: "q2", question: "How long is the notice?" });
+  const bodies = () => fetched.mock.calls.map(([, init]) => JSON.parse(init.body as string) as { row: string; columns: string[]; again?: boolean });
+  const found = (row: string, columns: string[]) => ({ status: "read", suggestions: columns.map((c) => suggestion({ id: `${row}${c}`, rowId: row, columnId: c })), unchecked: [], unread: [] });
+
+  it("asks each document once for every empty cell, and leaves what's answered, waiting or dismissed", async () => {
+    fetched.mockImplementation(async (_url, init) => {
+      const { row, columns } = JSON.parse(init.body as string) as { row: string; columns: string[] };
+      return Response.json(found(row, columns));
+    });
+    await show([suggestion({ status: "dismissed", rowId: "r2" })], { questions: TWO, cells: [cell({ rowId: "r1", columnId: "q1", began: null })] });
+    await press("Fill empty cells");
+    expect(bodies()).toEqual([{ row: "r1", columns: ["q2"] }, { row: "r2", columns: ["q2"] }]);
+    expect(text()).toContain("Every empty cell");
+    expect(text()).toContain("Spector read 2 documents: 2 suggestions to check. 1 cell was left as it is");
+    // Nothing's left to ask for, so the button goes.
+    expect(button("Fill empty cells")).toBeUndefined();
+  });
+
+  it("reads five documents of the table at a press, and says how many the next one reads", async () => {
+    fetched.mockImplementation(async (_url, init) => {
+      const { row, columns } = JSON.parse(init.body as string) as { row: string; columns: string[] };
+      return Response.json(found(row, columns));
+    });
+    await show([], { questions: TWO, documents: Array.from({ length: 12 }, (_, i) => ({ id: `r${i + 1}`, fileId: `f${i + 1}`, name: `Letter ${i + 1}`, removed: false, excluded: null })) });
+    await press("Fill empty cells");
+    expect(fetched).toHaveBeenCalledTimes(5);
+    expect(text()).toContain("Spector read 5 documents: 10 suggestions to check. 7 more to read.");
+    await press("Read the next 5");
+    await press("Read the other 2");
+    expect(bodies().map((b) => b.row)).toEqual(Array.from({ length: 12 }, (_, i) => `r${i + 1}`));
+    expect(text()).toContain("24 suggestions to check");
+    expect(button("Fill empty cells")).toBeUndefined();
+  });
+
+  it("reads one document for all of its questions from its own menu, ten and then the rest", async () => {
+    fetched.mockImplementation(async (_url, init) => {
+      const { row, columns } = JSON.parse(init.body as string) as { row: string; columns: string[] };
+      return Response.json(found(row, columns));
+    });
+    await show([], { questions: Array.from({ length: 12 }, (_, i) => ({ ...table().questions[0]!, id: `q${i + 1}`, question: `Question ${i + 1}?` })) });
+    const menu = button("Actions for Lease")!;
+    await act(async () => void menu.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
+    await act(async () => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((m) => m.textContent === "Fill with Spector")!.click());
+    expect(bodies().map((b) => [b.row, b.columns.length])).toEqual([["r1", 10]]);
+    expect(text()).toContain("Spector read 1 document: 10 suggestions to check. 2 cells are still to fill.");
+    await press("Go on");
+    expect(bodies().map((b) => [b.row, b.columns.length])).toEqual([["r1", 10], ["r1", 2]]);
+    expect(text()).toContain("0 answered · 12 suggestions to check");
+  });
 });
 
 it("isn't there when it's off, for somebody who can only look, or on a document left out", async () => {
