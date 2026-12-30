@@ -143,20 +143,15 @@ These work on recorded data only. Each needs a real run before anyone relies on 
 
 ### Could show a real citation as red or amber
 
-- A brief's name that is longer than the source's ("State of Ohio v. Smith" against a source named "State v. Smith") reads red.
 - "Smith v. Jones. Brown, 347 U.S. 483": a bare short name after a sentence end reads red against Brown v. Board.
-- Short forms that drop a party's first word ("Univ. of Cal. v. Bakke" for "Regents of the University of California v. Bakke") read red.
 - A Supreme Court case cited only by S. Ct. or L. Ed., with no U.S. cite found, is amber for treatment.
 - Early Supreme Court reporters (Wall., Cranch) are not recognized as federal; treatment is skipped.
 - A state case the case.law archive doesn't hold, with no court named, says "Couldn't tell which court decided this case".
 - The fabricated Mata citation to "Hyatt" shows amber, not red, because CourtListener answers "ambiguous".
-- Initials written with spaces in the source ("Chevron U. S. A.", "J. L. Fulton Co.") read red against the usual unspaced form. The reviewer's first pick to fix.
-- "R.R." or "Ry." in a brief against a source that prints "R. Co." reads red.
-- Abbreviations the rule doesn't read: "P'ship", "Emps.'", and place initials such as "L.A.", "S.F.", "V.I.".
 - A bare short name with a lead-in the extractor glued on ("Under Miranda", "Compare Chevron") reads red; so does "as in Brown" before a bare name.
-- A short form that drops a party's first word ("Wrigley" for "William Wrigley, Jr., Co.") reads red.
+- A short form that drops a party's first word reads red, unless the word dropped is who runs a university ("Univ. of Cal." for its Regents) or the name before "Jr." is used ("Wrigley").
 - A correct name followed by a capitalised word before the citation ("Roe v. Wade, the Court held, 410 U.S. 113") is not compared, so the name result is amber rather than green.
-- The reviewer estimates all name-check false reds together at 1-2% of real citations. That is an estimate; the test set has no abbreviated-name cases to measure it.
+- The reviewer estimates all name-check false reds together at 1-2% of real citations. That is an estimate from before Dec 29, when spaced initials, railroads and a state named in full were fixed; the test set has no abbreviated-name cases to measure it.
 - Star-page, paragraph and footnote pin cites are not checked.
 - A quote that runs from the text into a footnote is amber.
 - Hyphenated line breaks in PDFs are not rejoined; a quote across one may not match.

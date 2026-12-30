@@ -37,6 +37,7 @@ export const ABBREVIATIONS: Readonly<Record<string, string>> = {
   mfg: "manufacturing",
   mun: "municipal",
   natl: "national",
+  pship: "partnership",
   pub: "public",
   res: "resources",
   rr: "railroad",
@@ -74,6 +75,14 @@ const STATES: Readonly<Record<string, string>> = {
   tex: "texas", vt: "vermont", va: "virginia", wash: "washington", wva: "west virginia", wis: "wisconsin",
   wyo: "wyoming",
 };
+
+/** Places written as initials with a period after each letter ("L.A."). "La." is Louisiana, and "LA" is neither. */
+const PLACES: Readonly<Record<string, string>> = { la: "los angeles", sf: "san francisco", vi: "virgin islands" };
+
+/** The words a state's own cases may be captioned with alone: a source's "State v. Smith" is "State of Ohio v. Smith". */
+const SOVEREIGNS: ReadonlySet<string> = new Set(["state", "people", "commonwealth"]);
+/** With the five that are never abbreviated. */
+const STATE_NAMES: ReadonlySet<string> = new Set([...Object.values(STATES), "alaska", "idaho", "iowa", "ohio", "utah"]);
 
 /**
  * Common-noun plurals whose trailing "s" is ignored when comparing words, so "Servs.", "Serv." and
@@ -151,7 +160,8 @@ export interface Word {
   abbrev?: string;
   /**
    * A single capital written with a period ("N.", "S.", "E.", "W."): an initial, or the Bluebook form of a
-   * compass word. It stands only for that compass word (`COMPASS`), never for any other word.
+   * compass word. It stands only for that compass word (`COMPASS`), never for any other word. "R." before "Co." is
+   * the old form of a railroad's or a railway's name, and is marked "r co".
    */
   initial?: string;
 }
@@ -169,6 +179,8 @@ export function words(name: string): Word[] {
     .replace(/[̀-ͯ]/g, "")
     // "W. Va." is the one state abbreviation written as two words.
     .replace(/\bW\.\s*Va\./g, "W.Va.")
+    // Initials are one word however they are spaced: "U. S. A." is "U.S.A.". The "R." of "R. Co." isn't one of them.
+    .replace(/\b([A-Z]\.)\s+(?=[A-Z]\.(?![A-Za-z]))(?!R\.\s+Co\b)/g, "$1")
     // Periods and apostrophes stay inside a word for now (they say how it was written); other marks
     // separate words.
     .replace(/[^A-Za-z0-9.'’]+/g, " ")
@@ -176,7 +188,8 @@ export function words(name: string): Word[] {
   if (!plain) return [];
   const pieces = plain
     .split(" ")
-    .map((p) => p.replace(/^[.'’]+/, ""))
+    // The apostrophe after a plural's period says nothing more ("Emps.'").
+    .map((p) => p.replace(/^[.'’]+/, "").replace(/\.['’]+$/, "."))
     .filter((p) => /[A-Za-z0-9]/.test(p));
   const letters = (p: string) => p.replace(/[.'’]/g, "");
   const out: Word[] = [];
@@ -197,11 +210,19 @@ export function words(name: string): Word[] {
     // "Dep't", "Fed'n", "Exam'rs", not a possessive ("Gatti's") or a name ("O'Reilly").
     const apostrophe = /[A-Za-z]['’][A-Za-z]{1,3}$/.test(piece) && !/['’]s$/i.test(piece);
     const cut = /[A-Za-z]['’]$/.test(piece);
-    const state = trailing || dotted ? STATES[lower] : undefined;
+    const place = dotted ? PLACES[lower] : undefined;
+    const state = place ?? (trailing || dotted ? STATES[lower] : undefined);
     const abbreviation = state ?? ABBREVIATIONS[lower];
+    // Two initials before a name are each a word, so "J. Fulton" is "J.L. Fulton". On their own ("In re A.B.") they are
+    // the whole name, and their order counts.
+    if (!abbreviation && /^[A-Z]\.[A-Z]\.$/.test(piece) && i + 1 < pieces.length) {
+      for (const letter of lower) out.push({ token: letter, raw: letter, acronym: false, initial: letter });
+      continue;
+    }
     const acronym = w.length >= MIN_ACRONYM && w.length <= MAX_ACRONYM && /^[A-Z]+$/.test(w);
     const abbrev = !state && !dotted && (trailing || apostrophe || cut) && /^[a-z]{2,}$/.test(lower) ? lower : undefined;
-    const initial = /^[A-Z]\.$/.test(piece) ? lower : undefined;
+    const railroad = piece === "R." && /^co(?:s|mpany)?$/.test(letters(pieces[i + 1] ?? "").toLowerCase());
+    const initial = railroad ? "r co" : /^[A-Z]\.$/.test(piece) ? lower : undefined;
     for (const token of (abbreviation ?? lower).split(" ")) {
       if (!DROPPED.has(token)) out.push({ token, raw: lower, acronym, ...(abbrev ? { abbrev } : {}), ...(initial ? { initial } : {}) });
     }
@@ -258,6 +279,8 @@ export function wordsAgree(a: Word, b: Word): boolean {
   if (GENERIC.has(a.token) !== GENERIC.has(b.token)) return false;
   const compass = (i: Word, w: Word) => i.initial !== undefined && COMPASS.has(w.token) && w.token[0] === i.initial;
   if (compass(a, b) || compass(b, a)) return true;
+  const railroad = (i: Word, w: Word) => i.initial === "r co" && (w.token === "railroad" || w.token === "railway");
+  if (railroad(a, b) || railroad(b, a)) return true;
   return (a.abbrev !== undefined && abbreviates(a.abbrev, b.token)) || (b.abbrev !== undefined && abbreviates(b.abbrev, a.token));
 }
 
@@ -339,13 +362,19 @@ const PREFIXES: ReadonlyArray<readonly string[]> = [
   ["borough"],
   ["estate"],
   ["people"],
+  // Who runs a university isn't its name: "Univ. of Cal. v. Bakke" is the Regents' case.
+  ["board", "regents"],
+  ["board", "trustees"],
+  ["regents"],
+  ["trustees"],
 ];
 
 /**
  * The words one of which a brief must have used to be taken for a source party (the anchor): the first
  * distinctive word of the party, after any governmental or "In re" prefix, and that prefix's own words (so
  * "State v. Smith" is "State of Ohio v. Smith"). For a personal name (two or three words, none of them an
- * entity word or generic) the surname counts too.
+ * entity word or generic) the surname counts too, and so does the word before "Jr." or "Sr.", which is a surname
+ * even in a company's name ("William Wrigley, Jr., Co.").
  */
 function anchorOf(source: Word[]): Word[] {
   const tokens = source.map((w) => w.token);
@@ -367,7 +396,19 @@ function anchorOf(source: Word[]): Word[] {
   if (core.length >= 2 && core.length <= 3 && core.every((w) => !ENTITY_WORDS.has(fold(w.token)) && !ENTITY_WORDS.has(w.token))) {
     out.push(core[core.length - 1]!);
   }
+  const junior = core.findIndex((w) => w.token === "jr" || w.token === "sr");
+  if (junior > 0) out.push(core[junior - 1]!);
   return out;
+}
+
+/** "State of Ohio" against a source that says only "State": the same word, and then a state's name and nothing else. */
+function namesSovereign(brief: Word[], source: Word[]): boolean {
+  const only = source.length === 1 ? source[0]!.token : "";
+  if (!SOVEREIGNS.has(only) || brief[0]?.token !== only) return false;
+  const rest = brief.slice(1).map((w) => w.token);
+  // "People of the State of California".
+  if (rest[0] === "state") rest.shift();
+  return STATE_NAMES.has(rest.join(" "));
 }
 
 /**
@@ -384,6 +425,7 @@ export function partyCovered(brief: Word[], source: Word[]): boolean {
     const anchor = anchorOf(source);
     return brief.some((w) => viaAcronym(w) || anchor.some((a) => wordsAgree(w, a)));
   }
+  if (namesSovereign(brief, source)) return true;
   // A source party that is just an acronym (generic words aside) covers a brief party spelled out to the
   // same initials.
   const core = source.filter((w) => !GENERIC.has(w.token));
