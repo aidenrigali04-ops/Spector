@@ -376,6 +376,38 @@ it("keeps colleagues on one office line, and people of one name, apart", async (
   expect(await q("select email, title from public.people where first_name = 'Cy' and last_name = 'Linden'")).toEqual([{ email: null, title: null }]);
 }, 60_000);
 
+it("brings in two people who work at one place, and says two companies with one website are one", async () => {
+  await q("insert into public.clients (workspace_id, kind, name, domain, email, status, created_by) values ($1, 'person', 'Ina Quill', 'quill.example', 'ina@home.example', 'client', $2)", [SEED.firmId, dana]);
+  const headers = ["Full name", "Client type", "Email", "Website URL"];
+  const mapping = { "Full name": "name", "Client type": "kind", Email: "email", "Website URL": "domain" };
+  const people = part({
+    from: "contacts",
+    object: "client",
+    headers,
+    mapping,
+    cells: [
+      ["Bram Quill-Office", "Person", "bram@home.example", "quill.example"],
+      ["Maud Quill-Office", "Person", "maud@home.example", "quill.example"],
+    ],
+  });
+  const companies = part({
+    headers: ["Name", "Email", "Website URL"],
+    mapping: { Name: "name", Email: "email", "Website URL": "domain" },
+    cells: [
+      ["Quill Paper", "paper@quill.example", "quill.example"],
+      ["Quill Ink", "ink@quill.example", "quill.example"],
+    ],
+  });
+  for (const dry of [true, false]) {
+    const [done] = await bring([people], { dry });
+    expect(done).toMatchObject({ counts: { created: 2, updated: 0, skipped: 0, refused: 0 }, namesakes: 0 });
+  }
+  const [once] = await bring([companies], { dry: true });
+  // It's the website they share, so nobody is told it's the name.
+  expect(once).toMatchObject({ counts: { created: 1, skipped: 1 }, namesakes: 0 });
+  expect(once!.notes.map((n) => [n.reason, n.namesake])).toEqual([["duplicate_in_file", false]]);
+}, 60_000);
+
 it("never fills in a client who is a person from someone else of that name, and says so", async () => {
   await q("insert into public.clients (workspace_id, kind, name, email, status, created_by) values ($1, 'person', 'Noa Birch', 'noa@home.example', 'client', $2)", [SEED.firmId, dana]);
   const contacts = part({
