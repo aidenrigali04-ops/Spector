@@ -215,7 +215,8 @@ describe("what it comes to", () => {
 
   it("bills an amount by the words for it, and one of the firm's flat fees as the firm has it", () => {
     const got = read({ work: "none", fees: [{ words: "the lease review", amount: "$2,000", fee: null }, { words: "lease review", amount: null, fee: "review" }] });
-    expect([got.work, got.fees]).toEqual([[], [{ id: null, kind: "flat_fee", words: "Lease review", cents: 200_000 }, { id: "review", kind: "flat_fee", words: "Review of a commercial lease", cents: 250_000 }]]);
+    // Each says what it was read from: the stretch of the request where that's known, and otherwise its own words.
+    expect([got.work, got.fees]).toEqual([[], [{ id: null, kind: "flat_fee", words: "Lease review", cents: 200_000, from: "the lease review" }, { id: "review", kind: "flat_fee", words: "Review of a commercial lease", cents: 250_000, from: "lease review" }]]);
     expect(read({ fees: [{ words: "the filing fee", amount: "$400", fee: null, from: "$400 for the filing fee" }] }).fees).toEqual([{ id: null, kind: "expense", words: "Filing fee", cents: 40_000, from: "$400 for the filing fee" }]);
     // The same cost, recorded and typed, isn't billed twice without a word.
     const typed = { words: "the copies", amount: "$45", fee: null };
