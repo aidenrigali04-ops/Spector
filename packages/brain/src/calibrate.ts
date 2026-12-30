@@ -4,14 +4,16 @@ import type { EvidenceLedger } from "./ledger";
 
 /** Fewer words of an opinion than this say nothing about what it holds ("the court held"). */
 const MIN_OPINION_QUOTE_WORDS = 4;
+/** One word of a record ("the", "patient") says nothing either, unless the record says no more than that ("Denied."). */
+const MIN_RECORD_QUOTE_WORDS = 2;
 
 /**
  * The passage's own words behind a reviewer's supporting quote, or null when it isn't proof: not there word for word,
- * part of a word, or a scrap of an opinion. A record's cited passage can be two words long ("No fracture."), so its
- * quote may be too.
+ * part of a word, or a scrap. A record's cited passage can be two words long ("No fracture."), so its quote may be too.
  */
 function proof(passage: Passage, quote: string): string | null {
-  if (passage.sourceKind !== "record" && quotedWordCount(quote) < MIN_OPINION_QUOTE_WORDS) return null;
+  const enough = passage.sourceKind === "record" ? Math.min(MIN_RECORD_QUOTE_WORDS, quotedWordCount(passage.text)) : MIN_OPINION_QUOTE_WORDS;
+  if (quotedWordCount(quote) < enough) return null;
   return sourceWords(passage.text, quote);
 }
 
