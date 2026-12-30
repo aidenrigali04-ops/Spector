@@ -295,6 +295,7 @@ const UNSURE: readonly Case[] = [
   ["Bill Bellhaven $400 for the filing and $35 for the courier, both on us", "the filing", "$400", undefined, and("the courier", "$35")],
   ["Bill Bellhaven $400 for the filing and $35 for the courier, that's on us", "the courier", "$35", undefined, and("the filing", "$400")],
   ["Bill Bellhaven A$400 for the filing", "the filing", "$400"],
+  ["Bill Bellhaven for December, $400 for the filing, put that on a new invoice", "the filing", "$400", "for December"],
   ["Bill Bellhaven another client's $400 for the filing", "the filing", "$400"],
   ["Bill Bellhaven for December, <$400 for the filing", "the filing", "$400", "for December"],
 ];
