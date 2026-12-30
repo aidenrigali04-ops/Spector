@@ -70,6 +70,8 @@ export interface CaseTextCiting {
   cited: CaseTextCiter[];
   /** With those words, from the same court or the Supreme Court (the courts that can overrule it), most recent first. */
   binding: CaseTextCiter[];
+  /** Of those, the ones whose text says overrule or abrogate beside the case's name, the most insistent first. */
+  overruling: CaseTextCiter[];
   /** Cases citing it with an appeal's words, oldest first; empty unless asked for. */
   history: CaseTextCiter[];
   /** How many cases cite it with those words (negative, plus history when asked for). */
@@ -152,6 +154,13 @@ select s.loaded, t.cluster_id::text as cluster_id, t.case_name, coalesce(t.date_
 from s left join top t on s.loaded
 order by t.score desc nulls last, t.cluster_id`;
 
+/** How many of the most cited later opinions (of the case's own court or the Supreme Court) are read for an overruling. */
+export const CASE_TEXT_OVERRULING_POOL = 300;
+/** Words in a case name that no later opinion calls the case by. */
+const NAME_STOPWORDS = ["united", "states", "state", "people", "commonwealth", "the", "city", "county", "matter", "estate", "inc", "rel", "parte", "application", "and", "for", "board", "department", "company", "corp", "ltd", "llc"]
+  .map((w) => `'${w}'`)
+  .join(",");
+
 /**
  * The later cases that cite a case and hold treatment words, picked from the opinions' small rows (the loader
  * set `signals` from each text), so no text is read here. It answers only while the snapshot counts a citation
@@ -164,6 +173,15 @@ with s as (
 ),
 -- The court of the case asked about: a later opinion of that court, or of the Supreme Court, can overrule it.
 tc as (select max(t.court_id) as court_id from public.case_index_opinions t where t.cluster_id = $1),
+-- The word a later opinion calls the case by (its first party, or the second when the first is a government),
+-- as a pattern: "overrule" or "abrogate" within a sentence of that word. Null when the name gives no such word.
+nm as (
+  select '(overrul|abrogat)[a-z]*[^.]{0,200}\\m' || n.w || '\\M|\\m' || n.w || '\\M[^.]{0,200}(overrul|abrogat)' as pattern
+  from (select (select u.p from unnest(regexp_split_to_array(regexp_replace(k.case_name, '[^A-Za-z ]', ' ', 'g'), '\\s+')) with ordinality u(p, i)
+                where length(u.p) >= 3 and lower(u.p) not in (${NAME_STOPWORDS})
+                order by u.i limit 1) as w
+        from public.case_index_cases k where k.cluster_id = $1) n
+),
 citers as materialized (
   select o.cluster_id, bit_or(o.signals) as signals, max(o.cite_count) as cite_count, max(o.date_filed) as date_filed, max(o.court_id) as court_id
   from public.case_index_opinions t
@@ -181,6 +199,15 @@ picked as (
   union all
   (select 'binding', row_number() over (order by c.date_filed desc nulls last, c.cluster_id), c.cluster_id, c.date_filed, c.court_id
      from citers c, tc where c.signals & 1 = 1 and (c.court_id = tc.court_id or c.court_id = 'scotus') order by 2 limit ${CASE_TEXT_CITERS * 2})
+  union all
+  -- Read only for the ${CASE_TEXT_OVERRULING_POOL} most cited opinions of such a court: an overruling is much cited, and each text is read whole.
+  (select 'overruling', row_number() over (order by x.said desc, x.date_filed desc nulls last, x.cluster_id), x.cluster_id, x.date_filed, x.court_id
+     from (select c.cluster_id, c.date_filed, c.court_id,
+                  (select coalesce(sum(regexp_count(o.body, nm.pattern, 1, 'i')), 0) from public.case_index_opinions o where o.cluster_id = c.cluster_id) as said
+           from (select c.* from citers c, tc where c.signals & 1 = 1 and (c.court_id = tc.court_id or c.court_id = 'scotus')
+                 order by c.cite_count desc, c.cluster_id limit ${CASE_TEXT_OVERRULING_POOL}) c, nm
+           where nm.pattern is not null offset 0) x
+     where x.said > 0 order by 2 limit ${CASE_TEXT_CITERS * 2})
   union all
   (select 'history', row_number() over (order by c.date_filed asc nulls last, c.cluster_id), c.cluster_id, c.date_filed, c.court_id
      from citers c where $2::boolean and c.signals & 2 = 2 order by 2 limit ${CASE_TEXT_CITERS * 2})
@@ -321,6 +348,7 @@ export class PostgresCaseText {
         recent: list("recent"),
         cited: list("cited"),
         binding: list("binding"),
+        overruling: list("overruling"),
         history: list("history"),
         found: (first.found ?? 0) + (first.history_found ?? 0),
       };

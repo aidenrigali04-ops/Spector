@@ -195,6 +195,13 @@ describe("PostgresCaseText.citing", () => {
     expect(got.recent[1]).toEqual({ clusterId: 2, caseName: "Lesser v. Minor", dateFiled: "2001-03-01", courtId: "nyappdiv", citations: ["281 A.D.2d 100"] });
   });
 
+  it("lists apart the later opinions of such a court that say overrule beside the case's name", async () => {
+    expect((await text.citing(1, { history: false }))!.overruling).toEqual([]);
+    // Case 2 says it too, but its court can't overrule New York's highest; case 4's can.
+    await pg.query("update public.case_index_opinions set body = body || ' Holy Properties is overruled today.' where opinion_id in (21, 41)");
+    expect((await text.citing(1, { history: false }))!.overruling.map((c) => c.clusterId)).toEqual([4]);
+  });
+
   it("lists a case once when CourtListener holds it under two ids", async () => {
     await pg.query("insert into public.case_index_cases (cluster_id, case_name, date_filed, court_id) select 6, case_name, date_filed, court_id from public.case_index_cases where cluster_id = 4");
     await pg.query("insert into public.case_index_opinions (opinion_id, cluster_id, kind, cite_count, court_id, date_filed, body) select 61, 6, kind, 2, court_id, date_filed, body from public.case_index_opinions where opinion_id = 41");
@@ -217,7 +224,7 @@ describe("PostgresCaseText.citing", () => {
   });
 
   it("answers empty lists for a case nothing cites, and null when the database fails", async () => {
-    expect(await text.citing(5, { history: true })).toMatchObject({ opinionIds: [51], recent: [], cited: [], binding: [], history: [], found: 0 });
+    expect(await text.citing(5, { history: true })).toMatchObject({ opinionIds: [51], recent: [], cited: [], binding: [], overruling: [], history: [], found: 0 });
     expect(await text.citing(777, { history: false })).toMatchObject({ opinionIds: [], found: 0 });
     expect(await new PostgresCaseText({ query: () => Promise.reject(new Error("down")) }).citing(1, { history: false })).toBeNull();
   });

@@ -53,6 +53,8 @@ export interface CaseTextCiting {
   cited: CaseTextCiter[];
   /** With those words, from the same court or the Supreme Court (the courts that can overrule it), most recent first. */
   binding: CaseTextCiter[];
+  /** Of those, the ones whose text says overrule or abrogate beside the case's name, the most insistent first. */
+  overruling: CaseTextCiter[];
   /** With an appeal's words, oldest first; empty unless asked for. */
   history: CaseTextCiter[];
   found: number;
