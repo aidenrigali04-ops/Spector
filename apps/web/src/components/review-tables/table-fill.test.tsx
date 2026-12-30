@@ -176,6 +176,25 @@ describe("a suggestion in a cell", () => {
     expect(text()).toContain("Not found in the pages Spector read: 1 to 3 of 3.");
   });
 
+  it("leaves the keyboard on its cell, even when the next frame comes before the cell is drawn", async () => {
+    // A busy page: the frame that was asked for comes at once.
+    const frame = vi.spyOn(globalThis, "requestAnimationFrame").mockImplementation((then) => (then(0), 0));
+    try {
+      await show([suggestion(), suggestion({ id: "s2", rowId: "r2" })]);
+      accept.mockResolvedValueOnce({ ok: true, taken: false, cell: cell() });
+      await press(`Accept: ${LEASE}`);
+      expect(document.activeElement?.getAttribute("data-cell")).toBe("r1:q1");
+      expect(document.activeElement?.textContent).toContain("Answered by Dana Okafor");
+      dismiss.mockResolvedValue({ ok: true });
+      await press(`Dismiss: ${LETTER}`);
+      expect(document.activeElement?.textContent).toContain("Add answer");
+      await press(`Undo dismissing the suggestion: ${LETTER}`);
+      expect(document.activeElement?.getAttribute("aria-label")).toBe(`Change: ${LETTER}`);
+    } finally {
+      frame.mockRestore();
+    }
+  });
+
   it("is dismissed, and brought back", async () => {
     await show([suggestion()]);
     dismiss.mockResolvedValue({ ok: true });

@@ -59,9 +59,18 @@ import {
 } from "../ui";
 import { AskCell, CellAsked, cellKey, FillBar, SuggestionView, useTableFill, type TableFill } from "./table-fill";
 
-/** Puts the keyboard back on a cell's button once its editor closes. */
-function focusCell(key: string) {
-  requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-cell="${key}"]`)?.focus());
+/**
+ * Puts the keyboard back on a cell's button once its editor closes, or its suggestion is settled. Asked together with
+ * what changes the cell, so it waits for the cell as it's then drawn: the button that was there may be gone.
+ */
+function useFocusCell(): (key: string) => void {
+  const [cell, setCell] = useState<{ key: string } | null>(null);
+  useEffect(() => {
+    if (!cell) return;
+    const frame = requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-cell="${cell.key}"]`)?.focus());
+    return () => cancelAnimationFrame(frame);
+  }, [cell]);
+  return (key) => setCell({ key });
 }
 
 /**
@@ -85,6 +94,7 @@ export function ReviewTableGrid({
 }) {
   const readOnly = table.matterDeleted || viewOnly;
   const { notify } = useShell();
+  const focusCell = useFocusCell();
   // Only for those who can answer: a suggestion isn't something the table says.
   const fill = useTableFill(table.id, readOnly ? null : suggestions);
   // Answers saved on this page since it loaded; a cleared cell is null. The server's copy fills in the rest.
@@ -264,6 +274,7 @@ export function ReviewTableGrid({
                               fill={rowReadOnly ? null : fill}
                               onEdit={() => setEditing(k)}
                               onChange={(cell) => setSaved((m) => new Map(m).set(k, cell))}
+                              onSettled={() => focusCell(k)}
                             />
                           )}
                         </td>
@@ -292,6 +303,7 @@ function CellView({
   fill,
   onEdit,
   onChange,
+  onSettled,
 }: {
   cellId: string;
   matterId: string;
@@ -305,6 +317,8 @@ function CellView({
   fill: TableFill | null;
   onEdit: () => void;
   onChange: (cell: ReviewCell) => void;
+  /** Puts the keyboard back on the cell. */
+  onSettled: () => void;
 }) {
   const shown = cell ? formatAnswer(question.answerType, cell.answer) : null;
   const by = cell ? `Answered by ${cell.answeredByName}, ${formatMoment(cell.answeredAt, timeZone)}` : null;
@@ -351,7 +365,7 @@ function CellView({
         </button>
       )}
       {unasked ? <AskCell where={where} onAsk={() => fill.askCell(document.id, question)} /> : null}
-      {fill && !cell && !document.removed ? <CellAsked fill={fill} cellId={cellId} question={question} document={document} onSettled={() => focusCell(cellId)} /> : null}
+      {fill && !cell && !document.removed ? <CellAsked fill={fill} cellId={cellId} question={question} document={document} onSettled={onSettled} /> : null}
       {cell ? (
         <div className="flex flex-wrap items-center gap-1.5 px-3 pb-2 text-xs">
           {source ? (
