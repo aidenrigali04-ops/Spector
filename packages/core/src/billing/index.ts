@@ -14,6 +14,7 @@ export * from "./overview";
 export * from "./budget";
 export * from "./tax";
 export * from "./prebill";
+export * from "./ask";
 export * from "./day";
 export * from "./day-words";
 export * from "./narratives";

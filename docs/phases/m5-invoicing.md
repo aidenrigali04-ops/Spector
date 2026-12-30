@@ -946,6 +946,41 @@ Where it is: `CheckNarrative` in `components/billing/check-descriptions.tsx`, us
 
 - [ ] 6e, an invoice from words (`invoices-draft`). 6f, collections drafts (`invoices-collections`). 6g, billing answers in the chat. Each gets its tasks here before it's built.
 
+### 6g tasks: billing answers in the chat
+
+Ask the chat "How much does Bellhaven owe?" and it answers from Invoicing, with the invoices linked. The words and every figure are written by code, from the queries Invoicing's own pages use, and no model is asked. It works as "Is Bowers v. Hardwick still good law?" does now.
+
+**What it answers**
+
+- [ ] What a client or a matter owes, how much of it is past due, and which invoices
+- [ ] What's past due across the firm, the oldest first, and who owes the most
+- [ ] Work not billed yet, on a client, a matter or the firm
+- [ ] What came in this month, last month, this year or last year, and when someone last paid
+- [ ] One invoice by its number: what's due, when, and what was paid
+- [ ] A matter's budget, a retainer that was asked for, and drafts that wait for approval
+
+**When it answers**
+
+- [ ] Only a question code knows all of. The name of a client or a matter is found first, and every other word has to be one that belongs to the question. "How much does Bellhaven owe?" is one. "Why is Bellhaven late?" and "Write to Bellhaven about what they owe" aren't, and go on as they do now.
+- [ ] A name that fits two asks which. "How much do they owe?" is about the chat's own client, and asks whose in a chat filed on nobody.
+- [ ] Only someone who sees billing is answered, and only from the matters they can open.
+
+**What it says**
+
+- [ ] The answer in a sentence, then the invoices as a short table with links, five at most, and the page with the rest. Its label says "From Invoicing, as of Dec 29", not "General answer".
+- [ ] What it left out: drafts, when the question is about money owed, and a client who said no to AI use, in a list across the firm.
+- [ ] Money in trust is never given as a balance. A retainer says what was asked for and what was paid.
+
+**What stays behind**
+
+- [ ] A shared chat follows who sees billing, as it follows the clients and matters it read: what an answer read is recorded with the chat before the answer is given. That takes a migration.
+- [ ] The answer isn't in what a model is given of the chat so far, so no later figure is a model's copy of it, and no next prompts are written from it.
+
+**Also here**
+
+- [ ] The retainer page links the agreement that asked for it.
+- [ ] Tests: the questions it takes and doesn't, each kind of answer against the page's own numbers on the real database, walls, a paralegal, a declined client, a shared chat, and the browser.
+
 ## Slice 7: acceptance
 
 Every invoicing page was walked at 1440, 390 and 320 pixels beside Stripe's (2026-12-29), with axe and with what a screen reader is given. What came out of it is below, in three PRs. A pass with VoiceOver itself, by ear, still needs a person.
