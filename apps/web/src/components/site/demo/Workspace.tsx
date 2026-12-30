@@ -96,8 +96,7 @@ export function Workspace({ member, mode, change, touring, tour, launchId }: Dem
   const [desk, setDesk] = useState(false)
   const [client, setClient] = useState<number | null>(null)
   const [portalTab, setPortalTab] = useState('Overview')
-  const [reply, setReply] = useState('')
-  const [mail, setMail] = useState<string[]>([])
+  const [fileSent, setFileSent] = useState(false)
   const manualSigning = useRef(false)
   const [collapsed, collapse] = useState(false)
   const [overlay, setOverlay] = useState<'search' | 'document' | null>(null)
@@ -124,7 +123,7 @@ export function Workspace({ member, mode, change, touring, tour, launchId }: Dem
   const which = Math.max(0, Math.min(2, selected - 2))
   const approved = edits.filter(Boolean).length
   const editing =
-    writing || (mode === 'analysis' && !!prompt) || (mode === 'portal' && portalTab === 'Messages' && !!reply)
+    writing || (mode === 'analysis' && !!prompt)
   const playback = usePlayback(
     frame,
     mode,
@@ -140,7 +139,7 @@ export function Workspace({ member, mode, change, touring, tour, launchId }: Dem
         else if (!manualSigning.current) setSigned((n) => Math.min(2, n + 1))
       } else if (mode === 'client') {
         setClient(client === null ? 0 : null)
-      } else if (mode === 'portal') setPortalTab(portalTab === 'Overview' ? 'Messages' : 'Overview')
+      } else if (mode === 'portal') setPortalTab(portalTab === 'Overview' ? 'Requests' : 'Overview')
     },
     (next) => {
       if (next === 'analysis' && !manualSigning.current) setSigned(0)
@@ -248,8 +247,7 @@ export function Workspace({ member, mode, change, touring, tour, launchId }: Dem
   }
   function reset() {
     manualSigning.current = false
-    setMail([])
-    setReply('')
+    setFileSent(false)
     setEdits(blanks())
     setProposals(initial())
     setSigned(0)
@@ -671,13 +669,8 @@ export function Workspace({ member, mode, change, touring, tour, launchId }: Dem
             preview={() => setOverlay('document')}
             tab={portalTab}
             setTab={setPortalTab}
-            draft={reply}
-            setDraft={setReply}
-            messages={mail}
-            send={() => {
-              setMail([...mail, reply.trim()])
-              setReply('')
-            }}
+            sent={fileSent}
+            send={() => setFileSent(true)}
             sign={() => open('sign')}
             collapsed={collapsed}
             expand={() => collapse(false)}

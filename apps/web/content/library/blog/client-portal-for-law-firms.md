@@ -6,7 +6,7 @@ keyword: client portal for law firms
 pillar: Clients and intake
 standfirst: Clients don’t want a portal. They want to know what’s happening without having to ask.
 date: 2026-12-23
-updated: 2026-12-23
+updated: 2026-12-29
 verified: 2026-12-23
 legal: no
 ---
@@ -85,9 +85,9 @@ Stand-alone portals exist, but they create a second place to update, and second 
 
 ### Where Spector stands
 
-Spector doesn't have a client sign-in yet. Today, clients get intake forms, agreements to sign and documents through secure links, with an access code for signing and no account to create. If a full portal is what you need now, choose a practice system that has one. We'd rather say so than have you find out in week two.
+Spector has a client portal in your firm's name. You give a client a sign-in from their record, and they find the updates you've shared, their agreements, the meetings you've shared and anything you've asked them for. They can send a document from a phone, and a lawyer accepts it onto the matter. It leaves some things out. There's no message thread and no bills in it, no second step at sign-in, and Spector doesn't email your client, so you pass the link on yourself. If you need any of those now, choose a practice system that has them. We'd rather say so than have you find out in week two.
 
-![A client’s record in Spector, listing matters, agreements, documents and invoices](/site/shots/client-record.webp#1656x1000 "What the firm sees: one client’s record in Spector. Clients get links, not a login. The client is a sample.")
+![A client’s record in Spector, listing matters, agreements, documents and invoices](/site/shots/client-record.webp#1656x1000 "What the firm sees: one client’s record in Spector. The client is a sample.")
 
 ```next
 Send one real engagement letter through a Spector signing link, and see what your client sees.

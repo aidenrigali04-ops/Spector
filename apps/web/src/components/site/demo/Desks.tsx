@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from 'react'
+import { useState } from 'react'
 import {
   ArrowLeft,
   ArrowRight,
@@ -9,11 +9,10 @@ import {
   CircleDashed,
   Landmark,
   ListFilter,
-  MessageCircle,
   PanelLeft,
+  Paperclip,
   PenLine,
   Search,
-  Send,
   Signature,
   X,
 } from 'lucide-react'
@@ -373,16 +372,11 @@ type PortalProps = BaseProps & {
   sign: () => void
   tab: string
   setTab: (t: string) => void
-  draft: string
-  setDraft: (s: string) => void
-  messages: string[]
+  /** The client has sent the file the firm asked for. */
+  sent: boolean
   send: () => void
 }
-function Portal({ signed, sign, preview, tab, setTab, messages, draft, setDraft, send }: PortalProps) {
-  const submit = (e: FormEvent) => {
-    e.preventDefault()
-    if (draft.trim()) send()
-  }
+function Portal({ signed, sign, preview, tab, setTab, sent, send }: PortalProps) {
   return (
     <div className="desk-content portal">
       <div className="portal-brand">
@@ -392,7 +386,7 @@ function Portal({ signed, sign, preview, tab, setTab, messages, draft, setDraft,
       <h3>Welcome back, Avery</h3>
       <p>Meridian Labs, Inc. &nbsp; / &nbsp; Atlas Design services agreement</p>
       <div className="saved-views">
-        {['Overview', 'Documents', 'Messages'].map((t) => (
+        {['Overview', 'Documents', 'Requests'].map((t) => (
           <button key={t} aria-pressed={tab === t} onClick={() => setTab(t)}>
             {t}
           </button>
@@ -428,49 +422,37 @@ function Portal({ signed, sign, preview, tab, setTab, messages, draft, setDraft,
             <div>
               Rachel Lee<small>Your attorney</small>
             </div>
-            <button className="secondary small" onClick={() => setTab('Messages')}>
-              <MessageCircle />
-              Message
+            <button className="secondary small" onClick={() => setTab('Requests')}>
+              <Paperclip />
+              See request
             </button>
           </div>
         </>
       )}
-      {tab !== 'Messages' ? (
+      {tab !== 'Requests' ? (
         <button className="recent-agreement" onClick={preview}>
           <PdfIcon />
           Master Services Agreement.pdf
           <ChevronRight />
         </button>
       ) : (
-        <div className="portal-messages">
-          <strong>Rachel Lee</strong>
-          <p>
-            I’ve shared the services agreement here for your review. Let me know if you have any questions about
-            the terms.
-          </p>
-          {messages.map((m, i) => (
-            <div key={i} className="question">
-              {m}
+        <div className="portal-request">
+          <strong>Your certificate of insurance</strong>
+          <p>Rachel Lee asked for this. Atlas needs it before the work starts. A photo or a PDF is fine.</p>
+          {sent ? (
+            <div className="sent-file" role="status">
+              <PdfIcon />
+              <div>
+                Certificate of insurance.pdf<small>Sent to Rachel Lee</small>
+              </div>
+              <CircleCheck className="success" />
             </div>
-          ))}
-          <form onSubmit={submit}>
-            <input
-              value={draft}
-              onChange={(e) => setDraft(e.target.value)}
-              aria-label="Sample message"
-              maxLength={300}
-              placeholder="Reply to Rachel…"
-            />
-            <button
-              disabled={!draft.trim()}
-              className="icon-button"
-              title="Send sample reply"
-              aria-label="Send sample reply"
-            >
-              <Send />
+          ) : (
+            <button className="primary small" onClick={send}>
+              Send a sample file <ArrowRight />
             </button>
-          </form>
-          <small>Demo messages stay on this page.</small>
+          )}
+          <small>Nothing leaves this page.</small>
         </div>
       )}
     </div>

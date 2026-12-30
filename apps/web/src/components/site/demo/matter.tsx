@@ -34,7 +34,7 @@ export const workflows = [
     name: 'Client Portal',
     short: 'Portal',
     icon: PortalMark,
-    tour: 'Switch to Avery’s view. Open a shared document, check the next step, or send a sample message to the firm.',
+    tour: 'Switch to Avery’s view. Open a shared document, check the next step, or send the file the firm asked for.',
   },
 ] as const
 export type Mode = (typeof workflows)[number]['id']

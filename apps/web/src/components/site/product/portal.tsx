@@ -18,7 +18,7 @@ const QUESTIONS: PageQuestion[] = [
   },
   {
     q: "Can clients log in to see their matter?",
-    a: "Yes, if you’d like them to. You give a client a sign-in from their record, and they find their agreements and the updates you’ve shared, in your name. They never see your notes, your drafts or another client. Sending you a document you’ve asked for is planned.",
+    a: "Yes, if you’d like them to. You give a client a sign-in from their record, and they find their agreements and the updates you’ve shared, in your name. When you ask for a document they send it there, from a phone if they like. They never see your notes, your drafts or another client.",
   },
   {
     q: "Does it carry our name or Spector’s?",

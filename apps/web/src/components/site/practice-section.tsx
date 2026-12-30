@@ -3,6 +3,7 @@ import { Check, CircleCheck, CornerDownRight } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { ProductLogo, type Product } from "@/components/brand/logos";
+import { ProductLogo as PortalLogo } from "./demo/marks";
 import { Face } from "./frame";
 import { SampleNote, SECTION_Y, SectionHead, Shell, Soft } from "./heading";
 import { PRODUCT_PAGES, type ProductSlug } from "./product/pages";
@@ -24,7 +25,7 @@ function Feature({
   className,
   well,
 }: {
-  product: Product;
+  product: Product | "portal";
   /** The page that tells the rest. */
   page: ProductSlug;
   title: string;
@@ -43,7 +44,7 @@ function Feature({
       <div className="px-3.5 pt-5 pb-5 md:px-4">
         <h3 className="flex items-center gap-3 text-[18px] font-medium tracking-[-0.025em] text-ink">
           <span aria-hidden="true" className="grid size-[32px] place-items-center rounded-[10px] bg-cta-soft">
-            <ProductLogo product={product} size={19} />
+            {product === "portal" ? <PortalLogo product="portal" size={19} /> : <ProductLogo product={product} size={19} />}
           </span>
           {title}
         </h3>
@@ -128,8 +129,8 @@ function DraftPicture() {
   );
 }
 
-/** The client's thread, under the firm's own name. */
-function ThreadPicture() {
+/** What the firm asked a client for, in the portal, and the photo they sent back. */
+function RequestPicture() {
   return (
     <div className="absolute inset-0 flex flex-col px-5 pt-4 leading-[1.45]">
       <p className="flex items-center gap-2.5 border-b border-line pb-3">
@@ -139,19 +140,18 @@ function ThreadPicture() {
           <span className="text-[11.5px] text-muted">Your lease dispute</span>
         </span>
       </p>
-      <p className="mt-4 max-w-[82%] rounded-[14px] rounded-bl-[5px] bg-paper px-3.5 py-2.5 shadow-[0_1px_3px_rgb(16_34_54/0.09)]">
-        I found the mail receipt from March 2. Do you need the original?
-      </p>
-      <p className="mt-2 ml-auto max-w-[82%] rounded-[14px] rounded-br-[5px] bg-cta px-3.5 py-2.5 text-white">
-        A photo is fine for today, Jordan. Please keep the original safe.
-      </p>
-      <p className="mt-2 flex w-fit items-center gap-2.5 rounded-[14px] rounded-bl-[5px] bg-paper p-2 pr-4 shadow-[0_1px_3px_rgb(16_34_54/0.09)]">
-        <span className="grid h-9 w-8 place-items-center rounded-md bg-[repeating-linear-gradient(to_bottom,#e3e9f4_0_2px,#f7f9fc_2px_6px)] ring-1 ring-line" />
-        <span className="leading-tight">
-          <b className="block text-[12px] font-semibold">Receipt, March 2.jpg</b>
-          <span className="text-[11px] text-muted">Saved to the matter</span>
-        </span>
-      </p>
+      <div className="mt-4 rounded-[14px] bg-paper p-4 shadow-[0_1px_3px_rgb(16_34_54/0.09)]">
+        <b className="block text-[14px] font-semibold">Your mail receipt from March 2</b>
+        <p className="mt-1 text-ink-2">It shows the day you mailed the notice. A photo is fine. Please keep the original safe.</p>
+        <p className="mt-3 flex items-center gap-2.5 border-t border-line pt-3">
+          <span className="grid h-9 w-8 place-items-center rounded-md bg-[repeating-linear-gradient(to_bottom,#e3e9f4_0_2px,#f7f9fc_2px_6px)] ring-1 ring-line" />
+          <span className="leading-tight">
+            <b className="block text-[12px] font-semibold">Receipt, March 2.jpg</b>
+            <span className="text-[11px] text-muted">Sent to Hale &amp; Ortiz</span>
+          </span>
+          <CircleCheck className="ml-auto size-[18px] text-ok" />
+        </p>
+      </div>
     </div>
   );
 }
@@ -333,12 +333,12 @@ export function PracticeSection() {
           <Feature
             id="portal"
             className="lg:col-span-5"
-            product="messages"
+            product="portal"
             page="portal"
             title="Clients hear from you in one place"
-            body="A portal in your firm’s name for messages, files and signatures. What they send is saved to the matter."
-            alt="A message thread in the client portal of Hale and Ortiz LLP. The client sends a photo of a receipt, which is saved to the matter."
-            picture={<ThreadPicture />}
+            body="A portal in your firm’s name for updates, files and signatures. What they send goes on the matter once you accept it."
+            alt="The client portal of Hale and Ortiz LLP. The firm asked for a mail receipt, and the client has sent a photo of it."
+            picture={<RequestPicture />}
           />
           <Feature
             className="lg:col-span-7"

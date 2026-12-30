@@ -31,7 +31,7 @@ const QUESTIONS: PageQuestion[] = [
   },
   {
     q: "Will it write a whole document in Docs?",
-    a: "Not yet. AI drafting inside Docs is being built. Today you ask for wording in chat and put it in yourself.",
+    a: "Yes, a first draft. You get an outline to change, then the document a section at a time. Each paragraph stays marked until someone at your firm has read it.",
   },
   {
     q: "Is it ethical to draft contracts with AI?",
