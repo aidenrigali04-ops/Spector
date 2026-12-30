@@ -65,6 +65,9 @@ describe("connectorFindings", () => {
   it("tells the assistant to show the lawyer every quote it changes", () => {
     expect(CONNECTOR_INSTRUCTION).toContain("show the lawyer the old and the new wording");
     expect(CONNECTOR_INSTRUCTION).not.toContain("exactly as given");
+    // What the assistant adds is the assistant's, and Spector gives no filing verdict (seen live, 2026-12-29).
+    expect(CONNECTOR_INSTRUCTION).toContain("is yours and not checked by Spector: label it so");
+    expect(CONNECTOR_INSTRUCTION).toContain("Spector gives no verdict on whether a document is ready to file");
   });
 
   it("never reads as verified before the engine decides: a citation with no badge is Not finished", () => {
