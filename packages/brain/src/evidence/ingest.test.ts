@@ -31,6 +31,15 @@ const ocr = (over: Partial<PageImageReading> = {}): PageImageReading => ({
 });
 
 describe("classifyPage: what a page is, never guessed", () => {
+  it("keeps the number that's printed on it as text, however the rest of it was read", () => {
+    expect(classifyPage(page({ printed_page: "12" }), null, null)).toMatchObject({ textSource: "layer", printedPage: "12" });
+    // A scan with a production number stamped on it: the number is text, the page is a picture.
+    const scan = page({ needs_ocr: true, text: "", chars: 0, printed_page: "SMITH 000123" });
+    expect(classifyPage(scan, ocr(), null)).toMatchObject({ textSource: "ocr", printedPage: "SMITH 000123" });
+    expect(classifyPage(scan, null, null)).toMatchObject({ quality: "unreadable", printedPage: "SMITH 000123" });
+    for (const none of [page(), page({ printed_page: null })]) expect(classifyPage(none, null, null)).not.toHaveProperty("printedPage");
+  });
+
   it("a page with a text layer is ok, from the layer", () => {
     expect(classifyPage(page(), null, null)).toMatchObject({ quality: "ok", textSource: "layer", text: page().text });
   });

@@ -5,6 +5,7 @@ import { LayeredCache, MemoryCache } from "@spector/sources";
 import { localDbFromEnv } from "./local-db";
 import {
   appCaseIndex,
+  appCaseText,
   appRunCounter,
   runCounterFor,
   sourceCacheFor,
@@ -100,6 +101,12 @@ describe("runCounterFor and sourceCacheFor", () => {
     expect(appCaseIndex({ NODE_ENV: "development" })).toBeNull();
     expect(appCaseIndex({ ...OFF, SPECTOR_SOURCE_CACHE: "database" })).toBeNull();
     expect(appCaseIndex({ NODE_ENV: "development", SPECTOR_SOURCE_CACHE: "database" })).toBeInstanceOf(PostgresCaseIndex);
+    expect(appCaseText({ NODE_ENV: "development" })).toBeNull();
+    expect(appCaseText({ NODE_ENV: "development", SPECTOR_SOURCE_CACHE: "database" })).not.toBeNull();
+    // Its own database when one is named (nothing connects until a search is run). A URL that cannot be used
+    // falls back to the case index's database, which is none here.
+    expect(appCaseText({ NODE_ENV: "development", SPECTOR_CASE_TEXT_DATABASE_URL: "postgres://u:p@127.0.0.1:5999/caselaw" })).not.toBeNull();
+    expect(appCaseText({ NODE_ENV: "development", SPECTOR_CASE_TEXT_DATABASE_URL: "not a url" })).toBeNull();
   });
 
   it("with the firm database off, the app's run counter is the in-memory one", async () => {

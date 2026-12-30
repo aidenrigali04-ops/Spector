@@ -1,5 +1,5 @@
 import "server-only";
-import type { Queryable } from "@spector/db";
+import { PRINTED_PAGE, type Queryable } from "@spector/db";
 import type { AnswerType } from "@/lib/review-tables";
 import { row, rows } from "@/server/sql";
 
@@ -101,6 +101,8 @@ export interface ReviewSource {
   stale: boolean;
   /** A person typed in the page's text, because nobody could read the page. */
   typed: boolean;
+  /** The number printed on the page, when it's known. */
+  printedPage: string | null;
 }
 
 export type ReviewDecision = "reviewed" | "needs_review";
@@ -123,6 +125,8 @@ export interface ReviewCell {
   answeredAt: string;
   source: ReviewSource | null;
   review: ReviewState | null;
+  /** It began as Spector's suggestion: what that said, and who accepted it when. Null when a person wrote it. */
+  began: { answer: string; byName: string; at: string } | null;
   /** A mark of the answer and source as read here: a decision names it, so it is on what the reviewer saw. */
   seen: string;
 }
@@ -165,10 +169,10 @@ export interface MatterChoice {
 }
 
 const MATTER_LABEL = "concat_ws(' · ', nullif(m.number, ''), m.name)";
-const PERSON = (col: string) => `coalesce(nullif((select p.display_name from public.profiles p where p.id = ${col}), ''), 'Former member')`;
+export const PERSON = (col: string) => `coalesce(nullif((select p.display_name from public.profiles p where p.id = ${col}), ''), 'Former member')`;
 
 /** A column the table asks now: no later version replaces it. */
-const CURRENT = (alias: string) => `not exists (select 1 from public.review_columns n where n.replaces = ${alias}.id)`;
+export const CURRENT = (alias: string) => `not exists (select 1 from public.review_columns n where n.replaces = ${alias}.id)`;
 
 /** What a reviewer saw of a cell: its answer and its source as stored. Changes whenever either does. */
 export const SEEN = "md5(concat_ws('|', c.answer, c.source_page_no, c.source_start, c.source_end, c.source_quote))";
@@ -178,7 +182,7 @@ const CELLS = `select c.row_id as "rowId", c.column_id as "columnId", c.answer, 
               c.answered_at as "answeredAt",
               case when c.source_start is not null then json_build_object(
                 'pageNo', c.source_page_no, 'start', c.source_start, 'end', c.source_end, 'quote', c.source_quote,
-                'linkedByName', ${PERSON("c.source_linked_by")}, 'linkedAt', c.source_linked_at, 'revision', p.text_revision, 'typed', coalesce(p.quality = 'typed', false),
+                'linkedByName', ${PERSON("c.source_linked_by")}, 'linkedAt', c.source_linked_at, 'revision', p.text_revision, 'typed', coalesce(p.quality = 'typed', false), 'printedPage', ${PRINTED_PAGE},
                 'stale', f.removed_at is not null or p.id is null
                          or substr(p.text, c.source_start + 1, c.source_end - c.source_start) is distinct from c.source_quote
               ) end as source,
@@ -186,11 +190,13 @@ const CELLS = `select c.row_id as "rowId", c.column_id as "columnId", c.answer, 
                 'decision', d.decision, 'reason', d.reason, 'byName', ${PERSON("d.decided_by")}, 'at', d.decided_at,
                 'outdated', c.answered_at > d.decided_at or coalesce(c.source_changed_at > d.decided_at, false)
               ) end as review,
+              case when s.id is not null then json_build_object('answer', s.answer, 'byName', ${PERSON("s.decided_by")}, 'at', s.decided_at) end as began,
               ${SEEN} as seen
        from public.review_cells c
        join public.review_rows r on r.id = c.row_id
        join public.evidence_files f on f.id = r.file_id
        left join public.evidence_pages p on p.id = c.source_page_id
+       left join public.review_suggestions s on s.cell_id = c.id
        left join lateral (
          select x.decision, x.reason, x.decided_by, x.decided_at from public.review_decisions x
          where x.row_id = c.row_id and x.column_id = c.column_id order by x.decided_at desc, x.id desc limit 1

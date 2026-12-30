@@ -1,5 +1,5 @@
 import { MemoryCache, type SourceDeps } from "@spector/sources";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { CLIFFORD, FAKE, fixtureCheckDeps } from "../../test/conversation-sources";
 import { userText, type StructuredModel, type StructuredRequest, type TextRequest } from "../providers/types";
 import type { ChatEvent } from "@spector/core";
@@ -629,5 +629,77 @@ describe("reading opinions from the unmetered source first", () => {
     expect(pagesOfPassage("The order is affirmed in every respect, with costs to the respondent on this appeal. The tenant must cure within the period the lease allows, and no longer than that period.", noted)).toBeNull();
     expect(pagesOfPassage("Words that are printed on no page of this opinion at all, anywhere.", pages)).toBeNull();
     expect(pagesOfPassage("The tenant must cure within the period", null)).toBeNull();
+  });
+});
+
+describe("finding cases in our own copy of the opinions", () => {
+  const holy = { clusterId: 77, caseName: "Holy Properties Ltd. v. Kenneth Cole Productions, Inc.", dateFiled: "1995-12-07", courtId: "ny", citations: ["661 N.E.2d 694", "87 N.Y.2d 130"], snippet: "no duty to mitigate" };
+  const store = (hits: object[] | null, text: string | null = "") => {
+    const searched: { query: string; courts?: readonly string[] }[] = [];
+    const read: number[] = [];
+    return {
+      searched,
+      read,
+      caseText: {
+        search: async (q: { query: string; courts?: readonly string[] }) => (searched.push(q), hits as never),
+        read: async (id: number) => (read.push(id), text),
+      },
+    };
+  };
+
+  it("answers a search from the store without asking CourtListener, citing the official reporter first", async () => {
+    const own = store([holy], "The landlord was under no duty to mitigate damages after the tenant left. ".repeat(3));
+    const live = sources(() => page([hit(1, "Alpha v. Beta", "93 N.Y.2d 508")]));
+    const found = await findCases(QUESTION, NY, searcher(["duty to mitigate lease"], "New York"), { ...live, caseText: own.caseText });
+    expect(found).toMatchObject({ status: "found" });
+    expect(found?.cases.map((c) => [c.name, c.citation, c.url])).toEqual([[holy.caseName, "87 N.Y.2d 130", "https://www.courtlistener.com/opinion/77/-/"]]);
+    expect(found?.cases[0]?.citations).toEqual(["87 N.Y.2d 130", "661 N.E.2d 694"]);
+    expect(found?.discovery).toBeUndefined();
+    // The search and the text both came from the store: no request went to CourtListener.
+    // The state's own courts first; with one case found there, the same search then goes to every court.
+    expect(own.searched.map((q) => q.query)).toEqual(["duty to mitigate lease", "duty to mitigate lease"]);
+    expect(own.searched[0]?.courts).toContain("ny");
+    expect(own.searched[1]?.courts).toBeUndefined();
+    expect(own.read).toEqual([77]);
+    expect(live.asked).toEqual([]);
+    expect(live.read).toEqual([]);
+    expect(found?.cases[0]?.passages?.[0]).toContain("no duty to mitigate");
+  });
+
+  it("asks CourtListener when the store finds nothing, cannot answer, or fails", async () => {
+    for (const hits of [[], null]) {
+      const live = sources(() => page([hit(1, "Alpha v. Beta", "93 N.Y.2d 508")]));
+      const found = await findCases(QUESTION, NY, searcher(["q words"]), { ...live, caseText: store(hits).caseText });
+      expect(found?.cases.map((c) => c.name)).toEqual(["Alpha v. Beta"]);
+      expect(live.asked.length).toBeGreaterThan(0);
+    }
+    const live = sources(() => page([hit(1, "Alpha v. Beta", "93 N.Y.2d 508")]));
+    const broken = { search: async () => Promise.reject(new Error("down")), read: async () => Promise.reject(new Error("down")) };
+    expect((await findCases(QUESTION, NY, searcher(["q words"]), { ...live, caseText: broken }))?.cases.map((c) => c.name)).toEqual(["Alpha v. Beta"]);
+  });
+
+  it("stops waiting for a store that does not answer, and asks CourtListener", async () => {
+    vi.useFakeTimers();
+    try {
+      const live = sources(() => page([hit(1, "Alpha v. Beta", "93 N.Y.2d 508")]));
+      const never = { search: () => new Promise<never>(() => {}), read: () => new Promise<never>(() => {}) };
+      const turn = findCases(QUESTION, NY, searcher(["q words"]), { ...live, caseText: never });
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect((await turn)?.cases.map((c) => c.name)).toEqual(["Alpha v. Beta"]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("reads a CourtListener result's text from the store when it holds it, and from CourtListener when it does not", async () => {
+    const liveHit = () => page([hit(5, "Alpha v. Beta", "93 N.Y.2d 508")]);
+    const held = store([], "The cure period is tolled while the injunction stands. ".repeat(3));
+    const a = sources(liveHit, () => "live text");
+    await findCases(QUESTION, NY, searcher(["cure period tolled"]), { ...a, caseText: held.caseText });
+    expect(held.read).toEqual([5]);
+    expect(a.read).toEqual([]);
+    const b = sources(liveHit, () => "The cure period is tolled, the live source says. ".repeat(3));
+    await findCases(QUESTION, NY, searcher(["cure period tolled"]), { ...b, caseText: store([], "").caseText });
+    expect(b.read).toEqual([5]);
   });
 });

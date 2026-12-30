@@ -83,3 +83,42 @@ On the hosted database: run `download`, `prepare` and `push` with the new date. 
 - Some cases have two records at one citation in CourtListener's data (for example 419 F.3d 1058). The index reports both, and the check is uncertain unless the Caselaw Access Project settles it, as with the live API.
 - Reporters are matched by their letters and digits only, so "F. 3d" finds "F.3d". A variant spelling ("F.3rd") is not found in the index and goes to the live API.
 - A case newer than the snapshot, or one CourtListener has no citation for, is not in the index and goes to the live API.
+
+## Opinion text (its own database)
+
+The opinions file is 55 GB packed, about 12 million opinions and 118 GB as plain text. It does not fit the firm database, so it lives in a second database, named by `SPECTOR_CASE_TEXT_DATABASE_URL`. Research searches and reads it before CourtListener's live API. It holds public case law only.
+
+That database needs the case index too, because a search joins it for names and citations.
+
+```
+# 1. Tables. Refuses the firm database.
+pnpm --filter @spector/db case-text schema
+
+# 2. The case index, into the same database (download first if the files are not on disk; see above).
+SPECTOR_DATABASE_URL="$SPECTOR_CASE_TEXT_DATABASE_URL" CASE_INDEX_LOAD_CONFIRMED=yes pnpm --filter @spector/db case-index load --dir <folder>
+
+# 3. The text. Reads the file from CourtListener in slices and never keeps it; needs curl, bzip2 and bzip2recover.
+CASE_TEXT_LOAD_CONFIRMED=yes pnpm --filter @spector/db case-text load --dir <work folder> --workers 2
+
+# 4. The citation map (which opinion cites which; 78 million rows), read straight from CourtListener, and how
+#    often each case is cited. Run it after the text: the counts are written onto the opinions. It drops the
+#    words index and the snapshot row first, so the store answers nothing until step 5 has run again.
+CASE_TEXT_LOAD_CONFIRMED=yes pnpm --filter @spector/db case-text cites
+
+# 5. The words index and the snapshot row. Until this ends the store answers nothing.
+CASE_TEXT_LOAD_CONFIRMED=yes pnpm --filter @spector/db case-text finish
+
+pnpm --filter @spector/db case-text status
+```
+
+- `load` records each finished slice in the database (`case_index_text_slices`) and goes on from there when run again, from any machine or folder. `--restart` empties the text and starts over; a new `--date` needs it. It stops when the database passes `--limit-gb` (140 by default). Two loads cannot run at once (an advisory lock).
+- A slice fails, and is read again on the next run, if unpacking fails or more than two of its rows cannot be read. An opinion with no text in any column is kept with an empty body, so the citation map can still name it.
+- `finish` counts the citation map as loaded only when every slice of the snapshot is recorded. After a part load the store can search and read, but the treatment check keeps using CourtListener: a part copy would miss citing opinions.
+- Slices overlap by 8 MB so a row cut at a slice's end is whole in the next; an opinion is kept once. A single row over 8 MB packed would be lost (none seen).
+- Unpacking is the slow part: about 7 MB of packed file a second on one core. More `--workers` use more cores and about 500 MB of memory each.
+- The loader has run end to end on one slice only (2026-12-28, a throwaway local Postgres 15): 16,603 opinions and 151 MB of text became an 85 MB table and a 26 MB words index, and a three-word search read 652 matches through the index in 5 ms. By that ratio the whole file is about 66 GB of table and 20 GB of index. Its first full run is the first load.
+- `--max-slices n` reads only the file's first n slices, for a trial.
+- `cites` has run once on the whole real file (2026-12-28, a throwaway local Postgres 15, beside one slice of text): 78,404,647 rows read in 6 minutes and written in 10 more; the map is 5.7 GB with its key. Of that slice's 16,603 opinions, 11,700 are cited at least once. After it, `finish` on a part load left the snapshot's citation count at zero, as it should.
+- The treatment check reads a case's later opinions from the map and their text from the store, then asks CourtListener once for opinions filed after the snapshot date (a quarterly file cannot show last month's overruling). That one search failing fails the read, as before.
+- Each opinion carries `signals`, set by the loader from its text: whether it holds a word of negative treatment or an appeal's word. If the word lists in `case-text-lib.ts` change, the text must be loaded again for the change to reach rows already loaded.
+

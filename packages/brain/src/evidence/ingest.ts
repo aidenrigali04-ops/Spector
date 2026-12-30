@@ -26,6 +26,8 @@ export interface VerifyRecordPage {
   /** A photo or a scan that looks too blurred, dark or faint to read, from its pixels. */
   hard_to_read?: boolean;
   image_uploaded: boolean;
+  /** The number printed on the page, from its text layer; none when nothing on it is certain to be one. */
+  printed_page?: string | null | undefined;
 }
 
 export interface VerifyRecordPagesRequest {
@@ -107,6 +109,8 @@ export interface PageToStore {
   duplicateOfPage?: number;
   duplicateOfPageId?: string;
   imagePath?: string;
+  /** The number printed on the page, read by code from the file's own text; never by the page reader. */
+  printedPage?: string;
 }
 
 /** The earlier page a page repeats: on the same record (`pageNo`), or on another record of the matter. */
@@ -192,7 +196,7 @@ const rotationOf = (r: number): 0 | 90 | 180 | 270 => (r === 90 || r === 180 || 
 export function classifyPage(page: VerifyRecordPage, reading: PageImageReading | null, duplicate: DuplicateOf | null): PageToStore {
   const p = { ...page, text: clean(page.text) };
   const ocr = reading ? { ...reading, text: clean(reading.text) } : null;
-  const base = { pageNo: p.page_no, rotation: rotationOf(p.rotation), imageHash: p.image_hash };
+  const base = { pageNo: p.page_no, rotation: rotationOf(p.rotation), imageHash: p.image_hash, ...(p.printed_page ? { printedPage: p.printed_page } : {}) };
   let stored: PageToStore;
   if (p.blank) {
     stored = { ...base, text: "", textSource: "none", quality: "blank", qualityReason: "Blank page" };
