@@ -948,32 +948,35 @@ Where it is: `CheckNarrative` in `components/billing/check-descriptions.tsx`, us
 
 ### 6f tasks: collections drafts
 
-In **Send again** on an invoice that's past due, "Draft with Spector" writes the note that goes above the invoice's details: what was paid, what the client said about paying, and what to do next. The person changes it and sends it. Switch `invoices-collections`, no migration.
+In **Send invoice** (or **Send again**) on an invoice that's past due, "Draft with Spector" writes the note that goes above the invoice's details: what was paid, what the client said about paying, and one ask. The person changes it and sends it. Switch `invoices-collections`, no migration.
 
 **Who writes what**
 
-- [ ] The model writes the note's paragraphs and nothing else. The greeting, the invoice's number, what's due, the due date, the pay link and the sign-off are the email's own, by code, as they are now.
-- [ ] Each paragraph names what it rests on. One that rests on nothing goes, and so does one with a date, an amount, a name or a quotation that isn't there.
+- [x] The model writes the note's paragraphs and nothing else. The greeting, the invoice's number, what's due, the due date, the pay link and the sign-off are the email's own, by code, as they are now.
+- [x] Each paragraph names what it rests on. One that rests on nothing goes, and so does one with a date, an amount, a name or a quotation that isn't there.
 
-**What it's written from,** read as the person asking
+**What it's written from,** read as the person asking (`apps/web/src/server/billing/reminder.ts`)
 
-- [ ] The invoice, its payments, credit, refunds and transfers on their way, and the emails that went out about it, each put in words by code.
-- [ ] What the client said about paying: lines of calls, meetings and notes on this matter, and of the client's own, since the invoice was issued. Only lines about paying are given. A note marked as an offer, medical or strategy never is.
-- [ ] The late-payment words of the signed agreement, when it has any.
+- [x] The invoice, its payments, credit, credit notes, refunds and transfers on their way, and the emails that went out about it, each put in words by code.
+- [x] What the client said about paying: lines of calls, meetings and notes on this matter, and of the client's own, since the invoice was issued. Only lines about paying are given.
+- [x] Never given: a note marked as an offer, medical or strategy, a pinned note, a call nobody answered, a private event's meeting, a private note, a meeting where someone refused AI use, a call or a meeting with anyone outside the firm and the client, or a line that names another client.
+- [x] The late-payment words of the signed agreement, when it has any.
 
-**What code holds it to**
+**What code holds it to** (`whyNotSay` in `packages/brain/src/features/invoices/reminder.ts`)
 
-- [ ] Interest, a late fee, collection costs or stopping work are said only when the agreement has them. A lawsuit, a collections agency or a credit report never are.
-- [ ] "You said" rests on a call, a meeting or a note, "we received" on a payment, and "we sent" on an email that went. A discount, a payment plan or more time is never offered unless a note has it.
-- [ ] Nothing is sent. No amount is worked out, and none that isn't on file is said.
+- [x] Interest, a late fee, collection costs or stopping work are said only when the agreement has them. A lawsuit, a collections agency or a credit report never are.
+- [x] "You said" rests on a call, a meeting or a note, "we received" on a payment, and "we sent" on an email that went. A discount, a payment plan or more time is never offered unless a note has it.
+- [x] Nothing is sent. No amount is worked out, and none that isn't on file is said.
 
-**Where it stopped (2026-12-29, paused by the owner):** the call and its checks are in `packages/brain/src/features/invoices/reminder.ts` with tests on wrong replies, the result's type is in `packages/core/src/billing/reminder.ts`, and the switch and the purpose are listed. Still to do: reading the facts on the server, the route, the dialog (and email with no mail server), recordings, the eval set and the browser spec. Nothing shows in the app.
+**In the dialog**
+
+- [x] It asks only when it's pressed, never writes over words someone typed, and says what the note was written from in the file's own words, and how many paragraphs were left out.
+- [x] With no mail server set up, the dialog shows the email and opens it in the person's own mail app, or copies it. It did nothing there before. This is for every invoice, with Spector or not, and for one that names nobody under Bill to. The payment link is made before the email leaves the page. The PDF is theirs to attach, since a mail link carries no file.
 
 **When it isn't offered:** the invoice isn't past due, a transfer on its way covers it, reminders are held (a dispute is open, one was lost, or someone paused them), the client said no to AI, or the person only views the matter. The route says which.
 
-- [ ] `POST /api/billing/invoices/[id]/reminder`, one call.
-- [ ] With no mail server set up, the dialog shows the email and opens it in the person's own mail app, or copies it. It did nothing there before. This is for every invoice, with Spector or not.
-- [ ] Tests: the checks on wrong replies, the route (off, walls, held, declined, not past due, marked notes, another matter's), the dialog, a browser spec on recordings, and an eval set by construction.
+- [x] `POST /api/billing/invoices/[id]/reminder`, one call.
+- [x] Tests: the checks on wrong replies (`reminder.test.ts` in brain), the route (`apps/web/src/server/billing/reminder-route.test.ts`), the dialog (`send-invoice.test.tsx`), the browser on recordings (`local-invoices-reminder`, `local-run-own-mail`), and 20 cases by construction (`packages/evals/datasets/features/invoices-collections.jsonl`).
 
 ### 6g
 

@@ -62,6 +62,7 @@ export function InvoicePage({
   budget = null,
   findings = [],
   administers = false,
+  draftsFor = null,
 }: {
   invoice: InvoiceDetail;
   /** They can only look at its matter: they read it and download it, and change nothing. */
@@ -89,6 +90,8 @@ export function InvoicePage({
   findings?: PrebillFinding[] | null;
   /** Whether the reader is an owner or an admin. */
   administers?: boolean;
+  /** Who is reading, where Spector can draft the note on a past-due invoice's email. */
+  draftsFor?: string | null;
 }) {
   const router = useRouter();
   const [reason, setReason] = useState("");
@@ -138,6 +141,9 @@ export function InvoicePage({
   const credited = invoice.creditedCents > 0;
   // One the client's credit paid in full has received nothing either: voiding it gives the credit back.
   const canVoid = !readOnly && invoice.amountPaidCents === 0 && (owing || (invoice.status === "paid" && invoice.clientCreditCents > 0 && !credited));
+
+  // As the route says it (api/billing/invoices/[id]/reminder): past due, not held back, and not covered by what's on its way.
+  const drafts = !readOnly && invoice.status === "open" && invoice.daysPastDue > 0 && !remindersPaused && processingCents < invoice.amountDueCents;
 
   const [step, setStep] = useState<Step | null>(null);
   const more = useRef<HTMLButtonElement>(null);
@@ -261,7 +267,7 @@ export function InvoicePage({
                   </a>
                 </Button>
                 {!readOnly && (invoice.status === "open" || (invoice.status === "paid" && invoice.clientCreditCents > 0 && invoice.amountPaidCents === 0)) ? (
-                  <SendInvoice invoice={invoice} emailOn={emailOn} payPath={payPath} openAtStart={sendNow} sentBefore={invoice.events.some((e) => e.type === "sent")} />
+                  <SendInvoice invoice={invoice} emailOn={emailOn} payPath={payPath} openAtStart={sendNow} sentBefore={invoice.events.some((e) => e.type === "sent")} draftsFor={drafts ? draftsFor : null} />
                 ) : null}
               </>
             )}

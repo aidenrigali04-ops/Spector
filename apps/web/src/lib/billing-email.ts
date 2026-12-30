@@ -166,6 +166,16 @@ export function billingEmail(f: BillingEmailFacts): BillingEmail {
   return compose({ to: f.to, note, lead, facts, pay: pay ? { url: pay, words: "View and pay online:", button: "View and pay invoice" } : null, attached, close, firm, letterhead: f.letterhead, subject });
 }
 
+/** What a mail app surely takes from a link. A longer email is copied, to be pasted. */
+export const MAIL_LINK_MAX = 1900;
+
+/** A link that opens an email in the sender's own mail app, to everyone it's for. Without its text, only who it's to and its subject. */
+export function mailLink({ subject, text }: { subject: string; text?: string }, to: readonly EmailRecipient[], cc: readonly EmailRecipient[] = []): string {
+  const list = (all: readonly EmailRecipient[]) => all.map((r) => encodeURIComponent(r.email).replace(/%40/g, "@")).join(",");
+  const parts = [cc.length ? `cc=${list(cc)}` : null, `subject=${encodeURIComponent(subject)}`, text === undefined ? null : `body=${encodeURIComponent(text.replace(/\r?\n/g, "\r\n"))}`];
+  return `mailto:${list(to)}?${parts.filter(Boolean).join("&")}`;
+}
+
 interface Parts {
   subject: string;
   to: EmailRecipient[];

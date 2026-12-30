@@ -58,6 +58,7 @@ import { buildDocsCommentsCases } from "./features/docs-comments";
 import { buildDocsRecordsCases } from "./features/docs-records";
 import { buildClientsCleanupCases } from "./features/clients-cleanup";
 import { buildClientsFiltersCases } from "./features/clients-filters";
+import { buildInvoicesCollectionsCases } from "./features/invoices-collections";
 import { buildInvoicesNarrativesCases } from "./features/invoices-narratives";
 import { buildInvoicesPrebillCases } from "./features/invoices-prebill";
 import { buildInvoicesTimeCases } from "./features/invoices-time";
@@ -2353,6 +2354,7 @@ export function writeFeatureSets(): void {
     "clients-paste": buildClientsPasteCases(),
     "clients-filters": buildClientsFiltersCases(),
     "clients-cleanup": buildClientsCleanupCases(),
+    "invoices-collections": buildInvoicesCollectionsCases(),
     "invoices-narratives": buildInvoicesNarrativesCases(),
     "invoices-prebill": buildInvoicesPrebillCases(),
     "calendar-create": buildCalendarCreateCases(),

@@ -10,6 +10,7 @@ import { PageFrame } from "@/components/shell/page-frame";
 import { WithMember } from "@/components/shell/signed-in";
 import type { CreditNote, InvoiceDetail } from "@/lib/billing";
 import type { InvoiceDispute, InvoicePayment, InvoiceRefund } from "@/lib/billing-pay";
+import { aiFeatureOn } from "@/lib/ai-features";
 import { navFeatures } from "@/lib/checks-server";
 import { foundationOn } from "@/lib/member";
 import { draftBudgetOn, type MatterBudget } from "@/server/billing/budget";
@@ -54,11 +55,13 @@ async function Loader({ params, searchParams }: Pick<PageProps<"/invoices/[id]">
   let ledes: LedesSetup | null = null;
   let budget: MatterBudget | null = null;
   let isAdmin = false;
+  let me = "";
   try {
     invoice = await asViewer(async (q, v) => {
       const found = await readInvoiceOn(q, v.firm.id, id);
       if (!found) return null;
       isAdmin = administers(v.role);
+      me = v.id;
       [payments, refunds, disputes, creditNotes, today, emailWaiting, remindersOn, ledes, budget] = await Promise.all([
         found.status === "draft" ? [] : readInvoicePaymentsOn(q, found.id),
         found.status === "draft" ? null : readInvoiceRefundsOn(q, found.id),
@@ -119,6 +122,7 @@ async function Loader({ params, searchParams }: Pick<PageProps<"/invoices/[id]">
           budget={budget}
           findings={findings}
           administers={isAdmin}
+          draftsFor={aiFeatureOn(process.env, "invoices-collections") ? me : null}
         />
       </PageFrame>
     </WithMember>

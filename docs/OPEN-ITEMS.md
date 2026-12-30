@@ -1022,6 +1022,15 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - A call or a meeting written up in Clients is suggested to whoever wrote it, not to a colleague who was there.
 - One day at a time, and what ran past midnight is on the day it began.
 
+### From M5, Slice 6f (reminder drafts and one's own mail; 2026-12-29)
+
+- It hasn't been run on the real model. The cases are written (`invoices-collections`, 20).
+- **An email sent from one's own mail app isn't on the invoice's history,** and Spector says so there. A "Mark as sent" would need the database to keep it.
+- Only lines about paying are given, by their words. A line that says it another way ("he'll sort us out Friday") isn't, and one about the matter's own money (a settlement, rent) is left out even when it's about the bill too.
+- What a client said in a message, an email or the portal isn't read.
+- A call with someone who isn't on file at the client is left out, though they may pay for them: a parent, an insurer.
+- The reminders that go out by themselves are code's words only, as before.
+
 ### From M5, Slice 6d (narrative cleanup; 2026-12-29)
 
 - It hasn't been run on the real model. The cases are written (`invoices-narratives`, 19).
