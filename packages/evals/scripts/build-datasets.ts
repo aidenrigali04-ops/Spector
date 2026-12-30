@@ -59,6 +59,7 @@ import { buildDocsRecordsCases } from "./features/docs-records";
 import { buildClientsCleanupCases } from "./features/clients-cleanup";
 import { buildClientsFiltersCases } from "./features/clients-filters";
 import { buildInvoicesNarrativesCases } from "./features/invoices-narratives";
+import { buildInvoicesDraftCases } from "./features/invoices-draft";
 import { buildInvoicesPrebillCases } from "./features/invoices-prebill";
 import { buildInvoicesTimeCases } from "./features/invoices-time";
 import { buildClientsLogCases } from "./features/clients-log";
@@ -2358,6 +2359,7 @@ export function writeFeatureSets(): void {
     "calendar-create": buildCalendarCreateCases(),
     "calendar-prep": buildCalendarPrepCases(),
     "invoices-time": buildInvoicesTimeCases(),
+    "invoices-draft": buildInvoicesDraftCases(),
   };
   for (const [name, cases] of Object.entries(sets)) {
     write(`${DATASETS}features/${name}.jsonl`, cases.map((c) => JSON.stringify(c)).join("\n") + "\n");

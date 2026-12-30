@@ -22,6 +22,7 @@ import { docsHandOn } from "./docs-hand-on";
 import { docsComments } from "./docs-comments";
 import { docsRecords } from "./docs-records";
 import { invoicesNarratives } from "./invoices-narratives";
+import { invoicesDraft } from "./invoices-draft";
 import { invoicesPrebill } from "./invoices-prebill";
 import { invoicesTime } from "./invoices-time";
 import { docsRead } from "./docs-read";
@@ -77,6 +78,7 @@ export const FEATURE_EVALS: Readonly<Record<string, FeatureEval>> = {
   [calendarCreate.name]: calendarCreate,
   [calendarPrep.name]: calendarPrep,
   [invoicesTime.name]: invoicesTime,
+  [invoicesDraft.name]: invoicesDraft,
   [tablesFill.name]: tablesFill,
 };
 

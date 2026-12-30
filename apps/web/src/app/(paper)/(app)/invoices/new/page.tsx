@@ -6,6 +6,7 @@ import { InvoicesError } from "@/components/billing/invoices-index";
 import { NewInvoice } from "@/components/billing/new-invoice";
 import { PageFrame } from "@/components/shell/page-frame";
 import { WithMember } from "@/components/shell/signed-in";
+import { aiFeatureOn } from "@/lib/ai-features";
 import { navFeatures } from "@/lib/checks-server";
 import { foundationOn } from "@/lib/member";
 import { billableMattersOn, seesBillingOn } from "@/server/billing/invoices";
@@ -29,9 +30,9 @@ async function Loader({ searchParams }: Pick<PageProps<"/invoices/new">, "search
   if (!foundationOn(process.env)) notFound();
   const nav = navFeatures(process.env);
   const asked = (await searchParams).matter;
-  let matters;
+  let loaded;
   try {
-    matters = await asViewer(async (q, v) => ((await seesBillingOn(q, v.firm.id)) ? billableMattersOn(q, v.firm.id) : null));
+    loaded = await asViewer(async (q, v) => ((await seesBillingOn(q, v.firm.id)) ? { matters: await billableMattersOn(q, v.firm.id), me: v.id } : null));
   } catch (err) {
     unstable_rethrow(err);
     console.error("Couldn't load the matters to bill:", err);
@@ -44,12 +45,13 @@ async function Loader({ searchParams }: Pick<PageProps<"/invoices/new">, "search
     );
   }
   // Someone who doesn't see billing finds nothing at any invoice address.
-  if (!matters) notFound();
+  if (!loaded) notFound();
+  const { matters, me } = loaded;
   const matterId = typeof asked === "string" && UUID.test(asked) && matters.some((m) => m.id === asked.toLowerCase()) ? asked.toLowerCase() : null;
   return (
     <WithMember>
       <PageFrame title="New invoice" nav={nav}>
-        <NewInvoice matters={matters} matterId={matterId} />
+        <NewInvoice matters={matters} matterId={matterId} wordsFor={aiFeatureOn(process.env, "invoices-draft") ? me : null} />
       </PageFrame>
     </WithMember>
   );

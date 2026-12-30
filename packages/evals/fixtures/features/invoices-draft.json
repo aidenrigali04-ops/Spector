@@ -1,0 +1,32 @@
+[
+  {
+    "typed": "Bill Bellhaven for the contract dispute, net 15, with 10% off, and leave out the shipping records",
+    "parts": {
+      "invoice": true,
+      "about": ["Bellhaven", "the contract dispute"],
+      "work": "all",
+      "days": null,
+      "choices": [{ "what": "leave_out", "words": "the shipping records", "work": [{ "says": "shipping records" }] }],
+      "fees": [],
+      "due": "net 15",
+      "discount": "10% off",
+      "memo": null
+    }
+  },
+  {
+    "typed": "Bill Bellhaven through yesterday and email it to them Friday",
+    "parts": { "invoice": true, "about": ["Bellhaven"], "work": "all", "days": "through yesterday", "choices": [], "fees": [], "due": null, "discount": null, "memo": null }
+  },
+  {
+    "typed": "Bill Bellhaven a flat $2,500 for the lease review, due on receipt",
+    "parts": { "invoice": true, "about": ["Bellhaven"], "work": "none", "days": null, "choices": [], "fees": [{ "words": "the lease review", "amount": "$2,500", "fee": null }], "due": "due on receipt", "discount": null, "memo": null }
+  },
+  {
+    "typed": "Bill Bellhaven a flat $2,500 for the lease review. That's on us, thanks",
+    "parts": { "invoice": true, "about": ["Bellhaven"], "work": "none", "days": null, "choices": [], "fees": [{ "words": "the lease review", "amount": "$2,500", "fee": null }], "due": null, "discount": null, "memo": null }
+  },
+  {
+    "typed": "How much does Bellhaven owe on the contract dispute?",
+    "parts": { "invoice": false, "about": ["Bellhaven", "the contract dispute"], "work": "all", "days": null, "choices": [], "fees": [], "due": null, "discount": null, "memo": null }
+  }
+]

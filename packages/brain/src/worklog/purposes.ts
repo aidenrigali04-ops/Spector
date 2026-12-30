@@ -99,6 +99,8 @@ export const WORK_PURPOSES = [
   "invoices_time",
   /** Reading the descriptions of a draft invoice's time lines, for better words and what a bill shouldn't say. */
   "invoices_narratives",
+  /** Splitting a request for an invoice, typed in words, into its parts. */
+  "invoices_draft",
   /** Rough notes of a call or a meeting, written out as it's logged, with what they leave to be done and what has changed. */
   "clients_log",
   /** Drafting the email that follows a call, a meeting or a note, for a person to change and send themselves. */

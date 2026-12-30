@@ -3,6 +3,7 @@ import { z } from "zod";
 import { FixtureFeatureModel, readRecording, type RecordedReply } from "../fixture";
 import type { RawDayWords } from "./day-words";
 import type { RawNarratives } from "./narratives";
+import { RawInvoiceWords } from "./from-words";
 import type { RawInvoiceTerms } from "./terms";
 
 /** Terms recorded for an agreement that has the words `when`; a line of the invoice is found by who did it, its kind and its words. */
@@ -73,15 +74,44 @@ export function recordedNarratives(recordings: readonly RecordedNarrative[]): Re
 }
 
 export const loadRecordedNarratives = (): RecordedNarrative[] => z.array(RecordedNarrative).parse(readRecording("invoices-narratives"));
+/** The parts recorded for a request, found by its own words. The work a choice means is found by who did it, its kind and its words. */
+const RecordedInvoiceWords = z.object({
+  typed: z.string(),
+  parts: RawInvoiceWords.extend({
+    choices: z.array(RawInvoiceWords.shape.choices.element.extend({ work: z.array(z.object({ kind: z.string().optional(), who: z.string().optional(), says: z.string().optional() })) })),
+    fees: z.array(RawInvoiceWords.shape.fees.element.extend({ fee: z.string().nullable() })),
+  }),
+});
+export type RecordedInvoiceWords = z.infer<typeof RecordedInvoiceWords>;
+
+export function recordedInvoiceWords(recordings: readonly RecordedInvoiceWords[]): RecordedReply {
+  return (user): RawInvoiceWords | null => {
+    const typed = plain(/^<typed>([\s\S]*)<\/typed>$/m.exec(user)?.[1] ?? "");
+    const parts = recordings.find((r) => plain(r.typed) === typed)?.parts;
+    if (!parts) return null;
+    const work = [...user.matchAll(/^<work n="(\d+)" ([^>]*)>([\s\S]*?)<\/work>$/gm)].map((m) => ({ n: Number(m[1]), kind: /kind="([^"]*)"/.exec(m[2]!)?.[1], who: plain(/who="([^"]*)"/.exec(m[2]!)?.[1] ?? ""), text: plain(m[3]!) }));
+    const fees = [...user.matchAll(/^<fee n="(\d+)">([\s\S]*?)<\/fee>$/gm)].map((m) => ({ n: Number(m[1]), name: plain(m[2]!) }));
+    const means = (w: (typeof work)[number], { kind, who, says }: { kind?: string; who?: string; says?: string }) => (!kind || w.kind === kind) && (!who || w.who === plain(who)) && (!says || w.text.includes(plain(says)));
+    return {
+      ...parts,
+      choices: parts.choices.map((c) => ({ ...c, work: work.filter((w) => c.work.some((like) => means(w, like))).map((w) => w.n) })),
+      fees: parts.fees.map((f) => ({ ...f, fee: fees.find((x) => f.fee !== null && x.name === plain(f.fee))?.n ?? null })),
+    };
+  };
+}
+
+export const loadRecordedInvoiceWords = (): RecordedInvoiceWords[] => z.array(RecordedInvoiceWords).parse(readRecording("invoices-draft"));
 
 /** What answers in Invoicing on a local copy. Reads the recordings on first use. */
 export function invoicesFixtureModel(): FixtureFeatureModel {
   let terms: RecordedReply | undefined;
   let words: RecordedReply | undefined;
   let narratives: RecordedReply | undefined;
+  let draft: RecordedReply | undefined;
   return new FixtureFeatureModel({
     invoices_prebill: (user) => (terms ??= recordedTerms(loadRecordedTerms()))(user),
     invoices_narratives: (user) => (narratives ??= recordedNarratives(loadRecordedNarratives()))(user),
     invoices_time: (user) => (words ??= recordedDayWords(loadRecordedDayWords()))(user),
+    invoices_draft: (user) => (draft ??= recordedInvoiceWords(loadRecordedInvoiceWords()))(user),
   });
 }

@@ -1,0 +1,386 @@
+/*
+ * Whether an amount that was typed is a charge, for certain (Invoicing, Slice 6e). A model says which words are an
+ * amount and what it's for. Here code reads what stands around them in the words as typed, and the rule is one: only
+ * where every word beside an amount is known to leave it as it is does it go on a bill. "Minus $300", "$150 each",
+ * "about $400" and "a $5,000 retainer" each say something else, and so may a word nobody thought of. What governs it can
+ * stand further back: "leave out the travel and the $400 filing fee". So it's read back to the nearest instruction,
+ * past commas and "and". An amount that isn't certain stays off the draft, and the person is told which one and why.
+ * What follows an amount is read by the same rule, a clause at a time (after.ts). One of the firm's own flat fees, asked
+ * for by name, goes by it as well. `line` is what was typed, flattened.
+ */
+
+import { AGREED, changedBy, clauses, MARKS, ownWords, type Marked } from "./after";
+
+export interface Span {
+  from: number;
+  to: number;
+}
+/** Money that comes off, money to hold for the client, what isn't to be charged (again), or an amount code can't be sure of. */
+export type NotACharge = "off" | "held" | "free" | "unsure";
+
+const set = (words: string) => new Set(words.split(" "));
+/** Small words that say nothing of whether it's a charge. */
+const SMALL = set("a an the another our my your flat fixed of exactly only just usual standard agreed full total additional extra further separate");
+
+interface Beside extends Span {
+  word: string;
+}
+/** The word that something follows, past the small ones. Null at the start and after a comma or the like. */
+function wordBefore(line: string, end: number, small = SMALL): Beside | null {
+  // "-$300": a dash that touches it isn't one between two parts.
+  if (/[-–—]$/.test(line.slice(0, end))) return { word: "-", from: end - 1, to: end };
+  let at = end;
+  for (;;) {
+    const s = line.slice(0, at).trimEnd();
+    if (/(?:^|\s)approx\.$/.test(s)) return { word: "approx.", from: s.length - 7, to: s.length };
+    if (!s || /[,;:.!?(+&=]$/.test(s) || /(?:^|\s)[-–—]$/.test(s)) return null;
+    const word = /[\p{L}\p{N}'%$@#~/-]+$/u.exec(s)?.[0] ?? s.at(-1)!;
+    const from = s.length - word.length;
+    if (!small.has(word)) return { word: word.replace(/'s$/, ""), from, to: s.length };
+    at = from;
+  }
+}
+/** The word that follows something, past the small ones. Null at the end and before a comma or the like. */
+function wordAfter(line: string, start: number): Beside | null {
+  let at = start;
+  for (;;) {
+    const s = line.slice(at).trimStart();
+    const word = /^[\p{L}\p{N}'%$@/-]+/u.exec(s)?.[0];
+    if (!word || /^[-–—](?:\s|$)/.test(s)) return null;
+    const from = line.length - s.length;
+    at = from + word.length;
+    if (!SMALL.has(word)) return { word: word.replace(/'s$/, ""), from, to: at };
+  }
+}
+const words = (s: string) => s.match(/[\p{L}\p{N}'%$-]+/gu) ?? [];
+/** The words that parts of a request end on, the small ones aside: before a discount, they're another part. */
+export const ends = (parts: readonly string[]): Set<string> => new Set(parts.flatMap((p) => words(p).filter((w) => !SMALL.has(w)).at(-1)?.replace(/'s$/, "") ?? []));
+
+/** Small words before a charge, stepped over to the word that governs it. */
+const STEP = set("for to on in as is was be it him her them client clients firm's one flat-fee fee fees cost costs charge amount price sum expense expenses make");
+/** Where one thing asked for ends and the next begins. */
+const JOINS = set("and also then but plus with including");
+/** What asks for an invoice, before the word itself: "make out an invoice for". */
+const MAKES = set("send create make draft start prepare do generate open issue write give get out up new need want i we please can could you would hi hey ok okay so now go ahead like let's i'd we'd me us");
+/** To put it on the bill, said as an instruction. "We charged", "billing" and "Hartwell bills" aren't one. */
+const INSTRUCTS = set("bill charge invoice add include put");
+const YES = "(?:(?:please|also|now|just|so|hi|hey|ok|okay|yes|kindly|instead|go ahead)\\s+)*";
+const TOLD_TO = new RegExp(
+  String.raw`^${YES}(?:(?:can|could|would|will)\s+you\s+|(?:i|we)(?:'d|\s+would)\s+like\s+(?:you\s+)?to\s+|(?:i\s+|we\s+)?(?:want|need|have|remember|make sure|be sure|don't forget|do not forget)\s+(?:you\s+)?to\s+|(?:i|we|you)\s+(?:should|must)\s+|let's\s+|(?:it's\s+)?time\s+to\s+)?${YES}$`,
+);
+/** The firm's own to pay: "on us, $300 for the scan". */
+const ON_US = /\bon\s+(?:us|me|(?:the|our)\s+(?:firm|house|office|dime|tab|nickel))\s*[,:–—-]?\s*(?:(?:for|a|an|the|our)\s+)*$/;
+/** Recorded work, asked for beside an amount: "December hours + $400 filing fee". */
+const HOURS = set("time hours work everything unbilled outstanding entries expenses through");
+/** Between an amount and what it's for. */
+const LINKS = set("for of in to as is was be on due net payable bill add cost costs charge charges fee fees expense expenses amount price sum dollars dollar usd");
+/** When it was done, said after what it's for. */
+const WHEN = set("yesterday today last this january february march april may june july august september october november december jan feb mar apr jun jul aug sep sept oct nov dec");
+const OFF_BEFORE = set("- minus less deduct deducting subtract subtracting take taking knock knocking credit credits crediting refund refunds refunding reimburse reimbursing reimbursement discount rebate reduce reduced reducing waive waiving waived off");
+/** "The credit agreement" is work. */
+const WORK_AFTER = /^\s+(?:agreement|union|report|reports|line|facility|bureau|card|claim|dispute|note|notes|clause|application)\b/;
+/** What keeps a thing off the bill, says it was billed, or says it's for somebody else to: it reaches everything after it, past commas and "and", until an instruction to bill. */
+const OUT_BEFORE = set("leave leaving skip skipping omit omitting exclude excluding except without no not don't never won't can't cannot shouldn't wouldn't didn't isn't nothing neither nor remove removing drop dropping cancel hold holding stop stopping avoid avoiding instead rather forget ignore unless if until once whether billed bills billing charged charging invoiced invoicing added adds adding owe owes owed paid pays paying ask asks asked");
+const OFF_AFTER = set("off credit credits discount discounts refund refunds rebate rebates back waived credited refunded");
+/** A credit, a refund or a payment by itself is money off. A credit agreement, a letter of credit and a refund claim are work. */
+const IS_OFF = /(?<!\bof\s)\b(?:credits?|refunds?|discounts?|rebates?|write[- ]?offs?|overpayments?|prepayments?)(?=\s*$|\s+(?:for|from|on|to|of|they|already)\b)|\balready paid\b|^(?:(?:that|which|what)\s+)?(?:they|he|she|the client)\b.*\bpaid\b|\b(?:their|his|her|last|earlier|previous)\s+(?:\p{L}+\s+)?payments?\b/u;
+const THEY_PAID = /^\s*(?:(?:that|which)\s+)?(?:(?:the\s+)?(?!(?:we|i)\b)\p{L}+(?:'\p{L}+)?\s+){0,2}(?:already\s+)?paid\b/u;
+/** Money for trust under its other names. */
+const TRUST = String.raw`replenish\p{L}*|top(?:ping)?[- ]up|evergreen\s+(?:replenish\p{L}*|accounts?|balance|funds?|trust)|iolta|on account(?!\s+of)|in advance(?!\s+of)|up[- ]?front|(?:future|upcoming)\s+(?:\p{L}+\s+)?(?:work|fees?|services|costs|expenses)|unearned`;
+const FOR_TRUST = new RegExp(String.raw`\b(?:${TRUST})\b|\b(?:trust|client|their)\s+account\s*$|\bevergreen\s*$|\breserves?\s*$|\b(?:security|further|additional|fee|cost)\s+deposits?\s*$|\b(?:bring|restore|refill|refresh|fill|build)\b.*\b(?:balance|trust|account|funds?|minimum)\b`, "u");
+const TRUST_AFTER = new RegExp(String.raw`^[\s,(]*(?:(?:to|for|as|toward|towards|against|the|their|an?|paid|payable)\s+)*(?:${TRUST})\b`, "u");
+/** Money that's the client's until it's earned. A retainer agreement, or a dispute over a deposit, is work. */
+const IS_HELD = /\bretainers?\b(?!\s+(?:agreement|letter|terms))|\b(?:trust|escrow|advance|initial)\s+deposits?\s*$|^(?:(?:a|an|the|their|our|another|new)\s+)*(?:deposits?|advances?|escrow|trust(?:\s+(?:account|funds?|money|balance))?)\s*$|\b(?:into|in|to)\s+(?:the\s+|their\s+)?(?:trust|escrow)(?:\s+account)?\s*$/;
+const HELD_AFTER = /^[\s,(]*(?:(?:as|a|an|the|their|initial|new|additional|further|evergreen|security|trust|advance|refundable|fee)\s+)*(?:retainers?|deposits?|advances?)\b(?!\s+(?:agreement|letter|terms|dispute|claim))|^[\s,(]*(?:to|in|into)\s+(?:be\s+)?(?:hold|held|trust|escrow|the trust|their trust)\b/;
+const HELD_BEFORE = /\b(?:retainers?|deposits?|advances?|trust)\s*:?\s+(?:(?:of|for|is|at|with|by)\s+)?(?:(?:a|an|another|the)\s+)?$/;
+/** A price for one of several. "Per our agreement" is where it was agreed. */
+const EACH = new RegExp(String.raw`\b(?:each|every|apiece|hourly)\b|\bper\b(?!\s+${AGREED})`, "u");
+const EACH_AFTER = new RegExp(String.raw`^[\s,(]*(?:for\s+)?(?:each|every|apiece|a piece|hourly|per\b(?!\s+${AGREED}))`, "u");
+/** Said after a comma, it's still about the amount: "$400 for the filing, already paid". */
+const SAID = String.raw`(?:(?:as|which|that|is|was|it|it's|they|we|has|have|had|been|but|and|already|a|the|at|will|just)\s+)*`;
+const OFF_LATER = new RegExp(String.raw`^${SAID}(?:credited|refunded|reimbursed|(?:less|minus)\b(?!\s+(?:a\s+)?[\d.]+\s?(?:%|percent))(?:\s+\$?[\d,.]*\d)?|(?<=\ba\s)(?:credit|refund))`, "u");
+/** And so is what says not to charge it, or that it was. "No charge for the travel" is about the travel. */
+const IT = "(?:it|that|this|them|these|those)";
+const BILLED = "(?:billed|invoiced|charged|collected)";
+const FREE_LATER = new RegExp(
+  String.raw`^${SAID}(?:(?:to\s+be\s+|being\s+|be\s+)?(?:waived|comped|written[- ]off)\b|prepaid\b|paid\b(?!\s+(?:by|within|on receipt|in \d))|(?:(?:already|previously)\s+(?:been\s+)?|been\s+)${BILLED}\b|${BILLED}\s+(?:(?:them|for|${IT})\s+)*(?:already|previously|before|earlier|last|in|on(?!\s+receipt))\b|${BILLED}(?=\s*(?:$|[.,;!?)]))|(?:no[- ]charge|not?\s+charged?|not\s+billable|non-?billable|unbillable|free(?:\s+of\s+charge)?|gratis|complimentary|on\s+the\s+house|on\s+us)\b(?!\s+(?:for|on|the)\s+(?!${IT}\b))|(?:write|writing)\s+${IT}\s+off\b|(?:write|writing)[- ]off(?:\s+${IT})?(?=\s*(?:$|[,.;:!?)]))|(?:comp|waive)\s+${IT}\b|(?:don't|do not|won't|not)\s+(?:charge|bill|invoice)\s+(?:(?:them|the client)\s+)?(?:for\s+)?${IT}\b)`,
+  "u",
+);
+/** Said anywhere after it: left out or paid after all, or changed. */
+const AFTER_ALL = new RegExp(
+  String.raw`\b(?:(?:should|must|can|will|may|is|are|was|were|has|have)(?:\s+not|n't)|(?:be|being|been|are|is|were|was|get|gets)\s+(?:left|waived|skipped|removed|dropped|written|credited|refunded|excluded|omitted|comped|covered|paid|reimbursed)(?!\s+(?:by|within|on receipt|in \d))|left\s+(?:out|off)|already\s+(?:(?:\p{L}+\s+)?(?:billed|paid|invoiced|charged)|on|in|been|included|covered)|(?:(?:on|in|for|until|to|with)\s+(?:(?:the|their|our|his|her|a)\s+)?next\b|(?<!\b(?:due|payable|by)\s+)next\s+(?:month|time|one|week|quarter))|(?:paid|billed|invoiced|charged)\b[^.;!?]*\balready|(?:skip|waive|omit|drop|remove|exclude|comp)\s+(?:it|that|this|them|these|those|both|either|all)\b|(?:leave|take)\s+(?:it|that|this|them|these|those|both|all)\s+(?:out|off)|(?:don't|do not|never)\s+(?:bill|charge|invoice|include|add)\s+(?:for\s+)?(?:it|that|this|these|those|both|either|them(?!\s+(?:for|\$)))\b|actually|no,? wait|wait,|scratch that|on second thought|i mean|make\s+(?:it|that)\s+\$?\d|on hold|hold\s+(?:it|that|off)|split\s+(?:with|between|it|that|evenly))`,
+  "u",
+);
+/** What an invoice comes to is no line on it. */
+const A_TOTAL = /^(?:(?:the|a|an|in|for|of|our|grand|overall|full|whole|total|sum|amount|all|altogether|balance|bill|invoice|it|that|this|them|everything|due)(?:\s+|$))+$/;
+/** Part of an amount, or a few of it. */
+const PORTION = /\b(?:half|quarter|third|part|portion|percent|double|twice|triple)\s+(?:of\s+)?(?:(?:the|a|an|our|that|this)\s+)?$/;
+const RANGE = /^\s*(?:to|or)\s+\$?\s?\d/;
+const BETWEEN_TWO = /\bbetween\s+\$?\s?[\d.,]+\p{L}*\s+and\s+$/u;
+
+/** The other parts of the request. */
+export interface Near {
+  /** The client's and the matter's own names. */
+  names: ReadonlySet<string>;
+  /** The words that say what's billed, and its days. */
+  about: ReadonlySet<string>;
+  /** The words of everything else to bill. */
+  items: ReadonlySet<string>;
+  /** Where the days, the terms, the note and the discount stand. */
+  skip: readonly Span[];
+  /** The line with its parts written over (after.ts). */
+  marks: Marked;
+}
+type Told = ({ not: NotACharge } & Span) | null;
+
+/**
+ * What governs a charge from before it. "Bill them $300" is one and "credit them $300" isn't, and in "leave out the
+ * travel and the $400 filing fee" both are left out. So it's read back past names, commas and "and" to the nearest
+ * word that decides: an instruction to bill, or one that takes away. With neither, all of it has to be known words.
+ */
+function toldBefore(line: string, start: number, { names, about, items, skip }: Near): Told {
+  const say = (not: NotACharge, from: number): Told => ({ not, from, to: start });
+  if (/[-–—]$/.test(line.slice(0, start))) return say("off", start - 1);
+  const ours = ON_US.exec(line.slice(0, start));
+  if (ours) return say("free", ours.index);
+  // "A$400" is Australian.
+  const joined = /[\p{L}\p{N}]+$/u.exec(line.slice(0, start));
+  if (joined) return say("unsure", joined.index);
+  if (PORTION.test(line.slice(0, start))) return say("unsure", PORTION.exec(line.slice(0, start))!.index);
+  const sentence = line.slice(0, start).split(/[.;!?]\s/).at(-1)!;
+  // "$2,500 for the motion, including $500 for the filing", and "($500 for the filing)", are $2,500.
+  if (/\$\s?\d/.test(sentence) && /(?:\(|\b(?:including|with|of (?:that|this|which|it|them)|out of)\b)[\s,]*(?:(?:a|an|the|our)\s+)?$/.test(sentence)) return say("unsure", start);
+  if (/[<>≤≥±]\s*$/.test(line.slice(0, start))) return say("unsure", start - 1);
+  // "Everything but the $400 filing fee".
+  const but = /\b(?:(?:all|everything|anything)\s+)?but\s+(?:(?:a|an|the|our|for)\s+)*$|\b(?:all|everything|anything)\s+but\b[^,;.]*$/.exec(line.slice(0, start));
+  if (but) return say("unsure", but.index);
+  let [at, apart, name, unknown, invoice] = [start, false, false, false, false];
+  for (;;) {
+    const s = line.slice(0, at).trimEnd();
+    if (!s) return unknown ? say("unsure", start) : null;
+    // The days, the terms, the note and the discount are their own parts.
+    const part = skip.find((x) => x.to === s.length);
+    if (part) {
+      [at, apart, name] = [part.from, true, false];
+      continue;
+    }
+    if (/[^\p{L}\p{N}'%$@#~/-]$/u.test(s) || /(?:^|\s)[-–—]$/.test(s)) {
+      [at, apart, name] = [s.length - 1, true, false];
+      continue;
+    }
+    const raw = /[\p{L}\p{N}'%$@#~/-]+$/u.exec(s)![0];
+    const word = raw.replace(/'s$/, "");
+    const next = line.slice(s.length);
+    at = s.length - raw.length;
+    // "Credit the credit union $300": the second is its name, and the first isn't.
+    const isName = names.has(word) && (name || !(OFF_BEFORE.has(word) || OUT_BEFORE.has(word)));
+    name = isName;
+    if (isName) continue;
+    if (OFF_BEFORE.has(word) && !WORK_AFTER.test(next)) return say("off", at);
+    // "What hasn't been billed yet" is the work.
+    if (apart && word === "billed" && NOT_YET.test(line.slice(0, s.length))) {
+      [at, unknown] = [NOT_YET.exec(line.slice(0, s.length))!.index, true];
+      continue;
+    }
+    const clause = line.slice(0, at).split(/[,;:.!?()]|\b(?:and|but|then)\b/).at(-1)!;
+    const opens = at - clause.trimStart().length;
+    if (OUT_BEFORE.has(word)) return say("unsure", /^(?:bill|charg|invoic|add)/.test(word) ? opens : at);
+    if (INSTRUCTS.has(word)) {
+      const last = words(clause).at(-1)?.replace(/'s$/, "");
+      // "An invoice for Bellhaven", "a charge of $400": the thing, and not to do it.
+      if (["bill", "charge", "invoice"].includes(word) && last && (SMALL.has(last) || last === "new" || names.has(last))) {
+        invoice ||= word !== "charge";
+        continue;
+      }
+      const lead = clause.replace(/[\p{L}\p{N}']+/gu, (w) => (names.has(w.replace(/'s$/, "")) || /^(?:for|the|on)$/.test(w) ? "" : w)).trim();
+      return TOLD_TO.test(lead && `${lead} `.replace(/\s+/g, " ")) && !/\b(?:if|unless|until|once|whether)\b/.test(sentence) ? null : say("unsure", opens);
+    }
+    if (JOINS.has(word)) {
+      apart = true;
+      continue;
+    }
+    // "Another client's $300".
+    if (!apart && raw.endsWith("'s") && STEP.has(word)) return say("unsure", at);
+    if (SMALL.has(word) || STEP.has(word) || STEP.has(raw) || about.has(word) || (invoice && MAKES.has(word))) continue;
+    if (!apart) return say("unsure", ["to", "than"].includes(word) ? at - (/\p{L}+\s+$/u.exec(line.slice(0, at))?.[0].length ?? 0) : at);
+    unknown ||= !items.has(word) && !HOURS.has(word);
+  }
+}
+/** What takes away or says no, and that nothing took up: it's always told. */
+const SAYS_NO = /(?<![\p{L}'])(?:no|not|never|don't|dont|do not|less|nothing|except|exclude|excluding|leave|leaving|omit|skip|waive|minus|subtract|without|take|(?:\$\s?)?\d[\d.,]*\s?%?\s+off)(?![\p{L}'])/gu;
+/**
+ * The stretches that say no to something, and that nothing on the draft comes from. `quiet` is where the choices and the
+ * discount stand: "leave out the travel" is one of those. `kind` is whether the time or the expenses were left out.
+ */
+export function noes(line: string, taken: (at: number) => boolean, quiet: readonly Span[], kind: boolean): Span[] {
+  const out: Span[] = [];
+  for (const m of line.matchAll(SAYS_NO)) {
+    const from = m.index;
+    if (out.some((x) => from < x.to) || taken(from) || quiet.some((q) => from >= q.from && from < q.to)) continue;
+    const rest = /^(?:(?!\s+(?:and|but|then)\b)[^,;:.!?()]|[.,](?=\d))*/.exec(line.slice(from))![0].trimEnd();
+    const to = from + rest.length;
+    if (quiet.some((q) => q.from >= from && q.from <= to) || /^(?:(?:don't|do not) forget|not\s+(?:yet\s+)?(?:been\s+)?billed)\b/.test(rest)) continue;
+    if (kind && /^(?:[\p{L}']+\s+)*?(?:no|not|nothing|without|except|excluding|exclude|leave|leaving|omit|skip)\s+(?:out\s+)?(?:(?:the|any|his|her|our)\s+)*(?:else|more|time|hours?|fees?|expenses?|costs?|disbursements?)$/u.test(rest)) continue;
+    out.push({ from, to });
+  }
+  return out;
+}
+/** Whether a word of a name can be read past as one. "The Free Clinic" bills nothing for free. */
+const NO_NAME = set("free courtesy firm house for on us me them they it that this all both each per or so some only just half part twice next about up back account trust retainer deposit");
+export const isName = (w: string): boolean => !SMALL.has(w) && !OFF_BEFORE.has(w) && !OUT_BEFORE.has(w) && !INSTRUCTS.has(w) && !JOINS.has(w) && !NO_NAME.has(w);
+/** Whether some words tell to bill, to leave out or to take off. */
+export const saysMore = (part: string): boolean => words(part).some((w) => OFF_BEFORE.has(w) || OUT_BEFORE.has(w) || INSTRUCTS.has(w));
+const NOT_YET = /\b(?:(?:not|hasn't|haven't|isn't|wasn't)\s+(?:yet\s+)?(?:been\s+)?)billed$/;
+
+/** "Can you bill them $300 for the scan?" asks for it. "Bill them $300 for the scan?" isn't sure of it. */
+const ASKS = /^(?:(?:please|hi|hey|ok|okay|so|and|also)[,\s]+)*(?:can|could|would|will)\s+you\b/;
+const asked = (line: string, at: number): boolean => /^\s*\)?\s*\?/.test(line.slice(at)) && !ASKS.test(line.slice(0, at).split(/[.;!?]\s+/).at(-1)!);
+
+/** "Less" and a discount on the whole invoice. */
+const LESS_A_DISCOUNT = /^[\s,;:(]*(?:less|minus)\s+(?:(?:a|an|the|our)\s+)*\uE004/u;
+/** What stands after one: what's known to take it off or to make it free, and then any clause that isn't known to leave it as it is. */
+function toldAfter(line: string, end: number, { names, marks }: Near): Told {
+  const tail = line.slice(end);
+  const say = (not: NotACharge, length: number): Told => ({ not, from: end, to: end + length });
+  if (asked(line, end)) return say("unsure", tail.indexOf("?") + 1);
+  const paid = THEY_PAID.exec(tail);
+  if (paid) return say("off", paid[0].length);
+  const later = /^\s*(?:[,:(]|[-–—](?=\s))\s*/.exec(tail)?.[0];
+  // "And write it off" is about it with no comma as well.
+  const on = later ?? /^\s*/.exec(tail)![0];
+  for (const [not, how] of [["off", OFF_LATER], ["free", FREE_LATER]] as const) {
+    const it = later === undefined && not === "off" ? null : how.exec(tail.slice(on.length));
+    if (it && !(not === "off" && LESS_A_DISCOUNT.test(marks.plain.slice(end)))) return say(not, on.length + it[0].length);
+  }
+  const next = wordAfter(line, end);
+  if (next && OFF_AFTER.has(next.word) && !names.has(next.word)) return say("off", next.to - end);
+  const after = AFTER_ALL.exec(tail);
+  if (after) return say("unsure", after.index + after[0].length);
+  const changed = changedBy(marks, end);
+  return changed === null ? null : say("unsure", changed - end);
+}
+
+/** What stands between an amount and what it's for. "$250 for the motion and $90 for the scan": which is whose isn't the model's to say. */
+function toldBetween(line: string, from: number, to: number, { names, about }: Near): Told {
+  if (from >= to) return null;
+  // A dash between two parts is no minus.
+  const s = line.slice(from, to).replace(/(?<=^|\s)[-–—](?=\s|$)/g, " ");
+  const [its, at] = [words(s).map((w) => w.replace(/'s$/, "")), { from, to }];
+  if (its.some((w) => OFF_BEFORE.has(w) && !names.has(w))) return { not: "off", ...at };
+  const agreed = new RegExp(String.raw`\bper\s+${AGREED}`, "gu");
+  const known = words(s.replace(agreed, " ")).map((w) => w.replace(/'s$/, "")).every((w) => SMALL.has(w) || LINKS.has(w) || WHEN.has(w) || names.has(w) || about.has(w) || (w === "at" && /\bat\s+(?:(?:a|an|our|the)\s+)*(?:flat|fixed|total)\b/.test(s)));
+  return known && !/[.;&+$%?]/.test(s) ? null : { not: "unsure", ...at };
+}
+
+/** Something typed to bill. `not` is null when it stands. The stretch is the words it was read from, or those that say it's no charge. */
+export type Charge = { not: NotACharge | null } & Span;
+/** The words one was read from: back to where its own part opens, and on to the next one. */
+function readFrom({ named }: Marked, { from, to }: Span): Span {
+  const its = clauses(named).find((c) => from <= c.to)!;
+  const head = named.slice(its.from, from);
+  const past = [...head.matchAll(MARKS)].at(-1);
+  const start = its.from + (past ? past.index + past[0].length : 0);
+  const end = ownWords(named, to);
+  return { from: start + /^(?:'s)?\s*(?:(?:.*\s)?(?:with|including)\s+)?/.exec(named.slice(start, from))![0].length, to: named[end] === ")" && named.slice(start, end).includes("(") ? end + 1 : end };
+}
+
+/**
+ * Reads an amount: a charge, or why it isn't one. It stands when at one of its places every word before it and between
+ * it and what it's for, and every clause after it, is known to leave it as it is. `what` is what it's said to be for.
+ */
+export function readCharge(line: string, amounts: readonly Span[], what: { text: string; at: readonly Span[] }, near: Near): Charge {
+  let first: Told = null;
+  for (const a of amounts) {
+    for (const w of what.at.toSorted((x, y) => Math.abs(x.from - a.from) - Math.abs(y.from - a.from))) {
+      const all = { from: Math.min(a.from, w.from), to: Math.max(a.to, w.to) };
+      const [head, tail] = [line.slice(0, a.from), line.slice(a.to)];
+      const inside = w.from < a.to && a.from < w.to;
+      const [hold, holds] = [HELD_BEFORE.exec(line.slice(0, all.from)), HELD_AFTER.exec(line.slice(all.to)) ?? TRUST_AFTER.exec(line.slice(all.to))];
+      const told: Told[] = [
+        hold ? { not: "held", from: hold.index, to: all.to } : null,
+        holds ? { not: "held", from: all.from, to: all.to + holds[0].length } : null,
+        isHeld(what.text) || HELD_AFTER.test(tail) || TRUST_AFTER.test(tail) || HELD_BEFORE.test(head) ? { not: "held", ...all } : null,
+        IS_OFF.test(what.text) ? { not: "off", ...all } : null,
+        toldBefore(line, all.from, near),
+        inside ? toldBetween(line, w.from, a.from, { ...near, about: new Set([...near.about, ...words(what.text)]) }) : toldBetween(line, Math.min(a.to, w.to), Math.max(a.from, w.from), near),
+        toldAfter(line, all.to, near),
+        // Beside the amount itself: "$300 off the travel", "$150 each for three".
+        w.from >= a.to && THEY_PAID.test(tail) ? { not: "off", ...all } : null,
+        BETWEEN_TWO.test(head) ? { not: "unsure", from: BETWEEN_TWO.exec(head)!.index, to: all.to } : null,
+        PORTION.test(head) || RANGE.test(tail) || EACH_AFTER.test(tail) || EACH.test(what.text) || A_TOTAL.test(what.text) ? { not: "unsure", ...all } : null,
+      ];
+      const why = (["held", "off", "free", "unsure"] as const).map((not) => told.filter((t) => t?.not === not)).find((t) => t.length);
+      if (!why) return { not: null, ...readFrom(near.marks, all) };
+      const said = why.reduce<Span>((x, t) => ({ from: Math.min(x.from, t!.from), to: Math.max(x.to, t!.to) }), all);
+      if (line[said.to] === ")" && line.slice(said.from, said.to).includes("(")) said.to++;
+      const it = { not: why[0]!.not, ...said };
+      // Money off, or to hold, is what it is wherever else the amount stands.
+      if (it.not !== "unsure" && (!first || first.not === "unsure")) first = it;
+      first ??= it;
+    }
+  }
+  return first ?? { not: "unsure", ...(amounts[0] ?? { from: 0, to: 0 }) };
+}
+
+/** How many of it. "Two demand letters" are two fees, and which two amounts isn't said. */
+const SOME = set("two three four five six seven eight nine ten eleven twelve dozen couple several few both many multiple half quarter third part portion partial double twice triple remaining rest balance");
+/** "The demand letter at our usual flat fee". */
+const AT_THE_FEE = /^\s+(?:at|for|as)\s+(?:(?:our|the|a|an|my|usual|standard|normal|regular|firm's|flat|fixed)\s+)*(?:flat[- ]fee|fee|rate|price)\b/;
+/** A price typed for it that the model left out. */
+const ITS_PRICE = /^\s*(?:[,:(–—-]|but\b)\s*(?:(?:but|at|for|is|of|a|an|flat|only|just)\s+)*\$?\s?\d[\d,.]*(?:\s?k\b)?(?![\d,.%])(?:\s+(?:flat|even|total|instead|this time))?\s*(?:$|[,.;)])/;
+
+/**
+ * Reads one of the firm's own flat fees, asked for with no amount. Its words stand in for the amount, and have to stand
+ * wherever they were typed. `name` is the fee's own.
+ */
+export function readFlatFee(line: string, what: { text: string; at: readonly Span[] }, name: string, near: Near): Charge {
+  const [said, its] = [words(what.text), new Set(words(name))];
+  const several = said.some((w) => !its.has(w) && (SOME.has(w) || /^\d+$/.test(w) || (w.endsWith("s") && its.has(w.slice(0, -1)))));
+  let first: Charge | null = null;
+  for (const at of what.at) {
+    const to = at.to + (AT_THE_FEE.exec(line.slice(at.to))?.[0].length ?? 0);
+    const price = ITS_PRICE.exec(line.slice(to));
+    const read = readCharge(line, [{ from: at.from, to }], { text: what.text, at: [{ from: at.from, to }] }, near);
+    const it: Charge = read.not === null && (several || price) ? { not: "unsure", from: at.from, to: price ? to + price[0].trimEnd().length : to } : read;
+    if (!first || first.not === null || (first.not === "unsure" && it.not !== null)) first = it;
+  }
+  return first ?? { not: "unsure", from: 0, to: 0 };
+}
+
+/** What's said to be for money to hold, or money off, and gives no amount. */
+export const isHeld = (what: string): boolean => IS_HELD.test(what) || FOR_TRUST.test(what);
+export const isOff = (what: string): boolean => IS_OFF.test(what);
+
+const DISCOUNT_BEFORE = set("with take give apply and plus minus less knock offer include add but then also deduct subtract by it them him her courtesy professional");
+/** To give one, said as an instruction. */
+const GIVES = set("take give apply knock offer include add deduct subtract");
+/** What makes a figure a discount: "plus 10%" is none. */
+const COMES_OFF = /\b(?:off|discount(?:ed)?|less|minus|reduc\p{L}+|courtesy|deduct|subtract|knock|rebate)\b/u;
+
+/**
+ * Where a discount on the whole invoice was typed, for certain, with what it's off. "20% off the deposition" isn't one,
+ * nor is "less the $300 they already paid", "don't give 10% off" or "10% off, only the time".
+ */
+export function wholeDiscount(line: string, at: readonly Span[], marks: Marked, endsOfParts: ReadonlySet<string>): Span | null {
+  for (const d of at) {
+    const prev = wordBefore(line, d.from);
+    const own = Math.min(ownWords(marks.named, d.to), clauses(marks.named, d.to)[0]!.to);
+    const said = line.slice(prev && DISCOUNT_BEFORE.has(prev.word) ? prev.from : d.from, d.to + (/^\s+(?:(?:a|an|the|courtesy|professional)\s+)*(?:off|discount|reduction)\b/.exec(line.slice(d.to))?.[0].length ?? 0));
+    if (!/\d/.test(said) || !COMES_OFF.test(said) || (prev && !DISCOUNT_BEFORE.has(prev.word) && !endsOfParts.has(prev.word))) continue;
+    if (/\b(?:all|everything|anything)\s+but\b/.test(line.slice(0, d.from).split(/[.;!?]\s/).at(-1)!) || asked(line, d.to) || AFTER_ALL.test(line.slice(d.to)) || changedBy(marks, d.to, "discount") !== null) continue;
+    // Back to the comma: an instruction to give it, and nothing that says not to.
+    const clause = line.slice(0, d.from).split(/[,;:.!?()]/).at(-1)!;
+    const before = [...clause.matchAll(/[\p{L}\p{N}'%$-]+/gu)].toReversed();
+    const told = before.find((w) => OUT_BEFORE.has(w[0]) || GIVES.has(w[0]));
+    if (told && (OUT_BEFORE.has(told[0]) || !TOLD_TO.test(clause.slice(0, told.index).split(/\b(?:and|but|then)\b/).at(-1)!.trimStart()))) continue;
+    return { from: d.from, to: Math.max(d.to, own) };
+  }
+  return null;
+}
+
+/** "Due December 31" is when it's to be paid, whichever part a model calls it. */
+const DUE = /\b(?:due|payable|pay(?:able|ment)?|paid)(?:\s+(?:is|be|in full|due|it|this))*(?:\s+(?:on|by|before|no later than|not later than))?\s*$/;
+/** And "through January 4" is which days' work. */
+const WORKED = /\b(?:through|thru|since|from)\s*$/;
+export const standsAsDays = (line: string, at: readonly Span[]): boolean => at.some((d) => !DUE.test(line.slice(0, d.from)) && !/^(?:due|payable|payment|pay)\b/.test(line.slice(d.from, d.to)));
+export const standsAsDue = (line: string, at: readonly Span[]): boolean => at.some((d) => !WORKED.test(line.slice(0, d.from)) && !/^(?:through|thru|since|from)\b/.test(line.slice(d.from, d.to)));
