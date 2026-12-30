@@ -86,7 +86,7 @@ Owner decision, 2026-12-13, made after the lawyer research blueprint and its fac
 | UI streaming | Vercel AI SDK for streaming the chat to the browser |
 | Citation parsing / NLP | Python service on Vercel (eyecite, quote matching, PDF/DOCX parsing) |
 | Long jobs | Vercel Workflow (durable: survives deploys and crashes) |
-| Case law | CourtListener API (looked up per citation, cached on first use) → bulk import for Deep-coverage jurisdictions. Caselaw Access Project, GovInfo, eCFR |
+| Case law | Our own copy of CourtListener's bulk opinions and citation map in a second database (loaded 2026-12-30; §6, "Our own legal sources"), with the CourtListener API as the fallback and for opinions after the snapshot. GovInfo and eCFR next, for statutes and regulations |
 | Editor | Tiptap (canvas, tracked-change suggestions) |
 | Tests | Vitest, Playwright, pytest, plus the eval suite (§3.7) running in CI |
 | Local database | Supabase CLI local stack on Docker (Colima here; OrbStack or Docker Desktop work too). The CLI is a dev dependency, so `pnpm db:start` needs no global install. CI runs every migration against the real Supabase Postgres image; fast RLS tests run in PGlite |
@@ -373,6 +373,37 @@ Research & Drafting with firm style, Verify Before Filing (full report + certifi
 Voice, Outlook, argument maps / citation graph view, deck export, e-signature integration, Spector API, Agent mode.
 
 With billing: plans sold as checks per month, applied automatically from Stripe, and a usage screen that shows usage only (no dollars). See [docs/superpowers/specs/2026-12-07-plan-usage-design.md](superpowers/specs/2026-12-07-plan-usage-design.md).
+
+### Our own legal sources (case law loaded 2026-12-30; the rest in this order)
+
+The aim: Research and the cite check answer from data we hold, and a live source is only the fallback. Each source below is public and free to copy unless it says otherwise. Each step ends the way a slice does: tests, a review, and a lawyer's use of it on production.
+
+**Built.** Case opinions: CourtListener's bulk files (snapshot 2026-09-30) in our case-law database, a second Supabase project. 10.9 million opinions with their text, a words index for search, and the 78.4 million-row citation map behind "which later opinions cite this case". Loader and runbook: `packages/db/scripts/case-text.ts`, [docs/runbooks/case-index.md](runbooks/case-index.md). The app uses it when `SPECTOR_CASE_TEXT_DATABASE_URL` is set, stops a lookup at 10 seconds, and then uses CourtListener live.
+
+**To finish the case-law copy (no new download):**
+
+1. **Prove it on production.** Research searches and cite checks on the live site, timed, compared with CourtListener's answers. Nothing below starts before this passes.
+2. **Common words.** "Summary judgment" runs past the 10 seconds and falls back to live. A second, small words index over the much-cited opinions, asked first.
+3. **Case lookups move over.** The app still reads case names and citations from the firm database. Point them at the case-law database, then delete that 3.6 GB copy from the firm database (owner's yes before deleting).
+4. **Which court can overrule which.** The cite check treats only a case's own court and the Supreme Court as able to overrule it. CourtListener's courts file (already downloaded) names each court's parent and jurisdiction; load it so a circuit counts for its district courts and a state's high court for its lower courts.
+5. **Database size.** Loading needed the Large size. Measure searches on Medium and Small with real queries and keep the smallest that stays inside the 10 seconds (owner approves each size change; it changes the bill).
+
+**To keep it current (the copy ends at its snapshot date):**
+
+6. **Quarterly reload.** CourtListener publishes new bulk files each quarter. Run the loader from a cloud machine, not a laptop: the first load lost a night to the laptop sleeping.
+7. **Daily top-up.** Opinions filed after the snapshot come from one live CourtListener search per cite check today, inside that key's 125 requests a day. To cover it ourselves: run Free Law Project's open-source court scrapers (Juriscraper, the code CourtListener itself runs) for the courts we need, daily, and read each new opinion's citations with eyecite (already in `services/verify`) to extend the citation map. Start with the Supreme Court and the federal circuits; add state high courts by which states customers practice in.
+
+**Sources we do not hold yet (each its own pipeline, same pattern: download, load, index, cite to the official text):**
+
+8. **Federal statutes.** The U.S. Code from the Office of the Law Revision Counsel, which publishes every title as XML with release points. Small (under 1 GB). Sections keyed by title and section, with the release date shown to the reader.
+9. **Federal regulations.** The eCFR as bulk XML from GovInfo, updated daily, plus the Federal Register for what changed and when. Same shape as the Code.
+10. **Federal court rules.** Civil, criminal, appellate, evidence and bankruptcy rules, from the U.S. Code's appendices and the federal courts' published rule sets. Local rules of each district are per-court documents and come later, by demand.
+11. **State statutes and rules.** No single source exists, and terms differ by state. Take them one state at a time from each legislature's official site, in the order customers practice: check each state's terms before copying, and never present a state's code as official where the state says only its own site is.
+12. **Dockets and filings.** CourtListener's bulk files include the dockets it holds (the RECAP archive); the documents themselves sit in PACER, which charges per page. Load docket entries for search and history; fetch a document only on a person's request, with the cost shown first.
+
+**What stays outside:** treatises, practice guides and other licensed commentary cannot be copied; Research keeps finding those by web search and labels them as such. Every source above is shown with its date, so a reader always knows how current the text in front of them is.
+
+Smaller findings from the load are in [docs/OPEN-ITEMS.md](OPEN-ITEMS.md) under the opinion text store.
 
 ---
 
