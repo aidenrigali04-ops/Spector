@@ -703,6 +703,35 @@ describe("bulk work", () => {
     expect(seen.bad).toEqual(Array(9).fill("22023"));
   });
 
+  it("bulk_revert puts back what it can when one Responsible has left the firm and another client is deleted", async () => {
+    const [left, stays, leaves, deleted] = [randomUUID(), randomUUID(), randomUUID(), randomUUID()];
+    const seen = await asUser(db, RACHEL, async (tx) => {
+      await tx.query("reset role");
+      await tx.query("insert into auth.users (id, email) values ($1, 'left@haleortiz.example')", [left]);
+      await tx.query("insert into public.workspace_members (workspace_id, user_id, role) values ($1, $2, 'attorney')", [firm, left]);
+      for (const [client, name, responsible] of [
+        [stays, "Stays LLC", DEV],
+        [leaves, "Leaves LLC", left],
+        [deleted, "Deleted LLC", DEV],
+      ]) {
+        await tx.query("insert into public.clients (id, workspace_id, kind, name, responsible_id) values ($1, $2, 'organization', $3, $4)", [client, firm, name, responsible]);
+      }
+      await tx.query("set local role authenticated");
+      const { r } = await one<{ r: Changes }>("select public.bulk_update('client', $1, 'responsible_id', to_jsonb($2::text)) as r", [[stays, leaves, deleted], MARCUS], tx);
+      await tx.query("reset role");
+      await tx.query("delete from public.workspace_members where workspace_id = $1 and user_id = $2", [firm, left]);
+      await tx.query("set local role authenticated");
+      await tx.query("select public.bulk_delete('client', $1)", [[deleted]]);
+      const { undone } = await one<{ undone: unknown }>("select public.bulk_revert('client', 'responsible_id', to_jsonb($1::text), $2) as undone", [MARCUS, JSON.stringify(r.changed)], tx);
+      const now = (await tx.query<{ id: string; responsible_id: string }>("select id, responsible_id from public.clients where id = any($1)", [[stays, leaves]])).rows;
+      return { changed: r.changed.length, undone, now: Object.fromEntries(now.map((c) => [c.id, c.responsible_id])) };
+    });
+    expect(seen.changed).toBe(3);
+    // The one who left can't be Responsible again, so that client keeps Marcus. The deleted one is left alone.
+    expect(seen.undone).toEqual({ reverted: 1, skipped: 1, kept: 1 });
+    expect(seen.now).toEqual({ [stays]: DEV, [leaves]: MARCUS });
+  });
+
   it("bulk_delete skips what refuses and says why", async () => {
     const seen = await asUser(db, RACHEL, async (tx) => {
       // A member's insert can't read its new row back (the walls read the statement's snapshot): the id comes first.
