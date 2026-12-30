@@ -211,6 +211,29 @@ describe("another case's name", () => {
       ),
     ).toEqual([]);
   });
+
+  it("a school whose name shares words with another's isn't that school, whoever runs it", () => {
+    const others: [string, string][] = [
+      ["University of California", "Trustees of the California State University"],
+      ["Univ. of Cal.", "Trustees of the California State University"],
+      ["University of Pennsylvania", "Trustees of Pennsylvania State University"],
+      ["University of Washington", "Board of Regents of Washington State University"],
+      ["University of Texas", "Board of Regents of Texas State University"],
+      ["University of Texas", "Board of Regents of the University of North Texas"],
+      ["University of Carolina", "Trustees of the University of South Carolina"],
+      ["University of Alabama", "Board of Trustees of the University of South Alabama"],
+      ["University of Florida", "Board of Trustees of the University of Central Florida"],
+      ["University of Michigan", "Board of Trustees of Western Michigan University"],
+      ["Univ. of Ill.", "Board of Trustees of Southern Illinois University"],
+      // The same words in another order.
+      ["University of Miami", "Trustees of Miami University"],
+      ["University of Washington", "Trustees of Washington University"],
+      ["Washington University", "Board of Regents of the University of Washington"],
+      ["Boston University", "Trustees of Boston College"],
+    ];
+    const cases = others.map(([a, b]): [string, string] => [`${a} v. Smith`, `${b} v. Smith`]);
+    expect(wrong([...cases, ...cases.map(([a, b]): [string, string] => [b, a])], false)).toEqual([]);
+  });
 });
 
 describe("a state named in full, against a source that says only State", () => {

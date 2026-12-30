@@ -444,16 +444,17 @@ export function anotherStatesCase(briefName: string, sourceName: string, courtNa
 }
 
 /**
- * "Univ. of Cal." against "Regents of the University of California": who runs a university isn't its name. The brief
- * says that it's a university or a college, and which: "University" or "California" alone is not this party.
+ * "Univ. of Cal." against "Regents of the University of California": who runs a university isn't its name. The rest of
+ * the name is, word for word and in the same order: "California State University" is another school, and so is "Miami
+ * University" beside "University of Miami".
  */
 function namesUniversity(brief: Word[], source: Word[]): boolean {
   const at = source[0]?.token === "board" ? 1 : 0;
   if (source[at]?.token !== "regents" && source[at]?.token !== "trustees") return false;
   const name = source.slice(at + 1);
-  const school = name.filter((w) => w.token === "university" || w.token === "college");
-  const which = name.filter((w) => !ENTITY_WORDS.has(fold(w.token)) && !ENTITY_WORDS.has(w.token));
-  return [school, which].every((said) => brief.some((w) => said.some((s) => wordsAgree(w, s))));
+  const isSchool = name.some((w) => w.token === "university" || w.token === "college");
+  const saysWhich = name.some((w) => !ENTITY_WORDS.has(fold(w.token)) && !ENTITY_WORDS.has(w.token));
+  return isSchool && saysWhich && brief.length === name.length && brief.every((w, i) => wordsAgree(w, name[i]!));
 }
 
 /**
