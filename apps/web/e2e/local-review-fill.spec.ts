@@ -4,7 +4,8 @@ import { ACQUISITION, addRecords, AUTH_STATE, deleteReviewTables, expectAccessib
 /*
  * Fill with Spector in a review table, on local mode's seeded firm and from recordings: Dana asks one question of two
  * records, finds a suggestion beside its passage for one and "not found" for the other, accepts it, clears it, asks again
- * and accepts it changed. A suggestion is never counted as an answer.
+ * and accepts it changed. Then she asks a second question of one document from its own menu, and of the rest with the
+ * table's button. A suggestion is never counted as an answer.
  */
 
 const PREFIX = "RF spec:";
@@ -107,7 +108,7 @@ test.describe("filling a review table with Spector, as Dana", () => {
     await expect(page.getByText("Spector read 1 document: 1 suggestion to check.")).toBeVisible();
     await expect(page.getByRole("group", { name: `Spector suggests: ${NOTICE}, ${WITH}` })).toContainText("60");
     await page.getByRole("button", { name: "Fill empty cells" }).click();
-    await expect(page.getByText("Spector read 1 document: 0 suggestions to check, 1 not found.")).toBeVisible();
+    await expect(page.getByText("Spector read 1 document: 1 not found.")).toBeVisible();
     await expect(page.getByRole("button", { name: "Fill empty cells" })).toHaveCount(0);
     await expectAccessible(page);
     await shot(page, "review-fill-row");

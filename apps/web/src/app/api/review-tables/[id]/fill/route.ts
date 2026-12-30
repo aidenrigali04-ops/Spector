@@ -10,7 +10,7 @@ import type { FillAnswer } from "@/lib/review-fill";
 import { AI_UNAVAILABLE_COPY, runAiFeature } from "@/server/ai/run";
 import { viewOnlyWords } from "@/server/crm/view-only";
 import { fromThisSite } from "@/server/docs/from-this-site";
-import { claimQuestionsOn, documentToFillOn, mayBeRead, pagesToFillFromOn, releaseClaim, saveSuggestions, suggestionsForOn } from "@/server/review-tables/suggestions";
+import { claimQuestionsOn, documentToFillOn, pagesToFillFromOn, releaseClaim, saveSuggestions, suggestionsForOn } from "@/server/review-tables/suggestions";
 import { asViewer, tryAsViewer } from "@/server/sql";
 
 /** A long document takes a while, and is waited for whole. */
@@ -62,36 +62,34 @@ export async function POST(request: Request, ctx: RouteContext<"/api/review-tabl
     }
     const open = document.questions.filter((c) => got.data.has(c.id));
     if (open.length) giveUp = () => releaseClaim(db, claim);
-    else return answer({ status: "read", suggestions: await asViewer((q) => suggestionsForOn(q, member.firmId, row, columns)), unchecked: [], unread: [] });
+    else return answer({ status: "read", suggestions: await asViewer((q) => suggestionsForOn(q, member.firmId, row, columns)), unchecked: [] });
 
     const file = await asViewer((q) => pagesToFillFromOn(q, member.firmId, document.fileId));
     // Nothing to read uses none of the day's questions.
     if (!file) return answer({ status: "not_ready" });
     const read = tablePagesRead(file.pages, file.total);
     if (!read.given.length) return answer({ status: "no_text" });
-    const may = await mayBeRead(db, member.firmId, { name: document.name, pages: read.given }, open);
-    const asked = open.filter((_, i) => may.document && may.questions[i]);
-    if (!asked.length) return answer({ status: "unread" });
 
     const run = await runAiFeature({
       feature: "tables-fill",
       member,
       clientIds: [document.clientId],
       matterId: document.matterId,
+      // Typed when the question was written, maybe by somebody else, and there to be changed all the same.
+      typed: open.flatMap((c) => [c.question, ...(c.choices ?? [])]).join("\n"),
       signal: request.signal,
       recorded: tablesFixtureModel,
-      call: (model, context) => fillTable({ name: document.name, pages: read.given, questions: asked, context, signal: request.signal }, model),
+      call: (model, context) => fillTable({ name: document.name, pages: read.given, questions: open, context, signal: request.signal }, model),
     });
     if (!run.ok) return answer({ error: run.message }, run.status);
     if (!run.data) return answer({ status: "refused" });
     const found = run.data;
-    const kept = await saveSuggestions(db, claim, read, asked.map((c, i) => ({ column: c.id, found: found[i]! })));
+    const kept = await saveSuggestions(db, claim, read, open.map((c, i) => ({ column: c.id, found: found[i]! })));
     giveUp = null;
     return answer({
       status: "read",
       suggestions: await asViewer((q) => suggestionsForOn(q, member.firmId, row, columns)),
-      unchecked: asked.filter((c) => !kept.has(c.id)).map((c) => c.id),
-      unread: open.filter((c) => !asked.includes(c)).map((c) => c.id),
+      unchecked: open.filter((c) => !kept.has(c.id)).map((c) => c.id),
     });
   } catch (err) {
     unstable_rethrow(err);

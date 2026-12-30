@@ -1,4 +1,4 @@
-import { inItsWords, pagesSaid, TABLE_FILL_AT_ONCE, TABLE_FILL_QUESTIONS_MAX, type TableAnswerType } from "@spector/core";
+import { inItsWords, pagesSaid, TABLE_FILL_AT_ONCE, TABLE_FILL_DOCUMENTS_MAX, TABLE_FILL_QUESTIONS_MAX, unitLost, type TableAnswerType } from "@spector/core";
 import { OFFLINE_COPY } from "@/components/ai/asking";
 import type { ReviewSuggestion } from "@/server/review-tables/suggestions";
 
@@ -8,10 +8,10 @@ import type { ReviewSuggestion } from "@/server/review-tables/suggestions";
  */
 
 export type FillAnswer =
-  /** `unchecked`: questions whose answer isn't on the page as it is now, so it was left out. `unread`: those that weren't asked. */
-  | { status: "read"; suggestions: ReviewSuggestion[]; unchecked: string[]; unread: string[] }
-  /** The record isn't read to its end, it has no text, it wasn't given to the model, or the model wouldn't. */
-  | { status: "not_ready" | "no_text" | "unread" | "refused" };
+  /** `unchecked`: questions whose answer isn't on the page as it is now, so it was left out. */
+  | { status: "read"; suggestions: ReviewSuggestion[]; unchecked: string[] }
+  /** The record isn't read to its end, it has no text, or the model wouldn't. */
+  | { status: "not_ready" | "no_text" | "refused" };
 
 /** One document's questions, as a press asks them. */
 export interface DocumentAsk {
@@ -22,10 +22,9 @@ export interface DocumentAsk {
 }
 
 /** What came of one cell, when it has no suggestion to show for it. */
-export type LeftOut = "unchecked" | "unread" | "not_ready" | "no_text" | "refused" | "failed";
+export type LeftOut = "unchecked" | "not_ready" | "no_text" | "refused" | "failed";
 export const LEFT_OUT_COPY: Record<LeftOut, string> = {
-  unchecked: "Spector's answer couldn't be matched to its page, so it was left out.",
-  unread: "Spector didn't read this document.",
+  unchecked: "Spector's answer couldn't be checked against its page, so it was left out.",
   not_ready: "This document's pages haven't all been read into Records, so Spector can't look through it.",
   no_text: "This document has no text to read.",
   refused: "Spector couldn't answer this one.",
@@ -60,7 +59,7 @@ export const newPress = (documents: number, decided = 0): FillPress => ({
   decided,
   answered: 0,
   asking: 0,
-  notRead: { unread: 0, not_ready: 0, no_text: 0, refused: 0, failed: 0 },
+  notRead: { not_ready: 0, no_text: 0, refused: 0, failed: 0 },
   ended: null,
 });
 
@@ -102,7 +101,6 @@ export async function pressFill(
     const left = new Map<string, LeftOut>();
     if (answer?.status === "read") {
       for (const c of answer.unchecked) left.set(c, "unchecked");
-      for (const c of answer.unread) left.set(c, "unread");
       const settled = answer.suggestions.filter((s) => !s.reading);
       const of = (...statuses: ReviewSuggestion["status"][]) => settled.filter((s) => statuses.includes(s.status)).length;
       const [suggested, notFound, unchecked] = [of("suggested"), of("not_found"), answer.unchecked.length];
@@ -137,12 +135,12 @@ const many = (n: number, one: string, more = `${one}s`) => `${n} ${n === 1 ? one
 /** What a press came to, a sentence for each thing a person would want to know. */
 export function pressSaid(p: FillPress): string[] {
   const missed = p.documents - p.done;
+  const found = [...(p.suggested ? [`${many(p.suggested, "suggestion")} to check`] : []), ...(p.notFound ? [`${p.notFound} not found`] : [])];
   return [
-    ...(p.read ? [`Spector read ${many(p.read, "document")}: ${many(p.suggested, "suggestion")} to check${p.notFound ? `, ${p.notFound} not found` : ""}.`] : []),
-    ...(p.unchecked ? [`${many(p.unchecked, "answer")} couldn't be matched to ${p.unchecked === 1 ? "its page" : "their pages"}, so ${p.unchecked === 1 ? "it was" : "they were"} left out.`] : []),
+    ...(p.read ? [`Spector read ${many(p.read, "document")}${found.length ? `: ${found.join(", ")}` : ""}.`] : []),
+    ...(p.unchecked ? [`${many(p.unchecked, "answer")} couldn't be checked against ${p.unchecked === 1 ? "its page" : "their pages"}, so ${p.unchecked === 1 ? "it was" : "they were"} left out.`] : []),
     ...(p.notRead.not_ready ? [`${many(p.notRead.not_ready, "document hasn't", "documents haven't")} been read into Records to the end.`] : []),
     ...(p.notRead.no_text ? [`${many(p.notRead.no_text, "document has", "documents have")} no text to read.`] : []),
-    ...(p.notRead.unread ? [`${many(p.notRead.unread, "document wasn't", "documents weren't")} read.`] : []),
     ...(p.notRead.refused + p.notRead.failed ? [`${many(p.notRead.refused + p.notRead.failed, "document")} couldn't be read.`] : []),
     ...(p.answered ? [`${many(p.answered, "cell was", "cells were")} answered meanwhile.`] : []),
     ...(p.asking ? [`${many(p.asking, "document is", "documents are")} being read for somebody else now.`] : []),
@@ -187,6 +185,27 @@ export function openCells(
   return { asks: rounds.flat(), decided };
 }
 
+/** How many of these one press reads: a few documents, and none of them twice, so that its second reading finds the first done. */
+function pressSize(asks: readonly DocumentAsk[]): number {
+  const again = asks.findIndex((a, i) => asks.findIndex((b) => b.row === a.row) !== i);
+  return Math.min(TABLE_FILL_DOCUMENTS_MAX, again < 0 ? asks.length : again);
+}
+
+/** What one press reads of what there is to ask, and what's left for the next. */
+export function pressOf(asks: readonly DocumentAsk[]): { now: DocumentAsk[]; rest: DocumentAsk[] } {
+  const most = pressSize(asks);
+  return { now: asks.slice(0, most), rest: asks.slice(most) };
+}
+
+/** What's left after a press, and the button that goes on with it. Null when nothing is. */
+export function restSaid(now: readonly DocumentAsk[], rest: readonly DocumentAsk[]): { said: string; go: string } | null {
+  if (!rest.length) return null;
+  // Only more questions of the documents it has just read.
+  if (rest.every((r) => now.some((n) => n.row === r.row))) return { said: `${many(rest.reduce((n, r) => n + r.columns.length, 0), "cell is", "cells are")} still to fill.`, go: "Go on" };
+  const next = pressSize(rest);
+  return { said: `${rest.length} more to read.`, go: next < rest.length ? `Read the next ${next}` : `Read the other ${rest.length}` };
+}
+
 const pages = (nos: readonly number[]) => `${nos.length === 1 ? "Page" : "Pages"} ${pagesSaid(nos)}`;
 
 /** What wasn't found, and in which pages: never that the document doesn't say. */
@@ -196,14 +215,16 @@ export function notFoundSaid(s: Pick<ReviewSuggestion, "pagesRead" | "pagesPoor"
 }
 
 /** What to know of a suggestion before accepting it. */
-export function suggestionNotes(type: TableAnswerType, s: Pick<ReviewSuggestion, "answer" | "source" | "otherPages" | "pagesPoor" | "outdated">): string[] {
+export function suggestionNotes({ question, answerType: type }: { question: string; answerType: TableAnswerType }, s: Pick<ReviewSuggestion, "answer" | "source" | "otherPages" | "pagesPoor" | "outdated">): string[] {
   if (!s.source || s.answer === null) return [];
+  const unit = type === "number" ? unitLost(question, s.answer, s.source.quote) : null;
   const [own, others] = [s.otherPages.includes(s.source.pageNo), s.otherPages.filter((p) => p !== s.source!.pageNo)];
   return [
     ...(s.outdated ? ["This page's text changed after Spector read it."] : []),
     ...(inItsWords(type, s.answer, s.source.quote) ? [] : ["The passage doesn't say this in these words. Check it before you accept."]),
+    ...(unit ? [`The page gives this ${unit === "percent" ? "as a percentage" : `in ${unit}s`}. A number answer doesn't keep the unit.`] : []),
     ...(s.pagesPoor.includes(s.source.pageNo) ? ["This page couldn't be read well."] : []),
-    ...(own ? ["This page also gives another answer."] : []),
-    ...(others.length ? [`${pages(others)} ${others.length === 1 ? "answers" : "answer"} it differently.`] : []),
+    ...(own ? ["This page may also give another answer."] : []),
+    ...(others.length ? [`${pages(others)} may answer it differently.`] : []),
   ];
 }

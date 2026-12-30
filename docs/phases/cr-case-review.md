@@ -70,10 +70,12 @@ Each slice ends with working software, its own tests, and one review (as in `m3-
 **Where Slices 1 and 2 stand (2026-12-29).** Most of both shipped as track D's slices (D4 to D6 in [handoff.md](handoff.md)). What was left, in three parts:
 
 1. **What's kept, and a second reading.** The Records tab says what Spector keeps, who can open it and what removing does. A record that couldn't be read, or pages left unread while the client declined AI use, can be read again. Built.
-2. **The passage on the page's image, and the page number printed on it**, for PDFs with a text layer. A scan says why its passage is marked only in the text. Built: both are read from the original when the page is opened (`services/verify/src/spector_verify/places.py`), so nothing new is stored.
+2. **The passage on the page's image, and the page number printed on it**, for PDFs with a text layer. A scan says why its passage is marked only in the text. Built: both are read from the original when the page is opened (`services/verify/src/spector_verify/places.py`), so nothing new was stored. The number has its own place since `20261228001587`.
 3. **Deleting a closed matter's records for good** (§5, "Matter closure"). Waits for the owner to say how it starts. Nothing does it today, so the notice on the Records tab doesn't promise it.
 
 Beside them, and built: **typing in a page nobody could read.** Somebody who works on the matter types what the page says; its history keeps who and when, and wherever the text is quoted it says that a person typed it.
+
+And **the number printed on a page, in its citation.** It's kept with the page as the page is read, or when a page read earlier is opened. Chat, the Defense Report, a copied citation, the citations' spreadsheet file and the review tables give it after the file's page. The model isn't told it. A citation made before the number was known gets it wherever it's drawn from the record; text that was already copied or exported stays as it is.
 
 The Defense Report for a draft and the citation mark in Docs are on the AI owner's list.
 

@@ -81,6 +81,7 @@ export async function POST(request: Request, ctx: RouteContext<"/api/agreements/
       feature: "agreements-reword",
       member,
       clientIds: [agreement.client_id, ...(filed?.clientIds ?? [])],
+      typed: words.join("\n"),
       matterId: agreement.matter_id,
       signal: request.signal,
       recorded: agreementsFixtureModel,

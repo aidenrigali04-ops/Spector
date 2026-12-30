@@ -112,7 +112,7 @@ One line a version. A new version needs a live eval before it is on ([docs/phase
 
 ## Review Tables: a document's answers (`tables/fill.ts`, `TABLE_FILL_PROMPT_VERSION`)
 
-- `2026-12-29.1`: first version. One call on the quick profile's composer for one document and up to ten of a table's questions. Its pages go in numbered, up to 200,000 characters from the first, with each question's answer type and choices; out, for each question, the passage copied from a page and the answer it gives, or nothing. Code finds the passage on that page and drops the answer when it isn't there. It reads a date and a number out of the passage itself, takes only a choice the question has, and gives the passage's own words where a text answer has a figure, a date or a name the passage doesn't. A page that answers it differently is named beside it, its own page too. "Not found" is said of the pages that were read, never of the document. Not run live yet.
+- `2026-12-29.1`: first version. One call on the quick profile's composer for one document and up to ten of a table's questions. Its pages go in numbered, up to 200,000 characters from the first, with each question's answer type and choices; out, for each question, the passage copied from a page and the answer it gives, or nothing. Code finds the passage on that page and drops the answer when it isn't there. It reads a date and a number out of the passage itself, leaves out a number it can't read for certain (a fraction, or a part of a longer number) and one in another unit than the question asks for (5% for an amount in dollars), takes only a choice the question has, and gives the passage's own words where a text answer has a figure, a date or a name the passage doesn't. A page that may answer it differently is named beside it, its own page too. When the first answer, the one that governs, doesn't hold up, no other takes its place. "Not found" is said of the pages that were read, never of the document. Not run live yet.
 
 ## Invoicing: descriptions for time (`invoices/day-words.ts`, `INVOICE_DAY_WORDS_PROMPT_VERSION`)
 
@@ -161,3 +161,7 @@ One line a version. A new version needs a live eval before it is on ([docs/phase
 ## Calendar: an event in words (`calendar/create.ts`, `CALENDAR_CREATE_PROMPT_VERSION`)
 
 - `2026-12-29.1`: first version. One call on the quick profile's composer: one typed line in, and nothing of the firm's. Out come its kind, a title, and the words that are the time, the length, the place, the people, the client or matter, a repeat and anything else worth keeping, each copied as typed. Code drops what wasn't typed, works the day and the hours out from the words, and looks the colleagues and the matter up in what the person can open. Not run live yet.
+
+## Calendar: the prep brief (`calendar/prep.ts`, `CALENDAR_PREP_PROMPT_VERSION`)
+
+- `2026-12-29.1`: first version. One call on the quick profile's composer, when someone asks for it on an event's card: the event, the last contact and the firm's records of its client and matter in, what's at stake, what's still open and what to have in hand out. Each point rests on a record, and one that names none is left out, as is something to bring that rests only on whose matter it is. Figures, days and quotations that aren't in those records are marked. Not run live yet.

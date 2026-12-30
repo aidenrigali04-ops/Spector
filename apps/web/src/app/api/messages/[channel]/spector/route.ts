@@ -5,7 +5,7 @@ import { z } from "zod";
 import { aiFeatureOn } from "@/lib/ai-features";
 import { firmDbFromEnv } from "@/lib/db";
 import { currentMember } from "@/lib/member";
-import { AI_DECLINED_COPY } from "@/server/ai/consent";
+import { AI_DECLINED_COPY, earlierToAsk } from "@/server/ai/consent";
 import { firmRecords } from "@/server/ai/records";
 import { runAiFeature } from "@/server/ai/run";
 import { PRIVATE } from "@/server/crm/route-guard";
@@ -62,10 +62,11 @@ export async function POST(request: Request, ctx: RouteContext<"/api/messages/[c
     const { clientId, matterId, named, leftOut, from, asOf, ...given } = conversation;
     const read = { from, to: asOf };
     // A thread's summary is what was said in it, and nothing else.
-    const db = ask.kind === "question" && !ask.onlyMessages ? await firmDbFromEnv(process.env) : null;
-    const earlier = ask.kind === "question" ? ask.earlier.filter((e) => !(ask.onlyMessages && e.kept)) : [];
+    const db = ask.kind === "question" ? await firmDbFromEnv(process.env) : null;
+    const before = ask.kind === "question" ? ask.earlier.filter((e) => !(ask.onlyMessages && e.kept)) : [];
+    const { earlier, notRead } = db ? await earlierToAsk(db, member, before) : { earlier: [], notRead: [] };
     const filed =
-      db && ask.kind === "question"
+      db && ask.kind === "question" && !ask.onlyMessages
         ? await firmRecords(db, member, {
             scopes: matterId ? [{ matterId }] : clientId ? [{ clientId }] : [],
             words: ask.question,
@@ -75,13 +76,14 @@ export async function POST(request: Request, ctx: RouteContext<"/api/messages/[c
     // Stopped while the records were read: that takes none of their questions for the day, and nor does having nothing
     // to answer from.
     if (request.signal.aborted) return answer({ error: FAILED }, 499);
-    const about = { read, filed: Boolean(filed?.records.length), notRead: [...(filed?.notRead ?? []), ...[namesDeclined(leftOut)].filter((x) => x !== null)] };
+    const about = { read, filed: Boolean(filed?.records.length), notRead: [...notRead, ...(filed?.notRead ?? []), ...[namesDeclined(leftOut)].filter((x) => x !== null)] };
     const it = conversationGiven(given, ask.thread !== null, about.filed);
     if ("stop" in it) return leftOut ? answer({ error: AI_DECLINED_COPY }, 403) : answer({ ...about, reading: it.stop, share: false });
     const run = await runAiFeature({
       feature: "messages-read",
       member,
       clientIds: [...new Set([...(clientId ? [clientId] : []), ...(filed?.clientIds ?? [])])],
+      typed: ask.kind === "question" ? ask.question : null,
       matterId,
       signal: request.signal,
       recorded: messagesFixtureModel,

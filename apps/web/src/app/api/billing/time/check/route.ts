@@ -38,6 +38,7 @@ export async function POST(request: Request) {
       feature: "invoices-narratives",
       member,
       clientIds: [matter.clientId],
+      typed: words,
       matterId,
       signal: request.signal,
       recorded: invoicesFixtureModel,

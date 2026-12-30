@@ -111,20 +111,29 @@ The grid, the source picker, the question history, the record's page with its ma
 The M3 owner session's; the AI owner reviews. Switch `tables-fill`. In two parts.
 
 1. **A question** (2026-12-29, migration `20261228001588_review_suggestions.sql`): below.
-2. **A document, and every empty cell:** a row's menu and the table's own button, up to ten questions a document in one call. Next.
+2. **A document, and every empty cell** (2026-12-29, no migration): below, after part 1.
 
 ### Part 1: built (2026-12-29)
 
-- **Asking.** "Fill with Spector" in a question's menu reads the documents it has no answer for, twenty a press and two at a time, one request each (`POST /api/review-tables/[id]/fill`). The bar above the table says how far it is, with Stop. What's done is kept when it's stopped or a limit is reached, and the bar says how many weren't read. Each document counts as one of the person's daily questions; one with no text, that Records hasn't read to its end, or that may not be read, doesn't. An empty cell can be asked for on its own.
-- **A suggestion** shows in the empty cell with its passage and page, and what to know of it: the passage says it in other words, the page couldn't be read well, a person typed in the page's text, another place in the document answers it differently, the page changed since. It's kept in `review_suggestions`, apart from the answers, so nothing that counts, reviews or exports answers sees it.
+- **Asking.** "Fill with Spector" in a question's menu reads the documents it has no answer for, five a press and two at a time, one request each (`POST /api/review-tables/[id]/fill`). The bar above the table says how far it is, with Stop. What's done is kept when it's stopped or a limit is reached, and the bar says how many weren't read, or how many are left, with a button that goes on. Each document counts as one of the person's daily questions; one with no text, or that Records hasn't read to its end, doesn't. An empty cell can be asked for on its own.
+- **A suggestion** shows in the empty cell with its passage and page, and what to know of it: the passage says it in other words or says no where the answer doesn't, the page couldn't be read well, a person typed in the page's text, another place in the document may answer it differently, the page changed since. It's kept in `review_suggestions`, apart from the answers, so nothing that counts, reviews or exports answers sees it.
 - **Accept** makes it the person's own answer, linked to its passage and not yet reviewed. The cell says "Started as Spector's suggestion", with what that was if they changed it. If somebody answered first, theirs stays. A passage that has left the page can't be accepted.
 - **Dismiss** keeps it from being asked again by a press on the question; so does clearing an accepted answer. Undo brings it back, and the cell can be asked for on purpose.
 - **Not found** names the pages that were read out of how many there are, and those that couldn't be read well. It never says the document doesn't say. It's asked again only when a page's text has changed.
 - **Two people at once** don't pay twice: a press claims its questions first (`claim_review_questions`), and a claim that's never finished lapses after ten minutes. `supabase/tests/review-claim-race.sh` checks it on a real Postgres in CI.
-- **What isn't read:** a document, or a question, that names a client who declined AI use. The cell says it wasn't read, and nothing more. For a table on such a client's own matter, nothing is.
+- **A client's no:** nothing is read for a table on the matter of a client who declined AI use, and a question that names one stops, saying so, until it's changed. What a document on file mentions doesn't matter (rule 6 in [ai-slices.md](ai-slices.md)).
 - **Only what was read is there.** Code finds each passage on its page and drops an answer whose passage isn't there (`packages/brain/src/features/tables/fill.ts`).
 
-**Tests:** `packages/db/test/review-suggestions.test.ts`; `fill-route.test.ts` in `apps/web/src/server/review-tables`; `review-fill.test.ts` in `apps/web/src/lib`; `table-fill.test.tsx` in `apps/web/src/components/review-tables`; `fill.test.ts` in the brain's `features/tables`; thirteen constructed cases in `packages/evals/datasets/features/tables-fill.jsonl`; and the browser walk, `apps/web/e2e/local-review-fill.spec.ts`. None is a live run.
+**Tests:** `packages/db/test/review-suggestions.test.ts`; `fill-route.test.ts` in `apps/web/src/server/review-tables`; `review-fill.test.ts` in `apps/web/src/lib`; `table-fill.test.tsx` in `apps/web/src/components/review-tables`; `fill.test.ts` in the brain's `features/tables`; fifteen constructed cases in `packages/evals/datasets/features/tables-fill.jsonl`; and the browser walk, `apps/web/e2e/local-review-fill.spec.ts`. None is a live run.
+
+### Part 2: built (2026-12-29)
+
+- **Asking.** "Fill with Spector" in a document's menu asks its open questions of that document, and "Fill empty cells" above the table asks every open question of every document. Both leave alone what the question's own menu does: a cell that's answered, that has a suggestion waiting, or where one was dismissed or its answer cleared. The button goes when there's nothing left to ask.
+- **What a press reads.** A document's questions go together, up to ten in a call, so filling ten columns reads each document once. A press is five documents however it was asked for, and the bar says how many are left, with a button that names what the next press reads. A document with more than ten open questions comes round again after the others, on a later press.
+- **Units.** A number's cell has no unit. A number in another unit than its question asks for is left out: 5% for "Interest owed in dollars", two months for "how many days". Where the question names no unit and the passage gives one other than dollars, the suggestion says so before it's accepted: "The page gives this in months. A number answer doesn't keep the unit."
+- **Two lengths side by side** are two numbers, so "ten (10) days and thirty (30) days for other defaults" gives 10 for the first. A smaller unit after it is still the rest of the same length, and "two years" out of "two years and six months" is left out.
+
+**Tests:** in the same files as part 1's, with the menus and the button at the end of the browser walk. None is a live run.
 
 ### Later
 

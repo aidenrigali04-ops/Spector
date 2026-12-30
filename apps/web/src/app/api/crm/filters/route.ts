@@ -47,6 +47,8 @@ export async function POST(request: Request): Promise<Response> {
       feature: "clients-filters",
       member,
       clientIds: [],
+      // Looked at above, before anything else is read.
+      typed: null,
       signal: request.signal,
       recorded: clientsFixtureModel,
       call: (model, context) =>

@@ -1,4 +1,4 @@
-import { isCitablePage, locateOccurrences, TABLE_FILL_READ_MAX, valueIn, type TableAnswerType } from "@spector/core";
+import { isCitablePage, locateOccurrences, TABLE_FILL_READ_MAX, unitsAsked, unitsGiven, valueIn, type TableAnswerType } from "@spector/core";
 import { z } from "zod";
 import { escapeAttr, escapeText } from "../../citecheck/prompts/escape";
 import { BRAIN_PROFILES } from "../../profiles";
@@ -6,7 +6,7 @@ import { buildSystemLayers, type SystemLayer } from "../../prompt";
 import { BrainError, type StructuredModel } from "../../providers/types";
 import type { CallContext } from "../../worklog/purposes";
 import { notIn } from "../docs/checks";
-import { writtenNumbers } from "../docs/numbers";
+import { NUMBER_WORDS, writtenNumbers } from "../docs/numbers";
 import { flat, says } from "../words";
 
 /**
@@ -91,7 +91,7 @@ export interface TableAnswer {
   pageNo: number;
   start: number;
   end: number;
-  /** Pages that answer the question differently, its own among them when it does so twice. */
+  /** Pages that may answer the question differently, its own among them when it does so twice. */
   others: number[];
 }
 
@@ -107,17 +107,29 @@ export type RawTableFill = z.infer<typeof RawTableFill>;
 const NOTHING =
   /^(?:none|no|nil|n\/?a|nothing|neither|unknown|unclear|silent|absent|missing|(?:is |are |was )?not (?:addressed|stated|specified|applicable|mentioned|included|present|provided|found|covered|discussed|given|there|clear|in)(?: .*)?|no(?:ne)? (?:such .*|clause|provision|mention|term|section|language|reference|information|answer|of .*)|(?:does not|doesn['’]t) (?:say|address|mention|state|specify|apply).*)$/i;
 
-const LENGTH = "(hours?|(?:business\\s+)?days?|weeks?|months?|quarters?|years?)(?!\\p{L})";
-/** The unit a question wants a length of time in: "how many days", "in months". Not the one in "rent per month" or "the first year". */
-const LENGTH_ASKED = new RegExp(`(?<!\\p{L})(?:how many|number of|in|\\()\\s*(?:calendar\\s+)?${LENGTH}`, "giu");
-/** The units an answer counts in: "thirty (30) days". Not the one in "$14,200 per month". */
-const LENGTH_GIVEN = new RegExp(`(?<!\\p{L})(?<!(?:per|an?|each|every|/)\\s*)${LENGTH}`, "giu");
-const lengths = (s: string, which: RegExp) => new Set([...s.matchAll(which)].map((m) => m[1]!.toLowerCase().replace(/\s+/g, " ").replace(/s$/, "")));
-/** Whether an answer gives a length of time in another unit than was asked for: "how many days?" isn't answered by "two months". */
-const inAnotherUnit = (question: string, answer: string): boolean => {
-  const [asked, given] = [lengths(question, LENGTH_ASKED), lengths(answer, LENGTH_GIVEN)];
-  return asked.size > 0 && given.size > 0 && ![...given].some((u) => asked.has(u) || asked.has(u.replace(/^business /, "")));
-};
+/** Where an answer's words are in its passage, both flat, with what's before and after. Inside a longer word or figure it isn't there: the 30 of "300", the 4 of "$4,200". */
+function* places(some: string, all: string): Generator<{ before: string; after: string }> {
+  for (let at = some ? all.indexOf(some) : -1; at >= 0; at = all.indexOf(some, at + 1)) {
+    const [before, after] = [all.slice(Math.max(0, at - 100), at), all.slice(at + some.length, at + some.length + 100)];
+    if (!/[\p{L}\p{N}]$|\d[.,]$/u.test(before) && !/^(?:[\p{L}\p{N}]|[.,]\d)/u.test(after)) yield { before, after };
+  }
+}
+
+/**
+ * Whether an answer is in another unit than was asked for: "how many days?" isn't answered by "two months", nor what's
+ * owed in dollars by "5%". An answer that left its unit out has the one beside it in the passage.
+ */
+function inAnotherUnit(question: string, answer: string, passage: string): boolean {
+  const asked = unitsAsked(question);
+  if (!asked.size) return false;
+  let given = unitsGiven(answer);
+  if (!given.size)
+    for (const { before, after } of places(flat(answer), flat(passage))) {
+      given = unitsGiven(`${/\S*$/.exec(before)![0]}${flat(answer)}${/^\S*(?:\s+(?:(?:calendar|business)\s+)?\S+)?/.exec(after)![0]}`);
+      break;
+    }
+  return given.size > 0 && ![...given].some((u) => asked.has(u) || asked.has(u.replace(/^business /, "")));
+}
 
 /** A figure said in words before its brackets: "five hundred thousand dollars ($500,000)". */
 const SAID_IN_WORDS = /(?:dollars?|euros?|pounds?|cents?|hundred|thousand|million|billion|(?<!\p{L})(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)|\p{L}(?:teen|ty))[\s,]*$/iu;
@@ -128,14 +140,60 @@ function bracketed(answer: string, passage: string): boolean {
   return !at || !(SAID_IN_WORDS.test(passage.slice(0, at.start)) || /^\s*[\p{L},;.]/u.test(passage.slice(at.end)));
 }
 
-/** The one number an answer gives, as a cell takes it; null when there's none, or more than one. */
+/** Words that make a number something else than `writtenNumbers` reads: "one and a half", "2½", "three-quarters", "a third of", "half a million", "two dozen", "$5 M". */
+const MORE_THAN_READ = new RegExp(
+  [
+    "[¼-¾⅐-⅟]",
+    "\\d\\s+\\d{1,2}\\s?[/⁄∕]\\s?\\d{1,2}(?![\\d/])",
+    "(?<!\\p{L})(?:hal(?:f|ves)|thirds|\\p{L}*(?:four|fif|six|seven|eigh|nin|ten|eleven|twelf|teen|tie)ths|(?:hundred|thousand|million)ths?|dozens?|trillions?)(?!\\p{L})",
+    "(?<!\\p{L})(?:an?\\s+(?:third|fourth|fifth|sixth|seventh|eighth|ninth|tenth)|(?:one|three|and\\s+an?)[\\s-]+quarters?|quarter\\s+(?:of\\s+)?(?:an?\\s+)?(?:hundred|thousand|[mb]illion))(?!\\p{L})",
+    "[$€£¥]\\s?[\\d.,]+\\s?(?:k|m{1,2}|mn|mil|bn?|tn?)(?!\\p{L})",
+  ].join("|"),
+  "iu",
+);
+/** Figures it would read a part of: "1/2", "1.250,00", "4,2", "5M". */
+const ODD_FIGURE = /\d\s?[/⁄∕]\s?\d|\d,\d{1,2}(?!\d)|\d,\d{4}|\d\.\d+[.,]\d|\d(?:k|m{1,2}|mn|bn?|tn?|thousand|[mbtr]+illion)(?!\p{L})/iu;
+/** The words before and after an answer that may belong to its number: "half a [million]", "[one year] and a half", "[$4.2] million". */
+const BEFORE = /(?:(?:half|quarter)\s+(?:of\s+)?an?\s+|\S+\s+)?\S*$/;
+const AFTER = /^\S*(?:(?:\s+\S+)?\s+and\s+\S+(?:\s+\S+)?|\s+\S+)?/;
+/** More of the same kind after it: "[two years] and six (6) months", "[five dollars] and fifty cents". */
+const AND_MORE = new RegExp(`^(\\S*(?:\\s+\\p{L}+)?)(?:,|,?\\s+and)\\s+(?:(?:${NUMBER_WORDS}|[\\d(),.]+)[\\s-]+)+(?:(?:calendar|business)\\s+)?(minute|hour|day|week|month|quarter|year|cent)s?(?!\\p{L})`, "iu");
+const SIZES = ["minute", "hour", "day", "week", "month", "quarter", "year"];
+/** Whether that's the rest of this one: cents of an amount, or a smaller unit of a length. The same unit or a larger one is another length: "ten days and thirty days for other defaults". */
+function goesOn(words: string, after: string): boolean {
+  const more = AND_MORE.exec(after);
+  if (!more) return false;
+  const own = [...unitsGiven(`${words}${more[1]}`)].map((u) => SIZES.indexOf(u.replace(/^business /, "")));
+  if (!own.length) return true;
+  return more[2]!.toLowerCase() === "cent" ? own.includes(-1) : SIZES.indexOf(more[2]!.toLowerCase()) < Math.max(...own);
+}
+
+/** The one value that the numbers in some words come to; null when there's none, or more than one. */
+const oneValue = (s: string): number | null => {
+  const values = new Set(writtenNumbers(s).map((n) => n.value));
+  return values.size === 1 ? [...values][0]! : null;
+};
+const minus = (s: string, passage: string) => /(?:^|\s)(?:-\s?[$€£¥]?|[$€£¥]-)\d/.test(s) || bracketed(s.replace(/[.,;:]+$/, ""), passage);
+
+/**
+ * The one number an answer gives, as a cell takes it. Null when there's none, or more than one, and when it can't be read
+ * for certain: a part of a number is a wrong number, whether the answer left the rest out or this can't read it.
+ */
 function numberIn(words: string, passage: string): string | null {
-  const values = new Set(writtenNumbers(words).map((n) => n.value));
-  if (values.size !== 1) return null;
-  const [value] = values;
-  const negative = /(?:^|\s)(?:-\s?[$€£¥]?|[$€£¥]-)\d/.test(words) || bracketed(words, passage);
-  const said = String(negative ? -value! : value);
-  return /^-?\d{1,15}(?:\.\d{1,6})?$/.test(said) ? said : null;
+  const value = oneValue(words);
+  if (value === null) return null;
+  const [all, some, negative] = [flat(passage), flat(words), minus(words, passage)];
+  let there = false;
+  for (const { before, after } of places(some, all)) {
+    there = true;
+    // With what's written up against it: "2-3" isn't a 3, and "-$500" isn't $500.
+    const whole = `${/\S*$/.exec(before)![0]}${some}${/^\S*/.exec(after)![0]}`;
+    const near = `${BEFORE.exec(before)![0]}${some}${AFTER.exec(after)![0]}`;
+    if (ODD_FIGURE.test(whole) || oneValue(whole) !== value || minus(whole, passage) !== negative) return null;
+    if (MORE_THAN_READ.test(near) || goesOn(some, after) || !writtenNumbers(near).some((n) => n.value === value)) return null;
+  }
+  const said = String(negative ? -value : value);
+  return there && /^-?\d{1,15}(?:\.\d{1,6})?$/.test(said) ? said : null;
 }
 
 /** Names in an answer that its passage doesn't have. The first word of a sentence has its capital anyway. */
@@ -162,7 +220,7 @@ function valueFrom({ question, type, choices }: TableQuestion, raw: string, pass
       return typeof day === "string" ? day : null;
     }
     case "number":
-      return says(passage, answer) && !inAnotherUnit(question, answer) ? numberIn(answer, passage) : null;
+      return says(passage, answer) && !inAnotherUnit(question, answer, passage) ? numberIn(answer, passage) : null;
     case "text":
       if (!answer) return null;
       // Words of its own may say it shorter, but not with a figure, a date or a name that the passage doesn't have.
@@ -170,23 +228,26 @@ function valueFrom({ question, type, choices }: TableQuestion, raw: string, pass
   }
 }
 
-/** What holds up of what came back, for each question in turn. */
+/**
+ * What holds up of what came back, for each question in turn. The first answer is the one that governs, so when it
+ * doesn't hold up no other stands in for it; and one after it that doesn't still has its page named, when it says
+ * something else.
+ */
 export function checkTableFill(raw: RawTableFill, questions: readonly TableQuestion[], given: readonly TablePage[]): TableFound[] {
   return questions.map((question, i): TableFound => {
-    const back = raw.answers.filter((a) => a.question === i + 1).slice(0, ANSWERS_MAX);
-    const kept = back.flatMap(({ page, passage, answer }): Omit<TableAnswer, "others">[] => {
-      const at = passageIn(given, page, passage);
-      const value = at && valueFrom(question, answer, at.text);
-      return at && value ? [{ answer: value, pageNo: at.pageNo, start: at.start, end: at.end }] : [];
-    });
-    const [first, ...rest] = kept;
-    if (first) {
-      const others = rest.filter((o) => flat(o.answer) !== flat(first.answer)).map((o) => o.pageNo);
-      return { status: "found", answer: { ...first, others: [...new Set(others)].toSorted((a, b) => a - b) } };
-    }
     // A choice that says there's nothing says what "not found" does.
-    const nothing = back.every((a) => question.type === "choice" && NOTHING.test(a.answer.trim()));
-    return { status: nothing ? "not_found" : "unchecked" };
+    const back = raw.answers.filter((a) => a.question === i + 1 && !(question.type === "choice" && NOTHING.test(a.answer.trim()))).slice(0, ANSWERS_MAX);
+    if (!back.length) return { status: "not_found" };
+    const [first, ...rest] = back.map(({ page, passage, answer }) => {
+      const at = passageIn(given, page, passage);
+      // What it says when its passage doesn't hold up: read out of its own words.
+      return { at, value: at && valueFrom(question, answer, at.text), pageNo: at?.pageNo ?? page, says: valueFrom(question, answer, answer) ?? answer };
+    });
+    if (!first?.at || !first.value) return { status: "unchecked" };
+    const { at, value } = first;
+    const same = new Set([value, first.says].map(flat));
+    const others = rest.filter((o) => !same.has(flat(o.value ?? o.says)) && given.some((p) => p.pageNo === o.pageNo)).map((o) => o.pageNo);
+    return { status: "found", answer: { answer: value, pageNo: at.pageNo, start: at.start, end: at.end, others: [...new Set(others)].toSorted((a, b) => a - b) } };
   });
 }
 

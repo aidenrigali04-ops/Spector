@@ -2,10 +2,10 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { NoRecordingError, type StructuredModel } from "@spector/brain";
-import { correctRecordPageText, fileRecord, finishRecordProcessing, memberOf, openLocalDb, SEED, seedLocalFirm, typeInRecordPage, writeRecordPages, type LocalDb, type MemberRow } from "@spector/db";
+import { correctRecordPageText, fileRecord, finishRecordProcessing, keepPrintedPage, memberOf, openLocalDb, SEED, seedLocalFirm, typeInRecordPage, writeRecordPages, type LocalDb, type MemberRow } from "@spector/db";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { FillAnswer } from "@/lib/review-fill";
-import { AI_DECLINED_COPY } from "../ai/consent";
+import { AI_DECLINED_COPY, namesDeclinedCopy } from "../ai/consent";
 
 /**
  * Fill with Spector in a review table, through its route (/api/review-tables/[id]/fill), and what a person does with a
@@ -142,7 +142,7 @@ describe("what Spector suggests for a document", () => {
     expect(PAGE.slice(of(0).source!.start, of(0).source!.end)).toBe(LAW);
     expect(of(1)).toMatchObject({ status: "suggested", answer: "60" });
     expect(of(2)).toMatchObject({ status: "not_found", answer: null, source: null, pagesRead: [1], pagesTotal: 1 });
-    expect([body.unchecked, body.unread]).toEqual([[], []]);
+    expect(body.unchecked).toEqual([]);
     expect([asked.length, await logged()]).toEqual([1, before + 1]);
     // Nothing that counts or exports answers has one.
     const table = (await read(t.id))!;
@@ -157,7 +157,7 @@ describe("what Spector suggests for a document", () => {
     const first = await one({ ...t, columns: [t.columns[0]!] });
     as("sam");
     const { body } = await ask(t.id, { row: t.rows[0], columns: t.columns });
-    expect(body).toMatchObject({ status: "read", suggestions: [{ id: first.suggestion!.id, askedByName: "Dana Okafor" }], unchecked: [], unread: [] });
+    expect(body).toMatchObject({ status: "read", suggestions: [{ id: first.suggestion!.id, askedByName: "Dana Okafor" }], unchecked: [] });
     expect(asked).toHaveLength(1);
     expect(asked[0]).not.toContain("notice period");
   });
@@ -178,6 +178,17 @@ describe("what Spector suggests for a document", () => {
   it("says which pages it's from when a document is read in part", async () => {
     const t = await made([(await record([PAGE, "x".repeat(100_000), "y".repeat(100_000)])).id], [["Who signed for the buyer?", "text"]]);
     expect((await one(t)).suggestion).toMatchObject({ status: "not_found", pagesRead: [1, 2], pagesTotal: 3 });
+  });
+
+  it("gives the number printed on its page once it's known, and isn't out of date for it", async () => {
+    const file = await record([PAGE]);
+    const t = await made([file.id]);
+    expect((await one(t)).suggestion).toMatchObject({ source: { pageNo: 1, printedPage: null } });
+    const page = (await server("select id from public.evidence_pages where file_id = $1", [file.id]))[0]!;
+    expect(await keepPrintedPage(db, page.id, "SMITH 000123")).toBe(true);
+    const [now] = await suggested(t.id);
+    expect(now).toMatchObject({ source: { pageNo: 1, printedPage: "SMITH 000123" }, outdated: false });
+    expect(await actions.acceptReviewSuggestion(now!.id)).toMatchObject({ ok: true, cell: { source: { pageNo: 1, printedPage: "SMITH 000123", stale: false } } });
   });
 
   it("isn't in a page nobody could read, until a person types it in: then what wasn't found is asked for again", async () => {
@@ -210,24 +221,21 @@ describe("what Spector suggests for a document", () => {
 });
 
 describe("what isn't read", () => {
-  it("a document or a question that names a client who declined AI use: neither why nor whose is said", async () => {
-    const named = await record([`${PAGE} Notices go to Bellhaven Foods.`]);
-    const t = await made([(await record([PAGE])).id, named.id], [["What is the governing law?", "text"], ["What does it owe Bellhaven Foods?", "text"]]);
+  it("a question, or a choice of one, that names a client who declined AI use, until it's changed; what a document mentions is read", async () => {
+    const mentions = await record([`${PAGE} Notices go to Bellhaven Foods.`]);
+    const t = await made([mentions.id], [["What is the governing law?", "text"], ["What does it owe Bellhaven Foods?", "text"], ["Who pays?", "choice", ["Bellhaven Foods", "Ridgeway"]]]);
     const name = (await server<{ name: string }>("select name from public.clients where id = $1", [SEED.clients.bellhaven]))[0]!.name;
     await server("update public.clients set name = 'Bellhaven Foods', ai_consent = false where id = $1", [SEED.clients.bellhaven]);
     try {
       const before = await logged();
-      expect((await ask(t.id, { row: t.rows[1], columns: t.columns })).body).toEqual({ status: "unread" });
-      expect([asked.length, await logged()]).toEqual([0, before]);
-      const { body } = await ask(t.id, { row: t.rows[0], columns: t.columns });
-      expect(body).toMatchObject({ status: "read", suggestions: [{ columnId: t.columns[0], answer: "Delaware" }], unread: [t.columns[1]] });
-      expect(asked[0]).not.toContain("Bellhaven");
-      expect(await suggested(t.id)).toHaveLength(1);
+      for (const column of t.columns.slice(1))
+        expect(await ask(t.id, { row: t.rows[0], columns: [column] })).toMatchObject({ status: 403, body: { error: namesDeclinedCopy("Bellhaven Foods") } });
+      // Nothing was asked, and nothing is left claimed.
+      expect([asked.length, await logged(), await suggested(t.id)]).toEqual([0, before, []]);
+      expect((await one(t)).suggestion).toMatchObject({ status: "suggested", answer: "Delaware" });
     } finally {
       await server("update public.clients set name = $2, ai_consent = null where id = $1", [SEED.clients.bellhaven, name]);
     }
-    // Nothing was left claimed: it can be asked now.
-    expect((await ask(t.id, { row: t.rows[1], columns: [t.columns[0]] })).body).toMatchObject({ status: "read", suggestions: [{ answer: "Delaware" }] });
   });
 
   it("a table for a client who declined", async () => {

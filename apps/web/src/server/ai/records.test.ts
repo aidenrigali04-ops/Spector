@@ -61,7 +61,14 @@ describe("what a document is checked against", () => {
       expect(records.find((r) => r.title.startsWith("Engagement letter"))).not.toHaveProperty("mark");
       expect(records.filter((r) => r.kind === "invoice").every((r) => !/^Status: (?:draft|void)/.test(r.text))).toBe(true);
       // A question about the matter is still answered from all of them.
-      expect((await read(dana)).records.map((r) => r.title)).toContain("Now draft");
+      const all = (await read(dana)).records;
+      expect(Object.fromEntries(all.filter((r) => r.title.startsWith("Now")).map((r) => [r.title, r.mark]))).toEqual({
+        "Now draft": "Draft",
+        "Now voided": "Voided",
+        "Now expired": "Expired",
+        "Now declined": "Declined",
+        "Now sent": "Not signed by everyone yet",
+      });
     } finally {
       await server("delete from public.agreements where title like 'Now %'");
     }
@@ -164,7 +171,47 @@ describe("what a record says", () => {
     await server("delete from public.documents where title = 'Standstill terms'");
   });
 
-  it("is said to be a first part, when it's too long to read whole", async () => {
+  it("is a file's page with how it was read, when it wasn't read well", async () => {
+    const [file] = (
+      await server(
+        `insert into public.evidence_files (matter_id, name, sha256, bytes, content_type, storage_path, uploaded_by, status)
+         values ($1, 'Harbor log.pdf', encode(sha256('harbor log'::bytea), 'hex'), 1000, 'application/pdf', '', $2, 'ready') returning id`,
+        [contractDispute, dana],
+      )
+    ).rows;
+    for (const [no, quality] of [[1, "ok"], [2, "low_confidence"]] as const)
+      await server(
+        `insert into public.evidence_pages (file_id, workspace_id, matter_id, page_no, text, text_source, quality, quality_reason)
+         select id, workspace_id, matter_id, $2, 'The harbor master logged the barge Osprey at berth ' || $2::int, 'ocr', $3, case when $3 = 'ok' then null else 'Handwriting' end from public.evidence_files where id = $1`,
+        [file!.id, no, quality],
+      );
+    // One nobody could read, typed in since, as the database takes it.
+    await db.asServer(async (q) => {
+      const { rows: [page] } = await q.query<{ id: string }>(
+        `insert into public.evidence_pages (file_id, workspace_id, matter_id, page_no, text, text_source, quality, quality_reason)
+         select id, workspace_id, matter_id, 3, '', 'none', 'unreadable', 'Too faint' from public.evidence_files where id = $1 returning id`,
+        [file!.id],
+      );
+      await q.query("select set_config('spector.page_typing', $1, true)", [page!.id]);
+      await q.query("update public.evidence_pages set text = 'The harbor master logged the barge Osprey at berth 3', text_source = 'typed', quality = 'typed', text_revision = text_revision + 1 where id = $1", [page!.id]);
+    });
+    try {
+      const got = await read(dana, { words: "When was the barge Osprey logged?" });
+      expect(got.records.filter((r) => r.kind === "page").map((r) => [r.title, r.mark]).toSorted()).toEqual([
+        ["Harbor log.pdf, page 1", undefined],
+        ["Harbor log.pdf, page 2", "Needs review"],
+        // Said once, in the title the model is given too.
+        ["Harbor log.pdf, page 3, typed by a person", undefined],
+      ]);
+      // The viewer opens on that page.
+      expect(one(got, "Harbor log.pdf, page 2")!.href).toBe(`/matters/${contractDispute}/records/${file!.id}?p=2`);
+    } finally {
+      await server("delete from public.evidence_pages where file_id = $1", [file!.id]);
+      await server("delete from public.evidence_files where id = $1", [file!.id]);
+    }
+  });
+
+  it("is said to be a first part, when it's too long to read whole", { timeout: 20_000 }, async () => {
     const text = "The parties agree. ".repeat(20_000);
     await document("Master services agreement", paragraph({ type: "text", text: "The parties agree." }), text);
     expect((await read(dana)).notRead).toEqual(["Very long documents were read only in their first part: “Master services agreement”."]);
@@ -293,6 +340,16 @@ describe("names in the words", () => {
     expect(await from("What did Marcus Hale sign?")).toEqual([bellhaven]);
     expect(await from("What is due on 2026-0001?")).toEqual([bellhaven]);
     expect(await from("What does the Lease say about Tenant's Rent, and who is Marcus?")).toEqual([]);
+  });
+
+  it("are looked up for nobody when only what it's filed to is asked for", async () => {
+    const scopes = [{ matterId: contractDispute }];
+    const words = "Ridgeway Holdings LLC closing call, 2026-0003";
+    expect((await read(dana, { scopes, words })).clientIds).toContain(ridgeway);
+    const got = await read(dana, { scopes, words, only: true });
+    expect(got.clientIds).toEqual([bellhaven]);
+    expect(got.records.length).toBeGreaterThan(3);
+    expect(all(got)).not.toMatch(/ridgeway/i);
   });
 
   it("bring the client's matters, and its invoices whichever matter they're on", async () => {

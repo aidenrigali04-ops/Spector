@@ -213,6 +213,8 @@ export function readingReasons(r: RecordReading): SupportReason[] {
 export interface PageNow {
   quality: string;
   revision: number;
+  /** The number printed on it, when it's known. */
+  printedPage?: string | null;
   comparisons: readonly { start: number; end: number; outcome: "matches" | "differs" }[];
   /**
    * The quotes looked up on this page whose words are there more than once (D, Slice 6): where the quote was
@@ -267,6 +269,12 @@ export function readingNow(
   // With no repeats looked up for this page, the span's own count still speaks.
   const ambiguous = repeat ? !repeat.picked : page.repeats === undefined && (span.places ?? 0) > 1;
   return { quality, ...(typed ? { typed } : {}), compared: deciding?.outcome ?? null, ...(ambiguous ? { ambiguous: true } : {}) };
+}
+
+/** A stored span as it's cited today: its page may have got its printed number since the quote was taken. */
+export function spanNow<S extends { printedPage?: string | undefined }>(span: S, page: PageNow | null | "unread" | undefined): S {
+  const printed = page && page !== "unread" ? page.printedPage : null;
+  return printed ? { ...span, printedPage: printed } : span;
 }
 
 /** The key a page is looked up by, for a span on it. */

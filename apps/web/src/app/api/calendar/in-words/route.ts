@@ -62,6 +62,8 @@ export async function POST(request: Request): Promise<Response> {
       feature: "calendar-create",
       member,
       clientIds: its ? [its] : [],
+      // Looked at above, before anything else is read.
+      typed: null,
       matterId,
       signal: request.signal,
       recorded: calendarFixtureModel,

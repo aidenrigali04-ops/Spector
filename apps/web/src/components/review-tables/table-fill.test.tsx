@@ -39,7 +39,7 @@ const suggestion = (over: Partial<ReviewSuggestion> = {}): ReviewSuggestion => (
   columnId: "q1",
   status: "suggested",
   answer: "Delaware",
-  source: { pageNo: 3, start: 4, end: 24, quote: "the laws of Delaware", revision: 1, typed: false },
+  source: { pageNo: 3, start: 4, end: 24, quote: "the laws of Delaware", revision: 1, typed: false, printedPage: null },
   otherPages: [],
   pagesRead: [1, 2, 3],
   pagesPoor: [],
@@ -107,7 +107,7 @@ describe("a suggestion in a cell", () => {
   it("shows its passage and page, and isn't counted as an answer", async () => {
     await show([suggestion({ otherPages: [5] })]);
     expect(text()).toContain("0 answered · 1 suggestion to check");
-    expect(document.querySelector(`[aria-label="Spector suggests: ${LEASE}"]`)!.textContent).toMatch(/Delaware.*the laws of Delaware.*Source p\. 3.*Page 5 answers it differently\./);
+    expect(document.querySelector(`[aria-label="Spector suggests: ${LEASE}"]`)!.textContent).toMatch(/Delaware.*the laws of Delaware.*Source p\. 3.*Page 5 may answer it differently\./);
     expect(document.querySelector('a[href*="records/f1"][href*="p=3"]')!.getAttribute("href")).toBe("/matters/m1/records/f1?p=3&s=4-24&r=1#passage");
     expect(button(`Ask Spector: ${LETTER}`)).toBeTruthy();
   });
@@ -116,6 +116,11 @@ describe("a suggestion in a cell", () => {
     await show([suggestion({ source: { ...suggestion().source!, typed: true } })]);
     expect(text()).toContain("Source p. 3, typed by a person");
     expect(text()).not.toContain("read well");
+  });
+
+  it("gives the number printed on its page beside the page's own", async () => {
+    await show([suggestion({ source: { ...suggestion().source!, typed: true, printedPage: "SMITH 000123" } })]);
+    expect(text()).toContain("Source p. 3 (printed SMITH 000123), typed by a person");
   });
 
   it("becomes the person's answer when it's accepted, and says where it began", async () => {
@@ -165,7 +170,7 @@ describe("a suggestion in a cell", () => {
     accept.mockResolvedValueOnce({ ok: false, message: "The page no longer has this passage. Ask Spector again." });
     await press(`Accept: ${LEASE}`);
     expect(document.querySelector('[role="alert"]')!.textContent).toContain("no longer has this passage");
-    comes({ status: "read", suggestions: [suggestion({ id: "s2", status: "not_found", answer: null, source: null })], unchecked: [], unread: [] });
+    comes({ status: "read", suggestions: [suggestion({ id: "s2", status: "not_found", answer: null, source: null })], unchecked: [] });
     await press(`Ask Spector again: ${LEASE}`);
     expect(JSON.parse(fetched.mock.calls[0]![1].body as string)).toEqual({ row: "r1", columns: ["q1"], again: true });
     expect(text()).toContain("Not found in the pages Spector read: 1 to 3 of 3.");
@@ -185,18 +190,35 @@ describe("a suggestion in a cell", () => {
   it("can be asked for again where an accepted answer was cleared", async () => {
     await show([suggestion({ status: "cleared" })]);
     expect(text()).toContain("0 answered");
-    comes({ status: "read", suggestions: [suggestion({ id: "s2" })], unchecked: [], unread: [] });
+    comes({ status: "read", suggestions: [suggestion({ id: "s2" })], unchecked: [] });
     await press(`Ask Spector again: ${LEASE}`);
     expect(text()).toContain("1 suggestion to check");
   });
 
-  it("says in the cell that the document wasn't read, and no more", async () => {
+  it("says in the cell when a document has nothing to read", async () => {
     await show([]);
-    comes({ status: "unread" });
+    comes({ status: "no_text" });
     await press(`Ask Spector: ${LETTER}`);
-    expect(text()).toContain("Spector didn't read this document.");
+    expect(text()).toContain("This document has no text to read.");
     expect(button(`Ask Spector again: ${LETTER}`)).toBeTruthy();
   });
+});
+
+it("reads five documents for a question at a press, says how many are left, and goes on when it's told to", async () => {
+  fetched.mockImplementation(async (_url, init) => {
+    const { row } = JSON.parse(init.body as string) as { row: string };
+    return Response.json({ status: "read", suggestions: [suggestion({ id: `s-${row}`, rowId: row })], unchecked: [] });
+  });
+  await show([], { documents: Array.from({ length: 8 }, (_, i) => ({ id: `r${i + 1}`, fileId: `f${i + 1}`, name: `Letter ${i + 1}`, removed: false, excluded: null })) });
+  const menu = button("Actions for the question: Whose law governs?")!;
+  await act(async () => void menu.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
+  await act(async () => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((m) => m.textContent === "Fill with Spector")!.click());
+  expect(fetched).toHaveBeenCalledTimes(5);
+  expect(text()).toContain("Spector read 5 documents: 5 suggestions to check. 3 more to read.");
+  await press("Read the other 3");
+  expect(fetched).toHaveBeenCalledTimes(8);
+  expect(text()).toContain("0 answered · 8 suggestions to check");
+  expect(text()).not.toContain("more to read");
 });
 
 describe("a press over more than one cell", () => {
@@ -218,18 +240,36 @@ describe("a press over more than one cell", () => {
     expect(button("Fill empty cells")).toBeUndefined();
   });
 
-  it("reads twenty documents, and goes on when it's told to", async () => {
+  it("reads five documents of the table at a press, and says how many the next one reads", async () => {
     fetched.mockImplementation(async (_url, init) => {
       const { row, columns } = JSON.parse(init.body as string) as { row: string; columns: string[] };
       return Response.json(found(row, columns));
     });
-    await show([], { documents: Array.from({ length: 23 }, (_, i) => ({ id: `r${i + 1}`, fileId: `f${i + 1}`, name: `Letter ${i + 1}`, removed: false, excluded: null })) });
+    await show([], { questions: TWO, documents: Array.from({ length: 12 }, (_, i) => ({ id: `r${i + 1}`, fileId: `f${i + 1}`, name: `Letter ${i + 1}`, removed: false, excluded: null })) });
     await press("Fill empty cells");
-    expect(fetched).toHaveBeenCalledTimes(20);
-    expect(text()).toContain("3 more to read.");
+    expect(fetched).toHaveBeenCalledTimes(5);
+    expect(text()).toContain("Spector read 5 documents: 10 suggestions to check. 7 more to read.");
+    await press("Read the next 5");
+    await press("Read the other 2");
+    expect(bodies().map((b) => b.row)).toEqual(Array.from({ length: 12 }, (_, i) => `r${i + 1}`));
+    expect(text()).toContain("24 suggestions to check");
+    expect(button("Fill empty cells")).toBeUndefined();
+  });
+
+  it("reads one document for all of its questions from its own menu, ten and then the rest", async () => {
+    fetched.mockImplementation(async (_url, init) => {
+      const { row, columns } = JSON.parse(init.body as string) as { row: string; columns: string[] };
+      return Response.json(found(row, columns));
+    });
+    await show([], { questions: Array.from({ length: 12 }, (_, i) => ({ ...table().questions[0]!, id: `q${i + 1}`, question: `Question ${i + 1}?` })) });
+    const menu = button("Actions for Lease")!;
+    await act(async () => void menu.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
+    await act(async () => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((m) => m.textContent === "Fill with Spector")!.click());
+    expect(bodies().map((b) => [b.row, b.columns.length])).toEqual([["r1", 10]]);
+    expect(text()).toContain("Spector read 1 document: 10 suggestions to check. 2 cells are still to fill.");
     await press("Go on");
-    expect(fetched).toHaveBeenCalledTimes(23);
-    expect(new Set(bodies().map((b) => b.row)).size).toBe(23);
+    expect(bodies().map((b) => [b.row, b.columns.length])).toEqual([["r1", 10], ["r1", 2]]);
+    expect(text()).toContain("0 answered · 12 suggestions to check");
   });
 });
 

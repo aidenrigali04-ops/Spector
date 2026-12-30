@@ -1,12 +1,12 @@
 "use client";
 
-import { TABLE_FILL_DOCUMENTS_MAX, typedMark } from "@spector/core";
+import { printedMark, typedMark } from "@spector/core";
 import { Square, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { acceptReviewSuggestion, dismissReviewSuggestion } from "@/app/(paper)/(app)/review-tables/actions";
-import { LEFT_OUT_COPY, newPress, notFoundSaid, pressFill, pressSaid, suggestionNotes, type DocumentAsk, type FillPress, type LeftOut, type OpenCells } from "@/lib/review-fill";
+import { LEFT_OUT_COPY, newPress, notFoundSaid, pressFill, pressOf, pressSaid, restSaid, suggestionNotes, type DocumentAsk, type FillPress, type LeftOut, type OpenCells } from "@/lib/review-fill";
 import { formatAnswer, sourceHref } from "@/lib/review-tables";
 import type { ReviewCell, ReviewDocument, ReviewQuestion } from "@/server/review-tables/queries";
 import type { ReviewSuggestion } from "@/server/review-tables/suggestions";
@@ -15,9 +15,9 @@ import { useShell } from "../shell/shell-context";
 import { Button, FOCUS_RING, IconButton, Spinner } from "../ui";
 
 /*
- * Fill with Spector in a review table: a press on a question, a document or the whole table reads what has no answer yet, and each cell
- * shows what was found beside its passage, to accept, change or dismiss. Nothing here is an answer until somebody
- * accepts it.
+ * Fill with Spector in a review table: a press on a question, a document or the whole table reads the documents for the
+ * cells that have no answer, and each cell shows what was found beside its passage, to accept, change or dismiss.
+ * Nothing here is an answer until somebody accepts it.
  */
 
 export const cellKey = (rowId: string, columnId: string) => `${rowId}:${columnId}`;
@@ -27,7 +27,8 @@ interface Pressed {
   title: string;
   running: boolean;
   state: FillPress;
-  /** What's still to ask after these. */
+  /** What this press asks, and what's still to ask after it. */
+  now: DocumentAsk[];
   rest: DocumentAsk[];
 }
 
@@ -36,7 +37,7 @@ export interface TableFill {
   leftAt: (key: string) => LeftOut | null;
   readingAt: (key: string) => boolean;
   pressed: Pressed | null;
-  /** Asks for these, up to twenty documents at a press. */
+  /** Asks for these, a few documents at a press. */
   ask: (title: string, open: OpenCells) => void;
   /** Reads one document for one cell, whatever came of it before. */
   askCell: (rowId: string, question: ReviewQuestion) => void;
@@ -108,14 +109,10 @@ export function useTableFill(tableId: string, loaded: readonly ReviewSuggestion[
       press.current?.abort();
       const controller = new AbortController();
       press.current = controller;
-      // One round at a time: what's left of a document's questions is asked once the first of them are done.
-      const again = asks.findIndex((a, i) => asks.findIndex((b) => b.row === a.row) !== i);
-      const most = Math.min(TABLE_FILL_DOCUMENTS_MAX, again < 0 ? asks.length : again);
-      const now = asks.slice(0, most);
-      const about = { title, rest: asks.slice(most) };
+      const about = { title, ...pressOf(asks) };
       const say = (state: FillPress, running: boolean) => press.current === controller && setPressed({ ...about, state, running });
-      say(newPress(now.length, decided), true);
-      void read(now, controller.signal, (state) => say(state, true), decided).then((state) => say(state, false));
+      say(newPress(about.now.length, decided), true);
+      void read(about.now, controller.signal, (state) => say(state, true), decided).then((state) => say(state, false));
     },
     askCell: (rowId, question) => {
       const controller = new AbortController();
@@ -134,7 +131,7 @@ export function useTableFill(tableId: string, loaded: readonly ReviewSuggestion[
 /** How far a press is, and what it came to. */
 export function FillBar({ fill }: { fill: TableFill }) {
   const p = fill.pressed;
-  const rest = p && !p.running && p.state.ended === null ? p.rest : [];
+  const more = p && !p.running && p.state.ended === null ? restSaid(p.now, p.rest) : null;
   return (
     <div aria-live="polite" className="empty:hidden">
       {p ? (
@@ -146,7 +143,7 @@ export function FillBar({ fill }: { fill: TableFill }) {
                 <Spinner /> {`${p.state.done} of ${p.state.documents} ${p.state.documents === 1 ? "document" : "documents"} read`}
               </p>
             ) : (
-              <p className="text-ink-2">{[...pressSaid(p.state), ...(rest.length ? [`${rest.length} more to read.`] : [])].join(" ")}</p>
+              <p className="text-ink-2">{[...pressSaid(p.state), ...(more ? [more.said] : [])].join(" ")}</p>
             )}
           </div>
           {p.running ? (
@@ -156,9 +153,9 @@ export function FillBar({ fill }: { fill: TableFill }) {
             </Button>
           ) : (
             <>
-              {rest.length ? (
-                <Button size="sm" onClick={() => fill.ask(p.title, { asks: rest, decided: 0 })}>
-                  Go on
+              {more ? (
+                <Button size="sm" onClick={() => fill.ask(p.title, { asks: p.rest, decided: 0 })}>
+                  {more.go}
                 </Button>
               ) : null}
               <IconButton label="Close" size="sm" onClick={fill.close}>
@@ -258,7 +255,7 @@ export function SuggestionView({
   const where = `${question.question}, ${document.name}`;
   const source = s.source!;
   const left = fill.leftAt(cellId);
-  const notes = suggestionNotes(question.answerType, s);
+  const notes = suggestionNotes(question, s);
   const accept = () =>
     start(async () => {
       setError(null);
@@ -286,7 +283,7 @@ export function SuggestionView({
           href={sourceHref(matterId, document.fileId, { ...source, stale: s.outdated })}
           className={`rounded-sm text-cta-ink underline underline-offset-2 ${FOCUS_RING}`}
         >
-          Source p. {source.pageNo}{typedMark(source.typed)}
+          Source p. {source.pageNo}{printedMark(source.pageNo, source.printedPage)}{typedMark(source.typed)}
         </Link>
       </span>
       {[...notes, ...(left ? [LEFT_OUT_COPY[left]] : [])].map((note) => (

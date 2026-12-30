@@ -1,9 +1,8 @@
 import "server-only";
 import { TABLE_FILL_PROMPT_VERSION, type TableFound, type TablePage, type TableQuestion } from "@spector/brain";
 import { TABLE_FILL_READ_MAX } from "@spector/core";
-import type { Queryable, SpectorDb } from "@spector/db";
+import { PRINTED_PAGE, type Queryable, type SpectorDb } from "@spector/db";
 import type { AnswerType } from "@/lib/review-tables";
-import { textsNamingWhoDeclinedAi } from "@/server/ai/consent";
 import { row, rows } from "@/server/sql";
 import { CURRENT, PERSON } from "./queries";
 
@@ -21,7 +20,7 @@ export interface ReviewSuggestion {
   /** `cleared`: an accepted answer that somebody took out again. `asked`: being read for the first time. */
   status: "asked" | "suggested" | "not_found" | "dismissed" | "cleared";
   answer: string | null;
-  source: { pageNo: number; start: number; end: number; quote: string; /** The reading of the page's text it's in. */ revision: number; /** The page's text was typed in by a person. */ typed: boolean } | null;
+  source: { pageNo: number; start: number; end: number; quote: string; /** The reading of the page's text it's in. */ revision: number; /** The page's text was typed in by a person. */ typed: boolean; /** The number printed on the page, when it's known. */ printedPage: string | null } | null;
   /** Pages that answer it differently. */
   otherPages: number[];
   pagesRead: number[];
@@ -54,7 +53,8 @@ const suggestionsWhere = (which: string) => `with s as materialized (
      select s.id::text as id, s.row_id::text as "rowId", s.column_id::text as "columnId",
        case s.status when 'accepted' then 'cleared' else s.status end as status, s.answer,
        case when s.source_quote is not null then json_build_object(
-         'pageNo', s.source_page_no, 'start', s.source_start, 'end', s.source_end, 'quote', s.source_quote, 'revision', s.source_revision, 'typed', s.source_quality = 'typed') end as source,
+         'pageNo', s.source_page_no, 'start', s.source_start, 'end', s.source_end, 'quote', s.source_quote, 'revision', s.source_revision, 'typed', s.source_quality = 'typed',
+         'printedPage', (select ${PRINTED_PAGE} from public.evidence_pages p where p.id = s.source_page_id)) end as source,
        s.other_pages as "otherPages", s.pages_read as "pagesRead", s.pages_poor as "pagesPoor", s.pages_total as "pagesTotal",
        ${PERSON("s.asked_by")} as "askedByName", s.asked_at as "askedAt",
        s.claim is not null and s.claimed_at > now() - interval '10 minutes' as reading,
@@ -153,20 +153,4 @@ export async function saveSuggestions(
     ]),
   );
   return new Set(kept.map((k) => k.id));
-}
-
-/**
- * Whether a model may be given a document, and which of the questions: none that names a client who declined AI use,
- * whoever's matter it's on. When that can't be looked up, nothing is given. It's said only as "wasn't read".
- */
-export async function mayBeRead(db: SpectorDb, firmId: string, document: { name: string; pages: readonly TablePage[] }, questions: readonly TableQuestion[]): Promise<{ document: boolean; questions: boolean[] }> {
-  const says = [document.name, ...document.pages.map((p) => p.text)].join("\n");
-  const asks = questions.map((q) => [q.question, ...(q.choices ?? [])].join("\n"));
-  try {
-    const naming = await textsNamingWhoDeclinedAi(db, firmId, [says, ...asks], "asClient");
-    return { document: !naming.has(says), questions: asks.map((a) => !naming.has(a)) };
-  } catch (err) {
-    console.error("[spector] Couldn't look up whether a document may be read", (err as Error)?.name);
-    return { document: false, questions: asks.map(() => false) };
-  }
 }

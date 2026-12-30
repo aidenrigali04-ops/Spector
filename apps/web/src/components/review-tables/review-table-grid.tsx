@@ -1,7 +1,7 @@
 "use client";
 
 import { Download, FilePlus2, FileText, ListPlus, MoreHorizontal, Pencil } from "lucide-react";
-import { typedMark } from "@spector/core";
+import { printedMark, typedMark } from "@spector/core";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
@@ -362,7 +362,7 @@ function CellView({
               title={`“${source.quote}” · linked by ${source.linkedByName}, ${formatMoment(source.linkedAt, timeZone)}`}
               className={`rounded-sm text-cta-ink underline underline-offset-2 ${FOCUS_RING}`}
             >
-              Source p. {source.pageNo}{typedMark(source.typed)}
+              Source p. {source.pageNo}{printedMark(source.pageNo, source.printedPage)}{typedMark(source.typed)}
             </Link>
           ) : null}
           {source?.stale ? <Badge tone="warn">Source changed</Badge> : null}

@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { CheckResult } from "./checks";
 import { RecordPageSpan, type Passage } from "./legal";
-import { typedMark } from "./record-page";
+import { printedMark, PRINTED_PAGE_MAX, typedMark } from "./record-page";
 import type { RecordScope } from "./record-review";
 import type { CitationView } from "./run-view";
 
@@ -27,6 +27,8 @@ export const RecordSpan = RecordPageSpan.extend({
   quality: z.enum(["ok", "low_confidence"]).optional(),
   /** Nobody could read the page, and a person typed in its text (`citedReading`). */
   typed: z.boolean().optional(),
+  /** The number printed on the page, when it was known then. The page may have got it since (`spanNow`). */
+  printedPage: z.string().max(PRINTED_PAGE_MAX).optional(),
   /** Which reading of the page's text the offsets are in: 1 as first read, one more for each correction. */
   revision: z.number().int().positive().optional(),
   /**
@@ -49,9 +51,12 @@ export function passageHref(p: Pick<Passage, "span" | "url">): string | null {
   return p.span ? recordSpanHref(p.span) : (p.url ?? null);
 }
 
-/** A span as a lawyer cites it in text: the file and the page, and whether a person typed the page's text in. */
-export function recordSpanLabel(s: Pick<RecordSpan, "fileName" | "page" | "typed">): string {
-  return `${s.fileName}, p. ${s.page}${typedMark(s.typed)}`;
+/**
+ * A span as a lawyer cites it in text: the file and its page, which is what the link opens, the number printed on that
+ * page when it's another, and whether a person typed the page's text in.
+ */
+export function recordSpanLabel(s: Pick<RecordSpan, "fileName" | "page" | "typed" | "printedPage">): string {
+  return `${s.fileName}, p. ${s.page}${printedMark(s.page, s.printedPage)}${typedMark(s.typed)}`;
 }
 
 /** Where one point of an answer comes from. `none` is shown as "Not from the record". */
