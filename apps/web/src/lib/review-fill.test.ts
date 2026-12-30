@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ReviewSuggestion } from "@/server/review-tables/suggestions";
-import { cellsOpen, newPress, notFoundSaid, pressFill, pressSaid, STOPPED, suggestionNotes, type FillPress } from "./review-fill";
+import { newPress, notFoundSaid, openCells, pressFill, pressOf, pressSaid, restSaid, STOPPED, suggestionNotes, type FillPress } from "./review-fill";
 
 /* Fill with Spector in a review table: going through a column's documents, and what the screen says of it. */
 
@@ -123,7 +123,36 @@ describe("a press on a question", () => {
       reading: suggestion({ status: "asked", reading: true }),
       "given-up": suggestion({ status: "asked" }),
     };
-    expect(cellsOpen(documents, (row) => row === "answered", (row) => s[row] ?? null)).toEqual({ open: ["empty", "changed", "given-up"], decided: 2 });
+    expect(openCells(documents, [{ id: "q1" }], (row) => row === "answered", (row) => s[row] ?? null)).toEqual({
+      asks: ["empty", "changed", "given-up"].map((row) => ({ row, columns: ["q1"] })),
+      decided: 2,
+    });
+  });
+
+  it("asks a document's questions together, ten at a time, and its others after the other documents", () => {
+    const questions = Array.from({ length: 12 }, (_, i) => ({ id: `q${i + 1}` }));
+    const documents = ["a", "b"].map((id) => ({ id, removed: false, excluded: null }));
+    const { asks } = openCells(documents, questions, (row, column) => row === "b" && ["q1", "q2", "q3"].includes(column), () => null);
+    expect(asks.map((x) => [x.row, x.columns.length, x.columns[0]])).toEqual([["a", 10, "q1"], ["b", 9, "q4"], ["a", 2, "q11"]]);
+  });
+
+  it("reads five documents a press and none of them twice, and says what's left as it is", () => {
+    const some = (n: number, columns = ["q1"]) => Array.from({ length: n }, (_, i) => ({ row: `r${i + 1}`, columns }));
+    const presses = (asks: ReturnType<typeof some>) => {
+      const out: [number, ReturnType<typeof restSaid>][] = [];
+      for (let left = asks; left.length; ) {
+        const { now, rest } = pressOf(left);
+        expect(new Set(now.map((a) => a.row)).size).toBe(now.length);
+        out.push([now.length, restSaid(now, rest)]);
+        left = rest;
+      }
+      return out;
+    };
+    expect(presses(some(12))).toEqual([[5, { said: "7 more to read.", go: "Read the next 5" }], [5, { said: "2 more to read.", go: "Read the other 2" }], [2, null]]);
+    // More questions than a call takes: the same documents come round again, on a press of their own.
+    expect(presses([...some(1), ...some(1, ["q11", "q12"])])).toEqual([[1, { said: "2 cells are still to fill.", go: "Go on" }], [1, null]]);
+    expect(presses([...some(3), ...some(3, ["q11"])])).toEqual([[3, { said: "3 cells are still to fill.", go: "Go on" }], [3, null]]);
+    expect(presses([...some(7), ...some(7, ["q11"])]).map(([n, more]) => [n, more?.go])).toEqual([[5, "Read the next 5"], [5, "Read the other 4"], [4, undefined]]);
   });
 });
 
@@ -136,13 +165,19 @@ describe("what's said of a cell", () => {
   });
 
   it("says what to look at before a suggestion is accepted", () => {
-    expect(suggestionNotes("text", suggestion({}))).toEqual([]);
+    const LAW = { question: "Whose law governs?", answerType: "text" } as const;
+    expect(suggestionNotes(LAW, suggestion({}))).toEqual([]);
     const source = suggestion({}).source!;
-    expect(suggestionNotes("choice", suggestion({ answer: "Not allowed", otherPages: [5, 9], outdated: true, source }))).toEqual([
+    expect(suggestionNotes({ ...LAW, answerType: "choice" }, suggestion({ answer: "Not allowed", otherPages: [5, 9], outdated: true, source }))).toEqual([
       "This page's text changed after Spector read it.",
       "The passage doesn't say this in these words. Check it before you accept.",
       "Pages 5 and 9 may answer it differently.",
     ]);
-    expect(suggestionNotes("text", suggestion({ pagesPoor: [3], otherPages: [1, 3] }))).toEqual(["This page couldn't be read well.", "This page may also give another answer.", "Page 1 may answer it differently."]);
+    expect(suggestionNotes(LAW, suggestion({ pagesPoor: [3], otherPages: [1, 3] }))).toEqual(["This page couldn't be read well.", "This page may also give another answer.", "Page 1 may answer it differently."]);
+    // A number's cell has no unit, so what it's in is said while the passage is there.
+    const notice = suggestion({ answer: "2", source: { ...source, quote: "on two months' written notice" } });
+    expect(suggestionNotes({ question: "How long is the notice?", answerType: "number" }, notice)).toEqual(["The page gives this in months. A number answer doesn't keep the unit."]);
+    expect(suggestionNotes({ question: "How many months of notice?", answerType: "number" }, notice)).toEqual([]);
+    expect(suggestionNotes({ question: "What is the late fee?", answerType: "number" }, suggestion({ answer: "5", source: { ...source, quote: "a late fee of 5%" } }))).toEqual(["The page gives this as a percentage. A number answer doesn't keep the unit."]);
   });
 });

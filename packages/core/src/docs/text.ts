@@ -3,7 +3,7 @@ import type { DocJSON } from "./build";
 import { FOOTNOTE, footnoteText } from "./footnotes";
 import { MERGE_FIELD, mergeFieldText } from "./merge-fields";
 
-/** A document's text is searched and previewed, never kept whole past this many characters. */
+/** Searched and previewed, a document's text stops here. Compared or copied, it's `whole`. */
 const MAX_LENGTH = 200_000;
 
 /** The text of one block: text nodes, plus the label of any inline node (a chip) that has one. Not its footnotes'. */
@@ -40,12 +40,14 @@ function collect(node: DocJSON, lines: string[], footnotes: boolean): void {
 
 /**
  * The plain text of a document: one line per block (list items included), chip labels in place, and each footnote
- * on a line of its own after its block's (left out for a preview: `footnotes: false`).
+ * on a line of its own after its block's (left out for a preview: `footnotes: false`). `whole` is for comparing two
+ * texts and for copying one: cut short, a change near a long agreement's end would read as no change.
  */
-export function bodyText(content: DocJSON, { footnotes = true } = {}): string {
+export function bodyText(content: DocJSON, { footnotes = true, whole = false } = {}): string {
   const lines: string[] = [];
   collect(content, lines, footnotes);
-  return lines.join("\n").slice(0, MAX_LENGTH);
+  const text = lines.join("\n");
+  return whole ? text : text.slice(0, MAX_LENGTH);
 }
 
 /**

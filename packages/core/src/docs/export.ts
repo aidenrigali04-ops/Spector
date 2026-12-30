@@ -126,3 +126,47 @@ export function titleFromFileName(name: string): string {
   const base = name.replace(/^.*[\\/]/, "").replace(/\.docx$/i, "").replace(/\s+/g, " ").trim();
   return base.slice(0, 200) || "Untitled document";
 }
+
+/** What a download couldn't hold: the characters its fonts can't draw, and how many pictures show as their description. */
+export interface LeftOut {
+  characters: readonly string[];
+  pictures: number;
+}
+
+/** The header a download names it in: absent when everything is in the file. */
+export const LEFT_OUT_HEADER = "x-spector-left-out";
+/** A few characters say what's missing; a document in another alphabet has more than a line can hold. */
+const SHOWN_CHARACTERS = 5;
+
+/** What was left out, as the header holds it (a header takes ASCII only), or null when nothing was. */
+export function leftOutHeader({ characters, pictures }: LeftOut): string | null {
+  if (characters.length === 0 && pictures === 0) return null;
+  // One more than is shown, so whoever reads it knows there are others.
+  return encodeURIComponent(JSON.stringify({ characters: characters.slice(0, SHOWN_CHARACTERS + 1), pictures }));
+}
+
+/** What to tell the person who downloaded it, from the header; null when nothing was left out. */
+export function leftOutWords(header: string | null, format: "docx" | "pdf"): string | null {
+  if (!header) return null;
+  let characters: string[];
+  let pictures: number;
+  try {
+    const read = JSON.parse(decodeURIComponent(header)) as { characters?: unknown; pictures?: unknown };
+    characters = Array.isArray(read.characters) ? read.characters.filter((c) => typeof c === "string") : [];
+    pictures = typeof read.pictures === "number" ? read.pictures : 0;
+  } catch {
+    return null;
+  }
+  const file = format === "pdf" ? "PDF" : "Word file";
+  const said: string[] = [];
+  if (characters.length) {
+    const shown = characters.slice(0, SHOWN_CHARACTERS).join(" ");
+    const more = characters.length > SHOWN_CHARACTERS ? " and others" : "";
+    said.push(`The ${file} can't show these characters, and has "?" in their place: ${shown}${more}. Download it as Word to keep them.`);
+  }
+  if (pictures) {
+    const them = pictures === 1 ? "One picture isn't" : `${pictures} pictures aren't`;
+    said.push(`${them} in the ${file}: the description is there instead.`);
+  }
+  return said.length ? said.join(" ") : null;
+}

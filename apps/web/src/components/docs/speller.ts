@@ -87,16 +87,19 @@ export class Speller {
     });
   }
 
-  /** The firm's dictionary as the page heard it: its words go to the worker. */
+  /** The firm's dictionary as the page heard it: the worker hears what's new in it, and what somebody took out. */
   setFirm(firm: FirmWords): void {
     const had = new Set(this.firm.words.map(spellKey));
+    const has = new Set(firm.words.map(spellKey));
     const added = firm.words.filter((w) => !had.has(spellKey(w)));
+    const removed = this.firm.words.filter((w) => !has.has(spellKey(w)));
     this.firm = { words: sortWords(firm.words), removable: firm.removable };
     if (added.length > 0) {
       this.firmChanges++;
       this.port.postMessage({ type: "add", words: added });
       for (const word of added) this.forget(word);
     }
+    if (removed.length > 0) this.checkAgain(removed);
     this.firmChanged();
   }
 
@@ -114,12 +117,17 @@ export class Speller {
   removeFirmWord(word: string): void {
     const key = spellKey(word);
     this.firm = { ...this.firm, words: this.firm.words.filter((w) => spellKey(w) !== key) };
-    this.firmChanges++;
-    this.port.postMessage({ type: "remove", words: [word] });
-    for (const w of [...this.verdicts.keys()])
-      if (spellKey(w) === key || spellKey(w) === `${key}'s`) this.verdicts.delete(w);
-    this.emit({ refresh: true });
+    this.checkAgain([word]);
     this.firmChanged();
+  }
+
+  /** Words out of the firm's dictionary: the worker lets them go, and they're checked again wherever they are. */
+  private checkAgain(words: readonly string[]) {
+    this.firmChanges++;
+    this.port.postMessage({ type: "remove", words });
+    const keys = new Set(words.flatMap((w) => [spellKey(w), `${spellKey(w)}'s`]));
+    for (const w of [...this.verdicts.keys()]) if (keys.has(spellKey(w))) this.verdicts.delete(w);
+    this.emit({ refresh: true });
   }
 
   subscribe(listener: (change: SpellerChange) => void): () => void {
@@ -178,6 +186,7 @@ export class Speller {
     for (const [w, wrong] of this.verdicts)
       if (wrong && (spellKey(w) === key || spellKey(w) === `${key}'s`)) this.verdicts.delete(w);
     this.emit({ forget: key });
+    this.emit({ forget: `${key}'s` });
   }
 
   private emit(change: SpellerChange) {

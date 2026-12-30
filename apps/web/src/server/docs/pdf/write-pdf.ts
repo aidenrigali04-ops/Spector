@@ -1,3 +1,4 @@
+import type { LeftOut } from "@spector/core/docs";
 import { layoutDocument, type BlockLayout, type DocumentLayout, type LineLayout } from "docx/layout";
 import {
   PDFArray,
@@ -38,7 +39,7 @@ import { bodyOf, wordDocument, type Drawable, type ImageSource } from "../word/w
  *
  * The PDF is drawn in the PDF standard fonts, which every reader has: Times for serif text (the page's own font
  * included), Helvetica for sans and Courier for monospace, laid out with those same widths, so the text fits its
- * lines. A character those fonts can't draw is drawn as "?" (docs/OPEN-ITEMS.md).
+ * lines. A character those fonts can't draw is drawn as "?", and given back so the person is told (docs/OPEN-ITEMS.md).
  */
 
 /** The PDF's fonts: what the layout measures text in, as the PDF draws it. */
@@ -73,6 +74,8 @@ interface Fonts {
   get(look: Look): PDFFont;
   family(look: Look): Family;
   encodable: Set<number>;
+  /** The characters drawn as "?" so far. */
+  missing: Set<string>;
 }
 
 async function fontsFor(doc: PDFDocument): Promise<Fonts> {
@@ -90,19 +93,27 @@ async function fontsFor(doc: PDFDocument): Promise<Fonts> {
     family,
     get: (look) => cache.get(`${family(look)}${(look.bold ? 1 : 0) + (look.italic ? 2 : 0)}`)!,
     encodable: new Set(cache.get("times0")!.getCharacterSet()),
+    missing: new Set(),
   };
 }
+
+/** Characters with nothing to draw: soft hyphens, joiners, direction marks and the pickers of an emoji's look. */
+const INVISIBLE = /[\u00ad\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufe00-\ufe0f\ufeff]/;
 
 /** Text the standard fonts can draw: what they can't is a near character, or "?". */
 function drawable(text: string, fonts: Fonts): string {
   let out = "";
-  for (const ch of text) {
+  // A letter typed as itself and its accent apart is drawn as the one letter the fonts have.
+  for (const ch of text.normalize("NFC")) {
     const cp = ch.codePointAt(0)!;
     if (fonts.encodable.has(cp)) out += ch;
     else if (cp === 0x2011 || cp === 0x2212 || cp === 0x2010) out += "-";
     else if (cp >= 0x2000 && cp <= 0x200a) out += " ";
-    else if (cp === 0x200b || cp === 0xfeff || cp === 0x00ad) continue;
-    else out += "?";
+    else if (INVISIBLE.test(ch)) continue;
+    else {
+      fonts.missing.add(ch);
+      out += "?";
+    }
   }
   return out;
 }
@@ -646,7 +657,7 @@ export function uriString(uri: string): PDFHexString {
   return PDFHexString.of(hex);
 }
 
-export async function writePdf(model: ExportModel, images: ImageSource): Promise<Uint8Array> {
+export async function writePdf(model: ExportModel, images: ImageSource): Promise<{ bytes: Uint8Array; leftOut: LeftOut }> {
   const contents = model.blocks.some((b) => b.kind === "contents");
   let { layout, drawables } = laidOut(model, images, model.headings.map(() => "0"));
   if (layout.stoppedAt) throw new PdfLayoutError(`The layout stopped at ${layout.stoppedAt}.`);
@@ -752,5 +763,6 @@ export async function writePdf(model: ExportModel, images: ImageSource): Promise
     }
     page.node.set(PDFName.of("Annots"), annots);
   }
-  return doc.save();
+  const pictures = [...embedded.values()].filter((image) => image === null).length;
+  return { bytes: await doc.save(), leftOut: { characters: [...fonts.missing], pictures } };
 }

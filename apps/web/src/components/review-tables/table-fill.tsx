@@ -1,12 +1,12 @@
 "use client";
 
-import { printedMark, TABLE_FILL_DOCUMENTS_MAX, typedMark } from "@spector/core";
+import { printedMark, typedMark } from "@spector/core";
 import { Square, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { acceptReviewSuggestion, dismissReviewSuggestion } from "@/app/(paper)/(app)/review-tables/actions";
-import { LEFT_OUT_COPY, newPress, notFoundSaid, pressFill, pressSaid, suggestionNotes, type DocumentAsk, type FillPress, type LeftOut } from "@/lib/review-fill";
+import { LEFT_OUT_COPY, newPress, notFoundSaid, pressFill, pressOf, pressSaid, restSaid, suggestionNotes, type DocumentAsk, type FillPress, type LeftOut, type OpenCells } from "@/lib/review-fill";
 import { formatAnswer, sourceHref } from "@/lib/review-tables";
 import type { ReviewCell, ReviewDocument, ReviewQuestion } from "@/server/review-tables/queries";
 import type { ReviewSuggestion } from "@/server/review-tables/suggestions";
@@ -15,19 +15,21 @@ import { useShell } from "../shell/shell-context";
 import { Button, FOCUS_RING, IconButton, Spinner } from "../ui";
 
 /*
- * Fill with Spector in a review table: a press on a question reads the documents it has no answer for, and each cell
- * shows what was found beside its passage, to accept, change or dismiss. Nothing here is an answer until somebody
- * accepts it.
+ * Fill with Spector in a review table: a press on a question, a document or the whole table reads the documents for the
+ * cells that have no answer, and each cell shows what was found beside its passage, to accept, change or dismiss.
+ * Nothing here is an answer until somebody accepts it.
  */
 
 export const cellKey = (rowId: string, columnId: string) => `${rowId}:${columnId}`;
 
 interface Pressed {
-  question: ReviewQuestion;
+  /** What was asked for: a question, a document, or every empty cell. */
+  title: string;
   running: boolean;
   state: FillPress;
-  /** Documents still to read after these. */
-  rest: string[];
+  /** What this press asks, and what's still to ask after it. */
+  now: DocumentAsk[];
+  rest: DocumentAsk[];
 }
 
 export interface TableFill {
@@ -35,8 +37,8 @@ export interface TableFill {
   leftAt: (key: string) => LeftOut | null;
   readingAt: (key: string) => boolean;
   pressed: Pressed | null;
-  /** Reads up to twenty of these documents for one question. */
-  askColumn: (question: ReviewQuestion, rows: readonly string[], decided: number) => void;
+  /** Asks for these, a few documents at a press. */
+  ask: (title: string, open: OpenCells) => void;
   /** Reads one document for one cell, whatever came of it before. */
   askCell: (rowId: string, question: ReviewQuestion) => void;
   stop: () => void;
@@ -54,11 +56,11 @@ export function useTableFill(tableId: string, loaded: readonly ReviewSuggestion[
   const [left, setLeft] = useState<ReadonlyMap<string, LeftOut>>(() => new Map());
   const [reading, setReading] = useState<ReadonlySet<string>>(() => new Set());
   const [pressed, setPressed] = useState<Pressed | null>(null);
-  const column = useRef<AbortController | null>(null);
+  const press = useRef<AbortController | null>(null);
   const cells = useRef(new Set<AbortController>());
   // Leaving the page stops what's being read for it.
   useEffect(() => {
-    const [one, all] = [column, cells.current];
+    const [one, all] = [press, cells.current];
     return () => {
       one.current?.abort();
       for (const c of all) c.abort();
@@ -74,7 +76,7 @@ export function useTableFill(tableId: string, loaded: readonly ReviewSuggestion[
     setLeft((m) => new Map([...m].filter(([k]) => !keys.includes(k))));
     let elsewhere = false;
     const done = (some: readonly string[]) => setReading((r) => new Set([...r].filter((k) => !some.includes(k))));
-    const press = await pressFill(tableId, asks, {
+    const came = await pressFill(tableId, asks, {
       signal,
       decided,
       onPress,
@@ -95,7 +97,7 @@ export function useTableFill(tableId: string, loaded: readonly ReviewSuggestion[
     });
     done(keys);
     if (elsewhere) router.refresh();
-    return press;
+    return came;
   };
 
   return {
@@ -103,15 +105,14 @@ export function useTableFill(tableId: string, loaded: readonly ReviewSuggestion[
     leftAt: (key) => left.get(key) ?? null,
     readingAt: (key) => reading.has(key),
     pressed,
-    askColumn: (question, rows, decided) => {
-      column.current?.abort();
+    ask: (title, { asks, decided }) => {
+      press.current?.abort();
       const controller = new AbortController();
-      column.current = controller;
-      const now = rows.slice(0, TABLE_FILL_DOCUMENTS_MAX);
-      const about = { question, rest: rows.slice(TABLE_FILL_DOCUMENTS_MAX) };
-      const say = (state: FillPress, running: boolean) => column.current === controller && setPressed({ ...about, state, running });
-      say(newPress(now.length, decided), true);
-      void read(now.map((row) => ({ row, columns: [question.id] })), controller.signal, (state) => say(state, true), decided).then((state) => say(state, false));
+      press.current = controller;
+      const about = { title, ...pressOf(asks) };
+      const say = (state: FillPress, running: boolean) => press.current === controller && setPressed({ ...about, state, running });
+      say(newPress(about.now.length, decided), true);
+      void read(about.now, controller.signal, (state) => say(state, true), decided).then((state) => say(state, false));
     },
     askCell: (rowId, question) => {
       const controller = new AbortController();
@@ -121,7 +122,7 @@ export function useTableFill(tableId: string, loaded: readonly ReviewSuggestion[
         if (state.ended && !controller.signal.aborted) notify(state.ended);
       });
     },
-    stop: () => column.current?.abort(),
+    stop: () => press.current?.abort(),
     close: () => setPressed(null),
     settle,
   };
@@ -130,19 +131,19 @@ export function useTableFill(tableId: string, loaded: readonly ReviewSuggestion[
 /** How far a press is, and what it came to. */
 export function FillBar({ fill }: { fill: TableFill }) {
   const p = fill.pressed;
-  const rest = p && !p.running && p.state.ended === null ? p.rest : [];
+  const more = p && !p.running && p.state.ended === null ? restSaid(p.now, p.rest) : null;
   return (
     <div aria-live="polite" className="empty:hidden">
       {p ? (
         <div className="flex flex-wrap items-start gap-x-3 gap-y-2 rounded-md border border-line px-3 py-2 text-sm">
           <div className="min-w-0 flex-1 basis-60 break-words">
-            <p className="font-medium text-ink">{p.question.question}</p>
+            <p className="font-medium text-ink">{p.title}</p>
             {p.running ? (
               <p className="flex items-center gap-2 text-ink-2">
                 <Spinner /> {`${p.state.done} of ${p.state.documents} ${p.state.documents === 1 ? "document" : "documents"} read`}
               </p>
             ) : (
-              <p className="text-ink-2">{[...pressSaid(p.state), ...(rest.length ? [`${rest.length} more to read.`] : [])].join(" ")}</p>
+              <p className="text-ink-2">{[...pressSaid(p.state), ...(more ? [more.said] : [])].join(" ")}</p>
             )}
           </div>
           {p.running ? (
@@ -152,9 +153,9 @@ export function FillBar({ fill }: { fill: TableFill }) {
             </Button>
           ) : (
             <>
-              {rest.length ? (
-                <Button size="sm" onClick={() => fill.askColumn(p.question, rest, 0)}>
-                  {rest.length > TABLE_FILL_DOCUMENTS_MAX ? `Read the next ${TABLE_FILL_DOCUMENTS_MAX}` : `Read the other ${rest.length}`}
+              {more ? (
+                <Button size="sm" onClick={() => fill.ask(p.title, { asks: p.rest, decided: 0 })}>
+                  {more.go}
                 </Button>
               ) : null}
               <IconButton label="Close" size="sm" onClick={fill.close}>
@@ -254,7 +255,7 @@ export function SuggestionView({
   const where = `${question.question}, ${document.name}`;
   const source = s.source!;
   const left = fill.leftAt(cellId);
-  const notes = suggestionNotes(question.answerType, s);
+  const notes = suggestionNotes(question, s);
   const accept = () =>
     start(async () => {
       setError(null);

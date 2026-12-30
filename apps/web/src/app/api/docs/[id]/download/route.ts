@@ -1,4 +1,4 @@
-import { attachmentHeader } from "@spector/core/docs";
+import { attachmentHeader, LEFT_OUT_HEADER, leftOutHeader } from "@spector/core/docs";
 import { unstable_rethrow } from "next/navigation";
 import { currentMember } from "@/lib/member";
 import { EXPORT_FORMATS, exportDocument, type ExportFormat } from "@/server/docs/export";
@@ -15,7 +15,7 @@ export const maxDuration = 60;
  * File > Download (server/docs/export.ts): GET ?format=docx|pdf answers the document, from its last save, as a file
  * named after its title.
  *
- * - 200: the file, with Content-Disposition: attachment.
+ * - 200: the file, with Content-Disposition: attachment. What it couldn't hold is named in LEFT_OUT_HEADER.
  * - 404 { error: "not_found" }: no such document for this person (missing, behind a wall, or out of the trash for
  *   good), or nobody signed in.
  * - 400 bad_format: not docx or pdf. 403: another site asked. 500: failed, worth trying again.
@@ -31,6 +31,7 @@ export async function GET(request: Request, ctx: RouteContext<"/api/docs/[id]/do
     const result = await exportDocument(member, id, format as ExportFormat);
     if ("error" in result)
       return answer({ error: result.error === "missing" ? "not_found" : "failed" }, result.error === "missing" ? 404 : 500);
+    const leftOut = leftOutHeader(result.leftOut);
     return new Response(result.bytes as BodyInit, {
       status: 200,
       headers: {
@@ -39,6 +40,7 @@ export async function GET(request: Request, ctx: RouteContext<"/api/docs/[id]/do
         "Content-Disposition": attachmentHeader(result.fileName),
         "Content-Length": String(result.bytes.byteLength),
         "X-Content-Type-Options": "nosniff",
+        ...(leftOut ? { [LEFT_OUT_HEADER]: leftOut } : {}),
       },
     });
   } catch (err) {

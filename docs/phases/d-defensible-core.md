@@ -261,7 +261,7 @@ A fact somebody typed in had no source, so it could never be verified. "Add sour
 
 | Task | Where | Test |
 |---|---|---|
-| 1. A passage becomes a fact's source, another takes its place, or it's taken off, each as a version of the fact. The database checks the page and the words, and a fact can't be added with a record it doesn't come from | `supabase/migrations/20261229000101_fact_record_source.sql`, `setFactSource` in `packages/db/src/repo/facts.ts` | `packages/db/test/fact-record-source.test.ts` |
+| 1. A passage becomes a fact's source, another takes its place, or it's taken off, each as a version of the fact. The database checks the page and the words, and a fact can't be added with a record it doesn't come from | `supabase/migrations/20261229000106_fact_record_source.sql`, `setFactSource` in `packages/db/src/repo/facts.ts` | `packages/db/test/fact-record-source.test.ts` |
 | 2. The dialog: the record, its page, then the words. Its page and passage fields are the review tables' own | `components/firm/fact-source.tsx`, `components/records/passage-picker.tsx` | `fact-sheet.test.tsx`, `lib/fact-sheet.test.ts` |
 | 3. The fact sheet shows the file, the page (with its printed number), the words, and when the record is gone or the page was corrected since | `lib/fact-source.ts`, `components/firm/matter-screens.tsx` | `lib/fact-source.test.ts`, `e2e/local-fact-source.spec.ts` |
 
