@@ -21,9 +21,23 @@ type Save = (input: Record<string, unknown>) => Promise<{ ok: true } | { ok: fal
 
 /**
  * A meeting's details: title, when, and the client or matter it's filed to. A matter brings its client; with no
- * matter, a client alone can be chosen. The times are read on the meeting's own time zone.
+ * matter, a client alone can be chosen. The times are read on the meeting's own time zone; a meeting opened from
+ * Calendar keeps its event's.
  */
-export function MeetingForm({ draft, submitLabel, onSave, onCancel }: { draft: MeetingDraft; submitLabel: string; onSave: Save; onCancel?: () => void }) {
+export function MeetingForm({
+  draft,
+  submitLabel,
+  timeFromCalendar = false,
+  onSave,
+  onCancel,
+}: {
+  draft: MeetingDraft;
+  submitLabel: string;
+  /** Its event has the time: it's shown, and changed on Calendar. */
+  timeFromCalendar?: boolean;
+  onSave: Save;
+  onCancel?: () => void;
+}) {
   const [d, setD] = useState(draft);
   const [error, setError] = useState<{ field?: MeetingInputField; message: string } | null>(null);
   const [pending, start] = useTransition();
@@ -63,16 +77,16 @@ export function MeetingForm({ draft, submitLabel, onSave, onCancel }: { draft: M
         )}
       </Field>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_auto_auto]">
-        <Field label="Date" error={at("when")} hint={`Times are in ${d.timeZone.replaceAll("_", " ")}.`}>
+        <Field label="Date" error={at("when")} hint={`${timeFromCalendar ? "The time is its event's. Change it on Calendar. " : ""}Times are in ${d.timeZone.replaceAll("_", " ")}.`}>
           {(f) => (
-            <Input id={f.id} aria-describedby={f.describedBy} invalid={f.invalid} type="date" value={d.date} onChange={(e) => setD({ ...d, date: e.target.value })} required />
+            <Input id={f.id} aria-describedby={f.describedBy} invalid={f.invalid} type="date" disabled={timeFromCalendar} value={d.date} onChange={(e) => setD({ ...d, date: e.target.value })} required />
           )}
         </Field>
         <Field label="Starts">
-          {(f) => <Input id={f.id} type="time" value={d.start} onChange={(e) => setD({ ...d, start: e.target.value })} required step={300} />}
+          {(f) => <Input id={f.id} type="time" disabled={timeFromCalendar} value={d.start} onChange={(e) => setD({ ...d, start: e.target.value })} required step={300} />}
         </Field>
         <Field label="Ends">
-          {(f) => <Input id={f.id} type="time" value={d.end} onChange={(e) => setD({ ...d, end: e.target.value })} required step={300} />}
+          {(f) => <Input id={f.id} type="time" disabled={timeFromCalendar} value={d.end} onChange={(e) => setD({ ...d, end: e.target.value })} required step={300} />}
         </Field>
       </div>
       <div className="flex flex-col gap-1.5">

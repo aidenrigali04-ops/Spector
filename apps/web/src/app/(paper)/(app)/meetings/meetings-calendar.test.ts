@@ -32,9 +32,11 @@ vi.mock("@/server/viewer", () => ({
   }),
 }));
 
-const { addParticipant, openMeetingForEvent, scheduleFollowUp, updateMeeting } = await import("./actions");
+const { addParticipant, openMeetingForEvent, scheduleFollowUp, setMeetingState, updateMeeting } = await import("./actions");
 const { createEvent } = await import("../calendar/actions");
 const { getTimeline } = await import("@/server/crm/timeline");
+const { meetingDetail } = await import("@/server/meetings/queries");
+const { meetingGlance } = await import("@/server/meetings/glance");
 
 const MIGRATIONS = fileURLToPath(new URL("../../../../../../../supabase/migrations/", import.meta.url));
 let dir: string;
@@ -74,6 +76,34 @@ describe("openMeetingForEvent", () => {
     expect(await as(sam, () => opened(hearing))).toBe(danas);
     const [row] = await q<{ title: string; matter_id: string; organizer_id: string }>("select title, matter_id, organizer_id from public.meeting_sessions where id = $1", [danas]);
     expect(row).toEqual({ title: "Preliminary conference", matter_id: SEED.matters.contractDispute, organizer_id: dana });
+  });
+
+  it("shows a meeting where Calendar has its event now, on its page and in the preview, without it being opened again", async () => {
+    const [event] = await q<{ id: string }>(
+      `insert into public.events (workspace_id, organizer_id, created_by, kind, title, starts_at, ends_at, time_zone)
+       values ($1, $2, $2, 'meeting', 'Expert prep', now() + interval '2 days', now() + interval '2 days 1 hour', 'America/New_York') returning id`,
+      [SEED.firmId, dana],
+    );
+    const id = await opened(event!.id);
+    const at = async () => {
+      const [page, preview] = [await meetingDetail(id), await meetingGlance(id)];
+      const times = (m: { startsAt: string; endsAt: string }) => [m.startsAt, m.endsAt].map((t) => new Date(t).toISOString());
+      expect(times(preview!)).toEqual(times(page!));
+      return { times: times(page!), fromCalendar: page!.timeFromCalendar, needsReview: preview!.needsReview };
+    };
+    const moveTo = async (start: string, end: string) => {
+      await q("update public.events set starts_at = $2, ends_at = $3 where id = $1", [event!.id, start, end]);
+      return at();
+    };
+    const [start, end] = [new Date(Date.now() + 9 * 86_400_000).toISOString(), new Date(Date.now() + 9 * 86_400_000 + 1_800_000).toISOString()];
+    expect(await moveTo(start, end)).toEqual({ times: [start, end], fromCalendar: true, needsReview: false });
+    const past = ["2026-01-05T15:00:00.000Z", "2026-01-05T16:00:00.000Z"] as const;
+    expect(await moveTo(...past)).toEqual({ times: [...past], fromCalendar: true, needsReview: true });
+
+    // Once it's over, it keeps the time it was held.
+    await q("update public.meeting_sessions set starts_at = $2, ends_at = $3 where id = $1", [id, ...past]);
+    expect(await setMeetingState(id, "completed")).toEqual({ ok: true });
+    expect(await moveTo(start, end)).toEqual({ times: [...past], fromCalendar: false, needsReview: false });
   });
 
   it("gives each time of a repeating event its own meeting, and none to a time called off", async () => {

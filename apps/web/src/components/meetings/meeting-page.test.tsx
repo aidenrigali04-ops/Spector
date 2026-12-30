@@ -44,7 +44,7 @@ const show = (notes: object[]) =>
       <MeetingPage
         meeting={
           {
-            id: "g1", title: "Conference", state: "open", startsAt: "2026-12-22T15:00:00Z", endsAt: "2026-12-22T16:00:00Z", timeZone: "America/New_York", how: null, medium: null, mine: true, viewOnly: null,
+            id: "g1", title: "Conference", state: "open", startsAt: "2026-12-22T15:00:00Z", endsAt: "2026-12-22T16:00:00Z", timeZone: "America/New_York", timeFromCalendar: false, how: null, medium: null, mine: true, viewOnly: null,
             organizer: { id: "dana", name: "Dana Okafor" }, client: null, matter: null, event: null, template: null, participants: [], tasks: [], notes,
           } as unknown as MeetingDetail
         }

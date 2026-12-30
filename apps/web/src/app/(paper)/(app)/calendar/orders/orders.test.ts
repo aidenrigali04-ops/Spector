@@ -143,4 +143,19 @@ describe("an amended scheduling order", () => {
     });
     await expect(matterOrders(SEED.matters.ridgewayAcquisition)).resolves.toBeNull();
   });
+
+  it("says when the matter has more events than the form lists", async () => {
+    who = dana;
+    expect(await matterOrders(MATTER)).toMatchObject({ moreMovable: false });
+    await db!.asServer((x) =>
+      x.query(
+        `insert into public.events (workspace_id, organizer_id, created_by, kind, title, matter_id, all_day, start_date, end_date, time_zone)
+         select $1, $2, $2, 'hearing', 'Later hearing ' || n, $3, true, date '2028-01-01' + n, date '2028-01-02' + n, 'America/New_York' from generate_series(1, 500) n`,
+        [SEED.firmId, dana, MATTER],
+      ),
+    );
+    const seen = (await matterOrders(MATTER))!;
+    expect(seen.moreMovable).toBe(true);
+    expect(seen.movable).toHaveLength(500);
+  });
 });

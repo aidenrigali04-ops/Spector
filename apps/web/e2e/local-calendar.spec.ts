@@ -97,11 +97,11 @@ test("import a calendar file, find it on its week, import it again to nothing ne
     "END:VEVENT",
     "END:VCALENDAR",
   ].join("\r\n");
-  const importFile = async () => {
+  const importFile = async (text = file) => {
     await page.getByRole("button", { name: "Options for Dana Okafor" }).click();
     await page.getByRole("menuitem", { name: "Import events" }).click();
     const dialog = page.getByRole("dialog", { name: "Import events" });
-    await dialog.locator('input[type="file"]').setInputFiles({ name: "work.ics", mimeType: "text/calendar", buffer: Buffer.from(file) });
+    await dialog.locator('input[type="file"]').setInputFiles({ name: "work.ics", mimeType: "text/calendar", buffer: Buffer.from(text) });
     await expect(dialog.getByTestId("import-summary")).toHaveText("2 events, 1 of them repeating");
     return dialog;
   };
@@ -118,6 +118,21 @@ test("import a calendar file, find it on its week, import it again to nothing ne
 
   await (await importFile()).getByRole("button", { name: "Import 2 events" }).click();
   await expect(page.getByText("Nothing new: all 2 events were already there.")).toBeVisible();
+
+  // Sent again with the call on another day: both days are shown, and it moves only once it's ticked.
+  const moved = file.replaceAll("20270301T", "20270303T");
+  await (await importFile(moved)).getByRole("button", { name: "Import 2 events" }).click();
+  const dates = page.getByRole("dialog", { name: "The file has another date for one event" });
+  await expect(dates).toContainText("Monday, March 1 · 10 – 11 AM");
+  await expect(dates).toContainText("Wednesday, March 3 · 10 – 11 AM");
+  await expect(dates.getByRole("button", { name: "Move", exact: true })).toBeDisabled();
+  await dates.getByRole("checkbox", { name: /Expert call/ }).click();
+  await expectAccessible(page);
+  await dates.getByRole("button", { name: "Move 1 event" }).click();
+  await expect(page.getByText("Moved 1 event")).toBeVisible();
+  await expect(dates).toBeHidden();
+  await (await importFile(moved)).getByRole("button", { name: "Import 2 events" }).click();
+  await expect(page.getByText("Nothing new: all 2 events were already there.").last()).toBeVisible();
 
   await page.getByRole("button", { name: "Options for Dana Okafor" }).click();
   const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("menuitem", { name: "Export" }).click()]);

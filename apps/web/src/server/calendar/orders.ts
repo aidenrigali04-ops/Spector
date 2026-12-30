@@ -58,10 +58,15 @@ export interface ScheduleChange {
 export interface MatterOrders {
   matter: { id: string; name: string };
   movable: Movable[];
+  /** There are more after them than the form lists. */
+  moreMovable: boolean;
   changes: ScheduleChange[];
 }
 
 const NAME = (alias: string) => `coalesce(nullif(${alias}.display_name, ''), ${alias}.email, 'Former member')`;
+
+/** The most events the form lists. */
+const MOVABLE_MAX = 500;
 
 /** The matter's movable events from 30 days back, by day, and its orders; null when the matter can't be read. */
 export async function matterOrdersOn(q: Queryable, viewer: Viewer, matterId: string): Promise<MatterOrders | null> {
@@ -80,7 +85,7 @@ export async function matterOrdersOn(q: Queryable, viewer: Viewer, matterId: str
        where e.matter_id = $1 and e.workspace_id = $2 and e.deleted_at is null and e.recurrence is null and e.series_id is null
          and private.deadline_due(e) >= (now() at time zone $4)::date - 30
        order by private.deadline_due(e), e.starts_at nulls first, e.title
-       limit 500`,
+       limit ${MOVABLE_MAX + 1}`,
       [matterId, viewer.firm.id, viewer.id, viewer.firm.timezone],
     ),
     rows<Omit<ScheduleChange, "rows" | "mayApply" | "mayReject"> & { preparedById: string | null }>(
@@ -117,7 +122,8 @@ export async function matterOrdersOn(q: Queryable, viewer: Viewer, matterId: str
   for (const { changeId, ...r } of changeRows) byChange.set(changeId, [...(byChange.get(changeId) ?? []), r]);
   return {
     matter,
-    movable,
+    movable: movable.slice(0, MOVABLE_MAX),
+    moreMovable: movable.length > MOVABLE_MAX,
     changes: changes.map(({ preparedById, ...c }) => {
       const listed = byChange.get(c.id) ?? [];
       const pending = c.state === "pending";

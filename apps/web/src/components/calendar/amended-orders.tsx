@@ -1,6 +1,6 @@
 "use client";
 
-import { daysBetween, exactTime, shortDate, yearDate } from "@spector/core";
+import { daysBetween, exactTime, fullDate, shortDate, yearDate } from "@spector/core";
 import { Plus, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -375,7 +375,12 @@ export function PrepareOrder({ data, today }: { data: MatterOrders; today: strin
         </h3>
         {data.movable.length ? (
           <>
-            <p className="text-sm text-muted">Give a new date beside each event or deadline the order moves. Leave the rest blank: they stay where they are.</p>
+            <p className="text-sm text-muted">Give a new date beside each event or deadline the order moves. Leave the rest blank: they stay where they are. A repeating event is changed on the calendar.</p>
+            {data.moreMovable ? (
+              <Callout tone="warn">
+                This matter has more events than the {data.movable.length} listed here. Change one from {fullDate(data.movable.at(-1)!.day)} on that isn&apos;t listed on the calendar.
+              </Callout>
+            ) : null}
             <Table label="Events on the matter" className="rounded-md border border-line">
               <THead>
                 <tr>

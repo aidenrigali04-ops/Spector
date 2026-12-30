@@ -1,7 +1,8 @@
 import "server-only";
 import type { Clock } from "@spector/core";
-import { howItHappened, type MeetingMedium, type MeetingState, type ParticipantRole } from "@spector/core/meetings";
+import { howItHappened, type MeetingEvent, type MeetingMedium, type MeetingState, type ParticipantRole } from "@spector/core/meetings";
 import { calendarPrefsOn } from "@/server/calendar/preferences";
+import { atCalendarTime } from "@/server/meetings/queries";
 import { asViewer, row, rows } from "@/server/sql";
 
 /*
@@ -49,10 +50,10 @@ const WHO = "coalesce(nullif(p.display_name, ''), p.email, 'Former member')";
 export async function meetingGlance(id: string): Promise<MeetingGlance | null> {
   if (!UUID.test(id)) return null;
   return asViewer(async (q, viewer) => {
-    const found = await row<Omit<MeetingGlance, "how" | "timeZone" | "clock" | "people" | "notes" | "tasks"> & { medium: MeetingMedium | null; videoUrl: string | null; location: string | null }>(
+    const found = await row<Omit<MeetingGlance, "needsReview" | "how" | "timeZone" | "clock" | "people" | "notes" | "tasks"> & { medium: MeetingMedium | null; videoUrl: string | null; location: string | null; now: MeetingEvent | null }>(
       q,
       `select s.id, s.title, s.starts_at as "startsAt", s.ends_at as "endsAt", s.state, s.medium,
-         e.video_url as "videoUrl", e.location, (s.state = 'scheduled' and s.ends_at <= now()) as "needsReview",
+         e.video_url as "videoUrl", e.location, private.meeting_on_calendar(s) as now,
          case when c.id is null then null else json_build_object('id', c.id, 'name', c.name) end as client,
          case when m.id is null then null else json_build_object('id', m.id, 'name', m.name, 'number', m.number) end as matter,
          ${WHO} as organizer
@@ -65,7 +66,9 @@ export async function meetingGlance(id: string): Promise<MeetingGlance | null> {
       [id, viewer.firm.id],
     );
     if (!found) return null;
-    const { medium, videoUrl, location, ...meeting } = found;
+    const { medium, videoUrl, location, now, ...copied } = found;
+    const { startsAt, endsAt } = atCalendarTime(copied, now);
+    const meeting = { ...copied, startsAt, endsAt, needsReview: copied.state === "scheduled" && new Date(endsAt).getTime() <= Date.now() };
     const { timeZone, clock } = await calendarPrefsOn(q, viewer);
     const [people, notes, tasks] = await Promise.all([
       rows<MeetingGlance["people"][number]>(

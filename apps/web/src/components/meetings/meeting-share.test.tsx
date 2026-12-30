@@ -29,6 +29,7 @@ const MEETING: MeetingDetail = {
   id: "g1",
   title: "Bellhaven: weak on notice",
   startsAt: "2026-12-18T15:00:00Z",
+  timeFromCalendar: false,
   endsAt: "2026-12-18T15:30:00Z",
   timeZone: "America/New_York",
   state: "completed",

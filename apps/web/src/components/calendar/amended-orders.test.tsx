@@ -62,7 +62,8 @@ const applied: ScheduleChange = {
   mayReject: false,
 };
 
-const data = (changes: ScheduleChange[]): MatterOrders => ({
+const data = (changes: ScheduleChange[], moreMovable = false): MatterOrders => ({
+  moreMovable,
   matter: { id: "11111111-1111-4111-8111-111111111111", name: "Harbor Supply v. Kestrel Freight" },
   movable: [
     { id: "e2", kind: "deadline", title: "Opposition due", day: "2026-12-29", mayChange: true },
@@ -195,5 +196,12 @@ describe("preparing an amended order", () => {
   it("says when an event can only be approved by someone else", () => {
     mount(<PrepareOrder data={data([])} today="2026-12-16" />);
     expect(document.body.textContent).toContain("Someone who may change it approves this one.");
+  });
+
+  it("says when there are more events than it lists", () => {
+    mount(<PrepareOrder data={data([])} today="2026-12-16" />);
+    expect(document.body.textContent).not.toContain("more events than");
+    act(() => root!.render(<TooltipProvider><PrepareOrder data={data([], true)} today="2026-12-16" /></TooltipProvider>));
+    expect(document.body.textContent).toContain("This matter has more events than the 2 listed here. Change one from January 12, 2027 on that isn't listed on the calendar.");
   });
 });

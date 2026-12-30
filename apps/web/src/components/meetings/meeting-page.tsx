@@ -164,6 +164,7 @@ export function MeetingPage({
               <h1 className="mb-4 text-lg font-semibold text-ink">Edit meeting</h1>
               <MeetingForm
                 submitLabel="Save"
+                timeFromCalendar={m.timeFromCalendar}
                 draft={{
                   title: m.title,
                   ...meetingFields(m, m.timeZone),

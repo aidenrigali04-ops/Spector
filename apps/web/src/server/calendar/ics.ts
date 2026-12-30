@@ -108,6 +108,8 @@ async function countedFrom(q: Queryable, firmId: string, on: { matterId: string;
 
 /** A UID the database keeps: a key that long is cut to fit (two that share their first 255 characters are one). */
 const uidOf = (uid: string) => uid.slice(0, 255) || null;
+/** One date of a series that comes without its series is an event of its own: its key is the series' with the date. */
+const uidAlone = (e: IcsEvent) => (e.uid ? `${e.uid.slice(0, 220)} ${e.recurrenceId}` : null);
 
 /**
  * Imports a file's events onto the viewer's calendar, or a matter's when one is named. An event whose UID is already
@@ -125,7 +127,7 @@ export async function importCalendarFile(q: Queryable, viewer: Viewer, text: str
   const notes = [...read.notes];
   const series = read.events.filter((e) => !e.recurrenceId);
   const changes = read.events.filter((e) => e.recurrenceId);
-  const uids = [...new Set(read.events.map((e) => uidOf(e.uid)).filter((u): u is string => u !== null))];
+  const uids = [...new Set([...read.events.map((e) => uidOf(e.uid)), ...changes.map(uidAlone)].filter((u): u is string => u !== null))];
   const there = new Map(
     (
       await rows<EventLite & { uid: string; matterId: string | null }>(
@@ -238,8 +240,12 @@ export async function importCalendarFile(q: Queryable, viewer: Viewer, text: str
         if (at && v.ok && !sameTimes(at, v.value)) offer(v.value.title, here, at, v.value, e.recurrenceId!);
         continue;
       }
-      const own = await insert({ ...e, recurrence: null, recurrenceId: null }, null);
-      if (own && own !== "already") imported += 1;
+      const alone = { ...e, recurrence: null, recurrenceId: null, exdates: [] };
+      const mine = there.get(uidAlone(e) ?? "");
+      const own = mine ? "already" : await insert(alone, uidAlone(e));
+      if (mine) compare(alone, mine);
+      if (own === "already") already += 1;
+      else if (own) imported += 1;
       continue;
     }
     const t = await findOccurrence(q, viewer.firm.id, seriesId, e.recurrenceId!);

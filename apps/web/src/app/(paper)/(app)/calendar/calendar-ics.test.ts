@@ -252,6 +252,17 @@ describe("importing a calendar file", () => {
     });
   });
 
+  it("takes one date of a series without its series once, and shows where it moved to after that", async () => {
+    who = dana;
+    const alone = (hour: string) =>
+      ["BEGIN:VCALENDAR", "VERSION:2.0", "BEGIN:VEVENT", "UID:elsewhere@example.com", "RECURRENCE-ID:20270506T140000Z", `DTSTART:20270506T${hour}0000Z`, `DTEND:20270506T${hour}3000Z`, "SUMMARY:Case call", "END:VEVENT", "END:VCALENDAR"].join("\r\n");
+    await expect(actions.importEvents({ text: alone("15"), matterId: null })).resolves.toMatchObject({ imported: 1, already: 0 });
+    await expect(actions.importEvents({ text: alone("15"), matterId: null })).resolves.toMatchObject({ imported: 0, already: 1, differs: [] });
+    const again = await actions.importEvents({ text: alone("17"), matterId: null });
+    expect(differs(again)).toMatchObject([{ title: "Case call", here: "Thursday, May 6 · 11 – 11:30 AM", file: "Thursday, May 6 · 1 – 1:30 PM" }]);
+    expect(await q("delete from public.events where title = 'Case call' returning id")).toHaveLength(1);
+  });
+
   it("puts them on a matter the person can open, and never on one they can't", async () => {
     who = dana;
     const one = FILE.replace(/UID:single-1@example.com/, "UID:single-2@example.com");
