@@ -571,7 +571,6 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - An export's row count is the member's own claim: `public.record_export` records what the route says it sent. The view's name is the database's, kept only for a firm view or a built-in one.
 - Minor findings left:
   - Undo of a deleted saved view makes a new view owned by whoever clicks Undo, with a new id: tabs others kept for it are lost, and a same-named view of theirs makes the Undo fail. Soft-deleting views, as segments are, would fix it (M5).
-  - Undo of a bulk change fails as a whole when one record can't take its old value back (a former member as Responsible, a record deleted since). It should put back what it can and say how many it couldn't (M7).
   - The Segments page counts each segment in its own transaction. A firm with a hundred segments queues a hundred on the pool for one page view (M9).
   - Saved views store the address as sent, up to 4,000 characters: text that's never applied (a `q=`) is readable by the whole firm on a firm view. Parse and re-serialize before saving, as segments from filters do (M10).
   - `undoSegmentChange` and `setSegmentDeleted` don't check their booleans with zod, and a bulk refusal for lack of rights (42501) says "Try again" (M11).
@@ -828,7 +827,7 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 
 ### From M8, Slice 2 (review tables: sources and review; 2026-12-22)
 
-- A passage can't be linked on a page with characters outside the common range (some emoji and rare scripts) before or inside it, or on a page whose text has Windows line endings: the browser and the database count those differently, and the link is refused with "couldn't be matched". Converting the browser's offsets would lift this.
+- A passage can't be linked on a page with characters outside the common range (some emoji and rare scripts) before or inside it, or on a page whose text has Windows line endings: the browser and the database count those differently, and the link is refused with "couldn't be matched". Converting the browser's offsets would lift this. The fact sheet's Add source picks a passage the same way, so it has the same limit; a page of text messages is where someone would meet it.
 - "Review again" stays until the source is linked again or unlinked: a second "Mark reviewed" on a changed source doesn't clear it.
 - A cell shows who reviewed it and when only in the badge's tooltip.
 - After a row's or cell's menu closes, its tooltip can sit over the source link until the pointer moves or Escape is pressed.
