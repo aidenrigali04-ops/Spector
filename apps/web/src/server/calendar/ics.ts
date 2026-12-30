@@ -1,7 +1,8 @@
 import "server-only";
-import { ICS_MAX_EVENTS, icsExportable, parseEventInput, parseIcs, type CalendarId, type IcsEvent } from "@spector/core";
+import { eventWhen, ICS_MAX_EVENTS, icsExportable, occurrenceAt, parseEventInput, parseIcs, triggerMoves, zonedParts, type CalendarId, type Clock, type IcsEvent, type OnTrigger, type TriggerMove } from "@spector/core";
 import type { Queryable } from "@spector/db";
-import { EVENT_COLUMNS, eventValues, findOccurrence, insertException } from "@/server/calendar/series-edit";
+import { seriesOf } from "@/server/calendar/series";
+import { EVENT_COLUMNS, eventValues, findOccurrence, insertException, LITE, type EventLite, type MoveTo } from "@/server/calendar/series-edit";
 import { row, rows } from "@/server/sql";
 import type { Viewer } from "@/server/viewer";
 
@@ -12,8 +13,37 @@ import type { Viewer } from "@/server/viewer";
  * and left out rather than failing the rest. Exporting gives a calendar's events back as a file.
  */
 
+/** A deadline on the event's matter that counts from the day it was on: where it would go with it. */
+export interface ImportDeadline extends TriggerMove {
+  /** What it counts from, as it was named. */
+  trigger: string;
+  canMove: boolean;
+  /** Whom to ask, when the person can't move it. */
+  who: string | null;
+}
+
+/** Taking the file's time for one event (or one date of a series): what it's moved from and to. */
+export interface ImportMove {
+  id: string;
+  at?: string;
+  from: MoveTo;
+  to: MoveTo;
+}
+
+/**
+ * An event already on the calendar that the file has otherwise: when it is here, and in the file (null: taken off
+ * there). `move` is null where it's changed on the calendar instead: a whole series, a date taken off, all day or not.
+ */
+export interface ImportDifference {
+  title: string;
+  here: string;
+  file: string | null;
+  move: ImportMove | null;
+  deadlines: ImportDeadline[];
+}
+
 export type ImportResult =
-  | { ok: true; imported: number; already: number; notes: string[] }
+  | { ok: true; imported: number; already: number; notes: string[]; differs: ImportDifference[] }
   | { ok: false; message: string; field?: "file" | "matterId" };
 
 /** What a refusal from the event form's checks says in a note: "Board call: keep the title to 300 characters". */
@@ -40,15 +70,52 @@ function asInput(e: IcsEvent, matterId: string | null) {
   };
 }
 
+type Times = Pick<EventLite, "allDay" | "startsAt" | "endsAt" | "startDate" | "endDate">;
+const instant = (iso: string | null) => (iso ? Date.parse(iso) : null);
+const sameTimes = (a: Times, b: Times) =>
+  a.allDay === b.allDay &&
+  (a.allDay ? a.startDate === b.startDate && a.endDate === b.endDate : instant(a.startsAt) === instant(b.startsAt) && instant(a.endsAt) === instant(b.endsAt));
+
+/** When both are, as the event's card says it, each with its year when the years differ. */
+function bothTimes(here: Times, file: Times, zone: string, clock: Clock): Pick<ImportDifference, "here" | "file"> {
+  const year = (t: Times) => (t.allDay ? t.startDate!.slice(0, 4) : new Intl.DateTimeFormat("en-US", { timeZone: zone, year: "numeric" }).format(new Date(t.startsAt!)));
+  const years = year(here) !== year(file);
+  const say = (t: Times) => `${eventWhen(t, zone, clock)}${years ? ` (${year(t)})` : ""}`;
+  return { here: say(here), file: say(file) };
+}
+
+const moveOf = (t: Times): MoveTo => (t.allDay ? { startDate: t.startDate!, endDate: t.endDate! } : { startsAt: new Date(t.startsAt!).toISOString(), endsAt: new Date(t.endsAt!).toISOString() });
+const dayOf = (t: Times, zone: string) => (t.allDay ? t.startDate! : zonedParts(new Date(t.startsAt!), zone).date);
+
+/** The open deadlines on these matters that count from these days, whatever each calls what it counts from. */
+async function countedFrom(q: Queryable, firmId: string, on: { matterId: string; day: string }[]) {
+  if (on.length === 0) return [];
+  return rows<OnTrigger & { matterId: string; day: string; trigger: string; canMove: boolean; who: string }>(
+    q,
+    `select e.id, e.title, e.matter_id as "matterId", e.trigger_event as trigger, to_char(e.trigger_date, 'YYYY-MM-DD') as day,
+            to_char(coalesce(e.start_date, (e.starts_at at time zone w.timezone)::date), 'YYYY-MM-DD') as date, e.count_days as "countDays",
+            coalesce(e.organizer_id = auth.uid() or auth.uid() in (e.responsible_id, e.backup_id), false) as "canMove",
+            coalesce(nullif(p.display_name, ''), p.email, 'its responsible attorney') as who
+     from public.events e
+     join public.workspaces w on w.id = e.workspace_id
+     left join public.profiles p on p.id = e.responsible_id
+     where e.workspace_id = $1 and e.kind = 'deadline' and e.deleted_at is null and e.done_at is null
+       and (e.matter_id, e.trigger_date) in (select * from unnest($2::uuid[], $3::date[]))
+     order by date, e.title, e.id limit 200`,
+    [firmId, on.map((o) => o.matterId), on.map((o) => o.day)],
+  );
+}
+
 /** A UID the database keeps: a key that long is cut to fit (two that share their first 255 characters are one). */
 const uidOf = (uid: string) => uid.slice(0, 255) || null;
 
 /**
  * Imports a file's events onto the viewer's calendar, or a matter's when one is named. An event whose UID is already
- * on their calendar (outside the trash) is left as it is and counted as already there; a changed occurrence whose
- * series isn't in the file comes in as an event of its own.
+ * on their calendar (outside the trash) is left as it is and counted as already there, and given back with both times when
+ * the file has it at another one (a hearing that moved since), for the person to accept (`acceptImportedMoves`); a
+ * changed occurrence whose series isn't in the file comes in as an event of its own.
  */
-export async function importCalendarFile(q: Queryable, viewer: Viewer, text: string, matterId: string | null, zone: string): Promise<ImportResult> {
+export async function importCalendarFile(q: Queryable, viewer: Viewer, text: string, matterId: string | null, zone: string, clock: Clock = "12"): Promise<ImportResult> {
   const read = parseIcs(text, zone);
   if (read.events.length === 0) return { ok: false, field: "file", message: read.notes[0] ?? "There are no events in this file." };
   if (matterId && !(await row(q, "select id from public.matters where id = $1 and workspace_id = $2 and deleted_at is null", [matterId, viewer.firm.id]))) {
@@ -59,16 +126,61 @@ export async function importCalendarFile(q: Queryable, viewer: Viewer, text: str
   const series = read.events.filter((e) => !e.recurrenceId);
   const changes = read.events.filter((e) => e.recurrenceId);
   const uids = [...new Set(read.events.map((e) => uidOf(e.uid)).filter((u): u is string => u !== null))];
-  const there = new Set(
+  const there = new Map(
     (
-      await rows<{ uid: string }>(
+      await rows<EventLite & { uid: string; matterId: string | null }>(
         q,
-        `select ics_uid as uid from public.events
-         where workspace_id = $1 and organizer_id = $2 and ics_uid = any($3::text[]) and series_id is null and deleted_at is null`,
+        `select e.ics_uid as uid, e.matter_id as "matterId", ${LITE} from public.events e
+         where e.workspace_id = $1 and e.organizer_id = $2 and e.ics_uid = any($3::text[]) and e.series_id is null and e.deleted_at is null`,
         [viewer.firm.id, viewer.id, uids],
       )
-    ).map((r) => r.uid),
+    ).map((r) => [r.uid, r]),
   );
+  const repeating = [...there.values()].filter((e) => e.recurrence).map((e) => e.id);
+  const alone = new Map(
+    (repeating.length
+      ? await rows<EventLite & { deleted: boolean }>(q, `select ${LITE}, e.deleted_at is not null as deleted from public.events e where e.series_id = any($1::uuid[])`, [repeating])
+      : []
+    ).map((e) => [`${e.seriesId} ${e.occurrence}`, e]),
+  );
+  const differs: (Omit<ImportDifference, "deadlines"> & { on: { matterId: string; day: string; to: string } | null })[] = [];
+  /** A time the person can take from the file: one event's, or one date's of a series. */
+  const offer = (title: string, here: EventLite & { matterId: string | null }, was: Times, now: Times, at?: string) => {
+    const same = was.allDay === now.allDay;
+    const [day, to] = [dayOf(was, here.timeZone), dayOf(now, here.timeZone)];
+    differs.push({
+      title,
+      ...bothTimes(was, now, zone, clock),
+      move: same ? { id: here.id, ...(at === undefined ? {} : { at }), from: moveOf(was), to: moveOf(now) } : null,
+      on: same && here.matterId && day !== to ? { matterId: here.matterId, day, to } : null,
+    });
+  };
+  /** A date of a series that's here, as it is now: null when it isn't one, or was deleted here. */
+  const dateOf = (e: EventLite, key: string): Times | null => {
+    const own = alone.get(`${e.id} ${key}`);
+    if (own) return own.deleted ? null : own;
+    const s = seriesOf(e);
+    const at = s && occurrenceAt(s, key);
+    return at ? { ...at, allDay: e.allDay } : null;
+  };
+  /** Names what the file has otherwise about an event that's here. */
+  const compare = (e: IcsEvent, here: EventLite & { matterId: string | null }) => {
+    const parsed = parseEventInput(asInput(e, matterId));
+    if (!parsed.ok) return;
+    const v = parsed.value;
+    if (!sameTimes(here, v)) {
+      if (here.recurrence || v.recurrence) differs.push({ title: v.title, ...bothTimes(here, v, zone, clock), move: null, on: null });
+      else offer(v.title, here, here, v);
+    } else if ((here.recurrence ?? null) !== (v.recurrence ?? null)) {
+      const when = eventWhen(here, zone, clock);
+      differs.push({ title: v.title, here: when, file: v.recurrence ? "The same start, on other dates after it" : "Only that date", move: null, on: null });
+    }
+    if (here.recurrence)
+      for (const key of e.exdates) {
+        const at = dateOf(here, key);
+        if (at) differs.push({ title: v.title, here: eventWhen(at, zone, clock), file: null, move: null, on: null });
+      }
+  };
 
   let imported = 0;
   let already = 0;
@@ -95,6 +207,8 @@ export async function importCalendarFile(q: Queryable, viewer: Viewer, text: str
     const uid = uidOf(e.uid);
     if (uid && (there.has(uid) || made.has(uid))) {
       already += 1;
+      const here = uid && there.get(uid);
+      if (here) compare(e, here);
       continue;
     }
     const id = await insert(e, uid);
@@ -117,7 +231,13 @@ export async function importCalendarFile(q: Queryable, viewer: Viewer, text: str
     const seriesId = uid ? made.get(uid) : undefined;
     if (!seriesId) {
       // Its series was already here (this is the same file again), or isn't in the file at all.
-      if (uid && there.has(uid)) continue;
+      const here = uid && there.get(uid);
+      if (here) {
+        const at = here.recurrence ? dateOf(here, e.recurrenceId!) : null;
+        const v = parseEventInput(asInput({ ...e, recurrence: null }, matterId));
+        if (at && v.ok && !sameTimes(at, v.value)) offer(v.value.title, here, at, v.value, e.recurrenceId!);
+        continue;
+      }
       const own = await insert({ ...e, recurrence: null, recurrenceId: null }, null);
       if (own && own !== "already") imported += 1;
       continue;
@@ -143,7 +263,18 @@ export async function importCalendarFile(q: Queryable, viewer: Viewer, text: str
     ]);
   }
 
-  return { ok: true, imported, already, notes };
+  const counted = await countedFrom(q, viewer.firm.id, differs.flatMap((d) => (d.on ? [d.on] : [])));
+  return {
+    ok: true,
+    imported,
+    already,
+    notes,
+    differs: differs.map(({ on, ...d }) => {
+      const its = on ? counted.filter((c) => c.matterId === on.matterId && c.day === on.day) : [];
+      const goes = on ? triggerMoves(its, on.day, on.to) : [];
+      return { ...d, deadlines: goes.map((m, i) => ({ ...m, trigger: its[i]!.trigger, canMove: its[i]!.canMove, who: its[i]!.canMove ? null : its[i]!.who })) };
+    }),
+  };
 }
 
 type ExportRow = {

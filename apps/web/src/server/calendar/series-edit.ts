@@ -136,7 +136,8 @@ export interface EventLite extends SeriesColumns {
   organizerId: string;
 }
 
-const LITE = `e.id, e.all_day as "allDay", to_char(e.starts_at at time zone 'UTC', ${ISO}) as "startsAt",
+/** What an EventLite is read from, of `public.events e`. */
+export const LITE = `e.id, e.all_day as "allDay", to_char(e.starts_at at time zone 'UTC', ${ISO}) as "startsAt",
   to_char(e.ends_at at time zone 'UTC', ${ISO}) as "endsAt", to_char(e.start_date, 'YYYY-MM-DD') as "startDate",
   to_char(e.end_date, 'YYYY-MM-DD') as "endDate", e.time_zone as "timeZone", e.recurrence, e.series_id as "seriesId",
   e.occurrence, e.organizer_id as "organizerId"`;

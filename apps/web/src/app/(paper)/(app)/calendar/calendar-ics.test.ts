@@ -100,12 +100,17 @@ afterAll(async () => {
   rmSync(dir, { recursive: true, force: true });
 });
 
+const differs = (r: Awaited<ReturnType<typeof actions.importEvents>>) => {
+  if (!r.ok) throw new Error(r.message);
+  return r.differs;
+};
+
 const exported = (calendar: string) => GET(new Request(`http://localhost/api/calendar/export?calendar=${encodeURIComponent(calendar)}`));
 
 describe("importing a calendar file", () => {
   it("puts its events on the person's calendar, with a series' deleted and moved dates, and names what it left out", async () => {
     who = dana;
-    await expect(actions.importEvents({ text: FILE, matterId: null })).resolves.toEqual({ ok: true, imported: 3, already: 0, notes: [OLD_SERIES] });
+    await expect(actions.importEvents({ text: FILE, matterId: null })).resolves.toEqual({ ok: true, imported: 3, already: 0, notes: [OLD_SERIES], differs: [] });
     const made = await q<{ id: string; title: string; visibility: string; recurrence: string | null; kind: string }>(
       "select id, title, visibility, recurrence, kind::text from public.events where organizer_id = $1 and ics_uid is not null order by title",
       [dana],
@@ -129,11 +134,122 @@ describe("importing a calendar file", () => {
 
   it("finds what's already there when the same file comes again, and tells nobody", async () => {
     who = dana;
-    await expect(actions.importEvents({ text: FILE, matterId: null })).resolves.toEqual({ ok: true, imported: 0, already: 3, notes: [OLD_SERIES] });
+    await expect(actions.importEvents({ text: FILE, matterId: null })).resolves.toEqual({ ok: true, imported: 0, already: 3, notes: [OLD_SERIES], differs: [] });
     expect(await q("select id from public.events where organizer_id = $1 and ics_uid is not null and series_id is null", [dana])).toHaveLength(3);
     expect(
       await q("select n.id from public.notifications n join public.events e on e.id = n.event_id where e.ics_uid is not null or e.series_id in (select id from public.events where ics_uid is not null)"),
     ).toEqual([]);
+  });
+
+  it("names each date the file has otherwise when it comes again changed, and changes nothing", async () => {
+    who = dana;
+    const before = await q("select id, starts_at, start_date, deleted_at from public.events where organizer_id = $1 order by id", [dana]);
+    const changed = FILE.replace("DTSTART:20270301T150000Z", "DTSTART:20270303T150000Z")
+      .replace("DTEND:20270301T160000Z", "DTEND:20270303T160000Z")
+      .replace("DTSTART;TZID=America/New_York:20270316T110000", "DTSTART;TZID=America/New_York:20270316T130000")
+      .replace("DTEND;TZID=America/New_York:20270316T113000", "DTEND;TZID=America/New_York:20270316T133000")
+      .replace("EXDATE;TZID=America/New_York:20270309T090000", "EXDATE;TZID=America/New_York:20270309T090000,20270323T090000")
+      .replace("DTSTART;VALUE=DATE:20270305", "DTSTART;VALUE=DATE:20280305")
+      .replace("DTEND;VALUE=DATE:20270306", "DTEND;VALUE=DATE:20280306");
+    const again = await actions.importEvents({ text: changed, matterId: null });
+    expect(again).toMatchObject({ ok: true, imported: 0, already: 3, notes: [OLD_SERIES] });
+    // A date taken off is changed on the calendar; the others can be taken from the file.
+    expect(differs(again).map((d) => d.move && { at: d.move.at, to: d.move.to })).toEqual([
+      { at: undefined, to: { startsAt: "2027-03-03T15:00:00.000Z", endsAt: "2027-03-03T16:00:00.000Z" } },
+      null,
+      { at: undefined, to: { startDate: "2028-03-05", endDate: "2028-03-06" } },
+      { at: STANDUP_MOVED, to: { startsAt: "2027-03-16T17:00:00.000Z", endsAt: "2027-03-16T17:30:00.000Z" } },
+    ]);
+    expect(differs(again).map(({ title, here, file }) => ({ title, here, file }))).toEqual([
+        { title: "Expert call", here: "Monday, March 1 · 10 – 11 AM", file: "Wednesday, March 3 · 10 – 11 AM" },
+        { title: "Team stand-up", here: "Tuesday, March 23 · 9 – 9:30 AM", file: null },
+        { title: "Doctor", here: "Friday, March 5 (2027)", file: "Sunday, March 5 (2028)" },
+        { title: "Team stand-up (moved)", here: "Tuesday, March 16 · 11 – 11:30 AM", file: "Tuesday, March 16 · 1 – 1:30 PM" },
+    ]);
+    const rule = FILE.replace("RRULE:FREQ=WEEKLY;BYDAY=TU;COUNT=4", "RRULE:FREQ=WEEKLY;BYDAY=TU;COUNT=6");
+    await expect(actions.importEvents({ text: rule, matterId: null })).resolves.toMatchObject({
+      differs: [{ title: "Team stand-up", here: "Tuesday, March 2 · 9 – 9:30 AM", file: "The same start, on other dates after it" }],
+    });
+    expect(await q("select id, starts_at, start_date, deleted_at from public.events where organizer_id = $1 order by id", [dana])).toEqual(before);
+  });
+
+  describe("a hearing the file has moved", () => {
+    const hearing = (day: string) =>
+      ["BEGIN:VCALENDAR", "VERSION:2.0", "BEGIN:VEVENT", "UID:hearing-1@example.com", `DTSTART:202704${day}T140000Z`, `DTEND:202704${day}T150000Z`, "SUMMARY:Motion hearing", "END:VEVENT", "END:VCALENDAR"].join("\r\n");
+    const matterId = SEED.matters.contractDispute;
+    const deadline = async (title: string, day: string, count: number | null, owner: string = dana) =>
+      (
+        await q<{ id: string }>(
+          `insert into public.events (workspace_id, organizer_id, created_by, kind, title, all_day, start_date, end_date, time_zone, matter_id, responsible_id, trigger_event, trigger_date, count_days)
+           values ($1, $2, $2, 'deadline', $3, true, $4::date, $4::date + 1, 'America/New_York', $5, $2, 'Hearing on the motion', '2027-04-12', $6) returning id`,
+          [SEED.firmId, owner, title, day, matterId, count],
+        )
+      )[0]!.id;
+    const days = async () =>
+      Object.fromEntries(
+        (await q<{ title: string; day: string; trigger: string | null }>(
+          `select title, to_char(coalesce(start_date, (starts_at at time zone 'America/New_York')::date), 'YYYY-MM-DD') as day, to_char(trigger_date, 'YYYY-MM-DD') as trigger
+           from public.events where ics_uid = 'hearing-1@example.com' or trigger_event = 'Hearing on the motion'`,
+        )).map((e) => [e.title, e.trigger ? `${e.day} from ${e.trigger}` : e.day]),
+      );
+    afterAll(() => q("delete from public.events where ics_uid = 'hearing-1@example.com' or trigger_event = 'Hearing on the motion'"));
+    let opposition: string;
+    let theirs: string;
+
+    it("shows both dates, with the deadlines on the matter that count from the old one, and moves nothing", async () => {
+      who = dana;
+      await expect(actions.importEvents({ text: hearing("12"), matterId })).resolves.toMatchObject({ ok: true, imported: 1, differs: [] });
+      opposition = await deadline("Opposition due", "2027-03-29", -14);
+      theirs = await deadline("Exhibits due", "2027-04-05", -7, SEED.people.sam);
+      const before = await days();
+      const [d] = differs(await actions.importEvents({ text: hearing("20"), matterId }));
+      expect(d).toMatchObject({ title: "Motion hearing", here: "Monday, April 12 · 10 – 11 AM", file: "Tuesday, April 20 · 10 – 11 AM" });
+      expect(d!.deadlines).toEqual([
+        { id: opposition, title: "Opposition due", from: "2027-03-29", to: "2027-04-06", rolled: false, trigger: "Hearing on the motion", canMove: true, who: null },
+        { id: theirs, title: "Exhibits due", from: "2027-04-05", to: "2027-04-13", rolled: false, trigger: "Hearing on the motion", canMove: false, who: "Sam Reyes" },
+      ]);
+      expect(await days()).toEqual(before);
+    });
+
+    it("moves the hearing alone when no deadline is chosen, and refuses a time shown before that", async () => {
+      who = dana;
+      const [d] = differs(await actions.importEvents({ text: hearing("20"), matterId }));
+      // Nobody but its organizer, and nothing by halves: a deadline that isn't theirs to move stops the hearing too.
+      who = priya;
+      await expect(actions.acceptImportedMoves([{ ...d!.move, deadlines: [] }])).resolves.toMatchObject({ ok: false });
+      who = dana;
+      const before = await days();
+      await expect(actions.acceptImportedMoves([{ ...d!.move, deadlines: [theirs] }])).resolves.toMatchObject({ ok: false });
+      expect(await days()).toEqual(before);
+
+      await expect(actions.acceptImportedMoves([{ ...d!.move, deadlines: [] }])).resolves.toEqual({ ok: true, events: 1, deadlines: 0 });
+      expect(await days()).toEqual({ ...before, "Motion hearing": "2027-04-20" });
+      await expect(actions.acceptImportedMoves([{ ...d!.move, deadlines: [] }])).resolves.toEqual({
+        ok: false,
+        message: "Motion hearing has changed since. Import the file again to see where it is now.",
+      });
+      await expect(actions.importEvents({ text: hearing("20"), matterId })).resolves.toMatchObject({ already: 1, differs: [] });
+    });
+
+    it("takes a chosen deadline along, counted again from the new day", async () => {
+      who = dana;
+      await q("update public.events set starts_at = '2027-04-12T14:00:00Z', ends_at = '2027-04-12T15:00:00Z' where ics_uid = 'hearing-1@example.com'");
+      const [d] = differs(await actions.importEvents({ text: hearing("20"), matterId }));
+      await expect(actions.acceptImportedMoves([{ ...d!.move, deadlines: [opposition] }])).resolves.toEqual({ ok: true, events: 1, deadlines: 1 });
+      expect(await days()).toEqual({ "Motion hearing": "2027-04-20", "Opposition due": "2027-04-06 from 2027-04-20", "Exhibits due": "2027-04-05 from 2027-04-12" });
+    });
+
+    it("moves one date of a series, and leaves the others", async () => {
+      who = dana;
+      const changed = FILE.replace("DTSTART;TZID=America/New_York:20270316T110000", "DTSTART;TZID=America/New_York:20270316T130000").replace(
+        "DTEND;TZID=America/New_York:20270316T113000",
+        "DTEND;TZID=America/New_York:20270316T133000",
+      );
+      const moves = differs(await actions.importEvents({ text: changed, matterId: null })).map((d) => ({ ...d.move, deadlines: [] }));
+      expect(moves).toHaveLength(1);
+      await expect(actions.acceptImportedMoves(moves)).resolves.toEqual({ ok: true, events: 1, deadlines: 0 });
+      await expect(actions.importEvents({ text: changed, matterId: null })).resolves.toMatchObject({ already: 3, differs: [] });
+    });
   });
 
   it("puts them on a matter the person can open, and never on one they can't", async () => {

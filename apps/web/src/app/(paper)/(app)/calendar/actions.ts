@@ -17,6 +17,7 @@ import {
   splitSeries,
   triggerMoves,
   zonedParts,
+  type OnTrigger,
   type TriggerMove,
   type CalendarColor,
   type CalendarId,
@@ -62,7 +63,7 @@ import { type DbError, rows, tryAsViewer } from "@/server/sql";
 import type { Viewer } from "@/server/viewer";
 
 export type { EventUndo, Scope } from "@/server/calendar/series-edit";
-export type { ImportResult } from "@/server/calendar/ics";
+export type { ImportDifference, ImportResult } from "@/server/calendar/ics";
 
 /*
  * The calendar list: which calendars a person shows, in what colour, and the matters they add. Each person's own
@@ -246,16 +247,7 @@ export async function updateEvent(id: string, raw: unknown, options: { move?: st
           if (!moving || !before?.triggerDate || before.triggerDate === v.triggerDate || !before.matterId) return;
           const listed = await onTrigger(q, viewer.firm.id, id, before);
           const chosen = listed.filter((d) => move.includes(d.id));
-          for (const m of triggerMoves(chosen, before.triggerDate, v.triggerDate!)) {
-            await q.query(
-              `update public.events set trigger_date = $3::date,
-                 start_date = case when all_day then $4::date end, end_date = case when all_day then end_date + ($4::date - start_date) end,
-                 starts_at = case when all_day then null else starts_at + make_interval(days => $4::date - $5::date) end,
-                 ends_at = case when all_day then null else ends_at + make_interval(days => $4::date - $5::date) end
-               where id = $1 and workspace_id = $2 and deleted_at is null and kind = 'deadline'`,
-              [m.id, viewer.firm.id, v.triggerDate, m.to, m.from],
-            );
-          }
+          await moveOnTrigger(q, viewer.firm.id, chosen, before.triggerDate, v.triggerDate!);
         },
     },
   );
@@ -474,7 +466,7 @@ export async function importEvents(raw: unknown): Promise<ImportResult> {
   if (!body.success) return { ok: false, field: "file", message: "The file is too large to read. Export a shorter range and try again." };
   const { data, error } = await tryAsViewer(async (q, viewer) => {
     const prefs = await calendarPrefsOn(q, viewer);
-    return importCalendarFile(q, viewer, body.data.text, body.data.matterId, prefs.timeZone);
+    return importCalendarFile(q, viewer, body.data.text, body.data.matterId, prefs.timeZone, prefs.clock);
   });
   if (error) {
     console.error("[spector] Couldn't import a calendar file", error);
@@ -482,6 +474,96 @@ export async function importEvents(raw: unknown): Promise<ImportResult> {
   }
   if (data.ok && data.imported) refresh();
   return data;
+}
+
+const MoveBody = z.union([z.object({ startsAt: z.string(), endsAt: z.string() }), z.object({ startDate: z.string(), endDate: z.string() })]);
+const AcceptBody = z
+  .array(z.object({ id: z.uuid(), at: z.string().max(24).optional(), from: MoveBody, to: MoveBody, deadlines: z.array(z.uuid()).max(200) }))
+  .min(1)
+  .max(200);
+
+/** Said in the dialog, with everything left as it was. */
+class NotMoved extends Error {}
+
+/**
+ * Takes the file's time for the events chosen after an import, with the deadlines chosen under each, all of it or
+ * none: only the person's own events, and only while each is still where the dialog showed it.
+ */
+export async function acceptImportedMoves(raw: unknown): Promise<{ ok: true; events: number; deadlines: number } | { ok: false; message: string }> {
+  const body = AcceptBody.safeParse(raw);
+  if (!body.success) return { ok: false, message: "Choose what to move." };
+  let words: string | null = null;
+  const { data, error } = await tryAsViewer(async (q, viewer) => {
+    const stop = (message: string) => {
+      words = message;
+      return new NotMoved(message);
+    };
+    let deadlines = 0;
+    for (const m of body.data) {
+      const [from, to] = [moveTimes(m.from), moveTimes(m.to)];
+      if (!from || !to) throw stop("Ends before it starts");
+      const [e] = await rows<{ title: string; matterId: string | null; timeZone: string; organizerId: string }>(
+        q,
+        `select title, matter_id as "matterId", time_zone as "timeZone", organizer_id as "organizerId" from public.events
+         where id = $1 and workspace_id = $2 and deleted_at is null for update`,
+        [m.id, viewer.firm.id],
+      );
+      const t = e && e.organizerId === viewer.id ? await findOccurrence(q, viewer.firm.id, m.id, m.at) : null;
+      if (!e || !t || (t === "single") !== (m.at === undefined)) throw stop(NOT_FOUND);
+      const now = t === "single" ? await readLite(q, viewer.firm.id, m.id) : (t.exception ?? t.original);
+      if (!now || !sameMoment(now, from)) throw stop(`${e.title} has changed since. Import the file again to see where it is now.`);
+      if (t === "single") {
+        await q.query("update public.events set starts_at = $3, ends_at = $4, start_date = $5, end_date = $6 where id = $1 and workspace_id = $2", [m.id, viewer.firm.id, ...timesOf(to)]);
+      } else {
+        const refusal = await moveOccurrence(q, viewer, t, "this", to);
+        if (refusal && "ok" in refusal) throw stop(refusal.message);
+      }
+      const [day, next] = [dayOf(from, e.timeZone), dayOf(to, e.timeZone)];
+      if (m.deadlines.length === 0 || !e.matterId || day === next) continue;
+      const chosen = await rows<OnTrigger>(
+        q,
+        `select e.id, e.title, to_char(coalesce(e.start_date, (e.starts_at at time zone w.timezone)::date), 'YYYY-MM-DD') as date, e.count_days as "countDays"
+         from public.events e join public.workspaces w on w.id = e.workspace_id
+         where e.workspace_id = $1 and e.id = any($2::uuid[]) and e.kind = 'deadline' and e.deleted_at is null and e.done_at is null
+           and e.matter_id = $3 and e.trigger_date = $4::date`,
+        [viewer.firm.id, m.deadlines, e.matterId, day],
+      );
+      if (chosen.length !== new Set(m.deadlines).size || !(await moveOnTrigger(q, viewer.firm.id, chosen, day, next))) {
+        throw stop(`A deadline counted from ${e.title} has changed since. Import the file again to see where it is now.`);
+      }
+      deadlines += chosen.length;
+    }
+    return { events: body.data.length, deadlines };
+  });
+  if (error) {
+    if (words) return { ok: false, message: words };
+    return { ok: false, message: refused(error, "accept an imported time").message };
+  }
+  refresh();
+  return { ok: true, ...data };
+}
+
+/** The same times, however an instant is written. */
+const sameMoment = (a: Times, b: Times) => {
+  const at = (iso: string | null) => (iso === null ? null : Date.parse(iso));
+  return at(a.startsAt) === at(b.startsAt) && at(a.endsAt) === at(b.endsAt) && a.startDate === b.startDate && a.endDate === b.endDate;
+};
+
+/** Moves these deadlines with what they count from, from one day to another; false when one of them wasn't the person's to move. */
+async function moveOnTrigger(q: Queryable, firm: string, chosen: OnTrigger[], from: string, to: string): Promise<boolean> {
+  let moved = 0;
+  for (const m of triggerMoves(chosen, from, to)) {
+    const r = await q.query(
+      `update public.events set trigger_date = $3::date,
+         start_date = case when all_day then $4::date end, end_date = case when all_day then end_date + ($4::date - start_date) end,
+         starts_at = case when all_day then null else starts_at + make_interval(days => $4::date - $5::date) end,
+         ends_at = case when all_day then null else ends_at + make_interval(days => $4::date - $5::date) end
+       where id = $1 and workspace_id = $2 and deleted_at is null and kind = 'deadline' returning id`,
+      [m.id, firm, to, m.to, m.from],
+    );
+    moved += r.rows.length;
+  }
+  return moved === chosen.length;
 }
 
 /**
