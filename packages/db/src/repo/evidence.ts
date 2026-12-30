@@ -176,6 +176,50 @@ export async function listRecordPages(db: SpectorDb, m: Actor, fileId: string): 
   return r.rows;
 }
 
+/** A record with pages to quote from, as somebody picks one to link a passage from. */
+export interface QuotableRecord {
+  id: string;
+  name: string;
+}
+
+/** The matter's records that have a page with text of its own, newest first; removed ones left out. Empty when walled or missing. */
+export async function listQuotableRecords(db: SpectorDb, m: Actor, matterId: string): Promise<QuotableRecord[]> {
+  if (!isUuid(matterId)) return [];
+  const r = await db.asMember(m.userId, (q) =>
+    q.query<QuotableRecord>(
+      `select f.id::text as id, f.name from public.evidence_files f
+       where f.matter_id = $1 and f.workspace_id = $2 and f.removed_at is null
+         and exists (select 1 from public.evidence_pages p where p.file_id = f.id and p.quality ${CITABLE_PAGE})
+       order by f.created_at desc, f.id`,
+      [matterId, m.firmId],
+    ),
+  );
+  return r.rows;
+}
+
+/** A page to quote from: its place in the file and what's said beside it. Its text is read when it's picked. */
+export interface QuotablePage {
+  id: string;
+  pageNo: number;
+  printedPage: string | null;
+  typed: boolean;
+}
+
+/** The pages of a record that have text of their own, in order. Empty when the member can't read it, or it was removed. */
+export async function listQuotablePages(db: SpectorDb, m: Actor, fileId: string): Promise<QuotablePage[]> {
+  if (!isUuid(fileId)) return [];
+  const r = await db.asMember(m.userId, (q) =>
+    q.query<QuotablePage>(
+      `select p.id::text as id, p.page_no as "pageNo", ${PRINTED_PAGE} as "printedPage", p.quality = 'typed' as typed
+       from public.evidence_pages p join public.evidence_files f on f.id = p.file_id and f.removed_at is null
+       where p.file_id = $1 and p.workspace_id = $2 and p.quality ${CITABLE_PAGE}
+       order by p.page_no`,
+      [fileId, m.firmId],
+    ),
+  );
+  return r.rows;
+}
+
 /** A page's printed number in a query with `evidence_pages p`. The column arrives just after the code that reads it. */
 export const PRINTED_PAGE = `to_jsonb(p) ->> 'printed_page'`;
 

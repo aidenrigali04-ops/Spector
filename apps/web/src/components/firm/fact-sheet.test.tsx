@@ -10,17 +10,29 @@ import {
   FACT_REASON_REQUIRED,
   FACT_SHEET_EMPTY_COPY,
   FACT_VALUE_REQUIRED,
+  SOURCE_FAILED_COPY,
+  SOURCE_NO_RECORDS,
+  SOURCE_UNREAD_COPY,
+  SOURCE_VERIFIED_NOTE,
 } from "@/lib/fact-sheet-copy";
 
 const addFactAction = vi.fn();
 const correctFactAction = vi.fn();
 const classifyFactAction = vi.fn();
 const retireFactAction = vi.fn();
+const factSourceRecords = vi.fn();
+const factSourcePages = vi.fn();
+const factSourceText = vi.fn();
+const linkFactSource = vi.fn();
 vi.mock("@/app/(paper)/(app)/matters/[id]/actions", () => ({
   addFactAction: (...a: unknown[]) => addFactAction(...a),
   correctFactAction: (...a: unknown[]) => correctFactAction(...a),
   classifyFactAction: (...a: unknown[]) => classifyFactAction(...a),
   retireFactAction: (...a: unknown[]) => retireFactAction(...a),
+  factSourceRecords: (...a: unknown[]) => factSourceRecords(...a),
+  factSourcePages: (...a: unknown[]) => factSourcePages(...a),
+  factSourceText: (...a: unknown[]) => factSourceText(...a),
+  linkFactSource: (...a: unknown[]) => linkFactSource(...a),
 }));
 
 const { FactSheet } = await import("./fact-sheet");
@@ -33,7 +45,7 @@ afterEach(() => {
   act(() => root?.unmount());
   root = undefined;
   document.body.innerHTML = "";
-  for (const f of [addFactAction, correctFactAction, classifyFactAction, retireFactAction]) f.mockReset();
+  for (const f of [addFactAction, correctFactAction, classifyFactAction, retireFactAction, factSourceRecords, factSourcePages, factSourceText, linkFactSource]) f.mockReset();
 });
 
 function mount(ui: ReactNode) {
@@ -73,6 +85,8 @@ const COURT = {
   label: "Court",
   value: "S.D.N.Y.",
   sourceQuote: "filed in the Southern District of New York",
+  record: null,
+  keepsSource: true,
   versionId: "v-1",
   classification: "unresolved" as const,
   history: [],
@@ -83,6 +97,8 @@ const PARTY = {
   label: "Buyer",
   value: "Ridgeway Holdings",
   sourceQuote: null,
+  record: null,
+  keepsSource: false,
   versionId: "v-9",
   classification: "client_reported" as const,
   history: [],
@@ -250,8 +266,8 @@ describe("the fact sheet", () => {
   it("shows each fact's history, and retired facts apart with Restore", async () => {
     retireFactAction.mockResolvedValue(undefined);
     const history = [
-      { id: "v-0", cause: "created" as const, byName: "Sam Reyes", when: "Mar 1, 2026", reason: null, label: "Court", value: "S.D.N.Y.", classification: "client_reported" as const },
-      { id: "v-1", cause: "corrected" as const, byName: "Dana Okafor", when: "Mar 19, 2026", reason: "Case was transferred", label: "Court", value: "E.D.N.Y.", classification: "unresolved" as const },
+      { id: "v-0", cause: "created" as const, byName: "Sam Reyes", when: "Mar 1, 2026", reason: null, label: "Court", value: "S.D.N.Y.", classification: "client_reported" as const, source: null },
+      { id: "v-1", cause: "corrected" as const, byName: "Dana Okafor", when: "Mar 19, 2026", reason: "Case was transferred", label: "Court", value: "E.D.N.Y.", classification: "unresolved" as const, source: null },
     ];
     mount(<FactSheet matterId={MATTER} facts={[{ ...COURT, history }]} retired={[{ ...PARTY, history: [] }]} />);
     const lines = [...document.querySelectorAll("ul > li")[0]!.querySelectorAll("details li")].map((l) => l.textContent);
@@ -328,5 +344,138 @@ describe("the fact sheet", () => {
     expect(document.querySelector('[role="status"]')!.textContent).toBe(
       "Changed on the fact sheet",
     );
+  });
+});
+
+describe("a source for a typed-in fact", () => {
+  const LINKED = {
+    ...PARTY,
+    sourceQuote: "Buyer is Ridgeway Holdings, claim CLM\u00ad00123",
+    record: { label: "Deed.pdf, p. 2 (printed SMITH 000123)", href: "/matters/m/records/r?p=2&s=0-5&r=1#passage", typed: false, note: null, at: { fileId: "r-2", pageNo: 2 } },
+  };
+  const PAGES = [
+    { id: "p-1", pageNo: 1, printedPage: null, typed: false },
+    { id: "p-2", pageNo: 2, printedPage: "SMITH 000123", typed: true },
+  ];
+  const TEXTS: Record<number, string> = { 1: "Cover sheet.", 2: "The buyer is Ridgeway Holdings." };
+  const dialog = () => document.querySelector<HTMLElement>('[role="dialog"]')!;
+  const passageBox = () => labelled("Passage", dialog()) as HTMLTextAreaElement;
+  const open = async (name: string) => {
+    act(() => document.querySelector<HTMLButtonElement>(`button[aria-label="${name}"]`)!.click());
+    await flush();
+    await flush();
+  };
+  const select = (words: string) =>
+    act(() => {
+      const box = passageBox();
+      const at = box.value.indexOf(words);
+      box.setSelectionRange(at, at + words.length);
+      box.dispatchEvent(new KeyboardEvent("keyup", { bubbles: true, key: "Shift" }));
+    });
+  const answers = (records = [{ id: "r-2", name: "Deed.pdf" }]) => {
+    factSourceRecords.mockResolvedValue({ ok: true, found: records });
+    factSourcePages.mockResolvedValue({ ok: true, found: PAGES });
+    factSourceText.mockImplementation(async (_file: string, no: number) => ({ ok: true, found: { id: `p-${no}`, text: TEXTS[no] } }));
+  };
+
+  it("is offered on a fact that was typed in, and not on one that came with its source, nor to somebody who can only look", () => {
+    mount(<FactSheet matterId={MATTER} facts={[COURT, PARTY]} />);
+    expect(document.querySelector('button[aria-label="Add source: Buyer"]')).not.toBeNull();
+    expect(document.querySelector('button[aria-label="Add source: Court"]')).toBeNull();
+    act(() => root!.render(<FactSheet matterId={MATTER} facts={[PARTY, LINKED]} readOnly />));
+    expect(document.querySelector('button[aria-label*="source"]')).toBeNull();
+    // What it rests on is there for them all the same.
+    expect(document.querySelector("a")!.textContent).toBe("Deed.pdf, p. 2 (printed SMITH 000123)");
+  });
+
+  it("links the words selected on a page, with the version the dialog was opened on", async () => {
+    answers();
+    linkFactSource.mockResolvedValue({ ok: true });
+    mount(<FactSheet matterId={MATTER} facts={[PARTY]} />);
+    await open("Add source: Buyer");
+    // The matter has one record, so it's open already, on its first page.
+    expect(factSourceRecords).toHaveBeenCalledWith(MATTER);
+    expect(factSourcePages).toHaveBeenCalledWith("r-2");
+    expect(passageBox().value).toBe("Cover sheet.");
+    const save = button("Link passage", dialog())!;
+    expect(save.disabled).toBe(true);
+    select("Cover");
+    expect(dialog().textContent).toContain("Selected: “Cover”");
+    expect(save.disabled).toBe(false);
+    // Somebody else changes the fact meanwhile: it still goes with the version that was opened.
+    act(() => root!.render(<FactSheet matterId={MATTER} facts={[{ ...PARTY, versionId: "v-10" }]} />));
+    act(() => save.click());
+    await flush();
+    expect(linkFactSource).toHaveBeenCalledWith({ matterId: MATTER, factId: "f-2", expectedVersion: "v-9", passage: { pageId: "p-1", start: 0, end: 5, quote: "Cover" } });
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect([...document.querySelectorAll('[role="status"]')].at(-1)!.textContent).toBe("Source linked to the fact");
+  });
+
+  it("stays open and says why when it's refused, and when the connection drops", async () => {
+    answers();
+    linkFactSource.mockResolvedValueOnce({ ok: false, error: FACT_CONFLICT_COPY }).mockRejectedValueOnce(new Error("offline"));
+    mount(<FactSheet matterId={MATTER} facts={[PARTY]} />);
+    await open("Add source: Buyer");
+    select("sheet");
+    for (const said of [FACT_CONFLICT_COPY, SOURCE_FAILED_COPY]) {
+      act(() => button("Link passage", dialog())!.click());
+      await flush();
+      expect(dialog().querySelector('[role="alert"]')!.textContent).toBe(said);
+    }
+  });
+
+  it("asks which record when there are several, and says so when there are none or they can't be read", async () => {
+    answers([{ id: "r-1", name: "Lease.pdf" }, { id: "r-2", name: "Deed.pdf" }]);
+    mount(<FactSheet matterId={MATTER} facts={[PARTY]} />);
+    await open("Add source: Buyer");
+    expect(dialog().textContent).toContain("Choose a record");
+    expect(factSourcePages).not.toHaveBeenCalled();
+    act(() => button("Cancel", dialog())!.click());
+    factSourceRecords.mockResolvedValue({ ok: true, found: [] });
+    await open("Add source: Buyer");
+    expect(dialog().textContent).toContain(SOURCE_NO_RECORDS);
+    act(() => button("Cancel", dialog())!.click());
+    factSourceRecords.mockRejectedValue(new Error("offline"));
+    await open("Add source: Buyer");
+    expect(dialog().querySelector('[role="alert"]')!.textContent).toBe(SOURCE_UNREAD_COPY);
+  });
+
+  it("shows the passage it's linked to, and what a reader should know of it", () => {
+    mount(<FactSheet matterId={MATTER} facts={[{ ...LINKED, record: { ...LINKED.record, typed: true, note: "This record was removed from the matter." } }]} />);
+    const item = document.querySelector("ul > li")!;
+    expect(item.querySelector("a")!.getAttribute("href")).toBe("/matters/m/records/r?p=2&s=0-5&r=1#passage");
+    expect(item.textContent).toContain("Source: Deed.pdf, p. 2 (printed SMITH 000123), typed by a person");
+    // The hyphen that a line broke is shown, as everywhere a record is quoted.
+    expect(item.textContent).toContain("“Buyer is Ridgeway Holdings, claim CLM-00123”");
+    expect(item.textContent).toContain("This record was removed from the matter.");
+    expect(item.textContent).not.toContain("Quoted when approved");
+  });
+
+  it("starts from the page it's linked to, warns when the fact is verified, and can be taken off", async () => {
+    answers();
+    linkFactSource.mockResolvedValue({ ok: true });
+    mount(<FactSheet matterId={MATTER} facts={[{ ...LINKED, classification: "verified" }]} />);
+    await open("Change source: Buyer");
+    expect(passageBox().value).toBe(TEXTS[2]);
+    expect(dialog().textContent).toContain(SOURCE_VERIFIED_NOTE);
+    act(() => button("Take the source off", dialog())!.click());
+    await flush();
+    expect(linkFactSource).toHaveBeenCalledWith({ matterId: MATTER, factId: "f-2", expectedVersion: "v-9", passage: null });
+    expect([...document.querySelectorAll('[role="status"]')].at(-1)!.textContent).toBe("Source taken off the fact");
+  });
+
+  it("says in the history which passage was linked", () => {
+    const v = { byName: "Sam Reyes", when: "Mar 1, 2026", reason: null, label: "Buyer", value: "Ridgeway Holdings", classification: "unresolved" as const };
+    mount(
+      <FactSheet
+        matterId={MATTER}
+        facts={[{ ...PARTY, history: [{ ...v, id: "1", cause: "created", source: null }, { ...v, id: "2", cause: "sourced", source: "Deed.pdf, p. 2" }, { ...v, id: "3", cause: "unsourced", source: null }] }]}
+      />,
+    );
+    expect([...document.querySelectorAll("details li")].map((l) => l.textContent)).toEqual([
+      "Source taken off by Sam Reyes on Mar 1, 2026",
+      "Source linked by Sam Reyes on Mar 1, 2026Deed.pdf, p. 2",
+      "Added by Sam Reyes on Mar 1, 2026 as UnresolvedBuyer: Ridgeway Holdings",
+    ]);
   });
 });

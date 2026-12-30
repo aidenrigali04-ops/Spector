@@ -70,7 +70,7 @@ Built on feat/case-treatment; review fix rounds 1 and 2 done. Spec: `docs/superp
 - Parked minor: the fact sheet shows a fact's source only through its "From …" or "Note on …" label; the link itself isn't shown.
 - The treatment passages in the shared report page (`/checks/<id>/report`) offer nothing: that page has no matter in hand.
 - A selection is limited to the fact sheet's 1,000 characters; a longer one is refused with "Select 1,000 characters or fewer."
-- Parked minor: provenance on insert is still self-asserted through the Data API. A member session can insert `source_*` and `source_quote` directly (RLS checks only `approved_by` and the wall), so the server's text check binds only the server action. Who, when and the wall stay server-set. A stricter fix needs a server-only insert path (not a new callable function, because of the PG17 rule).
+- Parked minor: provenance on insert is still self-asserted through the Data API, except a record's: a fact can't be added with one, and only the linking function, which checks the page, sets it. A member session can insert `source_*` and `source_quote` directly (RLS checks only `approved_by` and the wall), so the server's text check binds only the server action. Who, when and the wall stay server-set. A stricter fix needs a server-only insert path (not a new callable function, because of the PG17 rule).
 - Parked minor: `textInSource` has no minimum length, so a selection of a character or two is "found" in any opinion and kept as a quote; and the title isn't checked against the link ("From X" can sit on a link to case Y). Suggested: about 20 characters or 4 words for a quote.
 - Parked minor: no per-user limit. Add to client context fetches the opinion text from CourtListener (uncached, in the `api` group) for any cluster id in a valid CourtListener link. A member can spend the shared allowance, and its 429 sets the block the existence checks read. Fix: read only the cache, or use the treatment group, or cap requests per user.
 - Not seen in a browser (owner, 2026-12-07: tests and the gate are enough). Shift and the arrow keys select text only where the browser allows a caret (after a click, or with caret browsing on).
@@ -774,7 +774,12 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 
 ### From D, Slice 4 (fact history; 2026-12-21)
 
-- A fact that was typed in can't be given a source afterwards, so it can never be verified: it has to be added again from the document. Attaching a record passage to an existing fact is not built.
+- A typed-in fact can be linked to a passage of the matter's records and then verified (`20261229000101`, 2026-12-29). What that leaves:
+  - A fact copied from a chat, or approved from a document with its quote, keeps what it came with and can't be linked. To verify a chat's, it's still added again from the document.
+  - A fact is linked to one passage, on one page.
+  - The Defense Report doesn't show a fact's passage yet, only the fact, its basis and who verified it.
+  - An answer that read the fact before it was linked shows Needs review, as after any change.
+  - A page with a character outside the usual set (an emoji, say) before the passage can refuse the link, because the browser and the database count it differently. It says the passage couldn't be matched; nothing wrong is saved. The review tables do the same.
 - Chat is not told a fact's basis. An answer can state a client-reported fact plainly; the Defense Report marks it Unverified, the chat card only says "From the fact sheet". Telling the model changes the prompt and needs an eval run.
 - The basis picker shows "Verified fact" to everyone; a paralegal learns they can't use it only after saving.
 - An answer that read a version shows Needs review after any later change, even one that left the value alone (a new basis, or retire then restore).

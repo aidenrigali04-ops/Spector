@@ -37,6 +37,8 @@ export const FACT_CAUSE_WORDS = {
   retired: "Retired",
   restored: "Restored",
   baseline: "On the fact sheet before history was kept",
+  sourced: "Source linked",
+  unsourced: "Source taken off",
 } as const;
 export const FACT_REASON_REQUIRED = "Say why, in a few words.";
 export const FACT_REASON_TOO_LONG = "Use 300 characters or fewer.";
@@ -45,7 +47,26 @@ export const FACT_CONFLICT_COPY =
 export const FACT_UNCHANGED_COPY = "Nothing was saved: that is what the fact already says.";
 export const FACT_NEEDS_ATTORNEY_COPY = "Only an attorney, an admin or the owner can mark a fact verified.";
 export const FACT_NEEDS_SOURCE_COPY =
-  "Only a fact that came with its source can be marked verified. This one was typed in or copied from a chat answer. To verify it, add it again from the document it comes from.";
+  "Only a fact with its source can be marked verified. If this one was typed in, add its source from the matter's records first. If it was copied from a chat answer, add it again from the document it comes from.";
+
+/** A source for a typed-in fact: a passage of the matter's records. */
+export const ADD_SOURCE_COPY = "Add source";
+export const CHANGE_SOURCE_COPY = "Change source";
+export const REMOVE_SOURCE_COPY = "Take the source off";
+export const LINK_SOURCE_COPY = "Link passage";
+export const SOURCE_PASSAGE_HINT = "Select the words this fact rests on.";
+export const SOURCE_VERIFIED_NOTE = "This fact is verified against the source it has now. With another one, or none, its basis goes back to Unresolved.";
+export const SOURCE_NO_RECORDS = "This matter has no records with text yet. Add one in Records first.";
+export const SOURCE_PASSAGE_REQUIRED = "Select the passage on the page.";
+export const SOURCE_TOO_LONG = "Select 1,000 characters or fewer.";
+export const SOURCE_SAME_COPY = "Nothing was saved: the fact already has this source.";
+export const SOURCE_KEPT_COPY = "This fact came with its source, which stays with it.";
+export const SOURCE_NO_PAGE_COPY = "That page isn't in this matter's records any more. Close this and open it again to see what is.";
+export const SOURCE_MOVED_COPY = "That passage couldn't be matched to the page's text, which may have just been corrected. Choose the page again, then the passage.";
+export const SOURCE_FAILED_COPY = "The source couldn't be linked. Please try again.";
+export const SOURCE_UNREAD_COPY = "The matter's records couldn't be opened. Please try again.";
+export const SOURCE_REMOVED_NOTE = "This record was removed from the matter.";
+export const SOURCE_CORRECTED_NOTE = "The page's text was corrected after this was linked.";
 
 /** Under a matter chat's answer. */
 export const PROPOSALS_HEADING = "Add to the fact sheet?";

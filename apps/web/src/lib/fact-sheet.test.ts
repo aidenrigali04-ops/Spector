@@ -3,12 +3,15 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import type { ChatEvent } from "@spector/core";
 import {
+  claimRecordProcessing,
+  fileRecord,
   listActivity,
   listFacts,
   memberOf,
   openLocalDb,
   SEED,
   seedLocalFirm,
+  writeRecordPages,
   type LocalDb,
   type MemberRow,
 } from "@spector/db";
@@ -77,10 +80,14 @@ const {
   approveFactAction,
   classifyFactAction,
   correctFactAction,
+  factSourcePages,
+  factSourceRecords,
+  factSourceText,
+  linkFactSource,
   retireFactAction,
 } = await import("@/app/(paper)/(app)/matters/[id]/actions");
 const { readChatStream } = await import("./chat-stream-client");
-const { FACT_CONFLICT_COPY, FACT_LABEL_REQUIRED, FACT_NEEDS_SOURCE_COPY, FACT_NOT_FOUND_COPY, FACT_REASON_REQUIRED, FACT_UNCHANGED_COPY, SELECTION_TOO_LONG } =
+const { FACT_CONFLICT_COPY, FACT_LABEL_REQUIRED, FACT_NEEDS_SOURCE_COPY, FACT_NOT_FOUND_COPY, FACT_REASON_REQUIRED, FACT_UNCHANGED_COPY, SELECTION_TOO_LONG, SOURCE_MOVED_COPY, SOURCE_PASSAGE_REQUIRED, SOURCE_SAME_COPY, SOURCE_TOO_LONG } =
   await import("./fact-sheet-copy");
 const { isGeneralAnswer } = await import("@spector/core");
 
@@ -235,6 +242,53 @@ describe("the fact sheet's actions", () => {
     expect(retired.retiredAt).not.toBeNull();
     expect(await retireFactAction(undefined, form({ ...change(retired), retired: "false" }))).toBeUndefined();
     expect((await listFacts(db, sam, dispute)).some((f) => f.id === court.id)).toBe(true);
+  });
+
+  it("links a typed-in fact to a passage of the matter's records, and then it can be verified", async () => {
+    member = sam;
+    const text = "Notice. The lease ends on June 30, 2027.";
+    const words = "The lease ends on June 30, 2027.";
+    const add = async (matterId: string, name: string, sha: string) => {
+      const r = await fileRecord(db, dana, matterId, { name, sha256: sha.padStart(64, "0"), bytes: 100 });
+      if (r.outcome !== "filed") throw new Error(r.outcome);
+      await claimRecordProcessing(db, r.id);
+      await writeRecordPages(db, r.id, [{ pageNo: 1, text, textSource: "layer", quality: "ok" }, { pageNo: 2, text: "", textSource: "none", quality: "blank", qualityReason: "Blank page" }]);
+      return r.id;
+    };
+    const file = await add(dispute, "Lease.pdf", "fac1");
+    const walled = await add(ridgeway, "Deed.pdf", "fac2");
+    expect(await addFactAction(undefined, form({ matterId: dispute, kind: "key_date", label: "Term ends", value: "June 30, 2027" }))).toBeUndefined();
+    const fact = async () => (await listFacts(db, sam, dispute)).find((f) => f.label === "Term ends")!;
+    const start = text.indexOf(words);
+
+    // Only pages with text of their own are offered, and a page's text is read when it's picked.
+    expect(await factSourceRecords(dispute)).toMatchObject({ ok: true, found: expect.arrayContaining([{ id: file, name: "Lease.pdf" }]) });
+    const pages = await factSourcePages(file);
+    expect(pages).toEqual({ ok: true, found: [{ id: expect.any(String), pageNo: 1, printedPage: null, typed: false }] });
+    const pageId = (pages as { found: { id: string }[] }).found[0]!.id;
+    expect(await factSourceText(file, 1)).toEqual({ ok: true, found: { id: pageId, text } });
+
+    const passage = { pageId, start, end: start + words.length, quote: words };
+    const link = async (over: object = {}) => linkFactSource({ matterId: dispute, factId: (await fact()).id, expectedVersion: (await fact()).versionId, passage, ...over });
+    expect(await link({ passage: { ...passage, end: start } })).toEqual({ ok: false, error: SOURCE_PASSAGE_REQUIRED });
+    expect(await link({ passage: { ...passage, quote: "   " } })).toEqual({ ok: false, error: SOURCE_PASSAGE_REQUIRED });
+    expect(await link({ passage: { ...passage, quote: "x".repeat(1001) } })).toEqual({ ok: false, error: SOURCE_TOO_LONG });
+    expect(await link({ passage: { ...passage, quote: "The lease ends on June 31, 2027." } })).toEqual({ ok: false, error: SOURCE_MOVED_COPY });
+    expect(await link({ factId: "nope" })).toEqual({ ok: false, error: FACT_NOT_FOUND_COPY });
+    const opened = (await fact()).versionId;
+    expect(await link()).toEqual({ ok: true });
+    expect(await link({ expectedVersion: opened })).toEqual({ ok: false, error: FACT_CONFLICT_COPY });
+    expect(await link()).toEqual({ ok: false, error: SOURCE_SAME_COPY });
+    expect(await fact()).toMatchObject({ sourceQuote: words, source: { kind: "record", title: "Lease.pdf", ref: `/matters/${dispute}/records/${file}?p=1&s=${start}-${start + words.length}&r=1#passage` } });
+    expect(await classifyFactAction(undefined, form({ ...change(await fact()), classification: "verified" }))).toBeUndefined();
+    expect(await link({ passage: null })).toEqual({ ok: true });
+    expect(await fact()).toMatchObject({ classification: "unresolved", source: null, sourceQuote: null });
+
+    // A walled matter's records are none, its pages too, and its fact isn't there.
+    member = priya;
+    expect(await factSourceRecords(ridgeway)).toEqual({ ok: true, found: [] });
+    expect(await factSourcePages(walled)).toEqual({ ok: true, found: [] });
+    expect(await factSourceText(walled, 1)).toEqual({ ok: true, found: null });
   });
 
   it("Priya gets the same answer for a walled matter's facts as for missing ones", async () => {

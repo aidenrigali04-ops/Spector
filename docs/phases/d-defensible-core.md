@@ -255,6 +255,23 @@ Dana then removes the chart, so the tests that share the matter find it as it wa
 
 **Not walked:** what a chat answer says of these records. It needs a live model; its rules are the release tests above.
 
+## After the slices: a source for a typed-in fact (built 2026-12-29)
+
+A fact somebody typed in had no source, so it could never be verified. "Add source" on the fact sheet links it to a passage of the matter's records.
+
+| Task | Where | Test |
+|---|---|---|
+| 1. A passage becomes a fact's source, another takes its place, or it's taken off, each as a version of the fact. The database checks the page and the words, and a fact can't be added with a record it doesn't come from | `supabase/migrations/20261229000101_fact_record_source.sql`, `setFactSource` in `packages/db/src/repo/facts.ts` | `packages/db/test/fact-record-source.test.ts` |
+| 2. The dialog: the record, its page, then the words. Its page and passage fields are the review tables' own | `components/firm/fact-source.tsx`, `components/records/passage-picker.tsx` | `fact-sheet.test.tsx`, `lib/fact-sheet.test.ts` |
+| 3. The fact sheet shows the file, the page (with its printed number), the words, and when the record is gone or the page was corrected since | `lib/fact-source.ts`, `components/firm/matter-screens.tsx` | `lib/fact-source.test.ts`, `e2e/local-fact-source.spec.ts` |
+
+**Calls made:**
+- It asks for no reason: the passage is the reason, and the history names it.
+- What a fact came with stays. One copied from a chat, a check or a case, or approved with a document's words, gets no "Add source".
+- Another passage, or none, sends a verified fact back to unresolved: the attorney checked it against the one before.
+- Correcting the value drops the passage, as it always dropped a source. It can be linked again.
+- Anybody who can work on the matter can link one. Verifying still takes an owner, an admin or an attorney.
+
 ### Skipped for now
 
 - **Needs a live AI model:** model-driven page analysis, the matter debrief and claim extraction.

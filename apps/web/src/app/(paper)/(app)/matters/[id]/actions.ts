@@ -14,7 +14,15 @@ import {
   FACT_VALUE_MAX,
   getConversation,
   isUuid,
+  listQuotablePages,
+  listQuotableRecords,
+  recordPageText,
   setFactRetired,
+  setFactSource,
+  FACT_PASSAGE_MAX,
+  type FactSourceResult,
+  type QuotablePage,
+  type QuotableRecord,
   type SpectorDb,
   type FactChange,
   type FactVersionResult,
@@ -38,6 +46,14 @@ import {
   fromLabel,
   noteLabel,
   SELECTION_TOO_LONG,
+  SOURCE_FAILED_COPY,
+  SOURCE_KEPT_COPY,
+  SOURCE_MOVED_COPY,
+  SOURCE_NO_PAGE_COPY,
+  SOURCE_PASSAGE_REQUIRED,
+  SOURCE_SAME_COPY,
+  SOURCE_TOO_LONG,
+  SOURCE_UNREAD_COPY,
   type ApproveFactResult,
 } from "@/lib/fact-sheet-copy";
 import { firmContext } from "@/lib/firm";
@@ -178,6 +194,81 @@ export async function retireFactAction(_prev: FormState, data: FormData): Promis
   if (!parsed.success) return fieldError(parsed.error);
   const { factId, matterId, retired, ...input } = parsed.data;
   return changeVersion(matterId, () => setFactRetired(db, member, factId, { ...input, retired: retired === "true" }));
+}
+
+type Read<T> = ({ ok: true } & T) | { ok: false; error: string };
+
+/** One read for "Add source", as the member: a matter or record they can't read is empty, like a missing one. */
+async function readForSource<T>(run: (db: SpectorDb, member: { userId: string; firmId: string }) => Promise<T>): Promise<Read<{ found: T }>> {
+  const { db, member } = await firmContext();
+  try {
+    return { ok: true, found: await run(db, member) };
+  } catch (err) {
+    console.error("Reading records for a fact's source failed", errorSummary(err));
+    return { ok: false, error: SOURCE_UNREAD_COPY };
+  }
+}
+
+/** "Add source": the matter's records that have text to link. */
+export async function factSourceRecords(matterId: string): Promise<Read<{ found: QuotableRecord[] }>> {
+  return readForSource((db, member) => listQuotableRecords(db, member, matterId));
+}
+
+/** The pages of one record that have text, without it. */
+export async function factSourcePages(fileId: string): Promise<Read<{ found: QuotablePage[] }>> {
+  return readForSource((db, member) => listQuotablePages(db, member, fileId));
+}
+
+/** One page's text as it stands; null when it's no longer there to read. */
+export async function factSourceText(fileId: string, pageNo: number): Promise<Read<{ found: { id: string; text: string } | null }>> {
+  return readForSource(async (db, member) => {
+    const page = await recordPageText(db, member, fileId, pageNo);
+    return page && { id: page.id, text: page.text };
+  });
+}
+
+const SOURCE_REFUSED: Partial<Record<FactSourceResult, string>> = {
+  conflict: FACT_CONFLICT_COPY,
+  // The passage was checked before the database was asked, so what it refuses here is the source the fact already has.
+  invalid: SOURCE_SAME_COPY,
+  has_source: SOURCE_KEPT_COPY,
+  no_page: SOURCE_NO_PAGE_COPY,
+  moved: SOURCE_MOVED_COPY,
+};
+const Passage = z.object({ pageId: Id, start: z.number().int().min(0), end: z.number().int().min(1), quote: z.string().min(1) });
+
+/**
+ * "Link passage": a passage of the matter's records becomes a typed-in fact's source, in place of one linked before; null
+ * takes it off. The database checks the words against the page and keeps the change as a version of the fact.
+ */
+export async function linkFactSource(input: {
+  matterId: string;
+  factId: string;
+  expectedVersion: string;
+  passage: { pageId: string; start: number; end: number; quote: string } | null;
+}): Promise<{ ok: true } | { ok: false; error: string }> {
+  const { db, member } = await firmContext();
+  const parsed = z.object({ matterId: Id, factId: Id, expectedVersion: Id, passage: z.unknown() }).safeParse(input);
+  if (!parsed.success) return { ok: false, error: FACT_NOT_FOUND_COPY };
+  const { matterId, factId, expectedVersion } = parsed.data;
+  let passage: z.infer<typeof Passage> | null = null;
+  if (input.passage !== null) {
+    const p = Passage.safeParse(input.passage);
+    if (!p.success || p.data.end <= p.data.start || !p.data.quote.trim()) return { ok: false, error: SOURCE_PASSAGE_REQUIRED };
+    if (p.data.quote.length > FACT_PASSAGE_MAX) return { ok: false, error: SOURCE_TOO_LONG };
+    passage = p.data;
+  }
+  let result: FactSourceResult;
+  try {
+    result = await setFactSource(db, member, factId, { expectedVersion, passage });
+  } catch (err) {
+    const words = viewOnlyWords(err);
+    if (words) return { ok: false, error: words };
+    console.error("Linking a fact's source failed", errorSummary(err));
+    return { ok: false, error: SOURCE_FAILED_COPY };
+  }
+  if (result === "saved" || result === "conflict") revalidatePath(`/matters/${matterId}`, "layout");
+  return result === "saved" ? { ok: true } : { ok: false, error: SOURCE_REFUSED[result] ?? FACT_NOT_FOUND_COPY };
 }
 
 /**

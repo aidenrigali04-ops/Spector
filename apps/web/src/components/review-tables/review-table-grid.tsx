@@ -34,6 +34,7 @@ import {
 } from "@/lib/review-tables";
 import type { AddableRecord, EarlierAnswer, KeptAnswer, ReviewCell, ReviewDocument, ReviewQuestion, ReviewTable, SourcePage } from "@/server/review-tables/queries";
 import type { ReviewSuggestion } from "@/server/review-tables/suggestions";
+import { PassagePicker, type PickedPassage } from "../records/passage-picker";
 import { useShell } from "../shell/shell-context";
 import {
   Badge,
@@ -460,26 +461,21 @@ function SourcePicker({
   const pages = Array.isArray(loaded) ? loaded : null;
   // The page chosen; until one is, the source's own page, else the first.
   const [chosen, setChosen] = useState<string | null>(null);
-  const [span, setSpan] = useState<{ start: number; end: number } | null>(null);
+  const [passage, setPassage] = useState<PickedPassage | null>(null);
   const [failure, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
   const error = failure ?? (typeof loaded === "string" ? loaded : null);
   const pageId = chosen ?? (pages?.find((p) => p.pageNo === cell.source?.pageNo) ?? pages?.[0])?.id ?? "";
   const page = pages?.find((p) => p.id === pageId) ?? null;
-  const selected = page && span ? page.text.slice(span.start, span.end) : "";
-  const pick = (el: HTMLTextAreaElement) => {
-    const { selectionStart: a, selectionEnd: b } = el;
-    setSpan(b > a ? { start: a, end: b } : null);
-  };
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()} title="Link a source" description={where} width={640}>
       <form
         className="flex flex-col gap-4"
         onSubmit={(e) => {
           e.preventDefault();
-          if (!page || !span) return setError("Select the passage on the page.");
+          if (!passage) return setError("Select the passage on the page.");
           start(async () => {
-            const r = await linkReviewSource(cell.rowId, cell.columnId, { pageId: page.id, ...span, quote: selected });
+            const r = await linkReviewSource(cell.rowId, cell.columnId, passage);
             if (!r.ok) return setError(r.message);
             onLinked(r.cell);
           });
@@ -492,46 +488,21 @@ function SourcePicker({
         ) : pages && pages.length === 0 ? (
           <p className="text-sm text-ink-2">This record has no pages with text yet. Its pages are read after it is added.</p>
         ) : pages ? (
-          <>
-            <Field label="Page">
-              {({ id, describedBy }) => (
-                <Select
-                  id={id}
-                  aria-describedby={describedBy}
-                  value={pageId}
-                  onValueChange={(v) => {
-                    setChosen(v);
-                    setSpan(null);
-                  }}
-                  options={pages.map((p) => ({ value: p.id, label: `Page ${p.pageNo}${typedMark(p.typed)}` }))}
-                />
-              )}
-            </Field>
-            <Field label="Passage" hint="Select the words that support the answer.">
-              {({ id, describedBy }) => (
-                <Textarea
-                  id={id}
-                  aria-describedby={describedBy}
-                  readOnly
-                  rows={10}
-                  value={page?.text ?? ""}
-                  onSelect={(e) => pick(e.currentTarget)}
-                  onKeyUp={(e) => pick(e.currentTarget)}
-                  onMouseUp={(e) => pick(e.currentTarget)}
-                />
-              )}
-            </Field>
-            <p className="text-sm text-ink-2" aria-live="polite">
-              {selected ? `Selected: “${selected.length > 200 ? `${selected.slice(0, 200)}…` : selected}”` : "Nothing selected yet."}
-            </p>
-          </>
+          <PassagePicker
+            pages={pages}
+            pageId={pageId}
+            onPage={setChosen}
+            text={page?.text ?? ""}
+            hint="Select the words that support the answer."
+            onPick={setPassage}
+          />
         ) : null}
         {error ? <Callout tone="danger">{error}</Callout> : null}
         <div className="flex justify-end gap-2">
           <Button type="button" variant="ghost" onClick={onClose}>
             Cancel
           </Button>
-          <Button type="submit" variant="primary" disabled={pending || !span}>
+          <Button type="submit" variant="primary" disabled={pending || !passage}>
             Link passage
           </Button>
         </div>

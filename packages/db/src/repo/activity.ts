@@ -19,6 +19,8 @@ export type AuditAction =
   | "fact.classified"
   | "fact.retired"
   | "fact.restored"
+  | "fact.sourced"
+  | "fact.unsourced"
   | "matter.hold_placed"
   | "matter.hold_released"
   | "messages.exported"

@@ -51,7 +51,7 @@ test.describe("a fact's history, as Dana", () => {
     await row.getByLabel("Basis", { exact: true }).selectOption("verified");
     await row.getByLabel("Reason for the change").fill("Checked");
     await row.getByRole("button", { name: "Save" }).click();
-    await expect(row.getByRole("alert")).toContainText("came with its source");
+    await expect(row.getByRole("alert")).toContainText("add its source from the matter's records first");
     if (SHOTS) await page.screenshot({ path: `${SHOTS}/fact-label.png`, fullPage: true });
     await expectAccessible(page);
     await row.getByRole("button", { name: "Cancel" }).click();
