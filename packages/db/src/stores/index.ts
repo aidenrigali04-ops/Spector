@@ -40,6 +40,7 @@ export {
   CASE_TEXT_MAX_RESULTS,
   CASE_TEXT_READ_SQL,
   CASE_TEXT_SEARCH_SQL,
+  CASE_TEXT_STEMS_SQL,
   PostgresCaseText,
   type CaseTextCiter,
   type CaseTextCiting,
