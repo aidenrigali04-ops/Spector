@@ -17,6 +17,12 @@ const VOLUMES: Record<string, VolumeList> = {
   "us/525": { complete: true, cases: [printed(155, 181, "El Al Israel Airlines, Ltd. v. Tsui Yuan Tseng", 1999, "U.S.", "", ["119 S. Ct. 662", "142 L. Ed. 2d 576"])] },
   "us/470": { complete: true, cases: [printed(392, 408, "Air France v. Saks", 1985, "U.S."), printed(1059, 1059, "Kimberlin v. United States", 1985, "U.S."), printed(1059, 1059, "Irving v. Mississippi", 1985, "U.S."), printed(1059, 1059, "Japan Air Lines Co. v. Abramson", 1985, "U.S.", "Japan Air Lines Co., Ltd. v. Abramson")] },
   "f3d/119": { complete: true, cases: [printed(1515, 1530, "Keys v. Lufthansa German Airlines", 1997, "11th Cir.")] },
+  // Made up: a state's name in full against a list that says only "State".
+  "ne2d/550": {
+    complete: true,
+    cases: [printed(100, 110, "State v. Smith", 1990, "Ohio Ct. App.", "The STATE of Ohio, Appellee, v. SMITH, Appellant"), printed(300, 310, "Roe v. Doe", 1990, "Ohio Ct. App."), printed(400, 410, "State v. Jones", 1990, "N.Y. App. Div.")],
+  },
+  "f-supp/500": { complete: true, cases: [printed(100, 110, "State v. Smith", 1980, "N.D. Ohio")] },
   "a3d/100": { complete: true, cases: [printed(10, 20, "Roe v. Doe", 2014, "Pa.")] },
 };
 
@@ -58,6 +64,25 @@ describe("judge, with the volume open", () => {
 
   it("knows a mass case by the name on its caption", () => {
     expect(check("In re Air Crash Disaster Near New Orleans, La., 821 F.2d 1147, 1165 (5th Cir. 1987)").mark).toBe("right");
+  });
+
+  it("asks about a state's case when the page prints another state's", () => {
+    expect(check("State of New York v. Smith, 550 N.E.2d 100 (N.Y. App. Div. 1990)")).toMatchObject({
+      mark: "ask",
+      said: "Page 100 starts State v. Smith (Ohio Ct. App. 1990).",
+      notes: ["Is that the case you mean?"],
+    });
+    expect(check("State of Ohio v. Jones, 550 N.E.2d 400 (Ohio Ct. App. 1990)").mark).toBe("ask");
+    // Nor is another state's the one it means, further on in the volume.
+    expect(check("State of New York v. Smith, 550 N.E.2d 300 (N.Y. App. Div. 1990)").said).toBe("Page 300 starts Roe v. Doe (Ohio Ct. App. 1990).");
+  });
+
+  it("ticks a state's case in that state's court, and in a federal court", () => {
+    expect(check("State of Ohio v. Smith, 550 N.E.2d 100 (Ohio Ct. App. 1990)").mark).toBe("right");
+    expect(check("State v. Smith, 550 N.E.2d 100 (Ohio Ct. App. 1990)").mark).toBe("right");
+    expect(check("State of New York v. Jones, 550 N.E.2d 400 (N.Y. App. Div. 1990)").mark).toBe("right");
+    expect(check("State of Ohio v. Smith, 550 N.E.2d 300 (Ohio Ct. App. 1990)").said).toBe("State v. Smith is in this volume, but it starts on page 100, not 300.");
+    expect(check("State of New York v. Smith, 500 F. Supp. 100 (N.D. Ohio 1980)").mark).toBe("right");
   });
 
   it("finds the case elsewhere in the volume", () => {

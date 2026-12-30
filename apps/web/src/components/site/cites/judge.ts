@@ -1,4 +1,4 @@
-import { anchoredNameMatch } from "@spector/core/case-names";
+import { anchoredNameMatch, anotherStatesCase } from "@spector/core/case-names";
 import { alike, names, sameFirst, spokenOf } from "./alike";
 import { courtListener, holds, limitOf, yearsOf, type Book } from "./books";
 import type { Cite, PrintedPlace } from "./read";
@@ -124,12 +124,21 @@ export function placeToOpen(cite: Cite): PrintedPlace | null {
 }
 
 /**
+ * "State v. Smith" is any state's, so a brief that says "State of New York v. Smith" is held to the court that decided
+ * it. A federal court sits in a state without being that state's.
+ */
+const anotherStates = (written: string, listed: string, court: string) => federalCourt(court) === null && anotherStatesCase(written, listed, courtName(court));
+
+/**
  * Whether the case printed is the one the brief names. unsaid: the brief gives no name, or none that can be compared.
  * The product's own rule is asked first, of the short name and of the full caption, where a mass case has its "In re".
+ * The same name from another state's court is only part of an answer.
  */
 function kin(cite: Cite, printed: PrintedCase): "same" | "part" | "none" | "unsaid" {
   const written = cite.name ?? undefined;
-  if ([printed.name, printed.full].some((name) => name && anchoredNameMatch(cite.before, written, name) === true)) return "same";
+  const matching = [printed.name, printed.full].filter((name) => name && anchoredNameMatch(cite.before, written, name) === true);
+  if (matching.some((name) => written === undefined || !anotherStates(written, name, printed.court))) return "same";
+  if (matching.length > 0) return "part";
   if (cite.name === null || !names(cite.name)) return spokenOf(cite.before, printed.name) ? "same" : "unsaid";
   return alike(cite.name, printed.name);
 }
@@ -179,7 +188,7 @@ export function judge(cite: Cite, opened: Opened | undefined, now: Date): Findin
   const part = here.find((c) => kin(cite, c) === "part");
   const printed = part ?? here[0] ?? null;
   const named = cite.name !== null && !cite.borrowed && / vs?\.? /.test(cite.name) ? cite.name : null;
-  const elsewhere = named && !part ? nearest(opened.cases.filter((c) => anchoredNameMatch(cite.before, named, c.name) === true && sameFirst(named, c.name)), page) : null;
+  const elsewhere = named && !part ? nearest(opened.cases.filter((c) => anchoredNameMatch(cite.before, named, c.name) === true && sameFirst(named, c.name) && !anotherStates(named, c.name, c.court)), page) : null;
   if (elsewhere) {
     return { ...base, mark: "wrong", printed, said: [name(elsewhere.name), ` is in this volume, but it starts on page ${elsewhere.first}, not ${page}.`], link };
   }
