@@ -7,7 +7,9 @@ import {
   noneFoundLine,
   overruledByLine,
   passageCapLimit,
+  quotedWordCount,
   readLimit,
+  sourceWords,
   tableLimit,
   unconfirmedLine,
   unreadLine,
@@ -143,13 +145,15 @@ function monthYear(iso: string): string {
 }
 
 const yearOf = (date: string) => /^\d{4}/.exec(date)?.[0] ?? "";
-const norm = (s: string) =>
-  s.replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/\s+/g, " ").trim().toLowerCase();
+/** Fewer words than this don't say what was done to which case ("is overruled"). */
+const MIN_TREATMENT_QUOTE_WORDS = 3;
 
-/** Whether `quote` is in `text`, word for word (whitespace and curly quotes aside). An empty quote never is. */
-export function quoteIsIn(quote: string, text: string): boolean {
-  const q = norm(quote);
-  return q.length > 0 && norm(text).includes(q);
+/**
+ * The source's own words behind a quote, or null when it isn't in `text` word for word (spacing, curly quotes and
+ * capitals aside), or is only a word or two.
+ */
+export function quoteFrom(quote: string, text: string): string | null {
+  return quotedWordCount(quote) < MIN_TREATMENT_QUOTE_WORDS ? null : sourceWords(text, quote, { anyCase: true });
 }
 
 const ABBREVIATIONS = new Set([
@@ -355,7 +359,8 @@ export async function treatmentCheck(
     if (l.label.label === "neutral") return;
     const { opinion, passage, text } = flagged[i]!;
     // Code has the last word: the quote must be in the passage, and so in the text that was fetched.
-    if (!quoteIsIn(l.label.quote, passage.text) || !quoteIsIn(l.label.quote, text)) {
+    const quote = quoteFrom(l.label.quote, passage.text) && quoteFrom(l.label.quote, text);
+    if (!quote) {
       unconfirmed += 1;
       return;
     }
@@ -372,7 +377,7 @@ export async function treatmentCheck(
       line: findingLine(base, l.label.byThisOpinion),
       citation: opinion.citation,
       url: opinion.url,
-      quote: l.label.quote.trim(),
+      quote,
       from: "courtlistener",
       byThisOpinion: l.label.byThisOpinion,
       date: opinion.dateFiled,
@@ -485,8 +490,8 @@ async function tableResult(
           const passage = scanForTreatment(text.value.text, refs).find((p) =>
             p.signals.some((s) => s.word === "overruled"),
           );
-          const quote = passage ? sentenceWith(passage.text, /\boverrul/i) : "";
-          if (quote && quoteIsIn(quote, text.value.text)) {
+          const quote = passage ? quoteFrom(sentenceWith(passage.text, /\boverrul/i), text.value.text) : null;
+          if (quote) {
             finding.quote = quote;
             finding.url = overruling.url;
             sources.push("courtlistener");
