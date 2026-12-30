@@ -192,6 +192,15 @@ describe("a plan that came back", () => {
       ["for one year", "for one and a half years", false],
       ["for a quarter of the season", "for three months", false],
       ["for three months", "for a quarter of the season", false],
+      ["for three months", "for one quarter of the season", false],
+      ["for a quarter of the season", "for one quarter of the season", true],
+      ["for three quarters of the season", "for three-quarters of the season", true],
+      ["for nine months", "for three quarters of the season", false],
+      // A year that's named is no length.
+      ["for 24 months", "until the second year ends", false],
+      ["for nine months", "until the third quarter ends", false],
+      ["until the second year ends", "until the second year ends", true],
+      ["until the second year ends", "until the third year ends", false],
     ] as const)
       expect([asked, says, kind(`Neither side hires the other side's people ${says}.`, `nobody hires the other side's people ${asked}`)]).toEqual([asked, says, same ? "there" : "change"]);
     // The rate's own blank says what it's for each of, or doesn't.

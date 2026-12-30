@@ -212,6 +212,11 @@ const onesIn = (text: string): { rate: boolean; unit: string; from: number; to: 
     to: m.index + m[0].length,
   }));
 
+/** "The second year" is a point in time, and no length. */
+const ORDINAL = /(?:first|second|third|th)$/i;
+/** What a number of units comes to. "A quarter of the fee" is a share, and no three months. */
+const counted = (n: number, unit: string, after: string): Length | null => (unit === "quarter" && /^\s+of(?!\p{L})/iu.test(after) ? { of: "share", comes: n / 4 } : lengthOf(n, unit));
+
 /** The lengths of time in a text, and the text with each blanked where it stood. */
 function lengthsIn(text: string): { lengths: Length[]; rest: string } {
   const lengths: Length[] = [];
@@ -227,14 +232,13 @@ function lengthsIn(text: string): { lengths: Length[]; rest: string } {
       take(lengthOf(count + 0.5, timeUnit(m[whole ? 2 : 1]!)), m.index, m.index + m[0].length);
     }
   for (const n of writtenNumbers(rest)) {
-    const counted = unitOf(n, rest);
-    const length = counted && lengthOf(n.value, counted.unit);
-    if (length) take({ ...length, number: n.value }, n.end - n.written.length, counted!.end);
+    const by = unitOf(n, rest);
+    if (!by || ORDINAL.test(n.written)) continue;
+    const length = counted(n.value, by.unit, rest.slice(by.end));
+    if (length) take({ ...length, ...(length.of === "share" ? {} : { number: n.value }) }, n.end - n.written.length, by.end);
   }
   for (const { rate, unit, from, to } of onesIn(text)) {
-    if (rate || rest.slice(from, to).includes("·")) continue;
-    // "A quarter of the fee" is no three months.
-    take(unit === "quarter" && /^\s+of(?!\p{L})/iu.test(text.slice(to)) ? { of: "share", comes: 0.25 } : lengthOf(1, unit), from, to);
+    if (!rate && !rest.slice(from, to).includes("·")) take(counted(1, unit, text.slice(to)), from, to);
   }
   return { lengths, rest };
 }
