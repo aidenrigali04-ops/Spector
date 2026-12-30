@@ -36,7 +36,7 @@ export interface ConnectorFindings {
 }
 
 export const CONNECTOR_INSTRUCTION =
-  "Apply each fix, and show the lawyer the old and the new wording of every quote you change. Mark every citation that is not Verified as not verified, with its reason. Do not describe the draft as checked beyond what these findings say. Spector does not rewrite argument: where a source does not support a point, tell the lawyer and show the evidence.";
+  "Apply each fix, and show the lawyer the old and the new wording of every quote you change. Mark every citation that is not Verified as not verified, with its reason. Do not describe the draft as checked beyond what these findings say. Spector does not rewrite argument: where a source does not support a point, tell the lawyer and show the evidence. Report Spector's result for each citation in Spector's own words, and keep it apart from anything you add. Anything you add from your own knowledge or a web search (that a case is fabricated, a pin cite, a suggested rewording, another authority) is yours and not checked by Spector: label it so. Spector gives no verdict on whether a document is ready to file: do not give one in its name.";
 
 const RESULT_WORD: Record<CheckOutcome, string> = {
   pass: "passed",
