@@ -1,4 +1,4 @@
-import { inItsWords, pagesSaid, TABLE_FILL_AT_ONCE, type TableAnswerType } from "@spector/core";
+import { inItsWords, pagesSaid, TABLE_FILL_AT_ONCE, TABLE_FILL_DOCUMENTS_MAX, TABLE_FILL_QUESTIONS_MAX, unitLost, type TableAnswerType } from "@spector/core";
 import { OFFLINE_COPY } from "@/components/ai/asking";
 import type { ReviewSuggestion } from "@/server/review-tables/suggestions";
 
@@ -151,21 +151,59 @@ export function pressSaid(p: FillPress): string[] {
   ];
 }
 
-/** Which of a table's cells a press on a question asks for, and those it leaves because somebody decided there already. */
-export function cellsOpen(
+/** What a press asks for: a document at a time, with those of its questions that nobody has answered or decided on. */
+export interface OpenCells {
+  asks: DocumentAsk[];
+  /** Cells left alone because a suggestion there was dismissed, or its answer cleared. */
+  decided: number;
+}
+
+/**
+ * The cells a press asks for, over these documents and questions. A document with more questions than one call takes
+ * comes round again after the others, so a press never goes over the same document twice at once.
+ */
+export function openCells(
   documents: readonly { id: string; removed: boolean; excluded: unknown }[],
-  answered: (row: string) => boolean,
-  suggestion: (row: string) => Pick<ReviewSuggestion, "status" | "outdated" | "reading"> | null,
-): { open: string[]; decided: number } {
-  const open: string[] = [];
+  questions: readonly { id: string }[],
+  answered: (row: string, column: string) => boolean,
+  suggestion: (row: string, column: string) => Pick<ReviewSuggestion, "status" | "outdated" | "reading"> | null,
+): OpenCells {
+  const rounds: DocumentAsk[][] = [];
   let decided = 0;
   for (const d of documents) {
-    if (d.removed || d.excluded || answered(d.id)) continue;
-    const s = suggestion(d.id);
-    if (!s || (!s.reading && (s.status === "asked" || s.outdated))) open.push(d.id);
-    else if (s.status === "dismissed" || s.status === "cleared") decided++;
+    if (d.removed || d.excluded) continue;
+    const open: string[] = [];
+    for (const { id } of questions) {
+      if (answered(d.id, id)) continue;
+      const s = suggestion(d.id, id);
+      if (!s || (!s.reading && (s.status === "asked" || s.outdated))) open.push(id);
+      else if (s.status === "dismissed" || s.status === "cleared") decided++;
+    }
+    for (let i = 0; i * TABLE_FILL_QUESTIONS_MAX < open.length; i++)
+      (rounds[i] ??= []).push({ row: d.id, columns: open.slice(i * TABLE_FILL_QUESTIONS_MAX, (i + 1) * TABLE_FILL_QUESTIONS_MAX) });
   }
-  return { open, decided };
+  return { asks: rounds.flat(), decided };
+}
+
+/** How many of these one press reads: a few documents, and none of them twice, so that its second reading finds the first done. */
+function pressSize(asks: readonly DocumentAsk[]): number {
+  const again = asks.findIndex((a, i) => asks.findIndex((b) => b.row === a.row) !== i);
+  return Math.min(TABLE_FILL_DOCUMENTS_MAX, again < 0 ? asks.length : again);
+}
+
+/** What one press reads of what there is to ask, and what's left for the next. */
+export function pressOf(asks: readonly DocumentAsk[]): { now: DocumentAsk[]; rest: DocumentAsk[] } {
+  const most = pressSize(asks);
+  return { now: asks.slice(0, most), rest: asks.slice(most) };
+}
+
+/** What's left after a press, and the button that goes on with it. Null when nothing is. */
+export function restSaid(now: readonly DocumentAsk[], rest: readonly DocumentAsk[]): { said: string; go: string } | null {
+  if (!rest.length) return null;
+  // Only more questions of the documents it has just read.
+  if (rest.every((r) => now.some((n) => n.row === r.row))) return { said: `${many(rest.reduce((n, r) => n + r.columns.length, 0), "cell is", "cells are")} still to fill.`, go: "Go on" };
+  const next = pressSize(rest);
+  return { said: `${rest.length} more to read.`, go: next < rest.length ? `Read the next ${next}` : `Read the other ${rest.length}` };
 }
 
 const pages = (nos: readonly number[]) => `${nos.length === 1 ? "Page" : "Pages"} ${pagesSaid(nos)}`;
@@ -177,12 +215,14 @@ export function notFoundSaid(s: Pick<ReviewSuggestion, "pagesRead" | "pagesPoor"
 }
 
 /** What to know of a suggestion before accepting it. */
-export function suggestionNotes(type: TableAnswerType, s: Pick<ReviewSuggestion, "answer" | "source" | "otherPages" | "pagesPoor" | "outdated">): string[] {
+export function suggestionNotes({ question, answerType: type }: { question: string; answerType: TableAnswerType }, s: Pick<ReviewSuggestion, "answer" | "source" | "otherPages" | "pagesPoor" | "outdated">): string[] {
   if (!s.source || s.answer === null) return [];
+  const unit = type === "number" ? unitLost(question, s.answer, s.source.quote) : null;
   const [own, others] = [s.otherPages.includes(s.source.pageNo), s.otherPages.filter((p) => p !== s.source!.pageNo)];
   return [
     ...(s.outdated ? ["This page's text changed after Spector read it."] : []),
     ...(inItsWords(type, s.answer, s.source.quote) ? [] : ["The passage doesn't say this in these words. Check it before you accept."]),
+    ...(unit ? [`The page gives this ${unit === "percent" ? "as a percentage" : `in ${unit}s`}. A number answer doesn't keep the unit.`] : []),
     ...(s.pagesPoor.includes(s.source.pageNo) ? ["This page couldn't be read well."] : []),
     ...(own ? ["This page may also give another answer."] : []),
     ...(others.length ? [`${pages(others)} may answer it differently.`] : []),
