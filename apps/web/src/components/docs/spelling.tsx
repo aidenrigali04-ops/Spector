@@ -147,6 +147,11 @@ export function useSpelling({
       }
       if ("word" in result) {
         speller?.addFirmWord(result.word);
+        // The firm keeps a word once, whatever its case, and a name kept with its capital isn't right without it.
+        if (result.word !== word && result.word !== result.word.toLowerCase()) {
+          notify(`The firm's dictionary has this word as "${result.word}". To keep "${word}" here, choose Ignore.`);
+          return false;
+        }
         notify(`"${result.word}" added to the firm's dictionary`);
         return true;
       }

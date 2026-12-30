@@ -5,6 +5,8 @@ import {
   attachmentHeader,
   downloadName,
   hasSuggestions,
+  leftOutHeader,
+  leftOutWords,
   MAX_FILE_NAME,
   MAX_WORD_UPLOAD_BYTES,
   titleFromFileName,
@@ -164,5 +166,27 @@ describe("numberingLevel", () => {
     expect(numberingLevel("decimal", 1)).toEqual({ format: "decimal", wrap: "dot", chain: false });
     expect(numberingLevel("legal", 2)).toEqual({ format: "decimal", wrap: "none", chain: true });
     expect(numberingLevel("legal", 3)).toEqual({ format: "lower-alpha", wrap: "parens", chain: false });
+  });
+});
+
+describe("what a download couldn't hold", () => {
+  const said = (characters: string[], pictures: number, format: "docx" | "pdf" = "pdf") =>
+    leftOutWords(leftOutHeader({ characters, pictures }), format);
+
+  it("says nothing when everything is in the file", () => {
+    expect(leftOutHeader({ characters: [], pictures: 0 })).toBeNull();
+    expect(said([], 0)).toBeNull();
+    expect(leftOutWords("not a header", "pdf")).toBeNull();
+  });
+  it("names the characters, a few of them when there are many, and says where they're kept", () => {
+    expect(leftOutHeader({ characters: ["ř"], pictures: 0 })).toMatch(/^[\x20-\x7e]+$/);
+    expect(said(["ř", "ł"], 0)).toBe(
+      'The PDF can\'t show these characters, and has "?" in their place: ř ł. Download it as Word to keep them.',
+    );
+    expect(said([..."Договор"], 0)).toContain("Д о г о в and others.");
+  });
+  it("counts the pictures", () => {
+    expect(said([], 1)).toBe("One picture isn't in the PDF: the description is there instead.");
+    expect(said([], 2, "docx")).toBe("2 pictures aren't in the Word file: the description is there instead.");
   });
 });
