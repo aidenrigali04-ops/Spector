@@ -68,7 +68,7 @@ const portal = await import("@/app/(paper)/(portal)/portal/[address]/actions");
 const { POST: putFile } = await import("@/app/(paper)/(portal)/portal/[address]/requests/[id]/files/route");
 const { POST: arrived, DELETE: takeOut } = await import("@/app/(paper)/(portal)/portal/[address]/files/[file]/route");
 const { GET: openSent } = await import("@/app/api/portal/uploads/[id]/route");
-const { matterFollowThrough } = await import("../crm/follow-through");
+const { matterFollowThrough, waitingList } = await import("../crm/follow-through");
 const { inbox, unreadCount } = await import("../notifications");
 const { portalHome } = await import("./client");
 const { readPortalSession } = await import("./cookie");
@@ -323,12 +323,18 @@ describe("what they say instead", () => {
 
     expect(await send(when, { kind: "help", words: "Do you mean the shop,\nor the flat above it?" })).toEqual(NOTHING_SENT);
     expect((await inbox({ unread: true }))[0]!.reply).toEqual({ from: "Marcus Hale", what: "When did you move out?", wants: "answer", kind: "help", words: "Do you mean the shop," });
+    // Somebody there is stuck, so the firm's list says so now, not on the item's review date. Answered, it's their turn.
+    const { item } = await onMatter(when);
+    const needsAttention = async () => (await waitingList({ tab: "attention" })).items.some((i) => i.id === item);
+    expect(await needsAttention()).toBe(true);
     expect(await asking.answerClient(when, "The shop.")).toEqual({ ok: true });
+    expect(await needsAttention()).toBe(false);
     expect(await unreadCount()).toBe(0);
     expect((await theirs(when))!.notes.map((n) => [n.kind, n.body])).toEqual([["help", "Do you mean the shop,\nor the flat above it?"], ["reply", "The shop."]]);
 
     expect(await send(when, { kind: "none", words: "" })).toEqual(NOTHING_SENT);
     expect((await inbox({ unread: true }))[0]!.reply).toMatchObject({ kind: "none", words: null });
+    expect(await needsAttention()).toBe(true);
     // They remember after all: the notice is the latest thing they said, once.
     expect(await send(when, { kind: "answer", words: "June 30, 2026." })).toEqual(NOTHING_SENT);
     expect(await unreadCount()).toBe(1);

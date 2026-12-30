@@ -57,6 +57,17 @@ describe("openSlots", () => {
     expect(days.map((d) => d.day)).toEqual(["2027-01-04", "2027-01-05", "2027-01-06", "2027-01-07", "2027-01-08"]);
   });
 
+  it("offers no federal holiday, nor the weekday one is observed on", () => {
+    const days = (from: string) => openSlots({ now: new Date(from), hours, minutes: 30, days: 7, busy: [] }).map((d) => d.day);
+    // New Year's Day is a Friday.
+    expect(days("2026-12-29T06:00:00.000Z")).toEqual(["2026-12-29", "2026-12-30", "2026-12-31", "2027-01-04"]);
+    // July 4, 2027 is a Sunday, so Monday is off.
+    expect(days("2027-07-02T06:00:00.000Z")).toEqual(["2027-07-02", "2027-07-06", "2027-07-07", "2027-07-08"]);
+    // The day is the attorney's: at 10 in the evening in Los Angeles on Thursday it's already Friday in UTC.
+    const la = openSlots({ now: new Date("2027-01-01T06:00:00.000Z"), hours: { ...hours, timeZone: "America/Los_Angeles" }, minutes: 30, days: 5, busy: [] });
+    expect(la.map((d) => d.day)).toEqual(["2027-01-04"]);
+  });
+
   it("offers nothing when the attorney keeps no days", () => {
     expect(openSlots({ now, hours: { ...hours, days: [] }, minutes: 30, busy: [] })).toEqual([]);
   });
