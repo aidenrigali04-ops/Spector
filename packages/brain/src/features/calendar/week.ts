@@ -132,7 +132,8 @@ function kept({ items }: RawCalendarWeek, events: CalendarWeekInput["events"], r
     out.push({ event: about!.event, text: point!.text, records: point!.records ?? [], unsure: beside.status === "answered" ? beside.points[0]!.unsure : point!.unsure });
   }
   if (!out.length) return { status: dropped ? "unbacked" : "nothing" };
+  const full = out.length === WEEK_ITEMS || [...said.values()].includes(WEEK_EVENT_ITEMS);
   // As the week goes, and what's most pressing first within each.
   const order = new Map(events.map((e, i) => [e.event, i]));
-  return { status: "answered", items: out.toSorted((a, b) => order.get(a.event)! - order.get(b.event)!), dropped };
+  return { status: "answered", items: out.toSorted((a, b) => order.get(a.event)! - order.get(b.event)!), dropped, ...(full ? { full } : {}) };
 }

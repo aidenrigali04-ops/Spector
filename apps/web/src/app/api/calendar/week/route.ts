@@ -56,7 +56,8 @@ export async function POST(request: Request): Promise<Response> {
     const db = await firmDbFromEnv(process.env);
     if (!db) return answer({ error: FAILED }, 503);
     const { events, notRead } = await weekToPrepare(db, member, await ownWeek(ask.data.date));
-    if (!events.length) return answer<WeekPrepAnswer>({ prep: { status: "nothing" }, notRead });
+    // None is ahead by now, or none may be read, and why is said.
+    if (!events.length) return answer<WeekPrepAnswer>({ prep: { status: notRead.length ? "unread" : "nothing" }, notRead });
     const read = await firmRecords(db, member, {
       scopes: events.map((e) => e.scope),
       words: events.map((e) => `${e.record.title} ${e.record.text}`).join(" "),

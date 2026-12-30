@@ -1,6 +1,8 @@
 import type { RecordLink } from "../ai-records";
 import { zonedParts } from "../crm/time";
+import type { ReviewState } from "./confirmation";
 import { offHours, spanOnDay, type GuestResponse, type WorkingHours } from "./people";
+import { addDays, rangeFor } from "./week";
 
 /*
  * My week (Calendar's AI, part 6): what of a person's own week needs a look. Their deadlines and tasks, times they're
@@ -22,6 +24,8 @@ export interface OwnEvent {
   startsAt: string | null;
   endsAt: string | null;
   startDate: string | null;
+  /** The day after an all-day event's last. */
+  endDate: string | null;
   /** The series an occurrence (whose id is its series') or one changed on its own (its own id) belongs to. */
   seriesId: string | null;
   occurrence: string | null;
@@ -29,7 +33,7 @@ export interface OwnEvent {
   matter: Named | null;
   organizer: { id: string };
   myResponse: GuestResponse | null;
-  deadline: { responsible: { id: string }; backup: { id: string } | null; done: object | null } | null;
+  deadline: { responsible: { id: string }; backup: { id: string } | null; done: object | null; review: { state: ReviewState } | null } | null;
 }
 
 export interface MyDeadline {
@@ -42,6 +46,8 @@ export interface MyDeadline {
   overdue: boolean;
   /** They're its backup, and somebody else is responsible. */
   backup: boolean;
+  /** A critical one nobody has confirmed, or whose dates disagree: its day isn't to be relied on yet. */
+  unverified: Exclude<ReviewState, "confirmed"> | null;
   matter: Named | null;
   client: Named | null;
 }
@@ -58,8 +64,11 @@ export interface MyMeeting {
   /** As a deadline's. */
   at: string | null;
   title: string;
-  startsAt: string;
-  endsAt: string;
+  allDay: boolean;
+  startsAt: string | null;
+  endsAt: string | null;
+  startDate: string | null;
+  endDate: string | null;
   /** They haven't said whether they're coming. */
   unanswered: boolean;
 }
@@ -69,8 +78,8 @@ export interface MyWeek {
   timeZone: string;
   /** Not done yet, the soonest first. */
   deadlines: MyDeadline[];
-  /** Times they're in more than one place: each the events that run into one another. */
-  clashes: { day: string; events: MyMeeting[] }[];
+  /** Times they're in more than one place: each the events that run into one another on a day, or on each of several (`to`). */
+  clashes: { day: string; to: string; events: MyMeeting[] }[];
   /** Working days still to come with little room left, in minutes. */
   full: { day: string; booked: number; open: number }[];
   /** Not done yet, the soonest first. */
@@ -93,24 +102,51 @@ export function ownDeadline(e: OwnEvent, me: string, today: string, timeZone: st
   const responsible = e.deadline.responsible.id === me;
   if (!responsible && e.deadline.backup?.id !== me) return null;
   const day = dayOf(e, timeZone);
-  return { id: e.id, at: whichOne(e), title: e.title, day, overdue: day < today, backup: !responsible, matter: e.matter, client: e.client };
+  const state = e.deadline.review?.state;
+  return { id: e.id, at: whichOne(e), title: e.title, day, overdue: day < today, backup: !responsible, unverified: state && state !== "confirmed" ? state : null, matter: e.matter, client: e.client };
 }
 
 /** Whether they're at it: theirs, or one they're invited to and haven't declined. A deadline is nobody's hours. */
 export const goingTo = (e: OwnEvent, me: string): boolean => e.kind !== "deadline" && (e.organizer.id === me || (e.myResponse !== null && e.myResponse !== "no"));
 
-/** Runs of events that overlap, each of more than one. Ending as another starts is no overlap. */
-function overlapping<T extends { startsAt: string; endsAt: string }>(events: readonly T[]): T[][] {
+type Timed = Pick<OwnEvent, "allDay" | "startsAt" | "endsAt" | "startDate" | "endDate">;
+
+/** The part of a day that each of these takes, in what the clock has passed: all of it for one that has no hours. */
+function partOf(day: string, e: Timed, timeZone: string): { from: number; to: number } | null {
+  const its = rangeFor([day], timeZone);
+  const [start, end] = [Date.parse(its.from), Date.parse(its.to)];
+  if (e.allDay) return e.startDate! <= day && day < e.endDate! ? { from: start, to: end } : null;
+  const [from, to] = [Math.max(Date.parse(e.startsAt!), start), Math.min(Date.parse(e.endsAt!), end)];
+  return from < to ? { from, to } : null;
+}
+
+/** Runs of events that overlap on a day, each of more than one. Ending as another starts is no overlap. */
+function overlapping<T extends Timed>(day: string, events: readonly T[], timeZone: string): T[][] {
   const runs: { until: number; events: T[] }[] = [];
-  for (const e of events.toSorted((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt))) {
+  const parts = events.flatMap((e) => {
+    const part = partOf(day, e, timeZone);
+    return part ? [{ e, ...part }] : [];
+  });
+  for (const { e, from, to } of parts.toSorted((a, b) => a.from - b.from)) {
     const last = runs.at(-1);
-    const [from, to] = [Date.parse(e.startsAt), Date.parse(e.endsAt)];
     if (last && from < last.until) {
       last.events.push(e);
       last.until = Math.max(last.until, to);
     } else runs.push({ until: to, events: [e] });
   }
   return runs.filter((r) => r.events.length > 1).map((r) => r.events);
+}
+
+/** What overlaps on these days. The same events over several days in a row are said once. */
+function clashesOn(days: readonly string[], events: readonly MyMeeting[], timeZone: string): MyWeek["clashes"] {
+  const out: MyWeek["clashes"] = [];
+  for (const day of days)
+    for (const run of overlapping(day, events, timeZone)) {
+      const same = out.find((c) => addDays(c.to, 1) === day && c.events.length === run.length && c.events.every((e) => run.includes(e)));
+      if (same) same.to = day;
+      else out.push({ day, to: day, events: run });
+    }
+  return out;
 }
 
 /** The minutes that any of these spans covers. */
@@ -123,13 +159,14 @@ function covered(spans: readonly { start: number; end: number }[]): number {
   return total;
 }
 
-/** The working minutes of a day, and how many of them these events take. */
-function roomOn(day: string, events: readonly { startsAt: string; endsAt: string }[], hours: WorkingHours, timeZone: string): { booked: number; open: number } {
-  const off = offHours(hours, day, timeZone);
-  const open = 24 * 60 - covered(off);
-  const taken = events.flatMap((e) => spanOnDay(e.startsAt, e.endsAt, day, timeZone) ?? []);
+/** The working minutes of a day, and how many of them these events take. Time away is no working time. */
+function roomOn(day: string, events: readonly OwnEvent[], hours: WorkingHours, timeZone: string): { booked: number; open: number } {
+  const spans = (some: readonly OwnEvent[]) =>
+    some.flatMap((e) => (e.allDay ? (partOf(day, e, timeZone) ? [{ start: 0, end: 24 * 60 }] : []) : (spanOnDay(e.startsAt!, e.endsAt!, day, timeZone) ?? [])));
+  const off = [...offHours(hours, day, timeZone), ...spans(events.filter((e) => e.kind === "out_of_office"))];
+  const taken = spans(events.filter((e) => e.kind !== "out_of_office"));
   // What's off and what's taken, less what's off, is what's taken of the hours that are open.
-  return { open, booked: covered([...off, ...taken]) - covered(off) };
+  return { open: 24 * 60 - covered(off), booked: covered([...off, ...taken]) - covered(off) };
 }
 
 export function myWeek(input: {
@@ -146,23 +183,21 @@ export function myWeek(input: {
 }): MyWeek {
   const { events, days, hours, me, now, timeZone } = input;
   const today = zonedParts(now, timeZone).date;
-  const mine = events.flatMap((e): MyMeeting[] =>
-    !e.allDay && goingTo(e, me) && Date.parse(e.endsAt!) > now.getTime()
-      ? [{ id: e.id, at: whichOne(e), title: e.title, startsAt: e.startsAt!, endsAt: e.endsAt!, unanswered: e.organizer.id !== me && e.myResponse === "needs_action" }]
-      : [],
-  );
-  // A day's room is counted with what's over of it too: the morning's meetings took their time.
-  const all = events.flatMap((e) => (!e.allDay && goingTo(e, me) ? [{ startsAt: e.startsAt!, endsAt: e.endsAt! }] : []));
+  const going = events.filter((e) => goingTo(e, me));
+  const ahead = going
+    .filter((e) => (e.allDay ? e.endDate! > today : Date.parse(e.endsAt!) > now.getTime()))
+    .map(({ allDay, startsAt, endsAt, startDate, endDate, ...e }): MyMeeting => ({ id: e.id, at: whichOne(e), title: e.title, allDay, startsAt, endsAt, startDate, endDate, unanswered: e.organizer.id !== me && e.myResponse === "needs_action" }));
   return {
     days,
     today,
     timeZone,
-    deadlines: [...(input.late ?? []), ...events.flatMap((e) => ownDeadline(e, me, today, timeZone) ?? [])].toSorted((a, b) => a.day.localeCompare(b.day)),
-    clashes: overlapping(mine).map((run) => ({ day: zonedParts(new Date(run[0]!.startsAt), timeZone).date, events: run })),
-    // With no hours kept, no day is said to be full.
+    // One that runs on into these days was due before them: it's among what's late, or another week's.
+    deadlines: [...(input.late ?? []), ...events.flatMap((e) => ownDeadline(e, me, today, timeZone) ?? []).filter((d) => days.includes(d.day))].toSorted((a, b) => a.day.localeCompare(b.day)),
+    clashes: clashesOn(days.filter((day) => day >= today), ahead, timeZone),
+    // With no hours kept, no day is said to be full. A day's room is counted with what's over of it too: the morning's meetings took their time.
     full: hours.days.length
       ? days.flatMap((day) => {
-          const { booked, open } = roomOn(day, all, hours, timeZone);
+          const { booked, open } = roomOn(day, going, hours, timeZone);
           return day >= today && open > 0 && booked >= open * NEARLY_FULL ? [{ day, booked, open }] : [];
         })
       : [],
@@ -208,9 +243,11 @@ export interface ToPrepare {
 
 export type WeekPrep =
   /** `dropped`: how many were left out because they named no record of their event's own, or no event of the week. */
-  | { status: "answered"; items: ToPrepare[]; dropped: number }
-  /** Nothing on file is still open before these events. */
+  | { status: "answered"; items: ToPrepare[]; dropped: number; /** As much as is listed at once came back, so there may be more. */ full?: true }
+  /** Nothing on file is still open before these events, as far as it was read (`notRead`). */
   | { status: "nothing" }
+  /** None of the events was read: `notRead` says why. */
+  | { status: "unread" }
   | { status: "unbacked" }
   | { status: "refused" };
 

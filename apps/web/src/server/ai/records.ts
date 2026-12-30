@@ -466,8 +466,9 @@ export async function firmRecords(db: SpectorDb, member: Actor, ask: RecordsAsk)
     if (!scope || !text) return;
     const filed = scope.clientId ? { clientId: scope.clientId, matterId: scope.kind === "matter" ? scope.id! : null } : null;
     const record: AiRecord = { kind, title: flat(title), of: scope.label, href, text, ...(at ? { at } : {}), ...(mark ? { mark } : {}), ...(filed ? { filed } : {}) };
-    // A client's pinned note is on each of its matters too. Another client's task may be word for word the same, and is its own.
-    if (!records.some((r) => r.kind === kind && r.title === record.title && r.text === text && r.filed?.clientId === filed?.clientId)) records.push(record);
+    // A client's pinned note is on each of its matters too. Anything else, word for word the same on another matter or another client, is its own.
+    const same = (r: AiRecord) => r.kind === kind && r.title === record.title && r.text === text && r.filed?.clientId === filed?.clientId && (kind === "note" || r.filed?.matterId === filed?.matterId);
+    if (!records.some(same)) records.push(record);
   };
   const add = (...[kind, ...rest]: Parameters<typeof put>) => {
     if (reads(kind)) put(kind, ...rest);

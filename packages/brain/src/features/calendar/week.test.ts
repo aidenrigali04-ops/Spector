@@ -85,7 +85,9 @@ describe("what a week needs prepared", () => {
     const many = [0, 0, 0, 1, 1, 1].map((n, i) => item(n, `Thing ${"abcdef"[i]} is open.`, n === 0 ? 2 : 3));
     const got = await answered(many);
     expect(got.items.map((i) => i.text)).toEqual(["Thing a is open.", "Thing b is open.", "Thing d is open.", "Thing e is open."]);
-    expect(got.dropped).toBe(0);
+    // Those over it aren't dropped for want of a record, and it's said that there may be more.
+    expect([got.dropped, got.full]).toEqual([0, true]);
+    expect((await answered([item(0, "Thing a is open.", 2), item(1, "Thing b is open.", 3)])).full).toBeUndefined();
   });
 
   it("asks nothing of a week with no events, or nothing beside them, and says nothing is open or that it was refused", async () => {

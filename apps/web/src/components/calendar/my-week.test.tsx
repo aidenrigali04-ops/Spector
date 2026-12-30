@@ -14,20 +14,22 @@ const { MyWeekPanel } = await import("./my-week");
 
 const DAYS = ["2026-12-13", "2026-12-14", "2026-12-15", "2026-12-16", "2026-12-17", "2026-12-18", "2026-12-19"];
 const matter = { id: "m1", name: "Bellhaven contract dispute" };
+const TIMED = { allDay: false, startDate: null, endDate: null };
 const WEEK: MyWeek = {
   days: DAYS,
   today: "2026-12-15",
   timeZone: "America/New_York",
   deadlines: [
-    { id: "d1", at: null, title: "Reply papers due", day: "2026-12-14", overdue: true, backup: true, matter, client: null },
-    { id: "d2", at: null, title: "Expert disclosure due", day: "2026-12-18", overdue: false, backup: false, matter: null, client: { id: "c1", name: "Bellhaven Marine Supply Inc." } },
+    { id: "d1", at: null, title: "Reply papers due", day: "2026-12-14", overdue: true, backup: true, unverified: "pending", matter, client: null },
+    { id: "d2", at: null, title: "Expert disclosure due", day: "2026-12-18", overdue: false, backup: false, unverified: null, matter: null, client: { id: "c1", name: "Bellhaven Marine Supply Inc." } },
   ],
   clashes: [
     {
       day: "2026-12-17",
+      to: "2026-12-17",
       events: [
-        { id: "e1", at: "2026-12-17T15:00:00.000Z", title: "Weekly review", startsAt: "2026-12-17T15:00:00.000Z", endsAt: "2026-12-17T16:00:00.000Z", unanswered: false },
-        { id: "e2", at: null, title: "Ridgeway board call", startsAt: "2026-12-17T15:30:00.000Z", endsAt: "2026-12-17T16:00:00.000Z", unanswered: true },
+        { id: "e1", at: "2026-12-17T15:00:00.000Z", title: "Weekly review", ...TIMED, startsAt: "2026-12-17T15:00:00.000Z", endsAt: "2026-12-17T16:00:00.000Z", unanswered: false },
+        { id: "e2", at: null, title: "Ridgeway board call", ...TIMED, startsAt: "2026-12-17T15:30:00.000Z", endsAt: "2026-12-17T16:00:00.000Z", unanswered: true },
       ],
     },
   ],
@@ -78,7 +80,7 @@ afterEach(() => {
   document.body.innerHTML = "";
   vi.clearAllMocks();
 });
-const draw = async (stamp: unknown = "week") => act(async () => root!.render(<TooltipProvider><MyWeekPanel date="2026-12-15" stamp={stamp} viewerId={`w${who}`} home="week" onClose={onClose} onFollow={onFollow} /></TooltipProvider>));
+const draw = async (stamp: unknown = "week", date = "2026-12-15") => act(async () => root!.render(<TooltipProvider><MyWeekPanel date={date} stamp={stamp} viewerId={`w${who}`} home="week" onClose={onClose} onFollow={onFollow} /></TooltipProvider>));
 async function open() {
   const host = document.createElement("div");
   document.body.append(host);
@@ -97,11 +99,20 @@ describe("my week", () => {
     expect(fetched.mock.calls.map(([url]) => url)).toEqual(["/api/calendar/week?date=2026-12-15"]);
     expect(sheet().textContent!.replace(/\s/g, " ")).toContain("Dec 13 – 19");
     expect([...sheet().querySelectorAll("h3")].map((h) => h.textContent)).toEqual(["Deadlines", "Booked twice", "Little room left", "What needs preparing", "Tasks"]);
-    expect(region("Deadlines")!.textContent).toBe("DeadlinesReply papers dueOverdue · Mon, Dec 14 · Bellhaven contract dispute · You're the backupExpert disclosure dueFri, Dec 18 · Bellhaven Marine Supply Inc.");
+    expect(region("Deadlines")!.textContent).toBe("DeadlinesReply papers dueOverdue · Pending verification · Mon, Dec 14 · Bellhaven contract dispute · You're the backupExpert disclosure dueFri, Dec 18 · Bellhaven Marine Supply Inc.");
     expect(region("Booked twice")!.textContent).toContain("Thu, Dec 17Weekly review10 – 11 AMRidgeway board call10:30 – 11 AM · Not answered yet");
     expect(region("Little room left")!.textContent).toContain("Wed, Dec 166 h 30 min of your 8 h is booked");
     expect(region("Tasks")!.querySelectorAll("li")).toHaveLength(8);
     expect(link("2 more in My tasks").getAttribute("href")).toBe("/clients/tasks");
+  });
+
+  it("says both days of what has more than one, and the days a clash goes on for", async () => {
+    const away = { id: "a", at: null, title: "Away", allDay: false, startsAt: "2026-12-14T14:00:00.000Z", endsAt: "2026-12-18T22:00:00.000Z", startDate: null, endDate: null, unanswered: false };
+    const trial = { ...away, id: "t", title: "Trial", allDay: true, startsAt: null, endsAt: null, startDate: "2026-12-16", endDate: "2026-12-19" };
+    read = { week: { ...EMPTY, clashes: [{ day: "2026-12-16", to: "2026-12-18", events: [away, trial] }, { day: "2026-12-17", to: "2026-12-17", events: [{ ...trial, id: "o", title: "Offsite", startDate: "2026-12-17", endDate: "2026-12-18" }, trial] }] }, ahead: null };
+    await open();
+    expect(region("Booked twice")!.textContent!.replace(/\s/g, " ")).toBe("Booked twiceWed, Dec 16 to Fri, Dec 18AwayMon, Dec 14, 9 AM to Fri, Dec 18, 5 PMTrialAll day, Wed, Dec 16 to Fri, Dec 18Thu, Dec 17OffsiteAll dayTrialAll day, Wed, Dec 16 to Fri, Dec 18");
+    expect(link("Away").getAttribute("href")).toBe("/calendar?date=2026-12-16&event=a");
   });
 
   it("links each to its card on the calendar, one of a series by its own time, and gives way to it", async () => {
@@ -166,6 +177,31 @@ describe("my week", () => {
     expect(signal!.aborted).toBe(true);
   });
 
+  it("stops what was asked of other events, and never shows one week under another's name", async () => {
+    const signals: AbortSignal[] = [];
+    fetched.mockImplementation(async (_, init) => {
+      if (init?.method !== "POST") return Response.json(read);
+      signals.push(init.signal!);
+      return new Promise((_, no) => init.signal!.addEventListener("abort", () => no(new Error("aborted"))));
+    });
+    await open();
+    await act(async () => button("Find what's still open")!.click());
+    read = { ...READ, ahead: [{ ...HEARING, title: "Hearing, moved" }] };
+    await draw("changed");
+    expect(signals.map((s) => s.aborted)).toEqual([true]);
+    await act(async () => button("Find what's still open")!.click());
+    act(() => root!.unmount());
+    expect(signals.map((s) => s.aborted)).toEqual([true, true]);
+
+    fetched.mockImplementation(async (url) => (url.includes("2026-12-15") ? Response.json(READ) : Response.json({ error: "Your week couldn't be read. Try again." }, { status: 500 })));
+    await open();
+    expect(region("Deadlines")).not.toBeNull();
+    await draw("week", "2026-12-21");
+    expect(region("Deadlines")).toBeNull();
+    expect(sheet().textContent!.replace(/\s/g, " ")).not.toContain("Dec 13 – 19");
+    expect(sheet().querySelector("[role='alert']")!.textContent).toBe("Your week couldn't be read. Try again.");
+  });
+
   it("offers nothing to ask when Spector can't be, or nothing is ahead, and says so of a clear week", async () => {
     for (const ahead of [null, []]) {
       read = { week: EMPTY, ahead };
@@ -177,14 +213,25 @@ describe("my week", () => {
   });
 
   it.each([
-    ["nothing", "Nothing on file is still open before these events."],
-    ["unbacked", "couldn't show where it comes from"],
-    ["refused", "Spector couldn't look through this week."],
-  ] as const)("says so when it comes back %s", async (status, words) => {
-    prepared = async () => Response.json({ prep: { status }, notRead: [] });
+    ["nothing", [], "Nothing on file is still open before these events."],
+    // Not everything was read, so it can't be said of all of it.
+    ["nothing", ["Tasks couldn't be read right now."], "Spector found nothing still open in what it read."],
+    ["unread", ["Ridgeway Holdings LLC declined AI use, so Spector didn't read what's on for them."], "Spector didn't read for any of these events."],
+    ["unbacked", [], "couldn't show where it comes from"],
+    ["refused", [], "Spector couldn't look through this week."],
+  ] as const)("says so when it comes back %s, with %j not read", async (status, notRead, words) => {
+    prepared = async () => Response.json({ prep: { status }, notRead });
     await open();
     await act(async () => button("Find what's still open")!.click());
     expect(region("What needs preparing")!.textContent).toContain(words);
+    for (const line of notRead) expect(region("What needs preparing")!.textContent).toContain(line);
+  });
+
+  it("says when as much came back as is listed at once", async () => {
+    prepared = async () => Response.json({ ...ANSWER, prep: { ...ANSWER.prep, full: true } });
+    await open();
+    await act(async () => button("Find what's still open")!.click());
+    expect(region("What needs preparing")!.textContent).toContain("there may be more");
   });
 
   it("says why it couldn't be read or asked, with a way to try again", async () => {

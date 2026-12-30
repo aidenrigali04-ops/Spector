@@ -1,6 +1,6 @@
 "use client";
 
-import { exactTime, hoursAndMinutes, PREPARE_EVENTS, shortDay, timeRange, type CalendarView, type EventAhead, type MyWeek, type MyWeekRead, type ToPrepare, type WeekPrep, type WeekPrepAnswer } from "@spector/core";
+import { addDays, clockLabel, exactTime, hoursAndMinutes, PREPARE_EVENTS, REVIEW_LABEL, shortDay, timeRange, wallMinutes, zonedParts, type CalendarView, type Clock, type EventAhead, type MyMeeting, type MyWeek, type MyWeekRead, type ToPrepare, type WeekPrep, type WeekPrepAnswer } from "@spector/core";
 import { Square } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
@@ -24,7 +24,22 @@ const TASKS_SHOWN = 8;
 const MY_TASKS = "/clients/tasks";
 
 const RANGE = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+/** One of a series is its own. */
+const keyOf = (e: { id: string; at?: string | null }) => `${e.id}@${e.at ?? ""}`;
 const noon = (day: string) => new Date(`${day}T12:00:00Z`);
+/** When it is, under the day it's listed on: its hours, or both its days when it has more than one. */
+function whenOf(e: MyMeeting, timeZone: string, clock: Clock): string {
+  if (e.allDay) {
+    const last = addDays(e.endDate!, -1);
+    return last === e.startDate ? "All day" : `All day, ${shortDay(e.startDate!)} to ${shortDay(last)}`;
+  }
+  const [start, end] = [new Date(e.startsAt!), new Date(e.endsAt!)];
+  const dayOf = (at: Date) => zonedParts(at, timeZone).date;
+  // One that ends at midnight ends on its own day.
+  if (dayOf(start) === dayOf(new Date(end.getTime() - 1))) return timeRange(e.startsAt!, e.endsAt!, timeZone, clock);
+  const said = (at: Date) => `${shortDay(dayOf(at))}, ${clockLabel(wallMinutes(at, timeZone), clock)}`;
+  return `${said(start)} to ${said(end)}`;
+}
 const LINK = cn("rounded-sm text-left font-medium text-ink underline-offset-2 hover:underline [overflow-wrap:anywhere]", FOCUS_RING);
 
 type Read = { status: "reading" } | { status: "failed"; message: string } | { status: "read"; read: MyWeekRead };
@@ -36,7 +51,8 @@ function useMyWeek(date: string, stamp: unknown): { read: Read; again: () => voi
   useEffect(() => {
     const controller = new AbortController();
     void (async () => {
-      const failed = (message: string) => setRead((was) => (was.status === "read" ? was : { status: "failed", message }));
+      // What's there stays when it couldn't be read again, but never under another week's name.
+      const failed = (message: string) => setRead((was) => (was.status === "read" && was.read.week.days.includes(date) ? was : { status: "failed", message }));
       try {
         const response = await fetch(`/api/calendar/week?date=${date}`, { signal: controller.signal });
         const got = (await response.json().catch(() => null)) as (MyWeekRead & { error?: string }) | null;
@@ -50,7 +66,7 @@ function useMyWeek(date: string, stamp: unknown): { read: Read; again: () => voi
     return () => controller.abort();
   }, [date, stamp, asked]);
   return {
-    read,
+    read: read.status === "read" && !read.read.week.days.includes(date) ? { status: "reading" } : read,
     again: () => {
       setRead({ status: "reading" });
       setAsked((n) => n + 1);
@@ -109,9 +125,10 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 }
 
 /** What's said under a name, with a dot between. */
-const Beside = ({ parts, late = false }: { parts: (string | null | undefined | false)[]; late?: boolean }) => (
+const Beside = ({ parts, late = false, warn = null }: { parts: (string | null | undefined | false)[]; late?: boolean; /** What to know before it's relied on. */ warn?: string | null }) => (
   <p className="text-ink-2 tabular-nums [overflow-wrap:anywhere]">
     {late ? <span className="font-medium text-danger">Overdue · </span> : null}
+    {warn ? <span className="font-medium text-chip-warn-ink">{warn} · </span> : null}
     {parts.filter(Boolean).join(" · ")}
   </p>
 );
@@ -132,9 +149,9 @@ function Week({ week, ahead, viewerId, date, home, onFollow }: MyWeekRead & Ways
         <Section title="Deadlines">
           <ul className="flex flex-col gap-2.5">
             {deadlines.map((d) => (
-              <li key={`${d.id}@${d.at ?? ""}`}>
+              <li key={keyOf(d)}>
                 {open(d, d.day)}
-                <Beside late={d.overdue} parts={[shortDay(d.day), where(d), d.backup && "You're the backup"]} />
+                <Beside late={d.overdue} warn={d.unverified && REVIEW_LABEL[d.unverified]} parts={[shortDay(d.day), where(d), d.backup && "You're the backup"]} />
               </li>
             ))}
           </ul>
@@ -144,13 +161,13 @@ function Week({ week, ahead, viewerId, date, home, onFollow }: MyWeekRead & Ways
         <Section title="Booked twice">
           <ul className="flex flex-col gap-3">
             {clashes.map((c) => (
-              <li key={c.events.map((e) => `${e.id}@${e.at ?? ""}`).join()} className="flex flex-col gap-1">
-                <p className="text-ink-2">{shortDay(c.day)}</p>
+              <li key={`${c.day} ${c.events.map(keyOf).join()}`} className="flex flex-col gap-1">
+                <p className="text-ink-2">{c.to === c.day ? shortDay(c.day) : `${shortDay(c.day)} to ${shortDay(c.to)}`}</p>
                 <ul className="flex flex-col gap-1.5 border-l-2 border-line pl-3">
                   {c.events.map((e) => (
-                    <li key={`${e.id}@${e.at ?? ""}`}>
+                    <li key={keyOf(e)}>
                       {open(e, c.day)}
-                      <Beside parts={[timeRange(e.startsAt, e.endsAt, timeZone, clock), e.unanswered && "Not answered yet"]} />
+                      <Beside parts={[whenOf(e, timeZone, clock), e.unanswered && "Not answered yet"]} />
                     </li>
                   ))}
                 </ul>
@@ -196,18 +213,20 @@ function Week({ week, ahead, viewerId, date, home, onFollow }: MyWeekRead & Ways
 
 const SAYS: Record<Exclude<WeekPrep["status"], "answered">, string> = {
   nothing: "Nothing on file is still open before these events.",
+  unread: "Spector didn't read for any of these events.",
   unbacked: "Spector found something, but couldn't show where it comes from, so it isn't shown.",
   refused: "Spector couldn't look through this week.",
 };
 
 function Preparing({ ahead, viewerId, date, week, open }: { ahead: EventAhead[]; viewerId: string; date: string; week: MyWeek; open: (e: EventAhead, day: string) => React.ReactNode }) {
   // Held for these events as they are: one that's added, moved or renamed since has nothing said of it yet.
-  const { asked, send, stop } = useAsking<{ at: string }, WeekPrepAnswer>(`${viewerId}:my-week:${week.days[0]}:${JSON.stringify(ahead)}`, (body) => (body.prep ? (body as unknown as WeekPrepAnswer) : null));
+  const key = `${viewerId}:my-week:${week.days[0]}:${JSON.stringify(ahead)}`;
+  const { asked, send, stop } = useAsking<{ at: string }, WeekPrepAnswer>(key, (body) => (body.prep ? (body as unknown as WeekPrepAnswer) : null));
   const reply = asked?.reply ?? null;
   const ask = () => void send({ at: new Date().toISOString() }, "/api/calendar/week", { date });
   const asking = reply?.status === "asking";
-  // Nobody is waiting for it once the panel is closed. What was read stays for the next time it opens.
-  useEffect(() => stop, []); // eslint-disable-line react-hooks/exhaustive-deps
+  // Nobody is waiting for it once the panel is closed, or once it's of other events. What was read stays for the next time it opens.
+  useEffect(() => stop, [key]); // eslint-disable-line react-hooks/exhaustive-deps
   const n = Math.min(ahead.length, PREPARE_EVENTS);
   return (
     <Section title="What needs preparing">
@@ -242,7 +261,7 @@ function Prepared({ reply, at, open }: { reply: Exclude<Reply<WeekPrepAnswer>, {
       {prep.status === "answered" ? (
         <ul className="flex flex-col gap-4">
           {byEvent(prep.items).map(({ event, items }) => (
-            <li key={`${event.id}@${event.at ?? ""}`} className="flex flex-col gap-1.5">
+            <li key={keyOf(event)} className="flex flex-col gap-1.5">
               <div>
                 {open(event, event.day)}
                 <Beside parts={[shortDay(event.day)]} />
@@ -256,10 +275,10 @@ function Prepared({ reply, at, open }: { reply: Exclude<Reply<WeekPrepAnswer>, {
           ))}
         </ul>
       ) : (
-        <p className="text-ink-2">{SAYS[prep.status]}</p>
+        <p className="text-ink-2">{prep.status === "nothing" && notRead.length ? "Spector found nothing still open in what it read." : SAYS[prep.status]}</p>
       )}
       <div className="flex flex-col gap-1">
-        {prep.status === "answered" ? <Dropped count={prep.dropped} /> : null}
+        {prep.status === "answered" ? <Dropped count={prep.dropped} full={prep.full} /> : null}
         <NotRead notRead={notRead} />
         <p className="text-xs text-muted">{`Written ${at}. Only you can see this, and it isn't saved.`}</p>
       </div>

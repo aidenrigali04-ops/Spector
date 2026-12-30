@@ -171,6 +171,31 @@ describe("somebody's own week", () => {
     });
   });
 
+  it("says when a deadline's date isn't confirmed, in the week and late, and lists one that runs on once", async () => {
+    const of = async (date: string) => (await week(date)).body.week.deadlines.map((d) => [d.title, d.unverified]);
+    const [title, reply] = ["Expert disclosure due", ["Reply papers due: motion to compel", "pending"]];
+    await changed(title, { critical: true }, async () => expect(await of(next)).toContainEqual([title, "pending"]));
+    await changed(title, { critical: true, start_date: addDays(monday, -3), end_date: addDays(monday, -2) }, async () => expect(await of(monday)).toEqual([[title, "pending"], reply]));
+    // From before this week into it, and from this week into the next.
+    await changed(title, { start_date: addDays(monday, -3), end_date: addDays(monday, 2) }, async () => expect((await of(monday)).map(([t]) => t)).toEqual([title, reply[0]]));
+    await changed(title, { start_date: addDays(monday, 3), end_date: addDays(next, 2) }, async () => {
+      expect((await of(monday)).map(([t]) => t)).toEqual([reply[0], title]);
+      expect((await of(next)).map(([t]) => t)).toEqual(["Ridgeway: HSR filing due"]);
+    });
+    // Typed, and nobody ticked it critical.
+    await changed(title, { critical: false }, async () => expect(await of(next)).toContainEqual([title, null]));
+  });
+
+  it("counts an all-day event as the whole of its day", async () => {
+    await changed("Mediation: Bellhaven and Coastline", { all_day: true, starts_at: null, ends_at: null, start_date: addDays(next, 1), end_date: addDays(next, 2) }, async () => {
+      const { clashes, full } = (await week(next)).body.week;
+      const day = clashes.filter((c) => c.events.some((e) => e.title.startsWith("Mediation")));
+      expect(day.map((c) => [c.day, c.to])).toEqual([[addDays(next, 1), addDays(next, 1)]]);
+      expect(day[0]!.events.map((e) => e.title)).toContain("Deposition of Coastline's CFO");
+      expect(full.map((f) => f.day)).toContain(addDays(next, 1));
+    });
+  });
+
   it("says nothing of a walled matter to someone outside it", async () => {
     // Hers from before the wall went up: on her list, and not hers to read.
     await task("Ridgeway: call the seller's counsel", { due: `${addDays(next, 1)}T17:00:00Z`, assignee: priya, matter: ridgewayAcquisition, client: ridgeway });
@@ -256,6 +281,14 @@ describe("what needs preparing in it", () => {
     for (const { records, event } of items(got)) if (event.title.startsWith("Bellhaven")) expect(records.map((r) => r.of)).toEqual(["Matter 2026-0001 Bellhaven contract dispute"]);
   });
 
+  it("keeps each matter's own when one client has the same task on two", async () => {
+    await task("Print the exhibits", { due: `${next}T17:00:00Z` });
+    await task("Print the exhibits", { due: `${next}T17:00:00Z`, matter: leaseRenewal });
+    const got = await ask({ date: next });
+    expect([...prompts[0]!.matchAll(/kind="task" title="Print the exhibits" of="Matter (\S+)/g)].map((m) => m[1]).toSorted()).toEqual(["2026-0001", "2026-0002"]);
+    expect(items(got).filter((i) => i.records.some((x) => x.title === "Print the exhibits")).map((i) => i.event.title)).toContain("Lease amendment: execution call");
+  });
+
   it("reads hearings and depositions first when there are more than it reads at once, and says which it left", async () => {
     const { status, body } = await ask({ date: monday });
     expect(status).toBe(200);
@@ -289,7 +322,7 @@ describe("what needs preparing in it", () => {
     prompts.length = 0;
     const before = await calls();
     const none = await ask({ date: next });
-    expect([none.status, none.body.prep]).toEqual([200, { status: "nothing" }]);
+    expect([none.status, none.body.prep]).toEqual([200, { status: "unread" }]);
     expect(none.body.notRead).toHaveLength(2);
     expect(prompts).toEqual([]);
     expect(await calls()).toBe(before);

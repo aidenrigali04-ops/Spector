@@ -1,5 +1,5 @@
 import "server-only";
-import { goingTo, isPrepared, myWeek, notOver, ownDeadline, PREPARE_EVENTS, rangeFor, whichOne, zonedParts, type AiRecord, type AiRecordKind, type EventAhead, type MyDeadline, type MyTask, type MyWeek } from "@spector/core";
+import { goingTo, isPrepared, myWeek, notOver, ownDeadline, PREPARE_EVENTS, rangeFor, whichOne, zonedParts, type AiRecord, type AiRecordKind, type EventAhead, type MyDeadline, type MyTask, type MyWeek, type ReviewState } from "@spector/core";
 import type { SpectorDb } from "@spector/db";
 import type { Member } from "@/lib/member";
 import { clientMeantWhoDeclinedAi, clientsWhoDeclinedAi } from "@/server/ai/consent";
@@ -33,10 +33,11 @@ export async function ownWeek(date: string): Promise<OwnWeek> {
   const { me, late } = await asViewer(async (q, viewer) => {
     if (!days.includes(today)) return { me: viewer.id, late: null };
     const [deadlines, tasks] = await Promise.all([
-      rows<{ id: string; title: string; allDay: boolean; startsAt: string | null; startDate: string | null; responsibleId: string; backupId: string | null; client: Named | null; matter: Named | null }>(
+      rows<{ id: string; title: string; allDay: boolean; startsAt: string | null; startDate: string | null; responsibleId: string; backupId: string | null; state: ReviewState | null; client: Named | null; matter: Named | null }>(
         q,
         `select e.id, e.title, e.all_day as "allDay", e.starts_at as "startsAt", to_char(e.start_date, 'YYYY-MM-DD') as "startDate",
                 e.responsible_id as "responsibleId", e.backup_id as "backupId",
+                case when e.critical then public.deadline_review(e) ->> 'state' end as state,
                 case when c.id is null then null else json_build_object('id', c.id, 'name', c.name) end as client,
                 case when m.id is null then null else json_build_object('id', m.id, 'name', m.name) end as matter
          from public.events e
@@ -63,9 +64,9 @@ export async function ownWeek(date: string): Promise<OwnWeek> {
     ]);
     return { me: viewer.id, late: { deadlines, tasks } };
   });
-  const lateDeadlines = (late?.deadlines ?? []).slice(0, LATE_MAX).flatMap(({ responsibleId, backupId, ...d }): MyDeadline[] => {
+  const lateDeadlines = (late?.deadlines ?? []).slice(0, LATE_MAX).flatMap(({ responsibleId, backupId, state, ...d }): MyDeadline[] => {
     const own = ownDeadline(
-      { ...d, kind: "deadline", endsAt: null, startsAt: d.startsAt && new Date(d.startsAt).toISOString(), seriesId: null, occurrence: null, organizer: { id: responsibleId }, myResponse: null, deadline: { responsible: { id: responsibleId }, backup: backupId ? { id: backupId } : null, done: null } },
+      { ...d, kind: "deadline", endsAt: null, endDate: null, startsAt: d.startsAt && new Date(d.startsAt).toISOString(), seriesId: null, occurrence: null, organizer: { id: responsibleId }, myResponse: null, deadline: { responsible: { id: responsibleId }, backup: backupId ? { id: backupId } : null, done: null, review: state && { state } } },
       me,
       today,
       timeZone,
