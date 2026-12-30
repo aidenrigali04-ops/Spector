@@ -27,6 +27,20 @@ const SIGNED = `
 export const hasSignedTermsOn = async (q: Queryable, workspaceId: string, matterId: string, clientId: string): Promise<boolean> =>
   Boolean((await row<{ yes: boolean }>(q, `select exists (${SIGNED}) as yes`, [workspaceId, matterId, clientId]))?.yes);
 
+/** What was agreed for a matter, to read: the newest first, one with no text left out, and those past the most that are read at once. */
+export async function signedAgreementsOn(q: Queryable, reader: AgreementReader, of: { workspaceId: string; matterId: string; clientId: string }): Promise<{ agreements: SignedTerms[]; more: { id: string; title: string }[] }> {
+  const signed = await rows<{ id: string; title: string; onMatter: boolean }>(q, `${SIGNED} order by a.completed_at desc nulls last, a.id limit 20`, [of.workspaceId, of.matterId, of.clientId]);
+  const agreements: SignedTerms[] = [];
+  for (const { id, title, onMatter } of signed.slice(0, MOST)) {
+    const copy = await signedCopyOn(q, reader, id);
+    if (!copy) continue;
+    const { passages, fees } = agreementPassages(copy.sent.content, copy.sent.variables, partyNames(copy.agreement.recipients));
+    // Its fee tables are compared by code alone (prebill.ts).
+    if (fees) agreements.push({ id, title, onMatter, passages: passages.slice(0, fees) });
+  }
+  return { agreements, more: signed.slice(MOST).map(({ id, title }) => ({ id, title })) };
+}
+
 export interface TermsToCheck {
   matterId: string;
   clientId: string;
@@ -72,20 +86,10 @@ export async function termsToCheckOn(q: Queryable, reader: AgreementReader, invo
     [matterId],
   );
 
-  const signed = await rows<{ id: string; title: string; onMatter: boolean }>(q, `${SIGNED} order by a.completed_at desc nulls last, a.id limit 20`, [workspaceId, matterId, clientId]);
-  const agreements: SignedTerms[] = [];
-  for (const { id, title, onMatter } of signed.slice(0, MOST)) {
-    const copy = await signedCopyOn(q, reader, id);
-    if (!copy) continue;
-    const { passages, fees } = agreementPassages(copy.sent.content, copy.sent.variables, partyNames(copy.agreement.recipients));
-    // Its fee tables are compared by code alone (prebill.ts).
-    if (fees) agreements.push({ id, title, onMatter, passages: passages.slice(0, fees) });
-  }
   return {
     matterId,
     clientId,
     draft: { today, increment, lines, feesCents: billed?.fees ?? 0, flatCents: billed?.flat ?? 0 },
-    agreements,
-    more: signed.slice(MOST).map(({ id, title }) => ({ id, title })),
+    ...(await signedAgreementsOn(q, reader, { workspaceId, matterId, clientId })),
   };
 }

@@ -21,6 +21,7 @@ import { docsTranslate } from "./docs-translate";
 import { docsHandOn } from "./docs-hand-on";
 import { docsComments } from "./docs-comments";
 import { docsRecords } from "./docs-records";
+import { invoicesCollections } from "./invoices-collections";
 import { invoicesNarratives } from "./invoices-narratives";
 import { invoicesPrebill } from "./invoices-prebill";
 import { invoicesTime } from "./invoices-time";
@@ -72,6 +73,7 @@ export const FEATURE_EVALS: Readonly<Record<string, FeatureEval>> = {
   [clientsPaste.name]: clientsPaste,
   [clientsFilters.name]: clientsFilters,
   [clientsCleanup.name]: clientsCleanup,
+  [invoicesCollections.name]: invoicesCollections,
   [invoicesNarratives.name]: invoicesNarratives,
   [invoicesPrebill.name]: invoicesPrebill,
   [calendarCreate.name]: calendarCreate,
