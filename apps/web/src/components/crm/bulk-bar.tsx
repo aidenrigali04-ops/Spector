@@ -16,7 +16,7 @@ import { leadText, noneLedText } from "./lead-words";
 import { NO_VALUE, propertyDef, valueText, type PropertyChoices, type PropertyDef } from "./properties";
 import { PersonValue } from "./record-parts";
 import { IndexToolbar, useIndexSelection } from "./record-index";
-import { partlyUndone } from "./undo-message";
+import { partlyUndone, restoredText } from "./undo-message";
 
 /*
  * The bar that takes the filters' place while rows are selected, as HubSpot's: how many, the rest of
@@ -166,7 +166,7 @@ export function BulkBar({ object, noun, params, choices, assign, segments, inSeg
                 run: async () => {
                   const back = await bulkRestore({ object, deleted });
                   router.refresh();
-                  return back.ok ? `Restored ${number(back.count)} ${word(back.count)}` : false;
+                  return back.ok ? restoredText(back, word) : false;
                 },
                 done: `Restored ${number(n)} ${word(n)}`,
               },
