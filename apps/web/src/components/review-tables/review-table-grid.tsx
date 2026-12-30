@@ -1,11 +1,12 @@
 "use client";
 
 import { Download, FilePlus2, FileText, ListPlus, MoreHorizontal, Pencil } from "lucide-react";
-import { typedMark } from "@spector/core";
+import { printedMark, typedMark } from "@spector/core";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import {
+  acceptReviewSuggestion,
   addReviewDocuments,
   addReviewQuestion,
   decideReviewCell,
@@ -19,6 +20,7 @@ import {
   saveReviewCell,
 } from "@/app/(paper)/(app)/review-tables/actions";
 import { cn } from "@/lib/cn";
+import { cellsOpen } from "@/lib/review-fill";
 import {
   ANSWER_TYPE_LABELS,
   ANSWER_TYPES,
@@ -31,6 +33,8 @@ import {
   type AnswerType,
 } from "@/lib/review-tables";
 import type { AddableRecord, EarlierAnswer, KeptAnswer, ReviewCell, ReviewDocument, ReviewQuestion, ReviewTable, SourcePage } from "@/server/review-tables/queries";
+import type { ReviewSuggestion } from "@/server/review-tables/suggestions";
+import { useShell } from "../shell/shell-context";
 import {
   Badge,
   Button,
@@ -52,8 +56,7 @@ import {
   Spinner,
   Textarea,
 } from "../ui";
-
-const cellKey = (rowId: string, columnId: string) => `${rowId}:${columnId}`;
+import { AskCell, CellAsked, cellKey, FillBar, SuggestionView, useTableFill, type TableFill } from "./table-fill";
 
 /** Puts the keyboard back on a cell's button once its editor closes. */
 function focusCell(key: string) {
@@ -61,21 +64,28 @@ function focusCell(key: string) {
 }
 
 /**
- * One review table: a row per document, a column per question, each cell answered by hand. A cell opens an editor
+ * One review table: a row per document, a column per question, each cell answered by hand, or by accepting what Spector
+ * suggests for it. A cell opens an editor
  * fitted to its question (text, yes or no, date, number, choice); Enter or leaving the cell saves, Escape cancels.
  * The answer comes back as the database kept it, with who answered it and when.
  */
 export function ReviewTableGrid({
   table,
   timeZone,
+  suggestions = null,
   viewOnly = false,
 }: {
   table: ReviewTable;
+  /** What Spector suggests for the empty cells; null where Fill with Spector is off. */
+  suggestions?: ReviewSuggestion[] | null;
   timeZone: string;
   /** The matter was shared with the reader to look at: the page says so above the table. */
   viewOnly?: boolean;
 }) {
   const readOnly = table.matterDeleted || viewOnly;
+  const { notify } = useShell();
+  // Only for those who can answer: a suggestion isn't something the table says.
+  const fill = useTableFill(table.id, readOnly ? null : suggestions);
   // Answers saved on this page since it loaded; a cleared cell is null. The server's copy fills in the rest.
   const [saved, setSaved] = useState<Map<string, ReviewCell | null>>(() => new Map());
   const [editing, setEditing] = useState<string | null>(null);
@@ -85,17 +95,23 @@ export function ReviewTableGrid({
   const answered = table.documents.length * table.questions.length === 0
     ? 0
     : table.documents.reduce((n, d) => n + table.questions.filter((q) => cellAt(cellKey(d.id, q.id))).length, 0);
+  const toCheck = (d: ReviewDocument, q: ReviewQuestion) => {
+    const s = fill && !d.excluded && !d.removed && !cellAt(cellKey(d.id, q.id)) ? fill.suggestionAt(cellKey(d.id, q.id)) : null;
+    return s?.status === "suggested" ? s : null;
+  };
+  const waiting = fill ? table.documents.reduce((n, d) => n + table.questions.filter((q) => toCheck(d, q)).length, 0) : 0;
+  const openFor = (q: ReviewQuestion) => cellsOpen(table.documents, (row) => cellAt(cellKey(row, q.id)) !== null, (row) => fill?.suggestionAt(cellKey(row, q.id)) ?? null);
 
   return (
     <div className="flex w-full flex-col gap-4 px-4 py-6 md:px-6">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        <p className="mr-auto text-sm text-muted">
+        <p className="min-w-0 flex-1 basis-64 text-sm text-muted">
           <Link href={`/matters/${table.matterId}`} className={`rounded-sm text-ink-2 underline underline-offset-2 ${FOCUS_RING}`}>
             {table.matterLabel}
           </Link>
           {` · ${table.documents.length} ${table.documents.length === 1 ? "document" : "documents"} · ${table.questions.length} ${
             table.questions.length === 1 ? "question" : "questions"
-          } · ${answered} answered`}
+          } · ${answered} answered${waiting ? ` · ${waiting} ${waiting === 1 ? "suggestion" : "suggestions"} to check` : ""}`}
         </p>
         {table.documents.length > 0 && table.questions.length > 0 ? <ExportTable tableId={table.id} /> : null}
         {readOnly ? null : (
@@ -107,6 +123,7 @@ export function ReviewTableGrid({
         )}
       </div>
       {table.matterDeleted ? <Callout tone="warn">This matter was deleted. The table reads as it was; nothing new can be added.</Callout> : null}
+      {fill ? <FillBar fill={fill} /> : null}
 
       {table.documents.length === 0 || table.questions.length === 0 ? (
         <EmptyState title={readOnly ? "Nothing to read yet" : table.questions.length === 0 ? "Add a question" : "Add documents"}>
@@ -146,7 +163,9 @@ export function ReviewTableGrid({
                           {q.version > 1 ? ` · Version ${q.version}` : ""}
                         </span>
                       </span>
-                      {readOnly && q.history.length === 0 ? null : <QuestionActions question={q} timeZone={timeZone} readOnly={readOnly} />}
+                      {readOnly && q.history.length === 0 ? null : (
+                        <QuestionActions question={q} timeZone={timeZone} readOnly={readOnly} fill={fill && table.documents.length ? { ...openFor(q), fill } : null} />
+                      )}
                     </span>
                   </th>
                 ))}
@@ -180,6 +199,14 @@ export function ReviewTableGrid({
                     </th>
                     {table.questions.map((q) => {
                       const k = cellKey(d.id, q.id);
+                      const suggestion = toCheck(d, q);
+                      /** A suggestion became this cell's answer, or somebody had answered it first. */
+                      const settled = (cell: ReviewCell | null, taken: boolean) => {
+                        setSaved((m) => new Map(m).set(k, cell));
+                        fill?.settle(k, null);
+                        if (taken && cell) notify(`${cell.answeredByName} answered this first, so their answer stays.`);
+                        focusCell(k);
+                      };
                       return (
                         <td key={q.id} className="border-b border-line p-0 align-top">
                           {editing === k ? (
@@ -187,12 +214,33 @@ export function ReviewTableGrid({
                               question={q}
                               document={d}
                               initial={cellAt(k)?.answer ?? ""}
-                              suggested={cellAt(k) ? null : carriedAnswer(q, earlier.get(k))}
+                              suggested={cellAt(k) ? null : (suggestion?.answer ?? carriedAnswer(q, earlier.get(k)))}
+                              onSave={
+                                suggestion
+                                  ? async (answer) => {
+                                      const r = await acceptReviewSuggestion(suggestion.id, answer);
+                                      if (r.ok) settled(r.cell, r.taken);
+                                      return r;
+                                    }
+                                  : undefined
+                              }
                               onDone={(cell) => {
                                 if (cell !== undefined) setSaved((m) => new Map(m).set(k, cell));
                                 setEditing(null);
                                 focusCell(k);
                               }}
+                            />
+                          ) : fill && suggestion ? (
+                            <SuggestionView
+                              fill={fill}
+                              cellId={k}
+                              question={q}
+                              document={d}
+                              matterId={table.matterId}
+                              suggestion={suggestion}
+                              onAccepted={settled}
+                              onChange={() => setEditing(k)}
+                              onSettled={() => focusCell(k)}
                             />
                           ) : (
                             <CellView
@@ -204,6 +252,7 @@ export function ReviewTableGrid({
                               earlier={earlier.get(k) ?? null}
                               timeZone={timeZone}
                               readOnly={rowReadOnly}
+                              fill={rowReadOnly ? null : fill}
                               onEdit={() => setEditing(k)}
                               onChange={(cell) => setSaved((m) => new Map(m).set(k, cell))}
                             />
@@ -231,6 +280,7 @@ function CellView({
   earlier,
   timeZone,
   readOnly,
+  fill,
   onEdit,
   onChange,
 }: {
@@ -242,6 +292,8 @@ function CellView({
   earlier: EarlierAnswer | null;
   timeZone: string;
   readOnly: boolean;
+  /** Fill with Spector, where it's on and this cell can be answered. */
+  fill: TableFill | null;
   onEdit: () => void;
   onChange: (cell: ReviewCell) => void;
 }) {
@@ -255,6 +307,12 @@ function CellView({
         {shown ?? (readOnly ? "No answer" : "Add answer")}
       </span>
       {by ? <span className="mt-0.5 block text-xs text-muted">{by}</span> : null}
+      {/* Where an accepted answer began, and what Spector said if it was changed. */}
+      {cell?.began ? (
+        <span className="block text-xs break-words text-muted">
+          {`Started as Spector's suggestion${cell.began.answer === cell.answer ? "" : `: ${formatAnswer(question.answerType, cell.began.answer)}`}`}
+        </span>
+      ) : null}
       {/* The answer given under the question's earlier wording: shown, never counted as an answer to this one. */}
       {!cell && earlier ? (
         <span className="mt-0.5 block text-xs break-words text-muted">
@@ -266,8 +324,11 @@ function CellView({
   const source = cell?.source ?? null;
   const review = cell?.review ?? null;
   const status = cell ? reviewStatus(cell) : null;
+  const where = `${question.question}, ${document.name}`;
+  // Never asked, or nothing said of it: the way to ask is a button over the cell. Else it's with what came of asking.
+  const unasked = fill && !cell && !document.removed && !fill.readingAt(cellId) && !fill.leftAt(cellId) && !fill.suggestionAt(cellId);
   return (
-    <div className="flex min-h-14 flex-col">
+    <div className="group/cell relative flex min-h-14 flex-col">
       {readOnly ? (
         <div className="px-3 py-2">{content}</div>
       ) : (
@@ -280,6 +341,8 @@ function CellView({
           {content}
         </button>
       )}
+      {unasked ? <AskCell where={where} onAsk={() => fill.askCell(document.id, question)} /> : null}
+      {fill && !cell && !document.removed ? <CellAsked fill={fill} cellId={cellId} question={question} document={document} onSettled={() => focusCell(cellId)} /> : null}
       {cell ? (
         <div className="flex flex-wrap items-center gap-1.5 px-3 pb-2 text-xs">
           {source ? (
@@ -290,7 +353,7 @@ function CellView({
               title={`“${source.quote}” · linked by ${source.linkedByName}, ${formatMoment(source.linkedAt, timeZone)}`}
               className={`rounded-sm text-cta-ink underline underline-offset-2 ${FOCUS_RING}`}
             >
-              Source p. {source.pageNo}{typedMark(source.typed)}
+              Source p. {source.pageNo}{printedMark(source.pageNo, source.printedPage)}{typedMark(source.typed)}
             </Link>
           ) : null}
           {source?.stale ? <Badge tone="warn">Source changed</Badge> : null}
@@ -561,13 +624,16 @@ function CellEditor({
   document,
   initial,
   suggested,
+  onSave,
   onDone,
 }: {
   question: ReviewQuestion;
   document: ReviewDocument;
   initial: string;
-  /** The earlier version's answer, when it still fits the question: the editor starts with it, and nothing is saved until the person confirms. */
+  /** What Spector suggests, or the earlier version's answer when it still fits the question: the editor starts with it, and nothing is saved until the person confirms. */
   suggested: string | null;
+  /** Saves it as something other than an answer by hand: a suggestion the person changed. */
+  onSave?: (answer: string) => Promise<{ ok: true; cell: ReviewCell | null } | { ok: false; message: string }>;
   onDone: (cell?: ReviewCell | null) => void;
 }) {
   // A list has no way to confirm the option it opened on, so only a typed answer starts with the earlier one.
@@ -590,7 +656,7 @@ function CellEditor({
     if (problem) return setError(problem);
     sending.current = true;
     start(async () => {
-      const r = await saveReviewCell(document.id, question.id, next);
+      const r = await (onSave?.(next) ?? saveReviewCell(document.id, question.id, next));
       sending.current = false;
       if (!r.ok) return setError(r.message);
       onDone(r.cell);
@@ -762,7 +828,18 @@ function ExportTable({ tableId }: { tableId: string }) {
 }
 
 /** A question's menu: change it by a new version, and read its earlier versions. */
-function QuestionActions({ question, timeZone, readOnly }: { question: ReviewQuestion; timeZone: string; readOnly: boolean }) {
+function QuestionActions({
+  question,
+  timeZone,
+  readOnly,
+  fill,
+}: {
+  question: ReviewQuestion;
+  timeZone: string;
+  readOnly: boolean;
+  /** Fill with Spector, with the documents a press would read; null where it's off. */
+  fill: { fill: TableFill; open: string[]; decided: number } | null;
+}) {
   const [open, setOpen] = useState<"edit" | "history" | null>(null);
   return (
     <>
@@ -773,6 +850,11 @@ function QuestionActions({ question, timeZone, readOnly }: { question: ReviewQue
           </IconButton>
         </MenuTrigger>
         <MenuContent align="end">
+          {fill ? (
+            <MenuItem disabled={!fill.open.length || fill.fill.pressed?.running} onSelect={() => fill.fill.askColumn(question, fill.open, fill.decided)}>
+              {fill.open.length ? "Fill with Spector" : "Nothing left to fill"}
+            </MenuItem>
+          ) : null}
           {readOnly ? null : <MenuItem onSelect={() => setOpen("edit")}>Edit question…</MenuItem>}
           {question.history.length > 0 ? <MenuItem onSelect={() => setOpen("history")}>Earlier versions…</MenuItem> : null}
         </MenuContent>

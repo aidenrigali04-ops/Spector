@@ -3,7 +3,7 @@ import { MAX_CITING_OPINIONS, MemoryCache, type SourceDeps } from "@spector/sour
 import { describe, expect, it } from "vitest";
 import {
   MAX_FLAGGED_PASSAGES,
-  quoteIsIn,
+  quoteFrom,
   TREATMENT_SHARE_USED_COPY,
   treatmentCheck,
   treatmentIsFree,
@@ -318,7 +318,7 @@ describe("treatmentCheck: reading later opinions", () => {
         label: "negative",
         signal: "overruled",
         byThisOpinion: false,
-        quote: "is overruled",
+        quote: "250 F.3d 100, is overruled",
       }),
     );
     expect((await check(rc(), fedCite, deps, m.model)).result.reason).toBe(
@@ -605,7 +605,7 @@ describe("treatmentCheck: stops and leaks", () => {
           fedCite,
           deps,
           model(() =>
-            label({ label: "negative", signal: "overruled", quote: "is overruled", reason: leak }),
+            label({ label: "negative", signal: "overruled", quote: "250 F.3d 100, is overruled", reason: leak }),
           ).model,
         )
       ).result,
@@ -617,10 +617,15 @@ describe("treatmentCheck: stops and leaks", () => {
   });
 });
 
-describe("quoteIsIn", () => {
-  it("matches word for word, ignoring whitespace runs and curly quotes", () => {
-    expect(quoteIsIn("the  “doctrine” is", 'Then the "doctrine" is overruled.')).toBe(true);
-    expect(quoteIsIn("", "anything")).toBe(false);
-    expect(quoteIsIn("the doctrine was", "the doctrine is")).toBe(false);
+describe("quoteFrom", () => {
+  it("gives the source's own words, whatever the spacing, quotes and capitals of the copy", () => {
+    expect(quoteFrom("The  “Doctrine” is", 'Then the "doctrine" is overruled.')).toBe('the "doctrine" is');
+    expect(quoteFrom("the doctrine was", "the doctrine is")).toBeNull();
+  });
+
+  it("takes neither a scrap nor part of a word", () => {
+    const text = "We hold that Smith is overruled.";
+    for (const quote of ["", "overruled", "is overruled.", "mith is overruled"]) expect([quote, quoteFrom(quote, text)]).toEqual([quote, null]);
+    expect(quoteFrom("Smith is overruled", text)).toBe("Smith is overruled");
   });
 });

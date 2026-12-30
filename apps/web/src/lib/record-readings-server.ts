@@ -27,7 +27,7 @@ export async function pagesNow(
         if (!page) return [key, null];
         // Only for the reading the page is on now: an earlier reading's places say nothing of this one.
         const repeats = (repeated.get(key) ?? []).filter((r) => r.revision === page.revision).map((r) => ({ start: r.start, end: r.end, of: r.places.length, picked: r.picked ? { start: r.picked.start, end: r.picked.end } : null }));
-        return [key, { quality: page.quality, revision: page.revision, comparisons: page.comparisons, ...(repeats.length > 0 ? { repeats } : {}) }];
+        return [key, { quality: page.quality, revision: page.revision, ...(page.printedPage ? { printedPage: page.printedPage } : {}), comparisons: page.comparisons, ...(repeats.length > 0 ? { repeats } : {}) }];
       }),
     );
   } catch (err) {

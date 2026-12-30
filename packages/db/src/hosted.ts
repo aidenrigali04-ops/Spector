@@ -38,6 +38,11 @@ export interface HostedDbOptions {
   idleTimeoutSeconds?: number;
   /** Seconds to wait for a connection to open. Default 10. */
   connectTimeoutSeconds?: number;
+  /**
+   * Seconds a connection lives before it is replaced; null for never. Default 30 minutes. A loader that holds a
+   * session's lock, settings or temporary table for hours passes null: a replaced connection has none of them.
+   */
+  maxLifetimeSeconds?: number | null;
 }
 
 /**
@@ -70,7 +75,7 @@ export function hostedSql(url: string, opts: HostedDbOptions = {}): Sql {
     max: opts.max ?? 3,
     idle_timeout: opts.idleTimeoutSeconds ?? 20,
     connect_timeout: opts.connectTimeoutSeconds ?? 10,
-    max_lifetime: 60 * 30,
+    max_lifetime: opts.maxLifetimeSeconds === undefined ? 60 * 30 : opts.maxLifetimeSeconds,
     ...(ssl === undefined ? {} : { ssl }),
     types: { int8: INT8_AS_NUMBER, json: JSON_AS_PGLITE },
     onnotice: () => undefined,

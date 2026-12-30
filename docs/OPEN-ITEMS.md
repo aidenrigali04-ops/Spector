@@ -56,7 +56,6 @@ Built on feat/case-treatment; review fix rounds 1 and 2 done. Spec: `docs/superp
 - The Library of Congress table covers the Supreme Court through 2022-06-24. Its overruling passage is found in code; when that opinion's text can't be read, the line links to the overruling case with no passage.
 - `findNegativeTreatment` stays in `@spector/sources` for `build-datasets.ts`; the check no longer uses it.
 - Chat takes the treatment shortcut only for a short question about a named or cited case's status (it starts like a question or ends with "?", and asks for no work such as a draft, summary or explanation). Everything else goes to the router. The case is resolved only from a full citation or a full name that matches one case (and the year, when given); two or more matches ask which one.
-- Parked minor: the model's quote is checked case-insensitively with no minimum length, so a one-word quote passes, and the shown quote is the model's string rather than the source's own text. Fix: require a clause and show the source's text at the match.
 - Parked minor: the positive control passes at exactly 8 of 10 real cases green, the gate's minimum. 24 later-opinion texts stay unrecorded; one more unrecorded text, or a CourtListener change on re-recording, fails it. Recording the rest (`record:cl`, about 2 runs an hour apart) would add margin.
 - Parked minor: a short question about the client's own case ("Was Johnson v. Acme reversed?") still goes to a CourtListener name search, and a name that matches one case among the top results is taken even if a better-known case was not returned. The answer names the case and citation it resolved.
 - Parked minor: fix round 1's diff mixes formatting-only rewraps (courtlistener.ts, stages.ts, pipeline.ts, tests) with the real changes.
@@ -71,7 +70,7 @@ Built on feat/case-treatment; review fix rounds 1 and 2 done. Spec: `docs/superp
 - The treatment passages in the shared report page (`/checks/<id>/report`) offer nothing: that page has no matter in hand.
 - A selection is limited to the fact sheet's 1,000 characters; a longer one is refused with "Select 1,000 characters or fewer."
 - Parked minor: provenance on insert is still self-asserted through the Data API. A member session can insert `source_*` and `source_quote` directly (RLS checks only `approved_by` and the wall), so the server's text check binds only the server action. Who, when and the wall stay server-set. A stricter fix needs a server-only insert path (not a new callable function, because of the PG17 rule).
-- Parked minor: `textInSource` has no minimum length, so a selection of a character or two is "found" in any opinion and kept as a quote; and the title isn't checked against the link ("From X" can sit on a link to case Y). Suggested: about 20 characters or 4 words for a quote.
+- Parked minor: a saved quote's title isn't checked against its link ("From X" can sit on a link to case Y).
 - Parked minor: no per-user limit. Add to client context fetches the opinion text from CourtListener (uncached, in the `api` group) for any cluster id in a valid CourtListener link. A member can spend the shared allowance, and its 429 sets the block the existence checks read. Fix: read only the cache, or use the treatment group, or cap requests per user.
 - Not seen in a browser (owner, 2026-12-07: tests and the gate are enough). Shift and the arrow keys select text only where the browser allows a caret (after a click, or with caret browsing on).
 
@@ -160,7 +159,6 @@ These work on recorded data only. Each needs a real run before anyone relies on 
 - The reviewer estimates all name-check false reds together at 1-2% of real citations. That is an estimate; the test set has no abbreviated-name cases to measure it.
 - Star-page, paragraph and footnote pin cites are not checked.
 - A quote that runs from the text into a footnote is amber.
-- A UTF-16 text file is read as garbage and its citations are missed silently.
 - Hyphenated line breaks in PDFs are not rejoined; a quote across one may not match.
 - Reporter abbreviations before digits or capitals ("Mich. App.", "Wash. 2d") can split a sentence and shorten the proposition.
 - A short standalone quote (under four words of proposition) is not checked.
@@ -179,7 +177,6 @@ These work on recorded data only. Each needs a real run before anyone relies on 
 
 ### Checks that are weaker than they look
 
-- The second reviewer's own supporting quote is not verified in code; only the first reviewer's is.
 - The model is not told when an opinion's text was cut at the length limit.
 - The treatment search reads at most 10 snippets and says nothing when more exist.
 - The overruled table stops at June 2022.
@@ -809,7 +806,7 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 ### From D, Slice 7 (portable citations; 2026-12-21)
 
 - No Docs citation mark: a citation pasted into a draft is plain text with its link. The mark needs a `DOC_SCHEMA` bump and waits for the Docs recovery fix.
-- A citation gives the file's page, not the number printed on the page, and no transcript line numbers. The printed number is worked out when a page's image is shown (Case Review, slice 2) and isn't kept; line numbers aren't read at all.
+- A citation gives the file's page, and the number printed on it when the page has one (Case Review), but no transcript line numbers: those aren't read at all.
 - Only the Defense Report offers the spreadsheet file. Chat copies one citation at a time.
 - Chat builds a citation's link from the address in the browser; the report builds it from `SPECTOR_SITE_URL`. On a preview address the two differ. Where the site address isn't set, the report's text has a relative link and the spreadsheet file isn't offered.
 - A quote that starts with `-`, `+`, `=` or `@` gets a leading apostrophe in the spreadsheet file, which some spreadsheets show. The quote in that cell is then not character for character the page's.
@@ -1517,6 +1514,21 @@ Built: `case_index_*` tables, the loader (`pnpm --filter @spector/db case-index`
 - **`/api/health` reports disk pressure, but nothing watches it (2026-12-27).** It answers `disk: "high"` and 503 once the database and its write-ahead log fill 80% of the disk (`SPECTOR_DB_DISK_GB`, 8 by default). Production has no SMTP settings and no `CRON_SECRET`, so the app cannot alert anyone itself. Owner: point an outside uptime monitor at `/api/health` and have it alert on a 503. Not confirmed on production: the reading needs the app's database role to be allowed `pg_ls_waldir()`; without that it stays `unknown`, which does not degrade.
 - From its review (2026-12-27): fixed, a span that does not hold its citation is no longer blanked; lines ending "\r\n" read correctly across pieces; one load at a time (an advisory lock). Left: the index keeps no docket id, so the four cases whose docket names no court stay without one (the live path would have asked for the docket).
 
+### From the opinion text store (our own copy of CourtListener's opinions; 2026-12-28)
+
+- **Nothing is loaded.** The bulk opinions file is about 12 million opinions and 118 GB of plain text (measured from six samples). It does not fit the firm database's 8 GB disk; it goes in a second database (owner's decision, 2026-12-28: a second Supabase project), which does not exist yet. Until then the store answers nothing and Research uses CourtListener as before.
+- **The treatment check's list of courts that can overrule a case is its own court and the Supreme Court only.** A state's highest court overruling its appellate court is not on that list (court hierarchy is not loaded); it is still found if it is among the most cited or most recent. Found on the Supreme Court prototype (2026-12-28): with every court loaded, Chevron's newest citers would be lower-court opinions and Loper Bright was not among its 12 most cited.
+- **Common-word searches rank badly** (measured on the Supreme Court prototype, 2026-12-28): "contract breach damages" returned the most cited opinions that merely hold all three words. Specific queries rank well. Since then the search starts from the 400 most cited matches and keeps the 40 whose opening uses the query's words most; on the prototype that put on-point cases first for "qualified immunity clearly established" and the automobile exception, at about 0.3 seconds more a search. "contract breach damages" improved but is still not a clean list. Untested on lower courts (no syllabus, shorter opinions) and on the full load; an index over each opening was tried and did worse.
+- **Search picks its 40 candidates by citation count alone, and a store answer skips CourtListener's relevance search.** A much-cited long opinion that holds every word somewhere can crowd out the case in point. Not measured. Before the store is loaded: run the Research questions against a loaded copy, and compare a RUM index (relevance order from the index; hosted Supabase offers `rum`).
+- **A common-word search may read far more text than the 40 candidates.** If the match list outgrows `work_mem`, Postgres re-reads every opinion on the affected pages. Check with `EXPLAIN (ANALYZE, BUFFERS)` on a loaded copy and set `work_mem` and a statement timeout for the store's connection. Research already stops waiting after 4 seconds, but the statement keeps running.
+- **Weighing a match costs about 10 ms**, because its words are listed again from the text (measured on 54,000 real opinions: 40 candidates took 0.2 to 0.55 seconds, 200 took 0.7 to 1.8). Storing each opinion's word list would make 200 take about 0.2 seconds but adds roughly two thirds of the text's size (about 80 GB). Not done: 40 candidates fit the four-second wait. Revisit if ranking by citation count proves too coarse.
+- **Small words are not searchable**, so "no duty to mitigate" and "a duty to mitigate" match the same opinions; the passages the model reads tell them apart.
+- **Only the first 500,000 characters of an opinion are searchable**; a longer one is still read whole.
+- **Up to eight opinions are read from the store in one turn**, each of any length, where three were read from the live API. Passages sent to the model are capped as before.
+- **The treatment check still makes one live request a case** (down from three or four, once the store is loaded): the search for citing opinions filed after the snapshot. A daily top-up of new opinions into the store would remove it. Its date clause, `dateFiled:[<date>T00:00:00Z TO *]` inside the search's `q`, was confirmed against the live API on 2026-12-28 (a word search with the clause, oldest first, began on the clause's date). It has not been sent together with `cites:(…)` for a case known to have later citing opinions; check that in the first production cite check after the load. The search reaches back 120 days before the snapshot date, because the file's date is when it was made and an opinion can be added to CourtListener well after it was filed; an opinion added later than that is missed until the next reload.
+- **The quote check still reads opinion text from the live API** when the Caselaw Access Project does not hold the case. The store's text is converted from the same markup by our own code, so a quote could match one and not the other; switch it only with an eval run.
+- **Counts only grow on a reload of the citation map**: a case the new map no longer shows as cited keeps its old count. Reload the text first, as the runbook says, and the counts start from zero.
+
 ### From O, Slice 5 (closing a matter; 2026-12-25)
 
 - **Money held for the client is a question, not a reading,** until Invoicing keeps trust balances. Then it belongs in `private.closing_items`, and the question goes.
@@ -1718,11 +1730,10 @@ Built: `case_index_*` tables, the loader (`pnpm --filter @spector/db case-index`
 - A scan's passage is marked only in its text. Marking it on the image needs a reader that says where each word is, and a measured set of scans to trust it by.
 - Where a page's words stand is read from the original each time a page with its own text is opened, and isn't stored, so it works for records added before this too. The verify service downloads the whole original for it, so on a very large record the marks can come well after the page. It uses the same few places as reading records does; when they're taken, the caption says the passage couldn't be marked.
 - `evidence_spans` still has `image_region`, `printed_page`, `line_from` and `line_to`, and nothing fills them. They'd be needed only to keep a place without its original.
-- The number printed on a page is shown under its image. A copied citation and the Defense Report still give the page's place in the file only.
 - A printed number is given only when it's certain. Roman numerals, a number up the side of a page, and one in a line with other words ("Smith deposition 12") aren't recognized. A production number needs the page before or after to go on counting, so a one-page record's isn't given.
 - A page whose text was corrected has no marks on its image: the places are in the text it had.
 - A mark darkens what's under it, so on white letters in a black box, such as a table's heading, it can't be seen.
-- A word that a line breaks in two keeps a soft hyphen in the page's text, which a screen shows only at a line's end. So a claim number printed "CLM-" and "00123" on two lines reads "CLM00123" in the page's text, and in a quote or a citation taken from it. Beside a digit it was always a printed hyphen and could be shown as one; between two letters nothing says whether the word has a hyphen of its own.
+- A word that a line breaks in two keeps a soft hyphen in the page's text, which a screen shows only at a line's end. Beside a digit it's shown and copied as a hyphen ("CLM-00123"). Between two letters nothing says whether the word has a hyphen of its own, so it stays hidden there.
 - A quote without the hyphen isn't found where a line breaks its word after one or two letters, or after a prefix such as "pre" or "under" ("de-" and "fendant" on two lines): the hyphen may be the word's own. Broken after "re", a word isn't found with the hyphen either, since "resigned" isn't "re-signed". The citation is dropped, as before. A list of English words would tell most of them apart.
 
 ### From Case Review, what's kept and a second reading (2026-12-29)
@@ -1742,6 +1753,16 @@ Built: `case_index_*` tables, the loader (`pnpm --filter @spector/db case-index`
 - The model is told that a typed page needs review, and not that a person typed it. The mark beside the citation comes from code.
 - A review of the records that had begun before a page was typed in leaves that page out, and then says that the text of a page has changed. "Refresh" reads it.
 - The list of records counts a typed page among its flagged pages, as it did before the page was typed in.
+
+### From Case Review, the printed page number (2026-12-29)
+
+- A page read before 20261228001587 has no number until somebody opens it. Until then its citations give the file's page only.
+- A scan with a number stamped on it as text gets the number as it's read. One read before then doesn't get it by being opened, since a page without text of its own has no places to read. Removing the record and adding the file again does.
+- Reading the numbers of 50 pages stops after 10 seconds, so as not to hold up the pages. Ordinary and dense pages take one or two; a transcript printed four to a page can take twenty, and the pages it didn't get to have their number once they're opened.
+- The number is kept once. If the page reader learns to read more numbers, pages that have one keep it.
+- The model isn't told the number, and neither is a connected AI app, so a question that gives a number finds the page only when the number is in the page's text.
+- The list of pages to link a review table's source to names the file's pages only.
+- `PRINTED_PAGE` in `packages/db/src/repo/evidence.ts` reads the column through `to_jsonb`, and `writeRecordPages` writes without it when it isn't there, for the minutes before the migration is pushed. The next slice on records takes both out.
 
 ### From M6, Improve it and Fill in the blanks (2026-12-29)
 

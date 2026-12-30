@@ -42,6 +42,7 @@ The product is built as modules, each modeled on a product people already know. 
   - Slice 2, part 5 (`integrations/differences`, migration `20261228001582_dismiss_a_hubspot_difference.sql`, Dec 29): a HubSpot tab in Data quality, for the details that aren't what HubSpot has, with "Use HubSpot's" and "Keep Spector's". It also fixes Keep up to date (#402), which stopped bringing in changes to a detail once its formatting was tidied. A tab whose suggestions are each one edit can use `useEdits` in `components/crm/data-quality-parts.tsx`: taking one or all, with Undo. Still off on the live site.
   - Slice 2, part 6 (`integrations/browser-spec`, no migration, Dec 29): HubSpot from beginning to end in a browser, with a made-up WorkOS and HubSpot (`pnpm e2e:integrations`). Only that project's server has a tool turned on. It found that connecting again within 30 seconds of a stop didn't carry on (#408), which is fixed.
   - Slice 2, part 7 (`integrations/away-checks`, no migration, Dec 29): Keep up to date also checks while nobody has Spector open, through `/api/cron/integrations`, as the member who turned it on. Nothing calls it yet: the timer and `CRON_SECRET` are in integrations.md under "Before HubSpot is switched on". Any scheduled route can check its secret with `fromSchedule` in `server/cron.ts`, as billing's now does.
+  - Slice 2, part 8 (`integrations/all-of-them`, no migration, Dec 29): any number of companies and contacts come in from one press, one go after another while the page is open. It stops to ask when a name is on the other side of a matter. Still off on the live site.
   - Next: what's left of Slice 2, in the order integrations.md gives ("Not built yet").
 
 **Case Review** ([cr-case-review.md](cr-case-review.md)). The M1 owner has Slices 1 and 2 since Dec 29; what was left of them is three parts, listed at the top of §3 there. Part 1 (the notice of what's kept, and reading a record again) and part 2 (the passage on the page image, printed page numbers) are built, and part 3 (deleting a closed matter's records for good) waits for the owner. Slices 3 to 5 hold the parts that only suit personal injury (chronology, providers, records tracker and bill lines) and wait for the owner; other practice areas come later.
@@ -50,15 +51,18 @@ The product is built as modules, each modeled on a product people already know. 
 
 ## Right now
 
-Dec 29, about 1 pm Pacific, after #420 merged. The newest migration on `main`, and on the live database, was then `20261228001583_read_a_page_again.sql`. A new one takes `20261228001585` or later: ask Merge desk. **Only Merge desk edits this section,** except E1's updates at its end. In a pull request, change your module's own lines under "Where each module stands" and leave this part alone: its tables were making every open pull request conflict with the next. Where it disagrees with a module's own lines below, this one is newer, and `gh pr list` is newer still.
+**Paused (owner, Dec 29, about 2:30 pm Pacific).** The owner asked for the open pull requests to be finished and for nothing new to be started. It resumes when the owner says so. What was half-built is on its own branch, listed below under "Paused".
+
+Dec 29, about 3:30 pm Pacific, after #278 merged. The newest migration on `main`, and on the live database, was then `20261229000100_case_text.sql`. A new one takes `20261229000101` or later, never a `20261228…` number: ask Merge desk. **Only Merge desk edits this section,** except E1's updates at its end. In a pull request, change your module's own lines under "Where each module stands" and leave this part alone: its tables were making every open pull request conflict with the next. Where it disagrees with a module's own lines below, this one is newer, and `gh pr list` is newer still.
 
 **What's finished goes on (owner, Dec 29).** The owner wants everything that works on for the live site, in every product. Leave something off only if it isn't finished, or needs an account, a key or a decision from the owner. Merging puts it in front of firms: there's no later step that catches a mistake.
 
-**AI is on for the live site.** These thirty-two are on since Dec 29: `docs-read`, `docs-rewrite`, `docs-write`, `docs-draft`, `docs-proofread`, `docs-findings`, `messages-read`, `messages-catch-up`, `messages-search`, `messages-tasks`, `meetings-read`, `meetings-tasks`, `meetings-recap`, `clients-brief`, `clients-log`, `clients-paste`, `clients-follow-up`, `clients-next-step`, `docs-fill`, `docs-translate`, `docs-hand-on`, `agreements-reword`, `agreements-write`, `agreements-proofread`, `clients-filters`, `clients-cleanup`, `docs-comments`, `invoices-prebill`, `agreements-improve`, `agreements-fill`, `invoices-time`, `calendar-create`. Chat, and Spector beside an agreement, were on already.
+**AI is on for the live site.** These thirty-five are on since Dec 29: `docs-read`, `docs-rewrite`, `docs-write`, `docs-draft`, `docs-proofread`, `docs-findings`, `messages-read`, `messages-catch-up`, `messages-search`, `messages-tasks`, `meetings-read`, `meetings-tasks`, `meetings-recap`, `clients-brief`, `clients-log`, `clients-paste`, `clients-follow-up`, `clients-next-step`, `docs-fill`, `docs-translate`, `docs-hand-on`, `agreements-reword`, `agreements-write`, `agreements-proofread`, `clients-filters`, `clients-cleanup`, `docs-comments`, `invoices-prebill`, `agreements-improve`, `agreements-fill`, `invoices-time`, `calendar-create`, `agreements-draft`, `invoices-narratives`, `calendar-prep`. Chat, and Spector beside an agreement, were on already.
 
 - A change to one of them reaches firms as soon as it merges.
 - A new one still gets a name of its own in `lib/ai-features.ts`, so it can be turned off alone. Say its name in the pull request, and say when it's ready to go on. Merge desk adds the name to `SPECTOR_AI_FEATURES` in Vercel just before the merge, so the merge's own deploy turns it on.
 - **AI use on a client:** Declined stops every AI feature for that client. "Not on file" doesn't: Spector may read their files until somebody chooses Declined (#368 made the page say so). Every check goes through `server/ai/consent.ts`. It's asked before each scanned page of a record is read, in the connector, before a matter is opened or named, a draft is written or a text is checked, and in chat (#411), for its answers, what it recalls, its cards and its citation checks. `server/ai/model-callers.test.ts` lists every file that gets a model and how it follows the choice: a new one fails until it's listed.
+- **What a person types goes by the same choice (#433).** `runAiFeature` takes `typed`, and it's required: give it what was typed for the run, or null with a comment when there's nowhere to type. A run that names a client who declined stops before any model, and says who. Text already on file under another client is read, whoever it mentions. The rule in full is number 6 in [ai-slices.md](ai-slices.md).
 - They haven't been tried on the real model as features: their tests run on recorded replies. So the slow, empty, failed and out-of-budget states have to be right.
 - All AI on the live site shares one spend cap, chat included, and stops when it's used up. Raising it is the owner's decision. Keep each call as small as the job allows.
 - **Test a panel with the real cards.** The panel beside an agreement crashed on the live site because its tests put a stand-in where the chat's answer cards go (#358). Outside `AppFrame`, those cards need a `PreviewContext`.
@@ -69,11 +73,28 @@ Dec 29, about 1 pm Pacific, after #420 merged. The newest migration on `main`, a
 
 **A description never says more was done than its record shows.** Review found that Invoicing's descriptions could say "filed" or "sent" for something still to do, or done by the other side (#418). A feature that writes about what somebody did needs a test for both: the act that hasn't happened yet, and the act that was someone else's.
 
+**An amount read out of words is wrong until the code is certain of it.** Review of an invoice from words (#432) found "$5 thousand" read as $5, a credit added as a charge, a retainer billed as a fee, and "net 30" read as $30, each after its own tests had passed. For money, test with a wrong reply from the model, and try multiples, "each", "less", credits, retainers, lists after "leave out", and numbers that aren't money. What the code can't read for certain is left off, and the page says so.
+
+**Ask for more than there is.** Records are read fifty pages at a time, whatever the file has. A change to the page numbers passed every check and lost them for any file shorter than that, and only a browser run found it (#435). When a loop's range changes, test the last batch.
+
 **A new database function is granted to members, and refuses inside.** On the live Postgres version, calling a function without the right to it once crashed the database server. So the server's own functions start by refusing anyone who isn't the server, as in `20261207500000_refuse_inside_record_work.sql`, and `rls.test.ts` fails on one that's closed by a missing grant.
 
 **Every AI pull request adds to the same five lists:** `lib/ai-features.ts`, `lib/ai-purposes.ts`, and in `packages/brain`, `features/index.ts`, `features/VERSIONS.md` and `worklog/purposes.ts`. Two that are open together will conflict there. Keep both sides, and merge `main` in once, just before your last browser run.
 
-**Merged since the last update (after #407).** All of it is live.
+**Merged since the last update (after #420).** All of it is live.
+
+- **AI and a client's choice:** what's typed in any product's AI box goes by it (#433), and so do Draft with AI's library (#431), the clause library and an agreement's template (#430), and the files a chat keeps (#425).
+- **Agreements AI,** part 6: a whole agreement from the lawyer's own words, from the firm's closest template first (#422). All six parts are done.
+- **Calendar AI,** part 4 of 7: a prep brief for a hearing, a deposition, a meeting or a consultation, each point linked to its record (#428).
+- **Invoicing AI:** better words for a draft's time lines and for one time entry, to use or leave (#424). Only words change.
+- **Records:** somebody can type in a page nobody could read, and everything that uses it says a person typed it (#429, `20261228001584`). A citation gives the number printed on the page beside the file's own (#435, `20261228001587`). A quote is found when a line breaks one of its words in two (#426).
+- **Review Tables AI,** part 1: Fill with Spector asks one question of a table's documents, and suggests an answer beside its passage, to accept, change or dismiss (#436, `20261228001588`). **Its switch, `tables-fill`, is off** until the owner has decided on the AI limit: each document is read whole, five a press.
+- **Our own copy of the court opinions:** the tables, the loader, and Research and the treatment check reading it before CourtListener (#278, `20261229000100`). It's empty, so nothing has changed for a firm yet: it waits for the owner's second database (`SPECTOR_CASE_TEXT_DATABASE_URL`), then the load.
+- **Clients AI:** "Tidy with Spector" comes back once the notes it wouldn't read are changed (#437).
+- **Integrations:** everyone in HubSpot comes in from one press, one group after another while the page is open, with one Undo for all of them. Four slow queries are fixed for a big firm (#434). HubSpot is still off on the live site.
+- **E1:** the hand-off for chat's changes on a confirm card (#438), below.
+
+**Merged earlier on Dec 29 (after #407).** All of it is live.
 
 - **Agreements AI:** a draft's loose ends, which are terms nobody defined, amounts and dates that disagree, and references that lead nowhere (#409). And filling a draft's blanks from the firm's records, with where each value came from, never a signature or anything the signer fills in (#415).
 - **Chat** follows AI use on the client's page (#411).
@@ -123,7 +144,7 @@ Dec 29, about 1 pm Pacific, after #420 merged. The newest migration on `main`, a
 
 **Merged earlier on Dec 29 (after #363).** All of it is live.
 
-- **Docs AI:** Draft with AI writes a whole document from an outline the person edits (#353), and puts in the firm's own clauses and templates word for word (#370). Both the library and the request go by clients' AI choices. Download, Print and Share say so before a draft nobody has read goes out.
+- **Docs AI:** Draft with AI writes a whole document from an outline the person edits (#353), and puts in the firm's own clauses and templates word for word (#370). The library goes by clients' AI choices, and so does what's typed in any product's AI box. Download, Print and Share say so before a draft nobody has read goes out.
 - **Clients AI:** the Spector brief on a client and a matter (#361).
 - **Agreements:** a fee table in an agreement, a template or a clause, with its total worked out from its rows (#369). A client can be asked for a retainer as an agreement is signed (#374, `20261228001568`).
 - **Invoicing:** the firm's settings page (#364, `20261228001566`): numbering, terms, rounding of time, reminders, and what an invoice says.
@@ -149,30 +170,27 @@ Dec 29, about 1 pm Pacific, after #420 merged. The newest migration on `main`, a
 
 | PR | What it brings | Migration | Waits on |
 | --- | --- | --- | --- |
-| #422 | Agreements AI, part 6: a whole agreement from a description, from the firm's own template first (`agreements-draft`) | None | `main` merged in, two fixes from review, and its browser run |
-| #424 | Invoicing AI, Slice 6d: clearer words for a draft invoice's time lines and for one time entry, to use or leave (`invoices-narratives`) | None | Its checks, its browser run and the AI owner's review. Merge desk has read it |
-| #425 | Chat: a chat's kept files follow the client's AI use at once | None | `main` merged in, and one fix from review |
-| #426 | Records: a quote is found when a line breaks one of its words in two, and the image says when only part of a passage is marked | None | Its checks, its browser run and the AI owner's review. Merge desk has read it |
-| #278 | Our own copy of the court opinions | At its turn | The owner: it needs a second database. It conflicts with `main`; leave it alone until then |
+| #432 | Invoicing AI: an invoice from words (`invoices-draft`) | None | Parked as a draft until the resume. It reads most amounts right, and what comes after one still isn't held to the same rule as what comes before: "The filing fee was $400, so keep it off the bill" charges $400 when the model's reply is wrong. The list and the way to close it are in its description. Then a yes from the AI owner and Merge desk |
 
-**Migration numbers already given out:** `20261228001584` to M1 (typing in a page nobody could read). The next free one is `20261228001585`. The live database takes them in number order, so when a later one is ready first, ask Merge desk to swap.
+**Migration numbers already given out:** none are waiting. The next free one is `20261229000101`. Anything numbered `20261228…` that isn't on `main` yet has to be renamed after it. The live database takes them in number order, so when a later one is ready first, ask Merge desk to swap.
 
 **A test whose rows need an order gives each row its own time.** PGlite's clock ticks in milliseconds, so rows saved one after another can share one, and then which comes first is chance. Some tables set `created_at` themselves and ignore the one they're given (`matter_facts` does): there, wait for the clock to tick between rows.
 
-**Being built, with no pull request yet.** "Local" means it's only on the owner's computer.
+**Paused, with no pull request.** Each branch is pushed. Take `main` in before going on with one.
 
-| Module | What | Where | State |
+| Module | What | Branch | Where it stops |
 | --- | --- | --- | --- |
-| AI owner | Calendar AI, parts 2 to 7 ([m2-calendar.md](m2-calendar.md)), then Review Tables' AI | Local | Next, after #425 |
-| M5 | Invoicing AI: an invoice from words | Local | Being built |
-| Integrations | HubSpot: one press brings in every group of 2,000, more than 10,000 in all, while the page is open | `integrations/all-of-them` | Being built. No migration |
-| M1 | Records: typing in a page nobody could read | Local | Next, after #426. It takes `20261228001584` |
+| AI owner | Calendar AI: "My week" (`calendar-week`) | `calendar/my-week` | Code works out a person's deadlines, double bookings, nearly full days and open tasks, and reads them. No button, panel or AI call yet, and the read has no test. What's left is under item 6 in `m2-calendar.md` on that branch |
+| M3 | Review Tables: Fill with Spector, part 2: a document's row, and every empty cell | `review-tables/fill-rest` | Both work, with unit tests. The browser test is written and hasn't been run, and there are no docs. It's built on #436 as it was before its last changes, so update it first. Two notes from review go in with it: a number cell drops its unit, and "ten days and thirty days for other defaults" is left out when it could be kept |
+| M5 | Invoicing AI, Slice 6f: reminder drafts for late invoices (`invoices-collections`) | `invoices/slice6f-reminders` | The call and its checks are there. No read of the invoice's facts, route, Send dialog, recordings or eval cases yet |
 
 **Not started:**
 
-- **M5,** after an invoice from words: collections drafts, and billing answers in chat.
-- **AI owner,** after Calendar: Review Tables. Later, a mark in a document that links a statement to the exact passage of a record, the Defense Report for a draft, and a side-by-side with Gemini in Google Docs.
-- **M1,** after typing in a page: the printed page number in copied citations and the Defense Report, a source for a typed-in fact, and an undo of a bulk change that puts back what it can.
+- **M5,** after the reminder drafts: billing answers in chat.
+- **AI owner,** after "My week": Calendar's parts 2, 3 and 5 ([m2-calendar.md](m2-calendar.md)). Later, a mark in a document that links a statement to the exact passage of a record, the Defense Report for a draft, and a side-by-side with Gemini in Google Docs.
+- **M1:** a source for a typed-in fact, which has a design and no code, and an undo of a bulk change that puts back what it can.
+- **M3:** a mark on a record's citation in an answer about messages (`record.mark` in `packages/core/src/messages/spector.ts`), and test cases for lengths of time in a plan for a new agreement ("a half year", "one and a half years").
+- **A small fix for anyone:** `packages/db/test/agreement-access-codes.test.ts` can fail by chance. It checks that the log never holds the access code, by looking for "ab12", and a random id can have those four characters. Run the job again when it does. The fix is to look only at the details, or for the whole code.
 - **Case Review,** the rest: deleting a closed matter's records for good waits for the owner's decision. Slices 3 to 5 are held until the owner says.
 - **The connector:** the review panel, `find_authorities` and the demo test (see its section below).
 
@@ -192,9 +210,9 @@ Dec 29, about 1 pm Pacific, after #420 merged. The newest migration on `main`, a
 | `docs-hand-on` | 21 | $0.35 |
 | `docs-comments` | 13 | Not worked out |
 | `clients-brief`, `clients-log`, `clients-paste`, `clients-follow-up`, `clients-next-step`, `clients-filters`, `clients-cleanup` | 85 | Not worked out |
-| `agreements-reword`, `agreements-write`, `agreements-proofread`, `agreements-improve`, `agreements-fill` | 56 | Not worked out |
-| `invoices-prebill`, `invoices-time` | 37 | Not worked out |
-| `calendar-create` | 25 | Not worked out |
+| `agreements-reword`, `agreements-write`, `agreements-proofread`, `agreements-improve`, `agreements-fill`, `agreements-draft` | 68 | Not worked out |
+| `invoices-prebill`, `invoices-time`, `invoices-narratives` | 56 | Not worked out |
+| `calendar-create`, `calendar-prep` | 34 | Not worked out |
 | `messages-read`, `messages-catch-up`, `messages-search`, `messages-tasks` | 51 | $0.85 |
 | `meetings-read`, `meetings-tasks`, `meetings-recap` | 35 | $0.56 |
 
@@ -206,7 +224,31 @@ E1 updates this same file. Each of E1's updates starts with "E1" and its date, s
 
 **Check the date first.** An update from E1 that isn't dated today may be out of date. Look at `gh pr list` and `main` before you rely on it.
 
-None yet. The one from Dec 23 was out of date and has been replaced by the sections here.
+**"E1", Dec 29: chat changes on a confirm card are finished. Don't build any of this again.** Everything below is merged and on the live site. No migration was needed for any of it.
+
+What's done:
+
+- **Chat reads every section** on the clients and matters a question is about (#246).
+- **Chat offers five kinds of change, each on a card, and nothing changes until someone presses Confirm:** moving an event (#248), an edit to a document as a tracked suggestion and a change to an agreement's draft (#260), a field on a client or matter (#274), and an unsent draft in a firm channel (#280). Sending an invoice or a message stays a person's own click (owner).
+- **The fields chat can change** are a client's email, phone, address, website, industry and status, and a matter's jurisdiction and fee terms. The answer names them correctly (#296).
+- **The answer's words match the card.** With a card it says nothing has changed yet and to confirm below. With no card it says so and why, for example that no single client was found (#283, #292). It waits up to six seconds to learn which before it writes.
+- **A reopened chat says where a card was** (#290). Cards aren't stored. The message keeps a mark, `changeOffered`, in its stored content, and the thread shows one line asking the reader to ask again if they didn't confirm.
+- **Fixes from trying it on the live site:** the composer and the note (#272), the time zone of a moved event (#277), the words on a draft's card (#282).
+- **Eval cases for all five proposers** (#283, #285): 31 cases in `packages/evals/datasets/changes.seed.jsonl`, 20 that should offer a change and 11 that shouldn't. They're built and confirmed by `packages/evals/scripts/build-datasets.ts` (`-- --changes`), so change the builder and not the file. The live run got 31 of 31 on Dec 28 for under one cent. To run it again: `pnpm --filter @spector/evals evals:changes`, which spends money and needs the owner's yes.
+
+Each of these was tried on the live site after its merge and worked.
+
+Where the code is: the proposers in `packages/brain/src/conversation/propose-changes.ts`, the cards and the note in `apps/web/src/server/chat/change-proposals.ts`, the turn in `apps/web/src/lib/chat-server.ts`, the fixed words in `apps/web/src/lib/change-copy.ts`.
+
+What's still open, all of it in OPEN-ITEMS under "From chat changes with a confirm card":
+
+- No gate is set on the 31 cases. That's the owner's to decide.
+- The note that tells the model whether a card is shown has tests but no eval cases.
+- Invoices have no card. They stay with the chat box's shortcut (owner).
+
+Left on the live site's test firm from the trials: one engagement letter with a new name ending in "2027", and one unsent draft in a firm channel. The 17 chats used for the trials have been deleted.
+
+Next for E1: nothing is in progress on chat changes. Ask the owner before starting anything here.
 
 ## Where each module stands
 
@@ -216,9 +258,9 @@ Last brought up to date on Dec 29 by Merge desk, after #421 merged. What's open 
 
 | Module | Status | Next |
 | --- | --- | --- |
-| **M0. Chat and Verify** | ✅ D1 to D8, F1 to F3, the chat box, Research's case search, the case index, the new look, and chat reading the firm's records and offering changes on a card | Nothing open. Our own copy of the opinions (#278) waits for the owner |
+| **M0. Chat and Verify** | ✅ D1 to D8, F1 to F3, the chat box, Research's case search, the case index, the new look, and chat reading the firm's records and offering changes on a card | Nothing open. Our own copy of the opinions (#278) is merged and empty: it waits for the owner's second database, then the load |
 | **M1. Clients and matters** | ✅ Every slice merged, the AI one too (on for the live site), with O1 to O7 and Firm setup 1 to 5, the Viewer level included | Nothing open. The M1 owner session is on Case Review and records |
-| **M2. Calendar** | ✅ Every slice merged, and part 1 of its AI: an event typed in words (on for the live site) | AI parts 2 to 7 (the AI owner) |
+| **M2. Calendar** | ✅ Every slice merged, and parts 1, 4 and 7 of its AI: an event typed in words, and the prep brief of a hearing or a meeting | AI parts 6, 2, 3 and 5 (the AI owner) |
 | **M3. Messages** | ✅ Slices 1 to 5 (live channels; the composer; threads, direct messages, Activity, Later and tasks; search, history and holds; channels and the sidebar), 6 (AI, on for the live site since Dec 29) and 7 (acceptance) | Nothing unfinished |
 | **M4. Docs** | ✅ Every slice merged. The AI one, all on for the live site: Ask and Summarize, the selection menu, the firm's records, Help me write, changes in one's own words, Draft with AI, Proofread, findings, the check against the records, Smart fill, Translate, hand work on, and comments | Later: a mark that links a statement to a record's exact passage, and the Defense Report for a draft (the AI owner) |
 | **M5. Invoicing** | ✅ Slices 1 to 4, 5a (billing runs), 5b (the Overview, exports, Clients' pages), 5c (matter budgets, retainer requests) and 5d (settings, lists, codes, sales tax) merged, 7 (letterhead, phones, acceptance), and of 6: the pre-bill check, the signed agreement's terms (AI, on for the live site), and time from your day with its descriptions (AI, on for the live site) | The rest of 6 (AI): narrative cleanup, an invoice from words, collections drafts, billing answers in chat. Email needs a mail provider. |
@@ -276,7 +318,7 @@ Transcription, recording, Zoom, Gmail and Outlook still wait: they need other pr
 - **The connector** is built by a session of its own. Ask the owner before you start on it.
 - **Merge desk:** merges ready pull requests, pushes their migrations, checks the live site after each, and keeps this file.
 - **Finished:** the client onboarding session (all seven parts of the portal redesign), the S owner (S1 to S28), and M2, M6 and M8 apart from their AI slices.
-- **Case Review:** the M1 owner session, since Dec 29. The notice, Try again and the mark on the page's image are live. Typing in a page nobody could read is built (`20261228001584`): search, chat, the reviews and the review tables use the text, and each says that a person typed it. Next, one pull request each: the printed page number in citations, a source for a fact typed in by hand, and an undo of a bulk change that puts back what it can. The rest is held (see "Right now").
+- **Case Review:** the M1 owner session, since Dec 29. The notice, Try again and the mark on the page's image are live. Typing in a page nobody could read is live (#429, `20261228001584`): search, chat, the reviews and the review tables use the text, and each says that a person typed it. The number printed on a page is built (`20261228001587`, `records/printed-page`): it's kept with the page and follows the file's page in every citation, "p. 4 (printed p. 12)". `printedMark` in `packages/core/src/record-page.ts` writes it, and nothing else should. Next, one pull request each: a source for a fact typed in by hand, and an undo of a bulk change that puts back what it can. The rest is held (see "Right now").
 - **Waits for the owner:** see "Questions for the owner" at the end.
 
 ### M0. Chat and Verify
@@ -304,7 +346,7 @@ Transcription, recording, Zoom, Gmail and Outlook still wait: they need other pr
 - ✅ Chat offers changes on a card, and nothing changes until someone presses Confirm: moving an event (#248), an edit to a document as a tracked suggestion, a change to an agreement's draft (#260), a field on a client or matter (#274), and an unsent draft in a firm channel (#280). Fixes from trying them on the live site: #272, #277, #282, #283, #285, #290, #292, #296. Cards aren't stored, so a reopened chat only says where one was. Invoices stay with the chat box's shortcut (owner). Open items are in OPEN-ITEMS under "From chat changes with a confirm card".
 - ✅ The case index (#249, #261, #264, migration `20261227000100_case_index.sql`): which case sits at a citation, from CourtListener's bulk files, in our own database. It's loaded on the live site with the files of Sep 30, 2026. A citation it holds costs no request, and a made-up one in an older volume is settled without one. It's refreshed by hand each quarter: [case-index.md](../runbooks/case-index.md).
 - ✅ Research reads opinions from the Caselaw Access Project first, with page numbers (#253). When CourtListener's limit is reached, it falls back to a web search and keeps only cases the index confirms (#266, #267, #269). A cite check asks a busy source again before it leaves a citation unchecked (#263).
-- **CourtListener's free key allows 5 requests a minute and 125 a day, for the whole product.** Research's searches and the treatment check still need it. #278 (our own copy of the opinions) is the way past that, and waits for a second database.
+- **CourtListener's free key allows 5 requests a minute and 125 a day, for the whole product.** Research's searches and the treatment check still need it. Our own copy of the opinions is the way past that. Its code is merged (#278), and it does nothing until it has a second database and is loaded ([the runbook](../runbooks/case-index.md)).
 - ✅ The support check's tie-breaker runs at `high` effort, not `max` (#243): it caught 9 of 9 in its live test, for less.
 - ✅ One blue mark, the same widths and headings on every page, and faster navigation (#257). One icon for each kind of record, `RecordIcon` in `components/brand/record-icon.tsx` (#286): use it wherever a record is drawn.
 - ✅ `/api/health` also says when the database's disk is filling up (#264), and answers 503 at 80%. Nothing watches it yet.
@@ -340,7 +382,7 @@ Transcription, recording, Zoom, Gmail and Outlook still wait: they need other pr
 - ✅ Whoever is given a share or asked to cover is told (`firm-setup/slice4b-share-notices`, #316, migration `20261228001018_told_of_shares_and_covers.sql`). With #310, #314, #315 and #323, that is all of the stack but its last pull request.
 - ✅ A conflict search stays quick after an import (`clients/steady-access-checks`, migration `20261228001038_steady_access_checks.sql`): `private.can_read_client` and `private.can_read_matter`, the search, the names it asks about and what it found no longer depend on when Postgres last counted the tables. Answers are the same.
 - ✅ Slice 6a, the Spector brief (`clients/ai-brief`, no migration, switch `clients-brief`): three to five sentences at the top of a client's or a matter's Overview, on what's next, what's waiting and what changed since the last contact, each linked to its record. **The records reader every product's AI uses now also reads what the firm is waiting for, its promises and its client updates**, and an `AiRecord` can say when it happened (`at`). Not run live: its cases are `packages/evals/datasets/features/clients-brief.jsonl`.
-- ✅ Slice 6b, Log from notes (`clients/ai-log`, no migration, switch `clients-log`): in Log call and Log meeting, "Tidy with Spector" writes rough notes out and finds tasks and changes to what's on file. Each is ticked or not, and all of it is saved with the call, or none. **What it may change is a list in code** (`FACTS` in `server/crm/log-notes.ts`): a new built-in property isn't on it until it's added. **`packages/brain/src/features/fields.ts` fills in properties from written words for any product,** and `noted-tasks.ts` is Meetings' rule for tasks, moved so both use it. Not run live: its cases are `packages/evals/datasets/features/clients-log.jsonl`.
+- ✅ Slice 6b, Log from notes (`clients/ai-log`, no migration, switch `clients-log`): in Log call and Log meeting, "Tidy with Spector" writes rough notes out and finds tasks and changes to what's on file. Each is ticked or not, and all of it is saved with the call, or none. Notes Spector may not read stay as they were typed and can be logged; once the title or the notes change, they can be tidied (`clients/notes-asked-again`). **What it may change is a list in code** (`FACTS` in `server/crm/log-notes.ts`): a new built-in property isn't on it until it's added. **`packages/brain/src/features/fields.ts` fills in properties from written words for any product,** and `noted-tasks.ts` is Meetings' rule for tasks, moved so both use it. Not run live: its cases are `packages/evals/datasets/features/clients-log.jsonl`.
 - ✅ Large imports finish (`clients/search-speed`, migration `20261228001572_quick_conflict_search.sql`): adding a client, by hand or in a file, no longer asks who can open every record in the firm. What a search finds is the same, for the same reader. **A rule that looks a name up in the firm should compare the stored folded name for equality first:** Postgres can use an index for that, and runs any other comparison only after the access rules. 5,000 new clients come in just inside the live database's two minutes. A file that needs longer saves nothing and says to split it.
 - ✅ Slice 6c, Smart fill (`clients/ai-fill`, no migration, switch `clients-paste`): Create client, Create person and Import can start from a pasted signature, letterhead, engagement letter or list. Each value shows the words it's from and stays marked until someone has looked at it, and Import ticks nobody by itself. **What it may fill in is a list in code** (`FACTS` in `server/crm/paste.ts`), with no amounts of money. A text that names a client who declined AI use isn't read. Not run live: its cases are `packages/evals/datasets/features/clients-paste.jsonl`.
 - ✅ Slice 6d, a follow-up email and the next step (`clients/ai-follow-up`, no migration, switches `clients-follow-up` and `clients-next-step`): Email on a client's or a person's page opens a sheet where Spector can draft what follows the latest call, meeting or note. It goes to the person's own mail app, and Spector never sends it. A stalled matter offers one next step, with the reason, that becomes a task in one press. **The email reads the firm's records through `clientReads`**, and a paragraph with a date or an amount that isn't in what it rests on is taken out. Not run live: the cases are `clients-follow-up.jsonl` and `clients-next-step.jsonl` in `packages/evals/datasets/features/`.
@@ -359,6 +401,7 @@ Transcription, recording, Zoom, Gmail and Outlook still wait: they need other pr
 - ✅ 5d's records part: events on client and matter records (#152), which settled issue #131. Every M2 slice has merged.
 - 🔄 Calendar's AI, seven parts, listed in [m2-calendar.md](m2-calendar.md) under "Calendar's AI" (the AI owner builds them).
   - Part 1, Create in words (`calendar/ai-create`, no migration, switch `calendar-create`): a line typed as an event's title fills the form in. The model is given the line and nothing of the firm's. Code works out the day, the hours, the colleagues and the matter (`packages/core/src/calendar/in-words.ts`, `apps/web/src/server/calendar/in-words.ts`), only from what the person can open, and stops for a client who declined AI use. The route is `POST /api/calendar/in-words`; it saves nothing. A later part that reads a day or an hour from words uses `whenInWords`, which settles AM or PM first (`hours-in-words.ts`): the reader Docs and the chat share takes "tonight 8:30" for the morning. The kind, the matter and the client already on the form stay.
+  - Part 4, the prep brief (`calendar/ai-week-and-brief`, no migration, switch `calendar-prep`), with part 7's line on the card. The route is `POST /api/calendar/prep`; it saves nothing. The event is read as the person asking sees it (`apps/web/src/server/calendar/prep.ts`), so a private one of somebody else's and one behind a wall aren't there. Its matter's records come from `firmRecords` with `only`, which looks up nobody the event's words name. The panel is `components/calendar/prep-brief.tsx`, opened from the event's card.
 
 ### M3. Messages
 
@@ -539,6 +582,7 @@ Restarted on Dec 23. Slice 1 comes first, then Slice 2 is rebased on it.
 - ✅ Slice 3: versions and export (#166, migration `20261224005180_review_question_versions.sql`). Its open items are in OPEN-ITEMS under "From M8, Slice 3".
 - ✅ Slice 4: acceptance (#168, no migration). Its open items are in OPEN-ITEMS under "From M8, Slice 4". The walk is `apps/web/e2e/local-review-acceptance.spec.ts`.
 - ✅ Documents added together keep the order they were ticked (#188, no migration). Before it, their order was a tie, and `local-review-acceptance` and `local-review-tables` failed now and then on it.
+- 🔨 Slice 5: Fill with Spector, in two parts (the M3 owner session's; the AI owner reviews). Part 1 (#436, migration `20261228001588_review_suggestions.sql`, switch `tables-fill`, off until the owner has decided on the AI limit) asks one question of the documents and suggests an answer beside its passage, to accept, change or dismiss. Part 2, a document's row and every empty cell, is paused on the branch `review-tables/fill-rest`, with no pull request. What each does is in [phase-5-review-tables.md](phase-5-review-tables.md).
 
 ### S. Site, lawyer directory and claim onboarding
 
@@ -619,7 +663,7 @@ A lawyer adds one personal link to their assistant, and it can use Spector from 
 - ✅ Slice 3a: `draft_document` and `get_draft`, a first draft from a matter's own file, with a marked blank for whatever the file lacks (#287, #289, migration `20261228000401_work_log_matter_draft.sql`).
 - ✅ Slice 4: `export_word`, a draft or a checked document as a Word file, the checked one with its corrections as tracked changes (#291, #297, #302, #304).
 - 🔄 The review panel, step 0: a test page inside the conversation, only for a link that ends in `?panel=1` (#325). The owner has to open it in their own Claude and ChatGPT before steps 1 to 3 are built.
-- 🔒 `find_authorities`: waits for our own copy of the opinions (#278), or a larger CourtListener allowance.
+- 🔒 `find_authorities`: waits for our own copy of the opinions to be loaded (#278 is merged; it needs its database), or a larger CourtListener allowance.
 - ⬜ The demo test: the whole workflow in Claude and in ChatGPT, on a sample matter with planted mistakes.
 - **Before real client matters go through it at scale:** signing in from inside the assistant, a switch for each firm, and a log of every call.
 - **Two of its answers have no test set,** the fact comparison and the drafts, so publish no numbers for them.
@@ -873,7 +917,7 @@ grep -lE "function (public|private)\.agreement_sign\(" supabase/migrations/*.sql
 11. **May Florida lawyers be listed?** Florida's Rule 4-7.22 has requirements for anyone who publishes lawyers' listings together and gains from the referrals. A lawyer should say whether a free directory beside a paid workspace is one, before the first Florida lawyer is listed.
 
 12. **How much may AI spend on the live site?** Chat and every AI feature share one cap, for everything and not per month, and most of it is used. When it runs out they all stop. Ask Merge desk what's left.
-13. **Where does our copy of the court opinions go?** It's about 118 GB, and the live database holds 8. It needs a database of its own (#278). Until then Research and the connector live with CourtListener's 125 requests a day, or the owner asks them for a larger allowance.
+13. **Where does our copy of the court opinions go?** It's about 118 GB, and the live database holds 8. It needs a database of its own; the code for it is merged (#278). Until then Research and the connector live with CourtListener's 125 requests a day, or the owner asks them for a larger allowance.
 14. **Does the connector's panel show in your Claude and ChatGPT?** About ten minutes with your own accounts: add a link that ends in `?panel=1` and check a document (#325).
 15. **Who gets told when the site is in trouble?** `/api/health` answers 503 when the database is behind or nearly full, but nothing watches it. An outside uptime monitor pointed at it is enough.
 16. **Which services for recording and transcription?** Meetings' recording, transcripts and Zoom wait for them, as Gmail and Outlook wait for theirs.

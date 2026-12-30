@@ -66,12 +66,14 @@ import { buildClientsFollowUpCases } from "./features/clients-follow-up";
 import { buildClientsNextStepCases } from "./features/clients-next-step";
 import { buildClientsPasteCases } from "./features/clients-paste";
 import { buildCalendarCreateCases } from "./features/calendar-create";
+import { buildCalendarPrepCases } from "./features/calendar-prep";
 import { buildDocsReadCases } from "./features/docs-read";
 import { buildAgreementsRewordCases } from "./features/agreements-reword";
 import { buildAgreementsWriteCases } from "./features/agreements-write";
 import { buildAgreementsProofreadCases } from "./features/agreements-proofread";
 import { buildAgreementsImproveCases } from "./features/agreements-improve";
 import { buildAgreementsFillCases } from "./features/agreements-fill";
+import { buildTablesFillCases } from "./features/tables-fill";
 import { buildAgreementsDraftCases } from "./features/agreements-draft";
 import { buildDocsChangeCases } from "./features/docs-change";
 import { buildDocsRewriteCases } from "./features/docs-rewrite";
@@ -2344,6 +2346,7 @@ export function writeFeatureSets(): void {
     "agreements-improve": buildAgreementsImproveCases(),
     "agreements-fill": buildAgreementsFillCases(),
     "agreements-draft": buildAgreementsDraftCases(),
+    "tables-fill": buildTablesFillCases(),
     "clients-log": buildClientsLogCases(),
     "clients-follow-up": buildClientsFollowUpCases(),
     "clients-next-step": buildClientsNextStepCases(),
@@ -2353,6 +2356,7 @@ export function writeFeatureSets(): void {
     "invoices-narratives": buildInvoicesNarrativesCases(),
     "invoices-prebill": buildInvoicesPrebillCases(),
     "calendar-create": buildCalendarCreateCases(),
+    "calendar-prep": buildCalendarPrepCases(),
     "invoices-time": buildInvoicesTimeCases(),
   };
   for (const [name, cases] of Object.entries(sets)) {

@@ -46,6 +46,17 @@ describe("textInSource", () => {
     expect(await textInSource("The lease ends in 2030.", source, t)).toBe(false);
   });
 
+  it("a word or two, or part of a word, is no quote", async () => {
+    const opinion = "The department may dismiss the claim for want of prosecution.";
+    const t = texts({ opinion: async () => opinion });
+    const source = { kind: "case" as const, ref: "https://www.courtlistener.com/opinion/12/a-v-b/", title: "A v. B" };
+    for (const text of ["the", "may dismiss", "artment may dismiss the claim", "department may dismiss the cla"]) {
+      expect([text, await textInSource(text, source, t)]).toEqual([text, false]);
+    }
+    expect(await textInSource("may dismiss the claim", source, t)).toBe(true);
+    expect(await textInSource("want of prosecution.", source, t)).toBe(true);
+  });
+
   it("is false for a source the member can't read, and for a case link with no opinion id", async () => {
     expect(
       await textInSource("x", { kind: "chat", ref: `/chats/${CHAT_ID}`, title: "t" }, texts()),

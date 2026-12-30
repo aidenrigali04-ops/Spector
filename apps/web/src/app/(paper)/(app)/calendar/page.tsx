@@ -53,6 +53,8 @@ async function Calendar({ searchParams }: { searchParams: PageProps<"/calendar">
       openEvent={openEvent}
       openAt={openAt}
       inWords={aiFeatureOn(process.env, "calendar-create")}
+      prep={aiFeatureOn(process.env, "calendar-prep")}
+      recap={aiFeatureOn(process.env, "meetings-recap")}
       week={calendarWeek(date, view, openEvent ? { id: openEvent, at: openAt } : null).catch(unread)}
     />
     </CalendarPrefsProvider>

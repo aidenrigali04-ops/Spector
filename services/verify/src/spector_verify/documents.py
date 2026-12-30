@@ -323,11 +323,31 @@ def _docx_text(data: bytes) -> DocumentText:
     return DocumentText(text=text, pages=None, kind="docx")
 
 
+def _utf16_encoding(data: bytes) -> str | None:
+    """The UTF-16 a text file is in, from its mark, or from the empty byte beside each plain letter."""
+    if data.startswith((b"\xff\xfe", b"\xfe\xff")):
+        return "utf-16"
+    if len(data) % 2 or b"\x00" not in data:
+        return None
+    first, second = data[::2].count(0), data[1::2].count(0)
+    return "utf-16-le" if second > first else "utf-16-be"
+
+
 def _txt_text(data: bytes) -> DocumentText:
-    try:
-        text = data.decode("utf-8-sig")
-    except UnicodeDecodeError:
-        text = data.decode("cp1252", errors="replace")
+    unreadable = UnreadableDocument("This text file could not be read.")
+    if encoding := _utf16_encoding(data):
+        try:
+            text = data.decode(encoding)
+        except UnicodeDecodeError as e:
+            raise unreadable from e
+    else:
+        try:
+            text = data.decode("utf-8-sig")
+        except UnicodeDecodeError:
+            text = data.decode("cp1252", errors="replace")
+    # An empty byte is never text. Read as if it were, a brief's citations would be missed without a word.
+    if "\x00" in text:
+        raise unreadable
     if not text.strip():
         raise UnreadableDocument("This document has no text.")
     return DocumentText(text=text, pages=None, kind="txt")

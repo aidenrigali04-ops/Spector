@@ -1,4 +1,4 @@
-import { courtsForState, getCapOpinionByCitations, getClOpinionText, stateNameOf, MAX_RESEARCH_QUERY_CHARS, searchOpinions, type ClFoundCase, type OpinionPage, type SourceDeps } from "@spector/sources";
+import { courtsForState, foundFromText, getCapOpinionByCitations, getClOpinionText, stateNameOf, MAX_RESEARCH_QUERY_CHARS, MAX_RESEARCH_RESULTS, searchOpinions, type ClFoundCase, type OpinionPage, type SourceDeps } from "@spector/sources";
 import { z } from "zod";
 import { escapeText } from "../citecheck/prompts/escape";
 import { buildSystemLayers, jurisdictionTag } from "../prompt";
@@ -179,6 +179,25 @@ async function freeOpinion(c: ClFoundCase, sources: SourceDeps): Promise<{ text:
   if (others.length === 0) return null;
   const parallel = await getCapOpinionByCitations(others, sources, { year });
   return parallel.ok ? { text: parallel.value.text.slice(parallel.value.opinionFrom ?? 0), pages: null } : null;
+}
+
+/** How long our own opinion text is waited for, a search or a read, before the live source is asked instead. */
+const OWN_TEXT_MS = 4000;
+
+/** What the store answered, or null once it has taken too long or the turn is stopped. */
+function soon<T>(work: Promise<T> | undefined, signal: AbortSignal | undefined): Promise<T | null> {
+  if (!work || signal?.aborted) return Promise.resolve(null);
+  return new Promise((resolve) => {
+    const done = (v: T | null) => {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", stop);
+      resolve(v);
+    };
+    const stop = () => done(null);
+    const timer = setTimeout(stop, OWN_TEXT_MS);
+    signal?.addEventListener("abort", stop, { once: true });
+    work.then(done, stop);
+  });
 }
 
 /** How long the unmetered source's files are waited for before a case falls back to CourtListener's text. */
@@ -385,6 +404,19 @@ export async function findCases(
   let asked = 0;
   let limited: "minute" | "longer" | null = null;
   const search = async (query: string, within: readonly string[] | null): Promise<boolean> => {
+    // Our own copy of the opinions first: a search it answers costs CourtListener no request. One it finds
+    // nothing for still goes to the live search, which reads newer cases and matches more loosely.
+    const own = await soon(sources.caseText?.search({ query, ...(within ? { courts: within } : {}), limit: MAX_RESEARCH_RESULTS }), signal);
+    const held = (own ?? []).flatMap((h) => foundFromText(h) ?? []);
+    if (held.length > 0) {
+      answered += 1;
+      for (const c of held) {
+        if (seen.has(c.clusterId)) continue;
+        seen.add(c.clusterId);
+        cases.push(c);
+      }
+      return true;
+    }
     asked += 1;
     const res = await searchOpinions({ query, ...(within ? { courts: within } : {}) }, sources).catch(() => null);
     if (res && !res.ok && res.reason === "rate_limited") {
@@ -444,7 +476,14 @@ export async function findCases(
         const passages = passagesOf(held.text, queries);
         return { passages, pages: passages.map((p) => pagesOfPassage(p, held.pages)) };
       }
-      if (left <= 0 || signal?.aborted) return { passages: [], pages: [] };
+      if (signal?.aborted) return { passages: [], pages: [] };
+      // Our own copy of the text next: no request, though no page numbers either.
+      const own = await soon(sources.caseText?.read(c.clusterId), signal);
+      if (own) {
+        const passages = passagesOf(own, queries);
+        return { passages, pages: passages.map(() => null) };
+      }
+      if (left <= 0) return { passages: [], pages: [] };
       left -= 1;
       const res = await getClOpinionText(c.clusterId, sources, { group: "research" }).catch(() => null);
       const passages = res?.ok ? passagesOf(res.value.text, queries) : [];

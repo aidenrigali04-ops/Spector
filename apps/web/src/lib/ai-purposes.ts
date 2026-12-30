@@ -41,6 +41,7 @@ const PURPOSES: Record<string, string> = {
   agreements_improve: "Finding what to put right in an agreement",
   agreements_fill: "Filling in an agreement's blanks",
   agreements_draft: "Planning a new agreement",
+  review_tables_fill: "Finding answers for a review table",
   invoices_prebill: "Checking a draft invoice against the agreement",
   invoices_time: "Writing descriptions for time entries",
   invoices_narratives: "Checking the descriptions on a draft invoice",
@@ -52,6 +53,7 @@ const PURPOSES: Record<string, string> = {
   clients_filters: "Turning words into a list's filters",
   clients_cleanup: "Looking for records to clean up",
   calendar_create: "Reading an event typed in words",
+  calendar_prep: "Preparing for a hearing or a meeting",
   unspecified: "Other",
 };
 

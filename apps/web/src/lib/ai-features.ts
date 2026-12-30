@@ -57,6 +57,8 @@ export const AI_FEATURES = [
   "agreements-fill",
   /** Agreements: a whole one from a lawyer's own words, from the closest template, with what it lacks to add one at a time. */
   "agreements-draft",
+  /** Review Tables: a document's answers to a table's questions, each beside its passage, to accept or dismiss (Fill with Spector). */
+  "tables-fill",
   /** Invoicing: a draft beside the billing terms of the agreement the client signed. */
   "invoices-prebill",
   /** Invoicing: descriptions for a person's time, from what they did that day. */
@@ -79,6 +81,8 @@ export const AI_FEATURES = [
   "clients-cleanup",
   /** Calendar: an event typed in words in quick create, read into the form for the person to check and save. */
   "calendar-create",
+  /** Calendar: the prep brief of a hearing or a meeting, on its card: what's at stake, what's open and what to bring, each from a record. */
+  "calendar-prep",
 ] as const;
 export type AiFeature = (typeof AI_FEATURES)[number];
 

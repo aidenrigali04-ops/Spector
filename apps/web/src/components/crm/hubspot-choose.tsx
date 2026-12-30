@@ -56,12 +56,14 @@ export function HubspotChoose({
         <ul className="flex flex-col divide-y divide-line rounded-md border border-line">
           {(["companies", "contacts"] as const).map((kind) => {
             const { total } = setup.looks[kind];
+            const here = setup.here[kind];
             return (
               <li key={kind}>
                 <label className={clsx("flex items-center gap-3 px-3 py-3", total ? "cursor-pointer" : "cursor-not-allowed")}>
                   <Checkbox checked={plan[kind].on} disabled={!total} onCheckedChange={(on) => change(kind, (p) => ({ ...p, on: on === true }))} />
                   <span className="text-sm font-medium whitespace-nowrap text-ink">
                     {KIND_WORDS[kind]} <span className="font-normal text-muted tabular-nums">{n(total)}</span>
+                    {here ? <span className="block font-normal text-muted tabular-nums">{n(here)} already in Spector</span> : null}
                   </span>
                   <span className="ml-auto text-right text-sm text-muted">{plan[kind].object === "client" ? "become clients" : "become people, each at their client"}</span>
                 </label>

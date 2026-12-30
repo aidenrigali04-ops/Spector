@@ -158,7 +158,7 @@ describe("the original never changes, and only the server records processing", (
     expect(pages[2]!.qualityReason).toBe("Image only; too faint to read");
 
     // One of them by itself, for whoever can read the record.
-    expect(await recordPageText(db, danaM, recordId, 2)).toEqual({ text: "Lumbar strain, follow up 2 weeks", textSource: "ocr" });
+    expect(await recordPageText(db, danaM, recordId, 2)).toEqual({ id: pages[1]!.id, text: "Lumbar strain, follow up 2 weeks", textSource: "ocr", printedPage: null });
     expect(await recordPageText(db, danaM, recordId, 9)).toBeNull();
     expect(await recordPageText(db, priyaM, recordId, 2)).toBeNull();
 

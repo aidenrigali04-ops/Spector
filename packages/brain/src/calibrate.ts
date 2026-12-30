@@ -1,7 +1,19 @@
-import type { CheckResult } from "@spector/core";
+import { quotedWordCount, sourceWords, type CheckResult, type Passage } from "@spector/core";
 import type { ClaimAudit, SupportVerdict } from "./contracts";
-import { quoteAppearsIn } from "./guards";
 import type { EvidenceLedger } from "./ledger";
+
+/** Fewer words of an opinion than this say nothing about what it holds ("the court held"). */
+const MIN_OPINION_QUOTE_WORDS = 4;
+
+/**
+ * The passage's own words behind a reviewer's supporting quote, or null when it isn't proof: not there word for word,
+ * part of a word, or a scrap of an opinion. A record's cited passage can be two words long ("No fracture."), so its
+ * quote may be too.
+ */
+function proof(passage: Passage, quote: string): string | null {
+  if (passage.sourceKind !== "record" && quotedWordCount(quote) < MIN_OPINION_QUOTE_WORDS) return null;
+  return sourceWords(passage.text, quote);
+}
 
 type Leaning = "support" | "partial" | "against";
 
@@ -15,8 +27,9 @@ function leaning(v: SupportVerdict): Leaning {
  * Turns auditor (and optional tie-breaker) verdicts into the proposition_support check
  * (PLAN.md §3.4 rule 3: green only on agreement).
  *
- * - The auditor must quote supporting text that actually appears in a cited passage. If its quote
- *   is not there, the auditor's own evidence is unverified, so the result rounds down.
+ * - The reviewer whose verdict stands must quote supporting text that actually appears in a cited passage
+ *   (`proof`). If its quote is not there, or is a scrap, its evidence is unverified, so the result rounds down.
+ *   What is shown is the source's words, not the reviewer's copy of them.
  * - Auditor and tie-breaker disagree → uncertain (amber).
  */
 export function propositionSupportCheck(params: {
@@ -59,12 +72,15 @@ export function propositionSupportCheck(params: {
     };
   }
 
-  const quote = decider.supportingQuote.trim();
-  const passage = citedPassageIds
-    .map((id) => ledger.get(id))
-    .find((p) => p && quote.length > 0 && quoteAppearsIn(p.text, quote));
+  let passage: Passage | undefined;
+  let quote: string | null = null;
+  for (const id of citedPassageIds) {
+    passage = ledger.get(id);
+    quote = passage ? proof(passage, decider.supportingQuote) : null;
+    if (quote !== null) break;
+  }
 
-  if (!passage) {
+  if (!passage || quote === null) {
     return {
       ...base,
       outcome: "uncertain",

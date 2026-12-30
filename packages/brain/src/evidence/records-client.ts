@@ -52,6 +52,7 @@ const response = z.object({
       needs_ocr: z.boolean(),
       hard_to_read: z.boolean().default(false),
       image_uploaded: z.boolean(),
+      printed_page: z.string().nullish(),
     }),
   ),
 });
