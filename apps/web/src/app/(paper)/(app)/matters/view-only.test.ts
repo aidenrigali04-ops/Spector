@@ -716,4 +716,26 @@ describe("giving it, changing it, and asking for more", () => {
     expect(await act(dana, { ...wide, level: "member" })).toMatchObject({ ok: true });
     expect(await as(ALEX, () => viewOnly("matter", matter))).toBeNull();
   });
+
+  it("somebody who left and joined again isn't listed as having it, and can be given it", async () => {
+    const REI = "5eed0000-0000-4000-8000-0000000be100";
+    const joins = () => q("insert into public.workspace_members (workspace_id, user_id, role) values ($1, $2, 'attorney')", [SEED.firmId, REI]);
+    await q("insert into auth.users (id, email) values ($1, 'rei@example.com')", [REI]);
+    await q("insert into public.profiles (id, email, display_name) values ($1, 'rei@example.com', 'Rei Tan') on conflict (id) do update set display_name = 'Rei Tan'", [REI]);
+    await joins();
+    const { matter } = await make();
+    const given = { op: "share_matter", matter_id: matter, grantee_id: REI, until: "2031-06-30", level: "member" } as const;
+    expect(await act(dana, given)).toMatchObject({ ok: true });
+    const listed = async () => {
+      const a = await access(matter);
+      return { shared: a.shares.some((s) => s.granteeId === REI), offered: a.candidates.some((c) => c.id === REI) };
+    };
+    expect(await listed()).toEqual({ shared: true, offered: false });
+
+    await q("delete from public.workspace_members where workspace_id = $1 and user_id = $2", [SEED.firmId, REI]);
+    await joins();
+    expect(await listed()).toEqual({ shared: false, offered: true });
+    expect(await act(dana, given)).toMatchObject({ ok: true });
+    expect(await listed()).toEqual({ shared: true, offered: false });
+  });
 });

@@ -102,7 +102,6 @@ Settings, Team (`/settings/members`): owners and admins invite people, change ro
 - The last-owner race and the locked-row checks are tested in one connection only (PGlite); two real concurrent sessions are not tested.
 - A removed member's open tasks stay assigned to them (shown as a former member) until someone reassigns them; matters they lead, clients they are responsible for and their mailbox keep their name. Whether removal should hand open tasks or the mailbox to someone is the owner's call. Deleting such an account (offboarding or erasure through Supabase) is refused while its tasks or mailbox exist; nullable references are cleared. Nobody at the firm can read a removed member's filed mail through the app until the mailbox is given to someone (Phase 3).
 - A record can name a member at the moment they are removed (the check waits for the write, then the removal goes ahead).
-- A removed member's places on matter teams stay. They give no access while the person is out of the firm, but come back if the person joins again: for ethical walls, clear them on removal or ask on re-adding.
 - A cancelled invite deletes the account only if it never signed in and is in or invited to no firm; that can also be an account made some other way that was never used.
 - The resend limit is per firm and account; cancelling and inviting again starts a new count, and there is no per-email cap across firms. The firm's daily count is used even when the inviter's hourly limit then refuses.
 - Resending emails first and logs after: if the person joins in between, the email went out and isn't logged.
@@ -571,7 +570,6 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - An export's row count is the member's own claim: `public.record_export` records what the route says it sent. The view's name is the database's, kept only for a firm view or a built-in one.
 - Minor findings left:
   - Undo of a deleted saved view makes a new view owned by whoever clicks Undo, with a new id: tabs others kept for it are lost, and a same-named view of theirs makes the Undo fail. Soft-deleting views, as segments are, would fix it (M5).
-  - Undo of a bulk change fails as a whole when one record can't take its old value back (a former member as Responsible, a record deleted since). It should put back what it can and say how many it couldn't (M7).
   - The Segments page counts each segment in its own transaction. A firm with a hundred segments queues a hundred on the pool for one page view (M9).
   - Saved views store the address as sent, up to 4,000 characters: text that's never applied (a `q=`) is readable by the whole firm on a firm view. Parse and re-serialize before saving, as segments from filters do (M10).
   - `undoSegmentChange` and `setSegmentDeleted` don't check their booleans with zod, and a bulk refusal for lack of rights (42501) says "Try again" (M11).
@@ -763,7 +761,7 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 
 ### From D, Slice 4 (fact history; 2026-12-21)
 
-- A typed-in fact can be linked to a passage of the matter's records and then verified (`20261229000106`, 2026-12-29). What that leaves:
+- A typed-in fact can be linked to a passage of the matter's records and then verified (`20261229000111`, 2026-12-29). What that leaves:
   - A fact copied from a chat, or approved from a document with its quote, keeps what it came with and can't be linked. To verify a chat's, it's still added again from the document.
   - A fact is linked to one passage, on one page.
   - The Defense Report doesn't show a fact's passage yet, only the fact, its basis and who verified it.
@@ -825,7 +823,7 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 
 ### From M8, Slice 2 (review tables: sources and review; 2026-12-22)
 
-- A passage can't be linked on a page with characters outside the common range (some emoji and rare scripts) before or inside it, or on a page whose text has Windows line endings: the browser and the database count those differently, and the link is refused with "couldn't be matched". Converting the browser's offsets would lift this.
+- A passage can't be linked on a page with characters outside the common range (some emoji and rare scripts) before or inside it, or on a page whose text has Windows line endings: the browser and the database count those differently, and the link is refused with "couldn't be matched". Converting the browser's offsets would lift this. The fact sheet's Add source picks a passage the same way, so it has the same limit; a page of text messages is where someone would meet it.
 - "Review again" stays until the source is linked again or unlinked: a second "Mark reviewed" on a changed source doesn't clear it.
 - A cell shows who reviewed it and when only in the badge's tooltip.
 - After a row's or cell's menu closes, its tooltip can sit over the source link until the pointer moves or Escape is pressed.
@@ -1530,7 +1528,7 @@ Built: `case_index_*` tables, the loader (`pnpm --filter @spector/db case-index`
 
 - **Money held for the client is a question, not a reading,** until Invoicing keeps trust balances. Then it belongs in `private.closing_items`, and the question goes.
 - **Suggested tasks nobody has accepted or skipped aren't on the list.** They're offers, not promises, so a matter closes with them (`workflow_proposals`).
-- **Nobody can open a walled matter once everyone on its team has left the firm,** or put someone on its team. A task or a promise about its client's contact, on another matter, can't be finished or deleted then either. It doesn't hold up that matter's closing: a lawyer can leave it open, under a label that says nobody can open it.
+- **Nobody can open a walled matter once everyone on its team has left the firm,** or put someone on its team. A task or a promise about its client's contact, on another matter, can't be finished or deleted then either. It doesn't hold up that matter's closing: a lawyer can leave it open, under a label that says nobody can open it. Joining the firm again doesn't put somebody back on its team either. A team left with members but no lead, owner or admin can be read, but nobody can be added to it. The owner decides who may put somebody on the team of a matter like these; settle it before somebody with an account can be invited back.
 
 ### From Firm setup, Slice 5 (documents and search; 2026-12-25)
 

@@ -439,6 +439,54 @@ describe("import runs", () => {
     expect(got.johnNow).toEqual({ email: "john@home.example", address: null });
   });
 
+  it("a website is an organization's: it doesn't join people to each other or to their company, nor tell them apart", async () => {
+    const got = await asUser(db, SAM, async (tx) => {
+      const add = async (kind: "person" | "organization", name: string, domain: string, email: string | null, phone: string | null = null) => {
+        await tx.query("insert into public.clients (workspace_id, kind, name, status, domain, email, phone, created_by) values ($1, $2, $3, 'client', $4, $5, $6, $7)", [firm, kind, name, domain, email, phone, SAM]);
+        return id("select id from public.clients where name = $1", [name], tx);
+      };
+      const ivy = await add("person", "Ivy Stone", "bigmill.example", "ivy@home.example");
+      const mill = await add("organization", "Big Mill", "bigmill.example", null);
+      const kai = await add("person", "Kai Moss", "kaimoss.example", null, "555-0191");
+      const row = (n: number, kind: string, name: string, domain: string, more: Record<string, string> = {}) => ({ n, values: { kind, name, domain, ...more } });
+      const file = [
+        // Two at the same employer as Ivy, and the employer itself: Big Mill is only itself.
+        row(2, "person", "Jon Vale", "bigmill.example", { email: "jon@home.example" }),
+        row(3, "person", "Una Vale", "BIGMILL.example", { email: "una@home.example" }),
+        row(4, "organization", "The Big Mill Company", "bigmill.example"),
+        // Kai's own company, and someone at it on the same line.
+        row(5, "organization", "Moss Works", "kaimoss.example"),
+        row(6, "person", "Kai Lund", "kaimoss.example", { phone: "555-0191" }),
+        // Kai again by phone and a name that fits, though his row gives another website.
+        row(7, "person", "Kai M", "kai.example", { phone: "555-0191" }),
+        // A person and a company on one line whose names begin alike.
+        row(8, "person", "Rowan Pell", "rowan.example", { phone: "555-0192" }),
+        row(9, "organization", "Rowan Street Dental", "rowan.example", { phone: "555-0192" }),
+        // Two companies with one website are one.
+        row(10, "organization", "Tidewater Freight", "tidewater.example", { email: "ops@tidewater.example" }),
+        row(11, "organization", "Tidewater Logistics", "tidewater.example", { email: "hello@tidewater.example" }),
+      ];
+      const skipped = await importRows(tx, file, { dry: true });
+      // Someone else called Ivy Stone, at the same place: hers stays as it is.
+      const other = await importRows(tx, [row(2, "person", "Ivy Stone", "bigmill.example", { email: "stone@work.example", address: "1 Quay St" })], { onMatch: "update" });
+      return { ivy, mill, kai, skipped, other, ivyNow: await one("select email, address from public.clients where id = $1", [ivy], tx) };
+    });
+    expect(got.skipped.rows.map((r) => [r.n, r.outcome, r.reason, r.record_id])).toEqual([
+      [2, "created", null, null],
+      [3, "created", null, null],
+      [4, "skipped", "duplicate", got.mill],
+      [5, "created", null, null],
+      [6, "created", null, null],
+      [7, "skipped", "duplicate", got.kai],
+      [8, "created", null, null],
+      [9, "created", null, null],
+      [10, "created", null, null],
+      [11, "skipped", "duplicate_in_file", null],
+    ]);
+    expect(got.other.rows.map((r) => [r.outcome, r.reason, r.record_id])).toEqual([["skipped", "ambiguous", got.ivy]]);
+    expect(got.ivyNow).toEqual({ email: "ivy@home.example", address: null });
+  });
+
   it("a client the importer can't see isn't a match: the row makes a new client, with no hint of the other", async () => {
     const got = await asUser(db, DEV, async (tx) => {
       const answer = await importRows(tx, [{ n: 2, values: { name: "Falcon Aerospace" } }]);

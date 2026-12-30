@@ -358,14 +358,18 @@ async function mayBeOurs(q: Queryable, firm: string, object: "client" | "person"
     object === "client"
       ? "select private.import_match_keys(private.import_facts(c.kind::text, c.name, c.domain, c.email, c.phone)) as keys from public.clients c where c.workspace_id = $1 and c.deleted_at is null"
       : "select private.import_match_keys(private.import_facts('contact', p.first_name || coalesce(' ' || p.last_name, ''), null, p.email, p.phone)) as keys from public.people p where p.workspace_id = $1 and p.deleted_at is null";
-  const theirs = `private.import_match_keys(private.import_facts('', ${object === "client" ? "x.name" : "concat_ws(' ', btrim(x.first_name), btrim(x.last_name))"}, x.domain, x.email, x.phone))`;
+  // As private.import_row_facts reads them: a client with no type is an organization.
+  const theirs =
+    object === "client"
+      ? "private.import_match_keys(private.import_facts(coalesce(nullif(btrim(x.kind), ''), 'organization'), x.name, x.domain, x.email, x.phone))"
+      : "private.import_match_keys(private.import_facts('contact', concat_ws(' ', btrim(x.first_name), btrim(x.last_name)), null, x.email, x.phone))";
   const keyed = await rows<{ n: number; keys: string[]; ours: boolean }>(
     q,
     // Each side's keys are made once and then joined. Looked up row by row, 200 records took 38 seconds in a firm of 600.
     `with ours as materialized (select distinct k from (${ours}) o, unnest(o.keys) k),
        theirs as materialized (
          select x.n, ${theirs} as keys
-         from jsonb_to_recordset($2::jsonb) as x (n int, name text, domain text, first_name text, last_name text, email text, phone text))
+         from jsonb_to_recordset($2::jsonb) as x (n int, kind text, name text, domain text, first_name text, last_name text, email text, phone text))
      select t.n, t.keys, t.n in (select u.n from (select y.n, unnest(y.keys) as k from theirs y) u join ours on ours.k = u.k) as ours
      from theirs t`,
     [firm, JSON.stringify(sent)],
@@ -383,6 +387,8 @@ async function mayBeOurs(q: Queryable, firm: string, object: "client" | "person"
 }
 
 const emailOf = (row: FileRow | undefined) => (row && "values" in row ? String(row.values.email ?? "").trim().toLowerCase() : "");
+
+const calledOf = (row: FileRow | undefined) => (row && "values" in row ? nameOf(row.values).trim().replace(/\s+/g, " ").toLowerCase() : "");
 
 /** New records with the name of an adverse party on a matter the person can see, read before anything is saved. */
 function onTheOtherSide(q: Queryable, firm: string, named: { n: number; name: string }[]) {
@@ -534,8 +540,10 @@ async function bringIn(q: Queryable, firm: string, whole: HubspotImportPart, req
   const isNamesake = (r: Raw["rows"][number]): boolean => {
     if (r.reason === "ambiguous") return r.record_id !== null;
     if (part.object === "person") return false;
-    const [mine, first] = [emailOf(sent.get(r.n)), emailOf(sent.get(repeats(r) ?? 0))];
-    return mine !== "" && first !== "" && mine !== first;
+    const [here, there] = [sent.get(r.n), sent.get(repeats(r) ?? 0)];
+    const [mine, first] = [emailOf(here), emailOf(there)];
+    // Two that share only a website are HubSpot having one client twice, whatever each is called.
+    return mine !== "" && first !== "" && mine !== first && calledOf(here) === calledOf(there);
   };
   const listed = (outcome: "skipped" | "refused") => raw.rows.filter((r) => r.outcome === outcome).slice(0, LISTED);
   return {

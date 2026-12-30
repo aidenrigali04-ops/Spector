@@ -197,9 +197,17 @@ export function ImportRunView({ run, rows, now, timeZone }: { run: ImportRun; ro
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0 text-sm">
           <p className="text-ink-2">
-            Imported by {run.createdBy} on {when(run.createdAt)}, {counted(run.rowCount, ["row", "rows"])}. {countsText(run)}.
+            Imported by {run.createdBy} on {when(run.createdAt)}, {counted(run.rowCount, run.hubspot ? ["record", "records"] : ["row", "rows"])}. {countsText(run)}.
           </p>
-          <p className="mt-0.5 text-muted">{run.onMatch === "update" ? `A row matching a ${noun[0]} in Spector updated it.` : `A row matching a ${noun[0]} in Spector was skipped.`}</p>
+          {run.hubspot && run.onMatch === "update" ? null : (
+            <p className="mt-0.5 text-muted">
+              {run.hubspot
+                ? `Any ${noun[0]} already in Spector was left as it was.`
+                : run.onMatch === "update"
+                  ? `A row matching a ${noun[0]} in Spector updated it.`
+                  : `A row matching a ${noun[0]} in Spector was skipped.`}
+            </p>
+          )}
           {run.undoneAt ? (
             <p className="mt-0.5 text-muted">
               Undone by {run.undoneBy ?? "a former member"} on {when(run.undoneAt)}
@@ -211,7 +219,7 @@ export function ImportRunView({ run, rows, now, timeZone }: { run: ImportRun; ro
           {notImported.length ? (
             <Button onClick={() => download(run, notImported)}>
               <Download aria-hidden />
-              Download rows not imported
+              {run.hubspot ? "Download those not imported" : "Download rows not imported"}
             </Button>
           ) : null}
           {run.undoneAt ? null : (
@@ -269,16 +277,16 @@ export function ImportRunView({ run, rows, now, timeZone }: { run: ImportRun; ro
       ) : null}
 
       {rows.length < run.rowCount ? (
-        <p className="text-sm text-muted">Rows about records you can&apos;t see aren&apos;t shown.</p>
+        <p className="text-sm text-muted">{run.hubspot ? "Records you can’t see aren’t shown." : "Rows about records you can’t see aren’t shown."}</p>
       ) : null}
 
       <ul aria-label="Rows" className="flex flex-col divide-y divide-line rounded-md border border-line">
         {listed.map((r) => (
           <li key={r.n} data-row className="flex flex-wrap items-baseline gap-x-3 gap-y-1 px-3 py-2 text-sm">
-            <span className="w-16 shrink-0 text-muted tabular-nums">Row {r.n}</span>
+            {run.hubspot ? null : <span className="w-16 shrink-0 text-muted tabular-nums">Row {r.n}</span>}
             <span className={clsx("inline-flex h-5 shrink-0 items-center rounded-sm px-1.5 text-xs font-medium", OUTCOME_TONE[r.outcome])}>{OUTCOME[r.outcome]}</span>
             <span className="min-w-0 flex-1 break-words text-ink-2">
-              {r.outcome === "skipped" || r.outcome === "refused" ? reasonText(r.reason, r.column, r.detail) : null}
+              {r.outcome === "skipped" || r.outcome === "refused" ? reasonText(r.reason, r.column, run.hubspot && r.reason === "duplicate_in_file" ? "HubSpot has them twice" : r.detail) : null}
               {r.recordId && r.recordName ? (
                 <>
                   {r.outcome === "skipped" || r.outcome === "refused" ? ": " : null}
