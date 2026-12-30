@@ -129,9 +129,13 @@ export const e2eOp = z.discriminatedUnion("op", [
     names: z.array(z.string().min(1)).min(1).max(20),
     /** Each record's first page, read as this text (the name, then this). */
     page: z.string().min(1).max(5000).optional(),
+    /** That page is all there is, and the record is read to its end. */
+    ready: z.boolean().optional(),
   }),
   /** Reads a record's first page again, as other text: what a reprocessed record looks like. */
   z.object({ op: z.literal("rewritePage"), name: z.string(), text: z.string().min(1).max(5000) }),
+  /** Leaves a page as one that was read before the number printed on it was kept. */
+  z.object({ op: z.literal("forgetPrintedPage"), name: z.string(), page: z.number().int().min(1) }),
   /** Leaves a record as a reading that failed before its first page was stored does. */
   z.object({ op: z.literal("failRecord"), name: z.string(), failure: z.string().min(1).max(500) }),
   /**
@@ -511,6 +515,7 @@ export async function runE2eOp(q: Queryable, op: E2eOp): Promise<unknown> {
              select $1, f.workspace_id, f.matter_id, 1, $2, 'layer', 'ok' from public.evidence_files f where f.id = $1`,
             [made.id, `${name}. ${op.page}`],
           );
+        if (op.ready) await q.query("update public.evidence_files set status = 'ready', page_count = 1, processed_at = now() where id = $1", [made.id]);
       }
       return ids;
     }
@@ -524,6 +529,26 @@ export async function runE2eOp(q: Queryable, op: E2eOp): Promise<unknown> {
         `insert into public.evidence_pages (file_id, workspace_id, matter_id, page_no, text, text_source, quality)
          select $1, f.workspace_id, f.matter_id, 1, $2, 'ocr', 'ok' from public.evidence_files f where f.id = $1`,
         [f.id, op.text],
+      );
+      return null;
+    }
+    case "forgetPrintedPage": {
+      const p = await must(
+        row<{ id: string; file_id: string; text: string; text_source: string; quality: string; image_path: string | null }>(
+          q,
+          `select p.id, p.file_id, p.text, p.text_source, p.quality, p.image_path
+           from public.evidence_pages p join public.evidence_files f on f.id = p.file_id
+           where f.workspace_id = $1 and f.name = $2 and p.page_no = $3`,
+          [firm, op.name, op.page],
+        ),
+        `page ${op.page} of ${op.name}`,
+      );
+      // A page never changes once it's written, so it's written again.
+      await q.query("delete from public.evidence_pages where id = $1", [p.id]);
+      await q.query(
+        `insert into public.evidence_pages (file_id, workspace_id, matter_id, page_no, text, text_source, quality, image_path)
+         select $1, f.workspace_id, f.matter_id, $2, $3, $4, $5, $6 from public.evidence_files f where f.id = $1`,
+        [p.file_id, op.page, p.text, p.text_source, p.quality, p.image_path],
       );
       return null;
     }

@@ -1,0 +1,7 @@
+[
+  { "asks": "governing law", "passage": "This Agreement is governed by the laws of the State of Delaware", "answer": "Delaware" },
+  { "asks": "change of control", "passage": "may terminate this Agreement upon a change of control of the other party", "answer": "yes" },
+  { "asks": "notice period", "passage": "on sixty (60) days' written notice", "answer": "60" },
+  { "asks": "signed on", "passage": "is made as of March 4, 2026", "answer": "2026-03-04" },
+  { "asks": "who are the parties", "passage": "between Ridgeway Holdings LLC and Bluefin Corp.", "answer": "Ridgeway Holdings LLC and Bluefin Corp." }
+]

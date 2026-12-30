@@ -20,7 +20,7 @@ import type { KeepUpToDate } from "@/lib/integrations/tools";
 import { asServer, call, rows, tryAsMember } from "@/server/sql";
 import type { Viewer } from "@/server/viewer";
 import { hubspotDifferences } from "./hubspot-differences";
-import { importRecords, KIND, type Row } from "./hubspot-import";
+import { importRecords, KIND, STILL_HERE, type Row } from "./hubspot-import";
 import { firmPeople, HUBSPOT_CHANGES_FILE, liveProperties } from "./imports";
 
 /*
@@ -254,7 +254,8 @@ async function linkedIds(q: Queryable, firm: string, claim: Claimed, kind: Hubsp
   if (!chosen) return [];
   const found = await rows<{ id: string }>(
     q,
-    `select distinct l.outside_id as id from public.integration_links l ${live(chosen.object)} where l.workspace_id = $1 and l.tool = 'hubspot' and l.account = $2 and l.kind = $3`,
+    `select distinct l.outside_id as id from public.integration_links l
+     where l.workspace_id = $1 and l.tool = 'hubspot' and l.account = $2 and l.kind = $3 and l.${chosen.object}_id is not null and ${STILL_HERE}`,
     [firm, claim.account, KIND[kind]],
   );
   return found.map((f) => f.id);

@@ -15,7 +15,7 @@ import {
   type Misfit,
   type SuggestedColumn,
 } from "@spector/core";
-import type { HubspotImportPart } from "@/server/crm/hubspot-import";
+import type { HubspotImportPart, HubspotResult } from "@/server/crm/hubspot-import";
 import type { HubspotSetup } from "@/server/crm/hubspot-setup";
 
 /*
@@ -101,7 +101,8 @@ function viewOf(setup: HubspotSetup, kind: HubspotKind, plan: KindPlan, others: 
   const what = kind === "companies" ? "companies" : "contacts";
   const problem = !plan.on
     ? null
-    : count > IMPORT_LIMITS.rows
+    : // Known by their ids, they can come in one go after another, and a contact still finds its company.
+      count > IMPORT_LIMITS.rows && !setup.account
       ? `That's ${count.toLocaleString("en-US")} ${what}, and ${IMPORT_LIMITS.rows.toLocaleString("en-US")} come in at a time. Leave out a stage, then bring the rest in after.`
       : choiceProblem(plan.object, chosen, defs, others);
   return { kind, object: plan.object, on: plan.on && count > 0, rows, count, problem };
@@ -141,7 +142,7 @@ export interface ReadyPart {
 
 /** The records in the chosen stages as the import takes them; null when there are none. */
 export function readyPart(setup: HubspotSetup, plan: KindPlan, view: KindView, records: readonly HubspotRecord[]): ReadyPart | null {
-  const wanted = records.filter((r) => plan.stages[r.values.lifecyclestage ?? ""] !== "out").slice(0, IMPORT_LIMITS.rows);
+  const wanted = records.filter((r) => plan.stages[r.values.lifecyclestage ?? ""] !== "out");
   if (!view.on || !wanted.length) return null;
   const reader = readerOf(setup, view.kind, plan);
   const { misfits, headers, rows, mapping, make, restore, ids, sources } = hubspotFile(
@@ -171,13 +172,31 @@ export function readyPart(setup: HubspotSetup, plan: KindPlan, view: KindView, r
   };
 }
 
-/** Only the rows that wait for the next go; null when none do. */
-export function onlyWaiting(ready: ReadyPart, waiting: readonly number[]): ReadyPart | null {
-  const wait = new Set(waiting);
-  if (!wait.size) return null;
-  const part = without(ready.part, new Set(ready.part.rows.flatMap((r) => (wait.has(r.n) ? [] : [r.n]))));
-  return { part, names: ready.names, misfits: ready.misfits.filter((m) => wait.has(m.n)) };
+/** Only these rows of each part, without the parts that have none. */
+const only = (ready: readonly ReadyPart[], keeps: (part: HubspotImportPart) => ReadonlySet<number>): ReadyPart[] =>
+  ready.flatMap((r) => {
+    const keep = keeps(r.part);
+    if (!keep.size) return [];
+    const part = without(r.part, new Set(r.part.rows.flatMap((row) => (keep.has(row.n) ? [] : [row.n]))));
+    return [{ part, names: r.names, misfits: r.misfits.filter((m) => keep.has(m.n)) }];
+  });
+
+/** What one go is sent of what's left: as many of each as an import takes, and no contact before its company. */
+export function nextGo(left: readonly ReadyPart[], most: number = IMPORT_LIMITS.rows): ReadyPart[] {
+  const later = new Set(left.find((r) => r.part.from === "companies")?.part.ids.slice(most));
+  return only(left, (part) => new Set(part.rows.filter((_, i) => !later.has(part.companies?.[i] ?? "")).slice(0, most).map((r) => r.n)));
 }
+
+/** What's left after a go: what it wasn't sent, and what it says waits. */
+export function leftAfter(left: readonly ReadyPart[], sent: readonly ReadyPart[], result: HubspotResult): ReadyPart[] {
+  const over = new Map(sent.map((r, i) => {
+    const waits = new Set(result.parts[i]!.waiting);
+    return [r.part.from, new Set(r.part.rows.flatMap((row) => (waits.has(row.n) ? [] : [row.n])))];
+  }));
+  return only(left, (part) => new Set(part.rows.flatMap((r) => (over.get(part.from)?.has(r.n) ? [] : [r.n]))));
+}
+
+export const rowsIn = (ready: readonly ReadyPart[]) => ready.reduce((n, r) => n + r.part.rows.length, 0);
 
 /** The part without these rows. */
 export function without(part: HubspotImportPart, rows: ReadonlySet<number>): HubspotImportPart {

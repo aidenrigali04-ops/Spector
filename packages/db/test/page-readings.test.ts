@@ -74,7 +74,7 @@ describe("a page's reading", () => {
   it("how the pages read now: quality, revision and no comparisons yet", async () => {
     const now = await pageReadings(db, danaM, [{ fileId: er, pageNo: 1 }, { fileId: er, pageNo: 2 }, { fileId: er, pageNo: 2 }, { fileId: er, pageNo: 99 }]);
     expect([...now.keys()].sort()).toEqual([`${er}:1`, `${er}:2`]);
-    expect(now.get(`${er}:2`)).toEqual({ fileId: er, pageNo: 2, quality: "low_confidence", revision: 1, comparisons: [] });
+    expect(now.get(`${er}:2`)).toEqual({ fileId: er, pageNo: 2, quality: "low_confidence", revision: 1, printedPage: null, comparisons: [] });
   });
 });
 

@@ -15,10 +15,11 @@ const cell = (over: Partial<ReviewCell>): ReviewCell => ({
   answeredAt: AT,
   source: null,
   review: null,
+  began: null,
   seen: "x",
   ...over,
 });
-const source = { pageNo: 3, start: 10, end: 18, quote: "Delaware", linkedByName: "Sam Reyes", linkedAt: AT, revision: 2, stale: false, typed: false };
+const source = { pageNo: 3, start: 10, end: 18, quote: "Delaware", linkedByName: "Sam Reyes", linkedAt: AT, revision: 2, stale: false, typed: false, printedPage: null };
 const review = { decision: "reviewed" as const, reason: null, byName: "Sam Reyes", at: AT, outdated: false };
 const question = (over: Partial<ReviewTable["questions"][number]>) => ({
   id: "q1",
@@ -72,6 +73,13 @@ describe("the export's rows", () => {
       reviewExportRows(table({ questions: [question({})], documents: [{ id: "r1", fileId: "f1", name: "Fax.pdf", removed: false, excluded: null }], cells: [cell({ source: { ...source, typed } })] }), "https://spector.test", TZ)[1]!.at(-1);
     expect(one(true)).toMatch(/^Fax\.pdf, p\. 3, typed by a person/);
     expect(one(false)).not.toContain("typed by a person");
+  });
+
+  it("give the number printed on the page after the file's page", () => {
+    const one = (printedPage: string | null) =>
+      reviewExportRows(table({ questions: [question({})], documents: [{ id: "r1", fileId: "f1", name: "Fax.pdf", removed: false, excluded: null }], cells: [cell({ source: { ...source, printedPage } })] }), "https://spector.test", TZ)[1]!.at(-1);
+    expect(one("SMITH 000123")).toMatch(/^Fax\.pdf, p\. 3 \(printed SMITH 000123\)/);
+    for (const none of [null, "3"]) expect(one(none)).not.toContain("printed");
   });
 
   it("give each question its answer, review state and source, and blanks where nothing was answered", () => {

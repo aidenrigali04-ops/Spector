@@ -3,7 +3,7 @@
 import { sameValue, zonedParts, type LogChange, type LogDraft, type PropertyValue } from "@spector/core";
 import type { ProposedTask } from "@spector/core/meetings";
 import { Sparkles, X } from "lucide-react";
-import { useEffect, useId } from "react";
+import { useEffect, useId, useState } from "react";
 import type { LogParts } from "@/app/(paper)/(app)/clients/activity-actions";
 import type { RecordRef } from "@/server/crm/timeline";
 import { useAsking } from "../ai/asking";
@@ -173,8 +173,13 @@ export function LogTidy({
   const note = tidied?.draft.note ?? null;
   const reply = asked?.reply;
   const asking = reply?.status === "asking";
+  // What the last answer was to. A refusal stands only for that: with a name taken out of the notes, they can be read.
+  const [askedOf, setAskedOf] = useState("");
+  const asks = JSON.stringify([ask.title, readFrom(typed, ask, timeZone)]);
+  const refused = reply?.status === "failed" && reply.final && askedOf === asks;
   const read = async () => {
     if (asking) return;
+    setAskedOf(asks);
     const of = readFrom(typed, ask, timeZone);
     await send({}, "/api/crm/log-notes", { kind, ...ask, notes: typed });
     const answer = now()?.reply;
@@ -202,7 +207,7 @@ export function LogTidy({
             ]}
           />
         ) : null}
-        {rewritten || (reply?.status === "failed" && reply.final) ? null : (
+        {rewritten || refused ? null : (
           <Button size="sm" variant={tidied ? "ghost" : "secondary"} loading={asking} onClick={() => void read()}>
             <Sparkles aria-hidden className="size-3.5" />
             {tidied ? "Tidy again" : "Tidy with Spector"}

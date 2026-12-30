@@ -74,6 +74,7 @@ import { buildAgreementsWriteCases } from "./features/agreements-write";
 import { buildAgreementsProofreadCases } from "./features/agreements-proofread";
 import { buildAgreementsImproveCases } from "./features/agreements-improve";
 import { buildAgreementsFillCases } from "./features/agreements-fill";
+import { buildTablesFillCases } from "./features/tables-fill";
 import { buildAgreementsDraftCases } from "./features/agreements-draft";
 import { buildDocsChangeCases } from "./features/docs-change";
 import { buildDocsRewriteCases } from "./features/docs-rewrite";
@@ -2346,6 +2347,7 @@ export function writeFeatureSets(): void {
     "agreements-improve": buildAgreementsImproveCases(),
     "agreements-fill": buildAgreementsFillCases(),
     "agreements-draft": buildAgreementsDraftCases(),
+    "tables-fill": buildTablesFillCases(),
     "clients-log": buildClientsLogCases(),
     "clients-follow-up": buildClientsFollowUpCases(),
     "clients-next-step": buildClientsNextStepCases(),

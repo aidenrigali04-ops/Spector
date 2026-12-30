@@ -16,21 +16,27 @@ import { counted, IMPORT_NOUN } from "./import-parts";
 export interface Checked {
   ready: readonly ReadyPart[];
   result: HubspotResult;
+  /** What follows once these are in. */
+  left: readonly ReadyPart[];
 }
 
 /** How many of each kind of note are listed. */
 const LISTED = 200;
 const TITLE = { companies: "Companies", contacts: "Contacts" } as const;
 
-export function HubspotCheck({ checked, waiting, onMatch, leaveOut, onLeaveOut }: { checked: Checked; waiting: string; onMatch: "fill" | "skip" | "update"; leaveOut: boolean; onLeaveOut: (out: boolean) => void }) {
+export function HubspotCheck({ checked, rest, stopped, onMatch, leaveOut, onLeaveOut }: { checked: Checked; rest: string; stopped: boolean; onMatch: "fill" | "skip" | "update"; leaveOut: boolean; onLeaveOut: (out: boolean) => void }) {
   const parts = checked.result.parts.map((result, i) => ({ result, names: checked.ready[i]!.names, misfits: checked.ready[i]!.misfits }));
   const adverse = parts.flatMap(({ result, names }) => result.adverse.map((a) => ({ key: `${result.from}-${a.n}`, name: names.get(a.n) ?? "", matter: a.matter })));
   const properties = [...new Set(parts.flatMap((p) => p.result.properties))];
   return (
     <>
-      {waiting ? (
-        <Callout tone="info" title={`${checked.result.atOnce.toLocaleString("en-US")} new clients at a time`}>
-          Each comes in with the people at them. {waiting} left for the next go, which you can start as soon as these are in.
+      {stopped ? (
+        <Callout tone="info" title="Spector stopped to ask">
+          The ones before these are in. {rest ? `Once you've chosen, the rest come in too: ${rest}.` : "These are the last."}
+        </Callout>
+      ) : rest ? (
+        <Callout tone="info" title={`Up to ${checked.result.atOnce.toLocaleString("en-US")} new clients at a time`}>
+          These are the first. The rest come in after them without another press: {rest}. Spector stops to ask you if a name is on the other side of a matter.
         </Callout>
       ) : null}
       {adverse.length ? (
