@@ -131,8 +131,10 @@ describe("matter teams", () => {
     const c = await one<string>("insert into public.clients (workspace_id, kind, name, status, created_by) values ($1, 'organization', 'Quarry', 'client', $2) returning id as v", [theirs, OTHER]);
     const m = await one<string>("insert into public.matters (workspace_id, client_id, name, access, created_by) values ($1, $2, 'Quarry lease', 'walled', $3) returning id as v", [theirs, c, OTHER]);
     await pg.query("insert into public.matter_team (matter_id, workspace_id, user_id, added_by) values ($1, $2, $3, $4)", [m, theirs, LEE, OTHER]);
+    await pg.query("insert into public.access_grants (workspace_id, grantee_id, client_id, granted_by) values ($1, $2, $3, $4)", [theirs, LEE, c, OTHER]);
     await leaveAndJoin();
     expect(await opens(m)).toBe(true);
+    expect(await count("access_grants", "workspace_id = $1 and revoked_at is null", [theirs])).toBe(1);
   });
 });
 
@@ -154,12 +156,39 @@ describe("what was given to them", () => {
     expect(await opens(m, sam)).toBe(true);
   });
 
-  it("a matter shared with them stays closed", async () => {
+  it("a matter or client shared with them stays closed, and the share has ended", async () => {
     const m = await matter("team");
-    await pg.query("insert into public.access_grants (workspace_id, grantee_id, matter_id, granted_by) values ($1, $2, $3, $4)", [firm, LEE, m, dana]);
+    const client = await one<string>("select client_id as v from public.matters where id = $1", [m]);
+    const gave = (at: "matter_id" | "client_id", id: string, until: string | null = null, since = "now()") =>
+      one<string>(`insert into public.access_grants (workspace_id, grantee_id, ${at}, granted_by, ends_at, created_at) values ($1, $2, $3, $4, $5, ${since}) returning id as v`, [firm, LEE, id, dana, until]);
+    const over = await gave("matter_id", await matter("team"), "2026-01-02", "timestamptz '2026-01-01'");
+    const shares = [await gave("matter_id", m), await gave("client_id", client)];
     expect(await opens(m)).toBe(true);
     await leaveAndJoin();
     expect(await opens(m)).toBe(false);
+    expect(await count("access_grants", "workspace_id = $1 and grantee_id = $2 and revoked_at is null", [firm, LEE])).toBe(0);
+    const said = (await pg.query("select target_id, actor_label, summary, detail from public.audit_events where action = 'access.revoked' and target_id = any($1::text[])", [[...shares, over]])).rows;
+    // One whose last day had passed ended by itself.
+    expect(said.map((x) => (x as { target_id: string }).target_id).sort()).toEqual([...shares].sort());
+    expect(said[0]).toMatchObject({ actor_label: "Spector", detail: { joined_again: true }, summary: expect.stringMatching(/share: they joined the firm again$/) });
+
+    // Shared with them again, it opens.
+    await gave("matter_id", m);
+    expect(await opens(m)).toBe(true);
+  });
+
+  it("what they had asked to open is taken back, so asking again tells whoever decides", async () => {
+    const m = await matter("team");
+    const ask = () => as(LEE, "select public.request_matter_access($1) as v", [m]);
+    const asked = async () => (await pg.query("select status from public.access_requests where matter_id = $1 and requester_id = $2 order by created_at", [m, LEE])).rows.map((r) => (r as { status: string }).status);
+    const told = () => count("notifications", "record_id = $1 and kind = 'access_request' and user_id = $2 and read_at is null", [m, dana]);
+    await ask();
+    expect([await asked(), await told()]).toEqual([["pending"], 1]);
+    await leaveAndJoin();
+    expect([await asked(), await told()]).toEqual([["withdrawn"], 0]);
+    expect(await count("notifications", "user_id = $1 and kind = 'access_answer'", [LEE])).toBe(0);
+    await ask();
+    expect([await asked(), await told()]).toEqual([["withdrawn", "pending"], 1]);
   });
 
   it("a document shared with them is theirs only as it is the firm's", async () => {

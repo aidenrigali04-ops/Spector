@@ -1,15 +1,16 @@
 -- Firm, team: somebody who joins a firm again starts with no team places.
 --
 -- 1. In the step that adds somebody to a firm, what they were given there before goes: their places on matter teams, the
---    documents and chats shared with them, their invitations to private events still to come, and the links they made for
---    an assistant. A cover they were given ends, and its tasks go back as they do when any cover ends. Whoever wants them
---    on a matter adds them.
+--    matters, clients, documents and chats shared with them, their invitations to private events still to come, and the
+--    links they made for an assistant. A cover they were given ends, and its tasks go back as they do when any cover ends.
+--    What they had asked to open is taken back, so asking again tells whoever decides. Whoever wants them on a matter adds
+--    them.
 -- 2. What they did keeps their name. They stay the lead a matter names, whoever a task was given to, the owner of their
 --    own documents, chats and events, and a guest of events that are over. A private event that's over opens only for
 --    guests asked since they joined.
 -- 3. A matter may be left with nobody leading its team. Owners and admins answer for it, as they do while its lead is
 --    out of the firm, and its page offers to add the lead it names (public.matter_lead_shut_out).
--- Channels, shared matters and notices need nothing: they end with the membership, or count only since it began.
+-- Channels and notices need nothing: they end with the membership, or count only since it began.
 
 do $$
 declare
@@ -42,6 +43,7 @@ create or replace function private.clear_old_places()
 returns trigger language plpgsql security definer set search_path = '' as $$
 declare
   c public.covers;
+  share public.access_grants;
   m uuid;
 begin
   perform set_config('spector.clearing_places', 'on', true);
@@ -54,6 +56,23 @@ begin
   where g.workspace_id = new.workspace_id and g.user_id = new.user_id and e.id = g.event_id and e.visibility <> 'default'
     and case when e.recurrence is not null then e.repeats_until is null or e.repeats_until >= current_date
              else coalesce(e.ends_at, (e.end_date + 1)::timestamptz) > now() end;
+
+  -- A share from before opens nothing (private.live_grant), but it was still listed, and kept them off the list of people
+  -- to share with. One whose last day had passed had ended by itself, so nothing is said of it.
+  for share in
+    update public.access_grants x set revoked_at = now(), revoked_by = new.user_id
+    where x.workspace_id = new.workspace_id and x.grantee_id = new.user_id and x.revoked_at is null
+    returning x.*
+  loop
+    if share.ends_at is null or share.ends_at > now() then
+      insert into public.audit_events (workspace_id, actor_id, actor_label, action, matter_id, client_id, subject_user_id, summary, target_type, target_id, detail)
+      values (share.workspace_id, new.user_id, 'Spector', 'access.revoked', share.matter_id, share.client_id, share.grantee_id,
+              left('Ended ' || private.access_member_name(share.grantee_id) || '''s share: they joined the firm again', 500),
+              'access_grant', share.id::text, jsonb_build_object('ends_at', share.ends_at, 'joined_again', true));
+    end if;
+  end loop;
+  update public.access_requests r set status = 'withdrawn', decided_at = now(), decided_by = new.user_id
+  where r.workspace_id = new.workspace_id and r.requester_id = new.user_id and r.status = 'pending';
 
   -- Its tasks go back when it's settled, as any ended cover's do (public.settle_covers).
   for c in
