@@ -72,6 +72,10 @@ test.describe("a review table filled in by hand", () => {
       await page.getByRole("button", { name: "Add documents" }).click();
       const add = page.getByRole("dialog", { name: "Add documents" });
       await add.getByRole("checkbox", { name: "Select all" }).click();
+      await expect(add.getByRole("checkbox", { checked: false })).toHaveCount(0);
+      // Another spec running beside this one can have records on the same matter: only this one's go in.
+      const others = add.locator("label").filter({ hasNotText: PREFIX }).filter({ hasNotText: "Select all" });
+      for (const other of await others.all()) await other.getByRole("checkbox").click();
       await add.getByRole("button", { name: "Add 2 documents" }).click();
       await expect(add).toBeHidden();
       const grid = page.getByRole("region", { name: `${TABLE}, scrolls sideways` });

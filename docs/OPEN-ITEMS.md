@@ -666,7 +666,6 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - An image sits in its line, with text around it (Google Docs' "In line"). Wrap text, Break text, Behind text and In front of text aren't there yet, nor crop, rotate or the image options pane.
 - Copied into another app (an email), an image's link points at Spector and doesn't show there.
 - There's no Insert image button on the toolbar. Insert > Image, paste and drop do it. At 1280px, one more button would push the list controls under More; it comes when the toolbar is laid out again (Comment, the mode menu).
-- **The browser test that drags a picture's corner fails now and then** (`docs-images.spec.ts`, line 157: the picture doesn't reach the expected size in time). Seen by Merge desk on 2026-12-24 in 2 of 3 runs on `main` and 1 of 2 on a branch that doesn't touch it. Whether the test or the drag is at fault isn't known.
 - On a hosted deployment, the upload goes straight to Supabase Storage from the browser. The bucket's own size and type limits apply there, and the server checks the bytes again before the image is served.
 
 ### From Docs comments (M4, 2026-12-21)
@@ -787,7 +786,6 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - A matter's own pages say "This matter wasn't found" and a record's page says "This matter isn't available". Each says the same for a walled and a missing matter, but the two wordings differ from each other.
 - No release test opens the Defense Report or downloads its citations as Priya. The report is built only from a chat she can open, and the database test shows she can read none of what it draws on, but the route itself isn't called.
 - The two-editors test sends both corrections together, but the test database takes them one at a time, so the row locks are not raced against each other.
-- `e2e/local-records.spec.ts` leaves a record on the walled matter, and `e2e/local-review-tables.spec.ts` then finds three documents where it expects two. Run together in that order, the second fails; each passes alone. It predates this slice. The walk removes its own record when it ends.
 - No workflow runs the browser tests, so the walk protects the track only when someone runs it. Without the verify service it is skipped, and says so.
 - The walk doesn't include a chat answer: that needs a live model. The chat card and the Defense Report are covered by unit tests on stored answers only.
 - In local mode the sidebar shows "Couldn't load your checks." for every person. It predates track D.
@@ -825,7 +823,6 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - A review decision writes no line to the firm's activity log; the table keeps every decision itself.
 - The source picker loads the text of up to 300 pages of a record at once. A longer record's later pages can't be linked, and a long record is slow to open; loading one page's text when it is chosen would fix both.
 - Two people deciding on the same cell at the same moment both succeed; the later one stands.
-- `e2e/local-records.spec.ts` leaves a record on the walled matter, which `e2e/local-review-tables.spec.ts` then counts. Run together in that order, the second fails; each passes alone.
 
 ### From M8, Slice 3 (review tables: versions and export; 2026-12-22)
 
