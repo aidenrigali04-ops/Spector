@@ -209,3 +209,115 @@ describe("an amended scheduling order", () => {
     });
   });
 });
+
+describe("where a date came from", () => {
+  const LINE = "2. Expert reports are due\nJanuary 26, 2027, and no later.";
+  const PAGE = `SCHEDULING ORDER\n\n1. Discovery closes on January 19, 2027.\n${LINE}`;
+  /** A document read to its end, as the server leaves it. */
+  const document = async (tx: TestTx, on: string, by: string, sha: string) => {
+    const file = await id(
+      `insert into public.evidence_files (workspace_id, matter_id, name, sha256, bytes, content_type, storage_path, uploaded_by)
+       values ($1, $2, 'Scheduling order.pdf', repeat($3, 64), 100, 'application/pdf', 'x', $4) returning id`,
+      [firm, on, sha, by],
+      tx,
+    );
+    await tx.query("insert into public.evidence_pages (file_id, workspace_id, matter_id, page_no, text, text_source, quality) values ($1, $2, $3, 2, $4, 'layer', 'ok')", [file, firm, on, PAGE]);
+    return file;
+  };
+  const sources = async (tx: TestTx, change: string) =>
+    (
+      await tx.query(
+        `select r.title, s.file_id as file, s.page_no as page, s.sentence from public.schedule_change_rows r
+         left join public.schedule_change_sources s on s.row_id = r.id where r.change_id = $1 order by r.position`,
+        [change],
+      )
+    ).rows;
+  /** On the open matter, on the walled one (Sam's), and removed: filed before anyone signs in, and gone with the test. */
+  const withDocuments = (who: string, run: (tx: TestTx, file: { open: string; walled: string }) => Promise<void>) =>
+    db.transaction(async (tx) => {
+      const file = { open: await document(tx, matter, RACHEL, "a"), walled: await document(tx, walled, SAM, "b") };
+      await tx.query("set local role authenticated");
+      await actAs(tx, who);
+      await run(tx, file);
+      await tx.rollback();
+    });
+
+  it("is kept with the row, word for word, and only where it was given", async () => {
+    await withDocuments(PAT, async (tx, file) => {
+      const change = await prepare(tx, [{ title: "Expert reports due", date: "2027-01-26", source: { file: file.open, page: 2, sentence: LINE } }, { title: "Call the client", date: "2027-01-27" }, { title: "Reply due", date: "2027-01-28", source: null }]);
+      expect(await sources(tx, change)).toEqual([
+        { title: "Expert reports due", file: file.open, page: 2, sentence: LINE },
+        { title: "Call the client", file: null, page: null, sentence: null },
+        { title: "Reply due", file: null, page: null, sentence: null },
+      ]);
+      // It stays once the group is applied, and for whoever approves it.
+      await actAs(tx, DEV);
+      expect(await apply(tx, change)).toBe(3);
+      expect((await sources(tx, change))[0]).toMatchObject({ page: 2, sentence: LINE });
+    });
+  });
+
+  it("is refused, and the group with it, when the words aren't on that page of a document of this matter", async () => {
+    await withDocuments(SAM, async (tx, file) => {
+      const good = { file: file.open, page: 2, sentence: LINE };
+      for (const source of [
+        { ...good, sentence: "Expert reports are due February 26, 2027." },
+        { ...good, page: 1 },
+        { ...good, sentence: "" },
+        { ...good, sentence: " " },
+        { ...good, sentence: undefined },
+        { ...good, page: "two" },
+        { ...good, file: "not a file" },
+        { ...good, file: matter },
+        // Sam reads this one, but it's another matter's.
+        { ...good, file: file.walled },
+        "Scheduling order.pdf",
+      ]) {
+        const no = await refused(tx, () => prepare(tx, [{ title: "Expert reports due", date: "2027-01-26", source }]));
+        expect([source, no]).toEqual([source, { code: "23514", message: "The document a date came from has changed. Read it again." }]);
+      }
+      expect((await tx.query("select 1 from public.schedule_changes")).rows).toHaveLength(0);
+    });
+  });
+
+  it("isn't written or changed directly, nor kept by calling what keeps it", async () => {
+    await withDocuments(SAM, async (tx, file) => {
+      const change = await prepare(tx, [{ title: "Expert reports due", date: "2027-01-26" }]);
+      const line = await id("select id from public.schedule_change_rows where change_id = $1", [change], tx);
+      const source = JSON.stringify({ file: file.open, page: 2, sentence: LINE });
+      expect((await refused(tx, () => tx.query("insert into public.schedule_change_sources values ($1, $2, $3, 2, 'x')", [line, firm, file.open]))).code).toBe("42501");
+      expect((await refused(tx, () => tx.query("update public.schedule_change_sources set sentence = 'x'"))).code).toBe("42501");
+      expect((await refused(tx, () => tx.query("select private.keep_schedule_change_source($1, $2, $3::jsonb)", [line, matter, source]))).code).toBe("42501");
+    });
+  });
+
+  it("isn't seen by anyone who can't read the document, and goes with it, while the row and its date stay", async () => {
+    await withDocuments(SAM, async (tx, file) => {
+      const change = await prepare(tx, [{ title: "Expert reports due", date: "2027-01-26", source: { file: file.open, page: 2, sentence: LINE } }]);
+      const onWalled = await prepare(tx, [{ title: "Board minutes due", date: "2027-01-26", source: { file: file.walled, page: 2, sentence: LINE } }], walled);
+      const count = async () => (await tx.query<{ n: number }>("select count(*)::int as n from public.schedule_change_sources")).rows[0]!.n;
+      expect(await count()).toBe(2);
+      // Dev is outside the wall: neither the group nor its sentence.
+      await actAs(tx, DEV);
+      expect(await count()).toBe(1);
+      expect(await sources(tx, onWalled)).toEqual([]);
+      // Whatever lets somebody see the row, the sentence asks for the document too.
+      await tx.query("reset role");
+      await tx.query("create policy only_for_this_test on public.schedule_change_rows for select to authenticated using (true)");
+      await tx.query("set local role authenticated");
+      expect(await sources(tx, onWalled)).toEqual([{ title: "Board minutes due", file: null, page: null, sentence: null }]);
+      // Removed, and put back.
+      const remove = (at: string) => tx.query(`update public.evidence_files set removed_at = ${at} where id = $1`, [file.open]);
+      const kept = { title: "Expert reports due", file: null, page: null, sentence: null };
+      await remove("now()");
+      expect(await sources(tx, change)).toEqual([kept]);
+      await remove("null");
+      expect(await sources(tx, change)).toMatchObject([{ sentence: LINE }]);
+      // Deleted for good.
+      await tx.query("reset role");
+      await tx.query("delete from public.evidence_files where id = $1", [file.open]);
+      expect(await sources(tx, change)).toEqual([kept]);
+      expect(await apply(tx, change)).toBe(1);
+    });
+  });
+});
