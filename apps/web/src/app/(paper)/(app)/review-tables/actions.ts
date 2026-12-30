@@ -286,6 +286,8 @@ export async function listSourcePages(rowId: string): Promise<Done<{ pages: Sour
   return { ok: true, pages: data };
 }
 
+/** The passage the database copied isn't the words the person selected. */
+const MISMATCH = "passage_mismatch";
 const Span = z.object({ pageId: z.uuid(), start: z.number().int().min(0), end: z.number().int().min(1), quote: z.string().min(1).max(5000) });
 
 /**
@@ -303,13 +305,6 @@ export async function linkReviewSource(
   const s = parsed?.success ? parsed.data : null;
   const { data, error } = await tryAsViewer(async (q, v) => {
     if (s) {
-      // The words the person selected must be the words the database will copy from those offsets: the browser
-      // and the database count some characters differently, and a passage that doesn't agree is never linked.
-      const same = await q.query<{ same: boolean }>(
-        `select substr(p.text, $2::int + 1, $3::int - $2::int) = $4 as same from public.evidence_pages p where p.id = $1 and p.workspace_id = $5`,
-        [s.pageId, s.start, s.end, s.quote, v.firm.id],
-      );
-      if (same.rows[0] && !same.rows[0].same) return "mismatch" as const;
       // Unlinked first, so linking the same span again copies the passage as it reads now.
       await q.query(
         `update public.review_cells set source_page_id = null, source_start = null, source_end = null
@@ -317,15 +312,18 @@ export async function linkReviewSource(
         [rowId, columnId, v.firm.id],
       );
     }
-    const r = await q.query(
+    const r = await q.query<{ quote: string | null }>(
       `update public.review_cells set source_page_id = $3, source_start = $4, source_end = $5
-       where row_id = $1 and column_id = $2 and workspace_id = $6 returning id`,
+       where row_id = $1 and column_id = $2 and workspace_id = $6 returning source_quote as quote`,
       [rowId, columnId, s?.pageId ?? null, s?.start ?? null, s?.end ?? null, v.firm.id],
     );
+    // The words the database copied from that place must be the ones the person selected. If they aren't (the page was
+    // corrected meanwhile), nothing is changed: the throw takes the unlinking back too.
+    if (s && r.rows[0] && r.rows[0].quote !== s.quote) throw Object.assign(new Error("not the words selected"), { code: MISMATCH });
     return r.rows.length ? reviewCellOn(q, v.firm.id, rowId, columnId) : null;
   });
-  if (data === "mismatch") return { ok: false, message: "That passage couldn't be matched to the page's text. Select it again, or a shorter one." };
   if (error) {
+    if (error.code === MISMATCH) return { ok: false, message: "That passage couldn't be matched to the page's text. Select it again, or a shorter one." };
     const shut = closed(error);
     if (shut) return shut;
     if (error.code === "23503") return { ok: false, message: "That page isn't on this document any more, or the table is no longer yours to see." };

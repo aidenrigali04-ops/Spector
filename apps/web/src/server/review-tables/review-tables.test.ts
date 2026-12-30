@@ -193,6 +193,43 @@ describe("sources and review (slice 2)", () => {
     });
     // Linking isn't answering.
     expect(linked.ok && linked.cell.answeredByName).toBe("Dana Okafor");
+    // The refused one, after this link, left it as it was.
+    expect((await read(tableId))!.cells[0]!.source).toMatchObject({ start, end, stale: false });
+  });
+
+  it("links a passage on a page with emoji, before the passage, in it and after it", async () => {
+    as("dana");
+    const text = "Sam: \u{1F6A2} is in. Dana: \u{1F44D} ship it \u{1F6A2} on May 2. Sam: done \u{1F389}";
+    const r = await fileRecord(db, { userId: dana, firmId }, ridgeway, { name: "Texts.pdf", sha256: "e".repeat(64), bytes: 1000 });
+    if (r.outcome !== "filed") throw new Error(r.outcome);
+    await writeRecordPages(db, r.id, [{ pageNo: 1, text, textSource: "layer", quality: "ok" }]);
+    const made = await actions.createReviewTable({ matterId: ridgeway, name: "Text messages" });
+    if (!made.ok) throw new Error(made.message);
+    const asked = await actions.addReviewQuestion(made.id, { question: "What was agreed?", answerType: "text", choices: null });
+    if (!asked.ok) throw new Error(asked.message);
+    await actions.addReviewDocuments(made.id, [r.id]);
+    const row = (await read(made.id))!.documents[0]!.id;
+    await actions.saveReviewCell(row, asked.id, "Ship on May 2");
+    const pages = await actions.listSourcePages(row);
+    if (!pages.ok) throw new Error(pages.message);
+    const page = pages.pages[0]!;
+    expect(page.text).toBe(text);
+    for (const quote of ["Sam:", "on May 2.", "ship it \u{1F6A2} on May 2", "\u{1F389}"]) {
+      const start = text.indexOf(quote);
+      const end = start + quote.length;
+      expect(await actions.linkReviewSource(row, asked.id, { pageId: page.id, start, end, quote })).toMatchObject({ ok: true, cell: { source: { start, end, quote, stale: false } } });
+      expect((await read(made.id))!.cells[0]!.source).toMatchObject({ start, end, quote, stale: false });
+      // One along, unless that's past the end of the page.
+      if (end === text.length) continue;
+      expect(await actions.linkReviewSource(row, asked.id, { pageId: page.id, start: start + 1, end: end + 1, quote })).toMatchObject({ ok: false, message: expect.stringMatching(/couldn't be matched/) });
+      expect((await read(made.id))!.cells[0]!.source).toMatchObject({ start, end, quote });
+    }
+    // It's out of date once its words are no longer at its place, and not for a correction after them.
+    const correct = (revision: number, now: string) => correctRecordPageText(db, { userId: dana, firmId }, { pageId: page.id, revision, text: now, reason: "The scan misread it" });
+    expect(await correct(1, `${text} Dana: thanks`)).toBe("saved");
+    expect((await read(made.id))!.cells[0]!.source).toMatchObject({ stale: false });
+    expect(await correct(2, `Friday. ${text}`)).toBe("saved");
+    expect((await read(made.id))!.cells[0]!.source).toMatchObject({ stale: true });
   });
 
   it("gives the number printed on the page once it's known, and the source isn't changed by it", async () => {

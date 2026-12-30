@@ -177,6 +177,13 @@ export const CURRENT = (alias: string) => `not exists (select 1 from public.revi
 /** What a reviewer saw of a cell: its answer and its source as stored. Changes whenever either does. */
 export const SEEN = "md5(concat_ws('|', c.answer, c.source_page_no, c.source_start, c.source_end, c.source_quote))";
 
+/**
+ * A place in a page's text as Postgres counts it. It's stored as the browser counts it, where an emoji, or any character
+ * past U+FFFF, is two. `private.text_place` in SQL, written out so that a page opens before its migration is there.
+ */
+const textPlace = (text: string, shown: string) =>
+  `(${shown} - length(regexp_replace(left(regexp_replace(${text}, '([\\U00010000-\\U0010FFFF])', '\\1' || chr(1), 'g'), ${shown}), '[^\\U00010000-\\U0010FFFF]', '', 'g')))`;
+
 /** A cell with its source (and whether it is stale) and its latest review decision. */
 const CELLS = `select c.row_id as "rowId", c.column_id as "columnId", c.answer, ${PERSON("c.answered_by")} as "answeredByName",
               c.answered_at as "answeredAt",
@@ -184,7 +191,8 @@ const CELLS = `select c.row_id as "rowId", c.column_id as "columnId", c.answer, 
                 'pageNo', c.source_page_no, 'start', c.source_start, 'end', c.source_end, 'quote', c.source_quote,
                 'linkedByName', ${PERSON("c.source_linked_by")}, 'linkedAt', c.source_linked_at, 'revision', p.text_revision, 'typed', coalesce(p.quality = 'typed', false), 'printedPage', ${PRINTED_PAGE},
                 'stale', f.removed_at is not null or p.id is null
-                         or substr(p.text, c.source_start + 1, c.source_end - c.source_start) is distinct from c.source_quote
+                         or (substr(p.text, c.source_start + 1, c.source_end - c.source_start) is distinct from c.source_quote
+                             and substr(p.text, ${textPlace("p.text", "c.source_start")} + 1, length(c.source_quote)) is distinct from c.source_quote)
               ) end as source,
               case when d.decision is not null then json_build_object(
                 'decision', d.decision, 'reason', d.reason, 'byName', ${PERSON("d.decided_by")}, 'at', d.decided_at,

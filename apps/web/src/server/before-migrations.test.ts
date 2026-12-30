@@ -32,7 +32,7 @@ let db: SpectorDb | null = null;
 const DANA = { userId: SEED.people.dana, firmId: SEED.firmId, firmName: SEED.firmName, role: "owner", name: "Dana Whitfield", email: "dana@example.com" };
 
 vi.mock("server-only", () => ({}));
-vi.mock("next/cache", async (original) => ({ ...(await original<typeof import("next/cache")>()), refresh: () => {} }));
+vi.mock("next/cache", async (original) => ({ ...(await original<typeof import("next/cache")>()), refresh: () => {}, revalidatePath: () => {} }));
 vi.mock("@/lib/db", () => ({ firmDbOn: () => true, firmDbFromEnv: async () => db }));
 vi.mock("@/lib/member", () => ({ currentMember: async () => DANA, requireMember: async () => DANA, foundationOn: () => true }));
 
@@ -51,6 +51,9 @@ const { findOnPages, findRecords } = await import("./crm/records");
 const { leadShutOut } = await import("./crm/matter-lead");
 const { saveProperty } = await import("@/app/(paper)/(app)/clients/property-actions");
 const { bulkRevert, bulkUpdate } = await import("@/app/(paper)/(app)/clients/bulk-actions");
+const { addReviewDocuments, addReviewQuestion, createReviewTable, linkReviewSource, listSourcePages, saveReviewCell } = await import("@/app/(paper)/(app)/review-tables/actions");
+const { getReviewTableOn } = await import("./review-tables/queries");
+const { asViewer } = await import("./sql");
 
 const MIGRATIONS = fileURLToPath(new URL("../../../../supabase/migrations/", import.meta.url));
 const INQUIRY = "00000000-0000-4000-8000-0000000be401";
@@ -299,6 +302,38 @@ describe("the fact sheet, before a fact can be linked to a passage", () => {
       expect(await factSourceRecords(matter)).toMatchObject({ ok: true });
       const passage = { pageId: fact.id, start: 0, end: 4, quote: "Dock" };
       expect(await linkFactSource({ matterId: matter, factId: fact.id, expectedVersion: fact.versionId, passage })).toEqual({ ok: false, error: SOURCE_FAILED_COPY });
+    } finally {
+      db = now;
+      await older.close();
+    }
+  }, 120_000);
+});
+
+describe("a review table, before a passage can be linked behind an emoji", () => {
+  it("opens and links as it did, and never keeps words nobody selected", async () => {
+    const matter = SEED.matters.contractDispute;
+    const now = db!;
+    const older = await before("passage_places");
+    try {
+      db = older;
+      const text = "Sam: the dock is shut. \u{1F6A2} Dana: until May 2.";
+      const filed = await fileRecord(older, DANA, matter, { name: "Texts.pdf", sha256: "6".repeat(64), bytes: 100 });
+      if (filed.outcome !== "filed") throw new Error(filed.outcome);
+      await writeRecordPages(older, filed.id, [{ pageNo: 1, text, textSource: "layer", quality: "ok" }]);
+      const table = await createReviewTable({ matterId: matter, name: "Texts" });
+      if (!table.ok) throw new Error(table.message);
+      const question = await addReviewQuestion(table.id, { question: "Until when?", answerType: "text", choices: null });
+      if (!question.ok) throw new Error(question.message);
+      expect(await addReviewDocuments(table.id, [filed.id])).toMatchObject({ ok: true });
+      const read = async () => (await asViewer((q, v) => getReviewTableOn(q, v.firm.id, table.id)))!;
+      const row = (await read()).documents[0]!.id;
+      expect(await saveReviewCell(row, question.id, "May 2")).toMatchObject({ ok: true });
+      const pages = await listSourcePages(row);
+      if (!pages.ok) throw new Error(pages.message);
+      const link = (quote: string) => linkReviewSource(row, question.id, { pageId: pages.pages[0]!.id, start: text.indexOf(quote), end: text.indexOf(quote) + quote.length, quote });
+      expect(await link("the dock is shut")).toMatchObject({ ok: true });
+      expect(await link("until May 2")).toMatchObject({ ok: false, message: expect.stringMatching(/couldn't be matched/) });
+      expect((await read()).cells[0]!.source).toMatchObject({ quote: "the dock is shut", stale: false });
     } finally {
       db = now;
       await older.close();

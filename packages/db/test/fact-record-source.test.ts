@@ -156,6 +156,22 @@ describe("what isn't linked", () => {
     expect((await fact("Moved")).source!.ref).toMatch(/&r=2#passage$/);
   });
 
+  it("is linked on a page with emoji, before the passage, in it and after it", async () => {
+    const text = `Sam: \u{1F6A2} is in. Dana: \u{1F44D} ship it \u{1F6A2} on May 2. Sam: done \u{1F389}`;
+    const page = await (await record(contract, [{ pageNo: 1, text, textSource: "layer", quality: "ok" }])).page();
+    for (const [label, words] of [["Ahead", "Sam:"], ["Behind", "on May 2."], ["Inside", "ship it \u{1F6A2} on May 2"], ["Only", "\u{1F389}"]] as const) {
+      const f = await typed(label);
+      const p = passage(page.id, words, text);
+      expect(await link(f, { ...p, start: p.start + 1, end: p.end + 1 })).toBe("moved");
+      expect(await link(f, p)).toBe("saved");
+      const { source, sourceQuote } = await fact(label);
+      expect(sourceQuote).toBe(words);
+      // The place in the link is the viewer's: these words are there as the browser counts.
+      const [, start, end] = /[?&]s=(\d+)-(\d+)&/.exec(source!.ref!)!;
+      expect(text.slice(Number(start), Number(end))).toBe(words);
+    }
+  });
+
   it("nothing, a blank, a span that isn't one, or more than a fact holds", async () => {
     const long = "word ".repeat(300);
     const r = await record(contract, [{ pageNo: 1, text: `${long}\n   \nend`, textSource: "layer", quality: "ok" }]);

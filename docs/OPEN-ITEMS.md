@@ -101,6 +101,7 @@ Settings, Team (`/settings/members`): owners and admins invite people, change ro
 - Owners can now make, change and remove owners from the Team screen (the old roster policy forbade any owner change through the API). Admins still can't touch an owner, but can make other admins. A firm always keeps one owner.
 - The last-owner race and the locked-row checks are tested in one connection only (PGlite); two real concurrent sessions are not tested.
 - A removed member's open tasks stay assigned to them (shown as a former member) until someone reassigns them; matters they lead, clients they are responsible for and their mailbox keep their name. Whether removal should hand open tasks or the mailbox to someone is the owner's call. Deleting such an account (offboarding or erasure through Supabase) is refused while its tasks or mailbox exist; nullable references are cleared. Nobody at the firm can read a removed member's filed mail through the app until the mailbox is given to someone (Phase 3).
+- When somebody who leads matters is removed, Settings > Team should say which ones and offer to name another lead there and then. Until somebody does, the matters keep their name as lead attorney (Merge desk, 2026-12-29: the name keeps what it allows, because the firm put it there and can change it).
 - A record can name a member at the moment they are removed (the check waits for the write, then the removal goes ahead).
 - A removed member's places on matter teams stay. They give no access while the person is out of the firm, but come back if the person joins again: for ethical walls, clear them on removal or ask on re-adding.
 - A cancelled invite deletes the account only if it never signed in and is in or invited to no firm; that can also be an account made some other way that was never used.
@@ -833,7 +834,6 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 
 ### From M8, Slice 2 (review tables: sources and review; 2026-12-22)
 
-- A passage can't be linked on a page with characters outside the common range (some emoji and rare scripts) before or inside it, or on a page whose text has Windows line endings: the browser and the database count those differently, and the link is refused with "couldn't be matched". Converting the browser's offsets would lift this.
 - "Review again" stays until the source is linked again or unlinked: a second "Mark reviewed" on a changed source doesn't clear it.
 - A cell shows who reviewed it and when only in the badge's tooltip.
 - After a row's or cell's menu closes, its tooltip can sit over the source link until the pointer moves or Escape is pressed.

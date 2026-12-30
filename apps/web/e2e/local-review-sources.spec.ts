@@ -13,7 +13,8 @@ const TABLE = `${PREFIX} sources`;
 const DOC = `${PREFIX} purchase agreement.pdf`;
 const QUESTION = "Who are the parties?";
 const PASSAGE = "Ridgeway Holdings LLC and Bluefin Corp";
-const PAGE = `The parties are ${PASSAGE}, and the closing is in March.`;
+// The browser counts the emoji before the passage as two characters each, and Postgres as one.
+const PAGE = `\u{1F44D}\u{1F3FD} The parties are ${PASSAGE}, and the closing is in March.`;
 
 const cellButton = (page: Page) => page.getByRole("button", { name: new RegExp(`^Who are the parties\\?, ${DOC}: `) });
 const cellActions = (page: Page) => page.getByRole("button", { name: `Actions for ${QUESTION}, ${DOC}` });

@@ -266,10 +266,37 @@ describe("accepting", () => {
     s = (await suggestion(price))!;
     await correct("The page was read again, and no longer says it.");
     expect(await accept(dana, s.id)).toBe("stale");
-    // Moved behind a character the browser counts as two: the link would be beside it.
-    await correct(`\u{1D538} ${TEXT}`);
-    expect(await accept(dana, s.id)).toBe("stale");
     expect(await cell(price)).toBeUndefined();
+    // Moved behind a character the browser counts as two: linked where the browser finds it.
+    const now = `\u{1D538} ${TEXT}`;
+    await correct(now);
+    expect(await accept(dana, s.id)).toBe("accepted");
+    expect(await one(dana, "select source_start as start, source_end as end, source_quote as quote from public.review_cells where row_id = $1 and column_id = $2", [rowId, price])).toEqual({
+      start: now.indexOf("4,200,000"),
+      end: now.indexOf("4,200,000") + 9,
+      quote: "4,200,000",
+    });
+  });
+
+  it("is kept and accepted on a page with emoji, before the passage and in it", async () => {
+    const texts = `Sam \u{1F44D}\u{1F3FD}: ${TEXT} Dana: agreed \u{1F91D} at $4,200,000 \u{1F389} then.`;
+    await correct(texts);
+    for (const [column, answer, quote] of [
+      [law, "Delaware", "the laws of Delaware"],
+      [price, "4200000", "agreed \u{1F91D} at $4,200,000 \u{1F389}"],
+    ] as const) {
+      const start = texts.indexOf(quote);
+      const c = await claim(dana, [column]);
+      expect(await save(c.id, [{ column, answer, page, revision: 2, start, end: start + quote.length, quote }])).toEqual([column]);
+      const s = (await suggestion(column))!;
+      expect(s).toMatchObject({ status: "suggested", quote });
+      expect(await accept(dana, s.id)).toBe("accepted");
+      expect(await one(dana, "select source_start as start, source_end as end, source_quote as quote from public.review_cells where row_id = $1 and column_id = $2", [rowId, column])).toEqual({
+        start,
+        end: start + quote.length,
+        quote,
+      });
+    }
   });
 
   it("refuses the one on screen once it was asked again, dismissed, or its record was removed", async () => {

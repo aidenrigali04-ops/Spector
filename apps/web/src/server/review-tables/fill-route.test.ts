@@ -324,6 +324,19 @@ describe("a suggestion, when a person decides", () => {
     expect(await actions.acceptReviewSuggestion(suggestion!.id)).toMatchObject({ ok: true, taken: true });
   });
 
+  it("is found, accepted and up to date on a page with emoji before its passage", async () => {
+    const page = `Sam \u{1F44D}\u{1F3FD}: signed! \u{1F389} ${PAGE}`;
+    const t = await made([(await record([page])).id]);
+    const { suggestion, unchecked } = await one(t);
+    expect(unchecked).toEqual([]);
+    expect(suggestion).toMatchObject({ status: "suggested", answer: "Delaware", outdated: false, source: { quote: LAW } });
+    expect(page.slice(suggestion!.source!.start, suggestion!.source!.end)).toBe(LAW);
+    expect(await actions.acceptReviewSuggestion(suggestion!.id)).toMatchObject({ ok: true, taken: false, cell: { source: { quote: LAW, stale: false } } });
+    const { source } = (await read(t.id))!.cells[0]!;
+    expect(source).toMatchObject({ quote: LAW, stale: false });
+    expect(page.slice(source!.start, source!.end)).toBe(LAW);
+  });
+
   it("can be changed first, and the answer still says how it began", async () => {
     const t = await made([(await record([PAGE])).id]);
     const { suggestion } = await one(t);
