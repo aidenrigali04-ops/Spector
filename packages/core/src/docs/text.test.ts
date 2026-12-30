@@ -16,6 +16,7 @@ describe("bodyText", () => {
     expect(bodyText(doc(bullets(["a", "b"])))).toBe("a\nb");
     expect(bodyText(doc())).toBe("");
     expect(bodyText(doc(para("x".repeat(300_000)))).length).toBe(200_000);
+    expect(bodyText(doc(para("x".repeat(300_000))), { whole: true }).length).toBe(300_000);
   });
 });
 

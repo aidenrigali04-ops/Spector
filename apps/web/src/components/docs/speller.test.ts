@@ -85,6 +85,8 @@ describe("the speller", () => {
     expect(speller.isWrong("Okafor")).toBeUndefined();
     expect(speller.isWrong("Okafor's")).toBeUndefined();
     expect(changes).toContainEqual({ forget: "okafor" });
+    // The possessive's underline goes with the word's.
+    expect(changes).toContainEqual({ forget: "okafor's" });
     expect(speller.firm).toEqual({ words: ["Brightwater", "okafor"], removable: true });
     // Heard again with nothing new: nothing more to the worker.
     const sent = port.sent.length;
@@ -100,6 +102,21 @@ describe("the speller", () => {
     speller.removeFirmWord("Brightwater");
     expect(port.sent.at(-1)).toEqual({ type: "remove", words: ["Brightwater"] });
     expect(speller.firm.words).toEqual(["Lindqvist", "okafor"]);
+    expect(changes.at(-1)).toEqual({ refresh: true });
+  });
+
+  it("hears of a word another admin took out, with the next document opened", async () => {
+    const { port, speller, changes } = start();
+    speller.setFirm({ words: ["Okafor", "Brightwater"], removable: false });
+    speller.ask(["Okafor", "Okafor's", "Brightwater"]);
+    await tick();
+    port.answer([]);
+    expect(speller.isWrong("Okafor")).toBe(false);
+    speller.setFirm({ words: ["Brightwater"], removable: false });
+    expect(port.sent.at(-1)).toEqual({ type: "remove", words: ["Okafor"] });
+    expect(speller.isWrong("Okafor")).toBeUndefined();
+    expect(speller.isWrong("Okafor's")).toBeUndefined();
+    expect(speller.isWrong("Brightwater")).toBe(false);
     expect(changes.at(-1)).toEqual({ refresh: true });
   });
 

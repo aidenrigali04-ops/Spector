@@ -8,7 +8,8 @@ import type { GoneBecause, Newer } from "./doc-saves";
 /*
  * The bands under the editor's chrome that say why its text isn't saving, and what to do: someone saved a newer
  * revision (Reload), someone else is editing now (Reload), the tab is on an older version of Spector (Reload, the
- * text kept), it went to the trash (Restore), it's gone for this person (copy what you typed), and text kept in
+ * text kept), it went to the trash (Restore), it's gone for this person, or
+ * theirs only to read now (copy what you typed), and text kept in
  * this browser from a visit that didn't save (Restore or Discard).
  */
 
@@ -130,6 +131,29 @@ export function GoneNotice({ because }: { because: GoneBecause | null }) {
         </p>
         <p className="text-ink-2">
           What you typed since isn&apos;t saved, and can&apos;t be: copy anything you want to keep.
+        </p>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Saving stopped because this person was made a viewer, or a commenter, while it was open. The browser keeps what they
+ * typed, and offers it back if they can edit again.
+ */
+export function ViewOnlyNotice({ comments }: { comments: boolean }) {
+  return (
+    <div role="alert" className={BAND}>
+      <FileX aria-hidden className="size-4 shrink-0 text-warn-mark" />
+      <div className="min-w-0 flex-1 text-sm">
+        <p className="font-medium text-ink">
+          {comments
+            ? "You can comment on this document now, but not edit it"
+            : "You can view this document now, but not edit it"}
+        </p>
+        <p className="text-ink-2">
+          What you typed since isn&apos;t saved: copy anything you want to keep. If you can edit it again, this browser
+          offers it back.
         </p>
       </div>
     </div>

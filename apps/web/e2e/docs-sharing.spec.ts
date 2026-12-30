@@ -118,6 +118,49 @@ test.describe("sharing", () => {
     }
   });
 
+  test("Sam is made a viewer while typing: the page says so, the words stay to copy, and they're back once Sam can edit", async ({
+    page,
+    browser,
+  }) => {
+    const id = await createTestDocument({
+      title: `${PREFIX} made a viewer`,
+      matterNumber: CONTRACT.number,
+      content: { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "The fee is due." }] }] },
+    });
+    const sam = await asPerson(browser, "sam");
+    try {
+      await openDocument(sam.page, id);
+      await expect(body(sam.page)).toHaveAttribute("contenteditable", "true");
+      await body(sam.page).click();
+      await sam.page.keyboard.press("End");
+
+      await openDocument(page, id);
+      await shareButton(page).click();
+      await choose(page, "Add them as", "Viewer");
+      await shareDialog(page).getByRole("combobox", { name: "Add people" }).fill("Sam");
+      await page.getByRole("option", { name: "Sam Reyes" }).click();
+      const access = shareDialog(page).getByRole("combobox", { name: "Access for Sam Reyes" });
+      await expect(access).toHaveText(/Viewer/);
+
+      await sam.page.keyboard.type(" Monthly.");
+      const notice = sam.page.getByRole("alert").filter({ hasText: "You can view this document now, but not edit it" });
+      await expect(notice).toContainText("copy anything you want to keep");
+      await expect(body(sam.page)).toHaveAttribute("contenteditable", "false");
+      await expect(body(sam.page)).toContainText("The fee is due. Monthly.");
+      await expect(sam.page.getByText("View only", { exact: true })).toBeVisible();
+
+      // An editor again: what was typed is offered back.
+      await choose(page, "Access for Sam Reyes", "Editor");
+      await expect(access).toHaveText(/Editor/);
+      sam.page.on("dialog", (ask) => void ask.accept());
+      await openDocument(sam.page, id);
+      await sam.page.getByRole("region", { name: "Unsaved changes" }).getByRole("button", { name: "Restore" }).click();
+      await expect(body(sam.page)).toContainText("The fee is due. Monthly.");
+    } finally {
+      await sam.context.close();
+    }
+  });
+
   test("Add people offers only those who can open the document: on Ridgeway, never Priya", async ({
     page,
   }) => {
