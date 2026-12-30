@@ -160,10 +160,10 @@ export const DOCUMENT_DATES_MAX = 80;
 
 /**
  * Every date in a document's pages, in order. One with no year is put after the document's own date, which is the first
- * it writes in full, or after today when it has none.
+ * it writes in full that isn't still to come, or after today when it has none.
  */
 export function documentDates(pages: readonly { pageNo: number; text: string }[], today: string): DocumentDay[] {
-  const own = pages.flatMap((p) => datesWritten(p.text, today)).find((d) => d.date && d.doubt !== "no_year")?.date ?? today;
+  const own = pages.flatMap((p) => datesWritten(p.text, today)).find((d) => d.date && d.date <= today && d.doubt !== "no_year")?.date ?? today;
   return pages.flatMap(({ pageNo, text }) =>
     datesWritten(text, own).map((d) => {
       const s = sentenceAt(text, d.start, d.end);

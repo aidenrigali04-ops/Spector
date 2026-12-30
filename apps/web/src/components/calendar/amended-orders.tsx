@@ -1,6 +1,6 @@
 "use client";
 
-import { daysBetween, exactTime, shortDate, yearDate } from "@spector/core";
+import { daysBetween, exactTime, shortDate, yearDate, type DateSource } from "@spector/core";
 import { Plus, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -8,9 +8,11 @@ import { useId, useState } from "react";
 import { applyScheduleChange, prepareScheduleChange, rejectScheduleChange } from "@/app/(paper)/(app)/calendar/orders/actions";
 import { useShell } from "@/components/shell/shell-context";
 import { Badge, Button, Callout, EmptyState, Field, IconButton, Input, Segmented, Skeleton, TBody, TD, TH, THead, Table, Textarea, buttonClass } from "@/components/ui";
+import type { MatterDocument } from "@/server/calendar/order-dates";
 import type { MatterOrders, OrderRow, ScheduleChange } from "@/server/calendar/orders";
 import { CalendarCrumbs } from "./calendar-trash";
 import { KIND } from "./kinds";
+import { DatesFromDocument, DateSentence, type PickedDate } from "./order-dates";
 
 /*
  * Amended scheduling orders (M2, Slice 7b). An order moves several dates on a matter at once: someone lists what
@@ -59,7 +61,7 @@ export function AmendedOrders({ data, now, timeZone }: { data: MatterOrders; now
           Waiting for approval
         </h3>
         {pending.length ? (
-          pending.map((c) => <PendingOrder key={c.id} change={c} now={today} timeZone={timeZone} />)
+          pending.map((c) => <PendingOrder key={c.id} matterId={data.matter.id} change={c} now={today} timeZone={timeZone} />)
         ) : (
           <p className="text-sm text-muted">No order is waiting. When a court amends the schedule, prepare its changes here and another attorney approves them.</p>
         )}
@@ -70,7 +72,7 @@ export function AmendedOrders({ data, now, timeZone }: { data: MatterOrders; now
             History
           </h3>
           {history.map((c) => (
-            <DecidedOrder key={c.id} change={c} now={today} timeZone={timeZone} />
+            <DecidedOrder key={c.id} matterId={data.matter.id} change={c} now={today} timeZone={timeZone} />
           ))}
         </section>
       ) : null}
@@ -92,7 +94,7 @@ function OrderHeading({ change, id, now, timeZone }: { change: ScheduleChange; i
   );
 }
 
-function RowsTable({ change, pending }: { change: ScheduleChange; pending: boolean }) {
+function RowsTable({ matterId, change, pending }: { matterId: string; change: ScheduleChange; pending: boolean }) {
   return (
     <Table label={`Changes in ${change.orderTitle}`} className="border-y border-line">
       <THead>
@@ -109,14 +111,14 @@ function RowsTable({ change, pending }: { change: ScheduleChange; pending: boole
       </THead>
       <TBody>
         {change.rows.map((r, i) => (
-          <OrderRowLine key={`${r.eventId ?? "new"}-${i}`} row={r} pending={pending} />
+          <OrderRowLine key={`${r.eventId ?? "new"}-${i}`} matterId={matterId} row={r} pending={pending} />
         ))}
       </TBody>
     </Table>
   );
 }
 
-function OrderRowLine({ row: r, pending }: { row: OrderRow; pending: boolean }) {
+function OrderRowLine({ matterId, row: r, pending }: { matterId: string; row: OrderRow; pending: boolean }) {
   const Icon = KIND.deadline.icon;
   const title = !pending && r.eventId ? (
     <Link href={`/calendar/event/${r.eventId}`} className="text-ink underline-offset-2 hover:underline">
@@ -132,6 +134,7 @@ function OrderRowLine({ row: r, pending }: { row: OrderRow; pending: boolean }) 
           {r.adds ? <Icon aria-hidden className="size-4 shrink-0 text-icon" /> : null}
           <span className="min-w-0 break-words">{title}</span>
         </span>
+        {r.source ? <DateSentence matterId={matterId} source={r.source} name={r.source.name} /> : null}
       </TD>
       <TD className="whitespace-nowrap text-ink-2 tabular-nums">{r.oldDate ? shortDate(r.oldDate) : <Badge tone="blue">New deadline</Badge>}</TD>
       <TD className="whitespace-nowrap tabular-nums">
@@ -147,7 +150,7 @@ function OrderRowLine({ row: r, pending }: { row: OrderRow; pending: boolean }) 
   );
 }
 
-function PendingOrder({ change, now, timeZone }: { change: ScheduleChange; now: Date; timeZone: string }) {
+function PendingOrder({ matterId, change, now, timeZone }: { matterId: string; change: ScheduleChange; now: Date; timeZone: string }) {
   const router = useRouter();
   const { notify } = useShell();
   const id = useId();
@@ -191,7 +194,7 @@ function PendingOrder({ change, now, timeZone }: { change: ScheduleChange; now: 
       <header className="px-4 py-3">
         <OrderHeading change={change} id={id} now={now} timeZone={timeZone} />
       </header>
-      <RowsTable change={change} pending />
+      <RowsTable matterId={matterId} change={change} pending />
       <footer className="flex flex-col gap-3 px-4 py-3">
         {changed.length ? (
           <Callout tone="warn" title="Changed since it was prepared">
@@ -246,7 +249,7 @@ function PendingOrder({ change, now, timeZone }: { change: ScheduleChange; now: 
   );
 }
 
-function DecidedOrder({ change, now, timeZone }: { change: ScheduleChange; now: Date; timeZone: string }) {
+function DecidedOrder({ matterId, change, now, timeZone }: { matterId: string; change: ScheduleChange; now: Date; timeZone: string }) {
   const id = useId();
   const applied = change.state === "applied";
   return (
@@ -266,7 +269,7 @@ function DecidedOrder({ change, now, timeZone }: { change: ScheduleChange; now: 
       </p>
       <details className="border-t border-line">
         <summary className="cursor-pointer px-4 py-2 text-sm text-ink-2 hover:text-ink">{plural(change.rows.length, "change")}</summary>
-        <RowsTable change={change} pending={false} />
+        <RowsTable matterId={matterId} change={change} pending={false} />
       </details>
     </article>
   );
@@ -274,14 +277,20 @@ function DecidedOrder({ change, now, timeZone }: { change: ScheduleChange; now: 
 
 // ───────────────────────────── preparing ─────────────────────────────
 
+/** Where a date in the form was read. */
+interface From {
+  source: DateSource;
+  name: string;
+}
 interface Added {
   key: number;
   title: string;
   date: string;
+  from?: From;
 }
 
-/** The form: the order, then a new date beside each event that moves, and any deadlines it adds. */
-export function PrepareOrder({ data, today }: { data: MatterOrders; today: string }) {
+/** The form: the order, then a new date beside each event that moves, and any deadlines it adds. `documents`: the matter's, when their dates can be read into it. */
+export function PrepareOrder({ data, today, documents = null }: { data: MatterOrders; today: string; documents?: readonly MatterDocument[] | null }) {
   const router = useRouter();
   const { notify } = useShell();
   const [title, setTitle] = useState("");
@@ -289,6 +298,7 @@ export function PrepareOrder({ data, today }: { data: MatterOrders; today: strin
   const [amends, setAmends] = useState("");
   const [kind, setKind] = useState<"supersedes" | "adds">("supersedes");
   const [dates, setDates] = useState<Record<string, string>>({});
+  const [froms, setFroms] = useState<Record<string, From>>({});
   const [added, setAdded] = useState<Added[]>([]);
   const [next, setNext] = useState(1);
   const [tried, setTried] = useState(false);
@@ -301,6 +311,22 @@ export function PrepareOrder({ data, today }: { data: MatterOrders; today: strin
   const titleError = tried && !title.trim() ? "Name the order." : undefined;
   const dateError = tried && !orderDate ? "Give the order's date." : undefined;
   const addError = (a: Added) => (tried && (a.title.trim() || a.date) ? (!a.title.trim() ? "Name the deadline." : !a.date ? "Give its date." : undefined) : undefined);
+
+  const fill = (picked: PickedDate[], document: MatterDocument) => {
+    const from = (p: PickedDate): From => ({ source: p.source, name: document.name });
+    const moved = picked.filter((p) => p.event !== null);
+    setDates((all) => ({ ...all, ...Object.fromEntries(moved.map((p) => [p.event!, p.date])) }));
+    setFroms((all) => ({ ...all, ...Object.fromEntries(moved.map((p) => [p.event!, from(p)])) }));
+    const fresh = picked.filter((p) => p.event === null && !added.some((a) => a.date === p.date && a.from?.source.file === p.source.file && a.from.source.sentence === p.source.sentence));
+    setAdded((all) => [...all.filter((a) => a.title.trim() || a.date), ...fresh.map((p, i) => ({ key: next + i, title: p.title, date: p.date, from: from(p) }))]);
+    setNext((k) => k + fresh.length);
+    if (!title.trim()) setTitle(document.name.replace(/\.[a-z0-9]{1,5}$/i, "").slice(0, 300));
+  };
+  /** The sentence goes with the date it gave: with another typed, whoever approves sees both. Cleared, it goes too. */
+  const moveTo = (id: string, date: string) => {
+    setDates((all) => ({ ...all, [id]: date }));
+    if (!date) setFroms((all) => Object.fromEntries(Object.entries(all).filter(([k]) => k !== id)));
+  };
 
   const submit = async () => {
     setTried(true);
@@ -317,7 +343,10 @@ export function PrepareOrder({ data, today }: { data: MatterOrders; today: strin
       orderDate,
       amends: amends.trim() || null,
       kind,
-      changes: [...moves.map((m) => ({ event: m.id, date: dates[m.id]! })), ...adds.map((a) => ({ title: a.title.trim(), date: a.date }))],
+      changes: [
+        ...moves.map((m) => ({ event: m.id, date: dates[m.id]!, ...(froms[m.id] ? { source: froms[m.id]!.source } : {}) })),
+        ...adds.map((a) => ({ title: a.title.trim(), date: a.date, ...(a.from ? { source: a.from.source } : {}) })),
+      ],
     }).catch(() => ({ ok: false as const, message: "Couldn't prepare the order. Try again." }));
     setBusy(false);
     if (!result.ok) {
@@ -369,6 +398,8 @@ export function PrepareOrder({ data, today }: { data: MatterOrders; today: strin
         </div>
       </section>
 
+      {documents ? <DatesFromDocument matterId={data.matter.id} documents={documents} movable={data.movable} today={today} onFill={fill} /> : null}
+
       <section aria-labelledby="order-moves" className="flex flex-col gap-2">
         <h3 id="order-moves" className="text-sm font-semibold text-ink-2">
           What moves
@@ -396,6 +427,7 @@ export function PrepareOrder({ data, today }: { data: MatterOrders; today: strin
                           <span className="min-w-0 break-words text-ink">{m.title}</span>
                         </span>
                         {!m.mayChange ? <span className="mt-0.5 block pl-6.5 text-xs font-normal text-muted">Someone who may change it approves this one.</span> : null}
+                        {to && froms[m.id] ? <DateSentence matterId={data.matter.id} source={froms[m.id]!.source} name={froms[m.id]!.name} /> : null}
                       </TD>
                       <TD className="whitespace-nowrap text-ink-2 tabular-nums">{shortDate(m.day)}</TD>
                       <TD className="py-1.5 whitespace-nowrap">
@@ -405,7 +437,7 @@ export function PrepareOrder({ data, today }: { data: MatterOrders; today: strin
                             inputSize="sm"
                             aria-label={`New date for ${m.title}`}
                             value={to}
-                            onChange={(e) => setDates((all) => ({ ...all, [m.id]: e.target.value }))}
+                            onChange={(e) => moveTo(m.id, e.target.value)}
                             className="w-40"
                           />
                           {to && to !== m.day ? <span className="text-xs text-muted tabular-nums">{shift(m.day, to)}</span> : null}
@@ -456,6 +488,11 @@ export function PrepareOrder({ data, today }: { data: MatterOrders; today: strin
             <IconButton label={`Remove deadline ${i + 1}`} className="sm:mt-6.5" onClick={() => setAdded((all) => all.filter((x) => x.key !== a.key))}>
               <Trash2 />
             </IconButton>
+            {a.from ? (
+              <div className="sm:col-span-3">
+                <DateSentence matterId={data.matter.id} source={a.from.source} name={a.from.name} />
+              </div>
+            ) : null}
           </div>
         ))}
         <div>

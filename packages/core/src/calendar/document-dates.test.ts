@@ -96,6 +96,11 @@ describe("a document's dates", () => {
     ]);
   });
 
+  it("takes no day still to come for the document's own", () => {
+    const text = "The deposition noticed for February 8 is continued to March 9, 2027.";
+    expect(documentDates([{ pageNo: 1, text }], "2027-01-04").map((d) => d.date)).toEqual(["2027-02-08", "2027-03-09"]);
+  });
+
   it("counts from today when the document has no date of its own", () => {
     expect(documentDates([{ pageNo: 1, text: "Reply by January 15." }], "2027-06-01").map((d) => d.date)).toEqual(["2028-01-15"]);
   });

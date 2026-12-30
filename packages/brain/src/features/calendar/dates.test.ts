@@ -68,7 +68,7 @@ describe("the dates in a document", () => {
     const named = async (title: string) => (await sorted([says(4, "event", title)]))[4]!.title;
     expect(await named("Final pretrial conference before Judge Osei.")).toBe("Final pretrial conference before Judge Osei");
     expect(await named("Pretrial conference August 9")).toBe("");
-    expect(await named("Pretrial conference, 2 hours")).toBe("");
+    expect(await named("Pretrial conference, 6 hours")).toBe("");
     expect(await named("Pretrial conference before Judge Marlow")).toBe("");
     expect(await named(`Conference ${"on the issues ".repeat(12)}`)).toBe("");
   });
@@ -107,7 +107,7 @@ describe("the dates in a document", () => {
   });
 
   it("come back as nothing when Spector won't, and fail when it can't", async () => {
-    expect(await sortDocumentDates(input(), model(new BrainError("refusal", "no")))).toBeNull();
-    await expect(sortDocumentDates(input(), model(new BrainError("overloaded", "busy")))).rejects.toThrow("busy");
+    expect(await sortDocumentDates(input(), model(new BrainError("no", "refusal")))).toBeNull();
+    await expect(sortDocumentDates(input(), model(new BrainError("busy", "truncated")))).rejects.toThrow("busy");
   });
 });

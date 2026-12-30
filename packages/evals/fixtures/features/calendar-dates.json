@@ -1,0 +1,6 @@
+[
+  { "near": "hearing on summary judgment", "use": "event", "title": "Hearing on summary judgment", "event": "Hearing: summary judgment" },
+  { "near": "expert rebuttal", "use": "deadline", "title": "Expert rebuttal due", "event": null },
+  { "near": "mediation", "use": "event", "title": "Mediation", "event": null },
+  { "near": "so ordered", "use": "none", "title": "", "event": null }
+]

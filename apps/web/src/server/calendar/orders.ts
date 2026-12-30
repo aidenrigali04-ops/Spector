@@ -1,5 +1,5 @@
 import "server-only";
-import type { EventKind } from "@spector/core";
+import type { DateSource, EventKind } from "@spector/core";
 import type { Queryable } from "@spector/db";
 import { asViewer, row, rows } from "@/server/sql";
 import type { Viewer } from "@/server/viewer";
@@ -34,6 +34,8 @@ export interface OrderRow {
   changed: boolean;
   /** Pending only: the person may change the event. A new row is anyone's. */
   mayChange: boolean;
+  /** The document its date was read from, and the sentence there. Null when it was typed, or the document can't be read any more. */
+  source: (DateSource & { name: string }) | null;
 }
 
 export interface ScheduleChange {
@@ -104,10 +106,13 @@ export async function matterOrdersOn(q: Queryable, viewer: Viewer, matterId: str
       `select r.change_id as "changeId", r.adds, r.title, to_char(r.old_date, 'YYYY-MM-DD') as "oldDate", to_char(r.new_date, 'YYYY-MM-DD') as "newDate",
               coalesce(r.event_id, r.new_event_id) as "eventId",
               (c.state = 'pending' and not r.adds and (e.id is null or e.deleted_at is not null or md5(e::text) is distinct from r.seen)) as changed,
-              (r.adds or (e.id is not null and private.may_change_event(e, $3::uuid))) as "mayChange"
+              (r.adds or (e.id is not null and private.may_change_event(e, $3::uuid))) as "mayChange",
+              case when f.id is null then null else json_build_object('file', f.id, 'name', f.name, 'page', s.page_no, 'sentence', s.sentence) end as source
        from public.schedule_change_rows r
        join public.schedule_changes c on c.id = r.change_id
        left join public.events e on e.id = r.event_id
+       left join public.schedule_change_sources s on s.row_id = r.id
+       left join public.evidence_files f on f.id = s.file_id
        where c.matter_id = $1 and c.workspace_id = $2
        order by r.change_id, r.position`,
       [matterId, viewer.firm.id, viewer.id],

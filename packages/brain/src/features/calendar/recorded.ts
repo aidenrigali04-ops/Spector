@@ -79,20 +79,21 @@ export function recordedWeeks(recordings: readonly RecordedWeek[]): RecordedRepl
 
 export const loadRecordedWeeks = (): RecordedWeek[] => z.array(RecordedWeek).parse(readRecording("calendar-week"));
 
-/** What a document's dates are for is found by the words beside each, and what's on the calendar by its title. */
-const RecordedDate = z.object({ near: z.string(), written: z.string(), use: z.enum(["deadline", "event", "none"]), title: z.string(), event: z.string().nullable() });
+/** What a document's dates are for is found by the words on each one's line, and what's on the calendar by its title. */
+const RecordedDate = z.object({ near: z.string(), use: z.enum(["deadline", "event", "none"]), title: z.string(), event: z.string().nullable() });
 export type RecordedDate = z.infer<typeof RecordedDate>;
 
 export function recordedDates(recordings: readonly RecordedDate[]): RecordedReply {
   return (user): RawCalendarDates => {
     const events = [...user.matchAll(/^<event n="(\d+)" kind="\w+" day="[^"]*">(.*)<\/event>$/gm)].map((m) => ({ n: Number(m[1]), title: plain(unescaped(m[2]!)) }));
     return {
-      dates: [...user.matchAll(/<date n="(\d+)">([^<]*)<\/date>/g)].map((m) => {
-        const beside = plain(unescaped(user.slice(Math.max(0, m.index - 300), m.index + 200).replace(/<[^>]*>/g, "")));
-        const recorded = recordings.find((r) => plain(r.written) === plain(unescaped(m[2]!)) && beside.includes(plain(r.near)));
-        // One nobody recorded: a day to put on the calendar, for the person to name.
-        return { date: Number(m[1]), use: recorded?.use ?? "deadline", title: recorded?.title ?? "", event: events.find((e) => e.title === plain(recorded?.event ?? ""))?.n ?? 0 };
-      }),
+      dates: user.split("\n").flatMap((line) =>
+        [...line.matchAll(/<date n="(\d+)">/g)].map((m) => {
+          const recorded = recordings.find((r) => plain(unescaped(line)).includes(plain(r.near)));
+          // One nobody recorded: a day to put on the calendar, for the person to name.
+          return { date: Number(m[1]), use: recorded?.use ?? "deadline", title: recorded?.title ?? "", event: events.find((e) => e.title === plain(recorded?.event ?? ""))?.n ?? 0 };
+        }),
+      ),
     };
   };
 }

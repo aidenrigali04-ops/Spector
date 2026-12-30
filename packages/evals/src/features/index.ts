@@ -5,6 +5,7 @@ import { agreementsReword } from "./agreements-reword";
 import { agreementsProofread } from "./agreements-proofread";
 import { agreementsWrite } from "./agreements-write";
 import { calendarCreate } from "./calendar-create";
+import { calendarDates } from "./calendar-dates";
 import { calendarPrep } from "./calendar-prep";
 import { calendarWeek } from "./calendar-week";
 import { clientsBrief } from "./clients-brief";
@@ -78,6 +79,7 @@ export const FEATURE_EVALS: Readonly<Record<string, FeatureEval>> = {
   [calendarCreate.name]: calendarCreate,
   [calendarPrep.name]: calendarPrep,
   [calendarWeek.name]: calendarWeek,
+  [calendarDates.name]: calendarDates,
   [invoicesTime.name]: invoicesTime,
   [tablesFill.name]: tablesFill,
 };

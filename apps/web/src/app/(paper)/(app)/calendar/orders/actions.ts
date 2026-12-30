@@ -13,6 +13,8 @@ export type OrderResult = { ok: true; id: string } | { ok: false; message: strin
 export type DecideResult = { ok: true } | { ok: false; message: string };
 
 const DATE = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+/** The document a date was read from. The database checks the words are on that page. */
+const SOURCE = z.object({ file: z.uuid(), page: z.number().int().min(1), sentence: z.string().min(1).max(1000) }).strict();
 const PrepareBody = z.object({
   matterId: z.uuid(),
   title: z.string().max(300),
@@ -20,7 +22,7 @@ const PrepareBody = z.object({
   amends: z.string().max(300).nullable(),
   kind: z.enum(["supersedes", "adds"]),
   changes: z
-    .array(z.union([z.object({ event: z.uuid(), date: DATE }), z.object({ title: z.string().max(300), date: DATE })]))
+    .array(z.union([z.object({ event: z.uuid(), date: DATE, source: SOURCE.optional() }), z.object({ title: z.string().max(300), date: DATE, source: SOURCE.optional() })]))
     .max(200),
 });
 
