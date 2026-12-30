@@ -44,6 +44,11 @@ describe("an answer as a message", () => {
     );
   });
 
+  it("says what to know of a record before it's relied on, as beside its link", () => {
+    const record = { kind: "page" as const, title: "Lease.pdf, page 3", of: "Matter 2026-0007 Contract dispute", href: "/records/7?p=3" };
+    expect(answerMessage([point({ from: [], records: [{ ...record, mark: "Needs review" }, { ...record, title: "Lease.pdf, page 4" }] })], "Who has 5.1?")).toContain("- Sam has 5.1. (Lease.pdf, page 3, Needs review; Lease.pdf, page 4)");
+  });
+
   it("keeps what to check, and a summary's parts in order", () => {
     const points = [point({ part: "said" }), point({ part: "decided", text: "The cap is $30,000.", unsure: ["30,000"] })];
     expect(inParts(points).map((x) => x.part)).toEqual(["decided", "said"]);

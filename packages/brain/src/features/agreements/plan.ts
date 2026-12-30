@@ -28,7 +28,7 @@ import { buildSystemLayers, type SystemLayer } from "../../prompt";
 import type { StructuredModel } from "../../providers/types";
 import type { CallContext } from "../../worklog/purposes";
 import { notIn } from "../docs/checks";
-import { writtenNumbers, type WrittenNumber } from "../docs/numbers";
+import { NUMBER_WORDS, writtenNumbers, type WrittenNumber } from "../docs/numbers";
 import { orRefused } from "../docs/read";
 import { whyNot } from "../docs/rewrite";
 
@@ -170,48 +170,99 @@ const OWN_TAG = new RegExp(`</?(?:${TAGS.join("|")})\\b[^>]*>`, "i");
 const line = (raw: string, max: number): string => (OWN_TAG.test(raw) ? "" : scrubIdentityLeaks(raw.replace(/\s+/g, " ").trim(), "auto").slice(0, max).trim());
 /** A number typed in front of a name: the agreement has its own. */
 const NUMBER = /^(?:(?:section|article)\s+)?(?:\d{1,2}(?:\.\d{1,2})*|[ivxlc]+)[.):]\s+(?=\S)/i;
-const UNIT = /^\)?[-\s]*(?:\([^)]{1,12}\)\s*)?(?:(?:(business)|calendar|consecutive|full|additional|more)[-\s]+)*(%|per\s?cent|dollars?|hours?|hrs?|days?|weeks?|months?|quarters?|years?|yrs?)(?!\p{L})/iu;
-/** What a number counts, as it's written: "$30", "30%", "30 days". Null when it doesn't say. */
-function unitOf({ end, written }: WrittenNumber, text: string): string | null {
-  if (/[$€£¥]\s?$/.test(text.slice(0, end - written.length))) return "money";
-  const [, business, unit] = UNIT.exec(text.slice(end)) ?? [];
+const UNIT = /^\)?[-\s]*(?:\([^)]{1,12}\)\s*)?(?:(?:(business)|calendar|consecutive|full|additional|more)[-\s]+)*(%|per\s?cent|dollars?|minutes?|hours?|hrs?|days?|weeks?|months?|quarters?|years?|yrs?)(?!\p{L})/iu;
+/** What a number counts, as it's written: "$30", "30%", "30 days", and where that ends. Null when it doesn't say. */
+function unitOf({ end, written }: WrittenNumber, text: string): { unit: string; end: number } | null {
+  if (/[$€£¥]\s?$/.test(text.slice(0, end - written.length))) return { unit: "money", end };
+  const [all, business, unit] = UNIT.exec(text.slice(end)) ?? [];
   if (!unit) return null;
   const one = unit.toLowerCase().replace(/s$/, "");
-  return `${business ? "business " : ""}${/^%|^per/.test(one) ? "percent" : one === "dollar" ? "money" : one.replace(/^hr$/, "hour").replace(/^yr$/, "year")}`;
-}
-/** As `notIn`, and a number that `b` has of something else: "30%" isn't in "within 30 days". */
-function figuresNotIn(a: string, b: string): string[] {
-  const has = writtenNumbers(b).map((n) => ({ value: n.value, unit: unitOf(n, b) }));
-  const others = writtenNumbers(a).filter((n) => {
-    const unit = unitOf(n, a);
-    const same = has.filter((h) => h.value === n.value);
-    return unit !== null && same.length > 0 && same.every((h) => h.unit !== null && h.unit !== unit);
-  });
-  return [...notIn(a, b), ...others.map((n) => n.written)];
+  return { unit: `${business ? "business " : ""}${/^%|^per/.test(one) ? "percent" : one === "dollar" ? "money" : one.replace(/^hr$/, "hour").replace(/^yr$/, "year")}`, end: end + all!.length };
 }
 
-const ONE = /(?:(?<!\p{L})(an?|per)\s+|(\/)\s?)(?:(?:full|whole|single|further|additional|calendar)\s+)?((?:business\s+)?(?:hour|hr|day|week|month|quarter|year|yr))(?!\p{L})/giu;
-/** "half a year", and "a year and a half". */
-const [HALF, AND_A_HALF] = [/(?<!\p{L})(?:one[-\s])?half\s+(?:of\s+)?$/iu, /^\s+and\s+a\s+half(?!\p{L})/iu];
-/** Lengths said without a number: "for a year". `rate`: what something else is counted by, as in "$350 an hour" and "10 hours a week". */
-const onesIn = (text: string): { rate: boolean; unit: string; written: string }[] =>
-  [...text.matchAll(ONE)].map((m) => {
-    const [before, after] = [text.slice(0, m.index), text.slice(m.index + m[0].length)];
-    const [half, more] = [HALF.exec(before)?.[0] ?? "", AND_A_HALF.exec(after)?.[0] ?? ""];
-    const unit = m[3]!.toLowerCase().replace(/\s+/g, " ").replace(/hr$/, "hour").replace(/yr$/, "year");
-    return {
-      rate: m[1]?.toLowerCase() === "per" || m[2] !== undefined || /(?:\d|%|(?<!\p{L})(?:dollars?|percent|hours?|days?|times|once|twice))\s*$/iu.test(before),
-      unit: half ? `half ${unit}` : more ? `${unit} and a half` : unit,
-      written: `${half}${m[0]}${more}`.trim(),
-    };
-  });
-/** The same length by a smaller unit, or as a number. */
-const SAME: Record<string, string> = { "12 month": "year", "7 day": "week", "24 hour": "day", "6 month": "half year", "0.5 year": "half year", "18 month": "year and a half", "1.5 year": "year and a half" };
-/** The lengths and rates of `a` that `b` doesn't have, where "a year" is one year. A rate is no length: "$6,000 a month" isn't "within a month". */
-function onesNotIn(a: string, b: string): { rate: boolean; written: string }[] {
-  const has = onesIn(b);
-  const single = new Set(writtenNumbers(b).map((n) => (n.value === 1 ? unitOf(n, b) : SAME[`${n.value} ${unitOf(n, b)}`])));
-  return onesIn(a).filter((o) => !has.some((h) => h.rate === o.rate && h.unit === o.unit) && (o.rate || !single.has(o.unit)));
+/** A length of time by what it comes to, so that "two years" is "24 months". A month is no number of days, nor is a business day a day. */
+interface Length {
+  of: string;
+  comes: number;
+  /** Its number, when it's all there is to it: "net 30" may be "30 days". */
+  number?: number;
+}
+const EACH: Record<string, [of: string, comes: number]> = { minute: ["time", 1], hour: ["time", 60], day: ["time", 1_440], week: ["time", 10_080], month: ["month", 1], quarter: ["month", 3], year: ["month", 12] };
+const lengthOf = (n: number, unit: string): Length | null => {
+  const [of, comes] = EACH[unit] ?? (unit.startsWith("business ") ? [unit, 1] : []);
+  return of === undefined ? null : { of, comes: n * comes! };
+};
+
+const TIME = "((?:business\\s+)?(?:minute|hour|hr|day|week|month|quarter|year|yr))";
+const timeUnit = (s: string) => s.toLowerCase().replace(/\s+/g, " ").replace(/hr$/, "hour").replace(/yr$/, "year");
+const [COUNT, AND_HALF, ASIDE] = [`(?<![\\p{L}\\p{N}.,-])((?:${NUMBER_WORDS})(?:[-\\s]+(?:${NUMBER_WORDS}))*|\\d+)`, "[-\\s]+and[-\\s]+(?:an?|one)[-\\s]+half", "(?:\\s*\\([^)]{1,12}\\))?"];
+/** Lengths with a half in them: "one and a half years" and "1½ years", "a year and a half", "half a year" and "a half year". */
+const HALVES: [pattern: RegExp, whole: boolean][] = [
+  [new RegExp(`${COUNT}(?:${AND_HALF}|\\s?½|\\s1/2)${ASIDE}[-\\s]+${TIME}s?(?!\\p{L})`, "giu"), true],
+  [new RegExp(`(?:${COUNT}|(?<!\\p{L})an?)${ASIDE}[-\\s]+(?:full\\s+)?${TIME}s?${AND_HALF}(?!\\p{L})`, "giu"), true],
+  [new RegExp(`(?<!\\p{L})(?:(?:an?|one)[-\\s])?(?:half|½|(?<!\\d\\s?)1/2)(?:\\s+of)?(?:\\s+an?)?[-\\s]+${TIME}(?!\\p{L})`, "giu"), false],
+];
+const ONE = new RegExp(`(?:(?<!\\p{L})(an?|per)\\s+|(/)\\s?)(?:(?:full|whole|single|further|additional|calendar)\\s+)?${TIME}(?!\\p{L})`, "giu");
+/** Units with no number: "for a year". `rate`: what something else is counted by, as in "$350 an hour" and "10 hours a week". */
+const onesIn = (text: string): { rate: boolean; unit: string; from: number; to: number }[] =>
+  [...text.matchAll(ONE)].map((m) => ({
+    rate: m[1]?.toLowerCase() === "per" || m[2] !== undefined || /(?:\d|%|(?<!\p{L})(?:dollars?|percent|hours?|days?|times|once|twice))\s*$/iu.test(text.slice(0, m.index)),
+    unit: timeUnit(m[3]!),
+    from: m.index,
+    to: m.index + m[0].length,
+  }));
+
+/** "The second year" is a point in time, and no length. */
+const ORDINAL = /(?:first|second|third|th)$/i;
+/** What a number of units comes to. "A quarter of the fee" is a share, and no three months. */
+const counted = (n: number, unit: string, after: string): Length | null => (unit === "quarter" && /^\s+of(?!\p{L})/iu.test(after) ? { of: "share", comes: n / 4 } : lengthOf(n, unit));
+
+/** The lengths of time in a text, and the text with each blanked where it stood. */
+function lengthsIn(text: string): { lengths: Length[]; rest: string } {
+  const lengths: Length[] = [];
+  let rest = text;
+  const take = (length: Length | null, from: number, to: number) => {
+    if (!length) return;
+    lengths.push(length);
+    rest = `${rest.slice(0, from)}${"·".repeat(to - from)}${rest.slice(to)}`;
+  };
+  for (const [pattern, whole] of HALVES)
+    for (const m of rest.matchAll(pattern)) {
+      const count = whole ? (m[1] === undefined ? 1 : writtenNumbers(m[1])[0]!.value) : 0;
+      take(lengthOf(count + 0.5, timeUnit(m[whole ? 2 : 1]!)), m.index, m.index + m[0].length);
+    }
+  for (const n of writtenNumbers(rest)) {
+    const by = unitOf(n, rest);
+    if (!by || ORDINAL.test(n.written)) continue;
+    const length = counted(n.value, by.unit, rest.slice(by.end));
+    if (length) take({ ...length, ...(length.of === "share" ? {} : { number: n.value }) }, n.end - n.written.length, by.end);
+  }
+  for (const { rate, unit, from, to } of onesIn(text)) {
+    if (!rate && !rest.slice(from, to).includes("·")) take(counted(1, unit, text.slice(to)), from, to);
+  }
+  return { lengths, rest };
+}
+
+/** Whether `a` has a figure, a day or a length of time that `b` doesn't. "30%" isn't in "within 30 days", nor "a year" in "a year and a half". */
+function moreThan(a: string, b: string): boolean {
+  const [own, other] = [lengthsIn(a), lengthsIn(b)];
+  const numbers = writtenNumbers(b).map((n) => ({ value: n.value, unit: unitOf(n, b)?.unit }));
+  const bare = new Set(writtenNumbers(other.rest).filter((n) => !unitOf(n, other.rest)).map((n) => n.value));
+  return (
+    own.lengths.some((l) => !other.lengths.some((o) => o.of === l.of && o.comes === l.comes) && !(l.number !== undefined && bare.has(l.number))) ||
+    // Blanked in both, so that a quotation with a length in it is still the same one.
+    notIn(own.rest, `${b}\n${other.rest}`).length > 0 ||
+    writtenNumbers(own.rest).some((n) => {
+      const unit = unitOf(n, own.rest)?.unit;
+      const same = numbers.filter((h) => h.value === n.value);
+      return unit !== undefined && same.length > 0 && same.every((h) => h.unit !== undefined && h.unit !== unit);
+    })
+  );
+}
+/** Whether `a` counts by something that `b` doesn't: "an hour" in "$350 an hour". */
+function ratesNotIn(a: string, b: string): boolean {
+  const has = new Set(onesIn(b).filter((o) => o.rate).map((o) => o.unit));
+  return onesIn(a).some((o) => o.rate && !has.has(o.unit));
 }
 
 /** What holds up of the plan that came back. */
@@ -226,10 +277,9 @@ export function checkAgreementPlan(raw: RawAgreementPlan, input: AgreementPlanIn
   const found = (words: readonly string[], taken: readonly Span[] = []) => words.flatMap((w) => placeOfWords(request, w, taken) ?? []);
 
   // What a blank is counted by ("$350 an hour") may stand beside it in other words, so only a length is looked for.
-  const lacks = (said: string, places: readonly Span[], text: string) =>
-    figuresNotIn(said, text).length > 0 || onesNotIn(said, text).some((o) => !o.rate) || places.some((s) => namesNotIn(request, s, text, names).length > 0);
+  const lacks = (said: string, places: readonly Span[], text: string) => moreThan(said, text) || places.some((s) => namesNotIn(request, s, text, names).length > 0);
   // Words of ours: a figure, a law or a place in them that the lawyer didn't give is one nobody gave.
-  const typedBy = (words: string) => !figuresNotIn(words, request).length && !onesNotIn(words, request).length;
+  const typedBy = (words: string) => !moreThan(words, request) && !ratesNotIn(words, request);
   const given = (title: string) => typedBy(title) && !placesInTitle(title, request, names).length;
   const backed = (sentence: string) => typedBy(sentence) && !namesNotIn(sentence, { from: 0, to: sentence.length }, request, names).length;
 
