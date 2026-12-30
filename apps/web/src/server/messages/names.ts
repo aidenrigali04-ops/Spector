@@ -19,5 +19,8 @@ export const ONLY_VIEWED = `(case when c.matter_id is not null then case when pr
   when c.client_id is not null and private.views_client_only(c.client_id) then 'client' end)`;
 export type OnlyViewed = "matter" | "client" | null;
 
+/** SQL: the group that group `c` went on as. Out of the row's JSON, so it's null in the minutes before its migration has run. */
+export const goesOnAs = (c: string) => `(to_jsonb(${c}) ->> 'replaced_by')::uuid`;
+
 /** Whether the viewer can post in it: not in an archived one, nor in one they only look at. */
 export const CAN_POST = `(private.can_post(c.id) and ${ONLY_VIEWED} is null)`;

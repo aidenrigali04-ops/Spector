@@ -281,7 +281,7 @@ describe("two clients merged", () => {
 
     // Every table that names a channel went along: a new one has to be added to the merge (private.merge_client_channels).
     const naming = (await all<{ t: string }>("select conrelid::regclass::text as t from pg_constraint where confrelid = 'public.channels'::regclass and contype = 'f' order by 1")).map((r) => r.t);
-    const left = ["channel_members", "channel_typing", "channel_redirects"]; // Rebuilt by the merge, or gone with the channel.
+    const left = ["channel_members", "channel_typing", "channel_redirects", "channels"]; // Rebuilt by the merge, gone with the channel, or for groups alone.
     const { source } = await one<{ source: string }>("select prosrc as source from pg_proc where proname = 'merge_client_channels'");
     expect(naming.filter((t) => !left.includes(t) && !source.includes(`update public.${t} x set channel_id = kept.id`))).toEqual([]);
     for (const t of ["message_mentions", "message_reactions", "message_pins", "message_files", "thread_follows", "saved_messages", "scheduled_messages"])

@@ -15,6 +15,7 @@ import { CatchUpCard, useCatchUp } from "./catch-up";
 import { ChannelIntro } from "./channel-intro";
 import { Composer, type ComposerHandle, type Outgoing } from "./composer";
 import { useGo } from "./connection";
+import { BackInFirm, Closed } from "./goes-on";
 import { JoinBar } from "./join-bar";
 import { typingLine, useLive } from "./live";
 import { Message, NewLine, useList } from "./message";
@@ -354,6 +355,7 @@ export function Conversation({ channel, initial, unread, start, reading, announc
         {typingLine(typing.channel === channel.id ? typing.people.filter((t) => t.id !== me.id) : []) ?? paused}
       </p>
       {channel.canPost && !channel.joined && !isDirect(channel.kind) ? <JoinBar channel={channel} onJoined={() => box.current?.focus()} /> : null}
+      <BackInFirm channel={channel} onDone={() => box.current?.focus()} />
       <SpectorCard spector={spector} channelId={channel.id} thread={null} canPost={channel.canPost} rows={rows} onShared={(m) => learn([m], [])} onDone={() => box.current?.focus()} />
       <ActionItemsCard todo={todo} thread={null} onDone={() => box.current?.focus()} />
       <CatchUpCard catchUp={catchUp} inChannel rows={rows} timeZone={timeZone} onDone={() => box.current?.focus()} className="mx-4 mb-2 max-h-[min(24rem,50%)]" />
@@ -384,7 +386,7 @@ export function Conversation({ channel, initial, unread, start, reading, announc
         />
       ) : (
         <NoComposer key={channel.id} ref={box} onAsk={data.spector ? (question) => void spector.ask(question) : undefined}>
-          {channel.archivedAt ? "This channel is archived. Its history stays, and no one can post in it." : channel.onlyView ? lookOnly(channel.onlyView, "post in it") : "You can't post in this conversation."}
+          {channel.archivedAt ? <Closed channel={channel} what="post" /> : channel.onlyView ? lookOnly(channel.onlyView, "post in it") : "You can't post in this conversation."}
         </NoComposer>
       )}
       {commands.dialogs}

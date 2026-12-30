@@ -7,9 +7,11 @@ import { useState } from "react";
 import { Button } from "@/components/ui";
 import type { ChannelView } from "@/server/messages/channel";
 import { AddPeople } from "./add-people";
+import { EarlierMessages } from "./goes-on";
 
 /** Whom a channel is for, in a sentence. */
 function whom(c: ChannelView): string {
+  if (c.before) return `This goes on from an earlier group with ${c.title}. Only the people in it can see it.`;
   if (isDirect(c.kind)) return c.memberCount > 1 ? `This is the start of your conversation with ${c.title}. Only the people in it can see it.` : "This is where you keep notes to yourself. Only you can see them.";
   if (c.kind === "general") return "This channel is for the whole firm. Everyone is in it.";
   if (c.record) return `This channel is for ${c.record.label}. Everyone in the firm who may open the ${c.record.kind} can read it.`;
@@ -31,7 +33,7 @@ export function ChannelIntro({ channel: c, timeZone, now }: { channel: ChannelVi
       <h2 className="text-[22px] font-semibold text-ink">{c.title}</h2>
       {c.description ? <p className="mt-1 text-[15px] text-ink-2 [overflow-wrap:anywhere]">{c.description}</p> : null}
       <p className="mt-1 text-[15px] text-muted">
-        {whom(c)}
+        {whom(c)} {c.before ? <EarlierMessages before={c.before} /> : null}
         {!isDirect(c.kind) && c.createdBy ? ` ${c.createdBy} created it ${onDay(c.createdAt, now, timeZone)}.` : null}
       </p>
       {c.limit && !c.hold ? (

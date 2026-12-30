@@ -470,6 +470,11 @@ Restarted on Dec 23. Slice 1 comes first, then Slice 2 is rebased on it.
   - Its browser walk is `local-messages-spector.spec.ts`, with the records specs and not the Messages project: a production build refuses recordings. A page that was left stays in the document, hidden, so look for what's visible.
   - A copied answer names each record with what to know before it's relied on ("Needs review", "Client-reported"), as the card does beside its link (`answerMessage` in core's `messages/spector.ts`).
   - Where somebody can't post, `no-composer.tsx` stands in the message box's place: why, and a field to ask Spector. A new way to write in a conversation goes in the composer, not there.
+- 🔨 A group message goes on as a new one (`messages/group-again`, migration `20261229000114_groups_go_on.sql`). When somebody in a group has left since, opening it again with the same people starts a fresh group. The earlier one stays to read for those in it, and each leads to the other. A conversation of two goes on in the same place.
+  - `channels.replaced_by` leads from the earlier group to the newer one, and `private.group_now` follows it to the last. Whatever finds a group by its people (`dm_key`) has to leave out the ones with a `replaced_by`.
+  - Nobody can post in the earlier group. What somebody still in it was writing there moves to the new one.
+  - The page reads the new column through `goesOnAs` (`server/messages/names.ts`), so it works before the migration has run. The next slice can read the column itself.
+  - Its browser walk, `messages-who-is-back.spec.ts`, takes Lee Park in and out of the firm (`lee-joins` and `lee-leaves` in `server/messages/e2e-data.ts`). No other spec should use them.
 
 ### M4. Docs
 

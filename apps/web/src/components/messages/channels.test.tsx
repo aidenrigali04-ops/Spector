@@ -28,7 +28,8 @@ const server = {
   setNotify: vi.fn(ok(null) as () => Promise<unknown>),
   setMuted: vi.fn(ok(null)),
   placeConversation: vi.fn(ok(null)),
-  openDirect: vi.fn(ok("d9")),
+  openDirect: vi.fn(ok("d9") as (people: string[]) => Promise<unknown>),
+  saveDraft: vi.fn(async () => {}),
 };
 vi.mock("@/server/messages/channel-actions", () => server);
 vi.mock("@/server/messages/sidebar-actions", () => server);
@@ -48,6 +49,9 @@ const { ChannelDetails } = await import("./channel-details");
 const { ChannelHeader } = await import("./channel-header");
 const { ChannelsScreen } = await import("./channels-screen");
 const { CreateChannel } = await import("./create-channel");
+const { ChannelIntro } = await import("./channel-intro");
+const { holdDraft } = await import("./drafts");
+const { BackInFirm, Closed } = await import("./goes-on");
 const { JoinBar } = await import("./join-bar");
 const { MessagesContext } = await import("./use-messages");
 
@@ -73,7 +77,7 @@ const channel = (more: Partial<ChannelView> = {}): ChannelView => ({
   ...{ id: "c1", kind: "open", name: "vendor-ndas", title: "#vendor-ndas", topic: "Redlines due Friday", description: null, record: null },
   ...{ createdAt: "2026-12-21T15:00:00Z", createdBy: "Dana Okafor", archivedAt: null, memberCount: 2, canPost: true, onlyView: null, joined: true, manages: true },
   ...{ members: [{ id: "dana", name: "Dana Okafor" }, { id: "priya", name: "Priya Natarajan" }] as ChannelView["members"], mine: { notify: null, muted: false, sectionId: null } },
-  ...{ lastReadMessageId: null, mergedLine: null, hold: null, limit: null, privateLimit: null },
+  ...{ lastReadMessageId: null, mergedLine: null, hold: null, limit: null, privateLimit: null, next: null, before: null, back: null },
   ...more,
 });
 
@@ -407,5 +411,64 @@ describe("over and under the conversation", () => {
     await click(button("Join channel"));
     expect(onJoined).toHaveBeenCalled();
     expect(router.refresh).toHaveBeenCalled();
+  });
+});
+
+describe("somebody in the firm again", () => {
+  const group = (more: Partial<ChannelView> = {}) => channel({ id: "g1", kind: "group_dm", name: null, title: "Lee Park, Priya Natarajan", memberCount: 3, ...more });
+  const bar = () => root && document.body.textContent!;
+
+  it("a group starts afresh from a button, with what's typed there kept first", async () => {
+    const onDone = vi.fn();
+    await show(<BackInFirm channel={group()} onDone={onDone} />);
+    expect(bar()).toBe("");
+    await show(<BackInFirm channel={group({ back: { names: ["Lee Park"], away: 0, people: ["lee", "priya"] } })} onDone={onDone} />);
+    expect(bar()).toContain("Lee Park is back in the firm, but not in this group. Start a new one with everybody?");
+    server.openDirect.mockResolvedValueOnce({ ok: false, error: "Everyone in a direct message has to be in your firm." });
+    await click(button("Start a new group"));
+    expect(shell.notify).toHaveBeenCalledWith("Everyone in a direct message has to be in your firm.", { tone: "danger" });
+    expect(router.push).not.toHaveBeenCalled();
+    expect(server.saveDraft).not.toHaveBeenCalled();
+
+    holdDraft("g1", { text: "Shall we meet", mentions: [] });
+    await click(button("Start a new group"));
+    expect(server.saveDraft).toHaveBeenCalledWith("g1", { text: "Shall we meet", mentions: [] });
+    expect(server.openDirect).toHaveBeenLastCalledWith(["lee", "priya"]);
+    expect(server.saveDraft.mock.invocationCallOrder[0]!).toBeLessThan(server.openDirect.mock.invocationCallOrder.at(-1)!);
+    expect(router.push).toHaveBeenCalledWith("/messages/d9");
+    expect(onDone).not.toHaveBeenCalled();
+  });
+
+  it("a group that somebody else is still missing from says why it can't yet", async () => {
+    await show(<BackInFirm channel={group({ back: { names: ["Lee Park", "Priya Natarajan"], away: 1, people: ["lee", "priya", "noor"] } })} onDone={vi.fn()} />);
+    expect(bar()).toContain("Lee Park and Priya Natarajan are back in the firm, but not in this group. One other person it was for isn’t in the firm now. You can start a new group once they’re back, or start one without them.");
+    expect(all("button")).toHaveLength(0);
+  });
+
+  it("a conversation of two takes them back, and says what they'll see", async () => {
+    const onDone = vi.fn();
+    server.openDirect.mockResolvedValueOnce({ ok: true, data: "d1" });
+    await show(<BackInFirm channel={channel({ id: "d1", kind: "dm", name: null, title: "Lee Park", back: { names: ["Lee Park"], away: 0, people: ["lee"] } })} onDone={onDone} />);
+    expect(bar()).toContain("Lee Park is back in the firm. Add them back to this conversation? They’ll see everything in it.");
+    await click(button("Add them back"));
+    expect(router.push).not.toHaveBeenCalled();
+    expect(router.refresh).toHaveBeenCalled();
+    expect(onDone).toHaveBeenCalled();
+  });
+
+  it("the old group leads to the new one, and the new one to what was said before", async () => {
+    await show(<Closed channel={group({ archivedAt: "2026-12-25T15:00:00Z", next: "g2" })} what="post" />);
+    expect(bar()).toBe("This conversation goes on in a new group. What was said here stays. Open the new group");
+    expect(all<HTMLAnchorElement>("a")[0]!.getAttribute("href")).toBe("/messages/g2");
+    await show(<Closed channel={channel({ archivedAt: "2026-12-25T15:00:00Z" })} what="reply" />);
+    expect(bar()).toBe("This channel is archived, and no one can reply in it.");
+
+    const intro = (before: string | null) => show(<ChannelIntro channel={group({ id: "g2", before })} timeZone="America/New_York" now={new Date("2026-12-25T15:00:00Z")} />);
+    await intro("g1");
+    expect(bar()).toContain("This goes on from an earlier group with Lee Park, Priya Natarajan.");
+    expect(all<HTMLAnchorElement>("a").map((a) => [a.textContent, a.getAttribute("href")])).toEqual([["Earlier messages", "/messages/g1"]]);
+    await intro(null);
+    expect(bar()).toContain("This is the start of your conversation with Lee Park, Priya Natarajan.");
+    expect(all("a")).toHaveLength(0);
   });
 });

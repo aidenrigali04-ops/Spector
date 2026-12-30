@@ -533,6 +533,65 @@ describe("notifications", () => {
   });
 });
 
+describe("somebody in the firm again", () => {
+  const LEE = person("5eed0000-0000-4000-8000-0000000f02e1", "Lee Park");
+  const NOOR = person("5eed0000-0000-4000-8000-0000000f02e2", "Noor Haddad");
+  const comes = (...who: (typeof DANA)[]) => server("insert into public.workspace_members (workspace_id, user_id, role) select $1, u, 'paralegal' from unnest($2::uuid[]) u", [SEED.firmId, who.map((w) => w.userId)]);
+  const leaves = (...who: (typeof DANA)[]) => server("delete from public.workspace_members where workspace_id = $1 and user_id = any ($2::uuid[])", [SEED.firmId, who.map((w) => w.userId)]);
+  const open = async (...who: (typeof DANA)[]) => got(await openDirect(who.map((w) => w.userId)));
+  beforeAll(async () => {
+    for (const w of [LEE, NOOR]) {
+      await server("insert into auth.users (id, email) values ($1, $2)", [w.userId, w.email]);
+      await server("insert into public.profiles (id, display_name) values ($1, $2) on conflict (id) do update set display_name = excluded.display_name", [w.userId, w.name]);
+    }
+    await comes(LEE, NOOR);
+  });
+  afterAll(() => leaves(LEE, NOOR));
+
+  it("a group says so to those in it, starts afresh once everyone is there, and each leads to the other", async () => {
+    const old = await open(SAM, LEE, NOOR);
+    await post(old, "The lease is signed", SAM);
+    expect(await channelView(old)).toMatchObject({ back: null, next: null, before: null, canPost: true });
+    await leaves(LEE, NOOR);
+    expect((await channelView(old))!.back).toBeNull();
+    await comes(LEE);
+    expect((await channelView(old))!.back).toMatchObject({ names: ["Lee Park"], away: 1 });
+    await comes(NOOR);
+    const { back } = (await channelView(old))!;
+    expect(back).toMatchObject({ names: ["Lee Park", "Noor Haddad"], away: 0 });
+
+    // What the button does.
+    const next = got(await openDirect(back!.people));
+    expect(next).not.toBe(old);
+    for (const who of [DANA, SAM])
+      await as(who, async () => {
+        expect(await channelView(old)).toMatchObject({ canPost: false, next, before: null, back: null });
+        expect(await channelView(next)).toMatchObject({ canPost: true, next: null, before: old, back: null, title: who === DANA ? "Lee Park, Noor Haddad, Sam Reyes" : "Dana Okafor, Lee Park, Noor Haddad" });
+      });
+    // Whoever came back is told of no group before it, and can open none.
+    await as(LEE, async () => {
+      expect(await channelView(next)).toMatchObject({ canPost: true, next: null, before: null, back: null });
+      expect(await channelView(old)).toBeNull();
+      expect((await messagesSidebar()).rows.map((r) => r.id)).not.toContain(old);
+    });
+    // A page still open on the old one is told why, in words.
+    expect(await postMessage(old, typed("One more thing"), randomUUID())).toEqual({ ok: false, error: "This conversation goes on in a new group. Send it there." });
+  });
+
+  it("a conversation of two goes on in the same one, once they're added back", async () => {
+    const two = await open(LEE);
+    await post(two, "Before");
+    await leaves(LEE);
+    await comes(LEE);
+    expect(await as(LEE, () => channelView(two))).toBeNull();
+    const { back } = (await channelView(two))!;
+    expect(back).toEqual({ names: ["Lee Park"], away: 0, people: [LEE.userId] });
+    expect(got(await openDirect(back!.people))).toBe(two);
+    expect((await channelView(two))!.back).toBeNull();
+    expect(await as(LEE, () => channelView(two))).toMatchObject({ canPost: true, title: "Dana Okafor" });
+  });
+});
+
 describe("being added to a channel", () => {
   it("is in Activity, with who did it, until you're out of it", async () => {
     await seeActivity();

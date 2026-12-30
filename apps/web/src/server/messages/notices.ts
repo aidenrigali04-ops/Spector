@@ -5,7 +5,7 @@ import { asViewer, rows } from "@/server/sql";
 import type { Viewer } from "@/server/viewer";
 import { chipsIn, withNames, type Chips } from "./chips";
 import { clock } from "./history";
-import { NAME, whereOf } from "./names";
+import { goesOnAs, NAME, whereOf } from "./names";
 import { prefsOf, quietOf } from "./prefs";
 
 /*
@@ -102,7 +102,7 @@ export async function noticesSince(since: string | null, dueSince = since): Prom
                 ${FILES} as files,
                 m.created_at, cm.user_id is not null as joined, mk.id as read_id, mk.created_at as read_at, f.last_read_at as thread_read_at
          from public.channel_messages m
-         join public.channels c on c.id = m.channel_id and c.archived_at is null
+         join public.channels c on c.id = m.channel_id and (c.archived_at is null or ${goesOnAs("c")} is not null)
          left join public.profiles p on p.id = m.author_id
          left join public.channel_members cm on cm.channel_id = m.channel_id and cm.user_id = $1
          left join public.channel_messages mk on mk.id = cm.last_read_message_id

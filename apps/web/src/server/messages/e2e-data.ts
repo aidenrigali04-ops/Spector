@@ -8,19 +8,32 @@ import { isId } from "./write";
  * Test data for Messages' browser tests, behind Docs' gate: a 404 anywhere but the local test server's database.
  * `long-channel` plants #docket-history, an open channel of 10,000 messages over three years, once, for the speed
  * test. It isn't in the seed, which every test database runs. `reminder-due` brings a message's reminders forward to
- * now, so no test waits for one.
+ * now, so no test waits for one. `lee-joins` and `lee-leaves` put Lee Park, whom no other test knows, in the firm and
+ * take them out of it.
  */
 
 export const LONG_CHANNEL = "5eed3000-0000-4000-8000-00000000c0ff";
+const LEE = "5eed0000-0000-4000-8000-0000000f03e1";
+const OPS = new Set(["long-channel", "reminder-due", "lee-joins", "lee-leaves"]);
 
 export async function handleMessagesE2e(request: Request): Promise<Response> {
   if (!e2eRequestAllowed(process.env, request.headers)) return new Response(null, { status: 404 });
   const body = (await request.json().catch(() => null)) as { op?: string; message?: string } | null;
-  if (body?.op !== "long-channel" && !(body?.op === "reminder-due" && isId(body.message))) return Response.json({ error: "bad_request" }, { status: 400 });
+  if (!body?.op || !OPS.has(body.op) || (body.op === "reminder-due" && !isId(body.message))) return Response.json({ error: "bad_request" }, { status: 400 });
   const db = await localDbFromEnv(process.env);
   if (!db) return new Response(null, { status: 404 });
   if (body.op === "reminder-due") {
     await db.asServer((q) => q.query("update public.saved_messages set remind_at = now() where message_id = $1 and remind_at is not null", [body.message]));
+    return Response.json({ result: null });
+  }
+  if (body.op === "lee-leaves" || body.op === "lee-joins") {
+    await db.asServer(async (q) => {
+      await q.query("delete from public.workspace_members where workspace_id = $1 and user_id = $2", [SEED.firmId, LEE]);
+      if (body.op === "lee-leaves") return;
+      await q.query("insert into auth.users (id, email) values ($1, 'lee.park@marrowlisle.example') on conflict (id) do nothing", [LEE]);
+      await q.query("insert into public.profiles (id, display_name) values ($1, 'Lee Park') on conflict (id) do update set display_name = excluded.display_name", [LEE]);
+      await q.query("insert into public.workspace_members (workspace_id, user_id, role) values ($1, $2, 'paralegal')", [SEED.firmId, LEE]);
+    });
     return Response.json({ result: null });
   }
   await db.asServer(async (q) => {
