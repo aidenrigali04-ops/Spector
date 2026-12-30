@@ -60,6 +60,20 @@ describe("scanForTreatment", () => {
     const far = Array.from({ length: 4 }, () => `Bowers was questioned.${" Filler.".repeat(100)}`).join(" ");
     expect(scanForTreatment(far, BOWERS, 2)).toHaveLength(2);
   });
+
+  it("keeps the passage where the court does it over the earlier ones that only ask or question", () => {
+    const gap = " Filler.".repeat(100);
+    const text = [
+      "The question is whether Bowers should be overruled or clarified.",
+      "Bowers deferred to the questioned statute.",
+      "Bowers has been criticized.",
+      "Bowers is overruled.",
+    ].join(gap);
+    const got = scanForTreatment(text, BOWERS, 2);
+    // The holding, and the earliest of the rest that carries a negative word; in the order they appear.
+    expect(got.map((p) => /should be overruled|is overruled/.exec(p.text)?.[0])).toEqual(["should be overruled", "is overruled"]);
+    expect(scanForTreatment(text, BOWERS, 1)[0]!.text).toContain("Bowers is overruled.");
+  });
 });
 
 describe("shortNames", () => {
