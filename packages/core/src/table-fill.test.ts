@@ -60,8 +60,15 @@ describe("the unit of a number", () => {
     ["Late fee (%)", "percent"],
     ["How many business days are there to cure?", "business day"],
     ["What is the term, in years?", "year"],
+    ["What is the late charge (% or $)?", "percent,dollar"],
+    ["What is the late charge, as a percentage or a dollar amount?", "percent,dollar"],
+    ["How long is the notice (days/months)?", "day,month"],
+    ["What is the term in months or years?", "month,year"],
     // Not what the number is asked in.
     ["What is the fee for the first year?", ""],
+    ["What is the base rent in year 2?", ""],
+    ["What is the base rent in years two and three?", ""],
+    ["What is the rent in month-to-month holdover?", ""],
     ["How much percentage rent was paid?", ""],
     ["How is an invoice over $500 paid?", ""],
     ["How long is the notice?", ""],
@@ -90,6 +97,12 @@ describe("the unit of a number", () => {
     // There's none, or no telling.
     expect(unitLost("How many partners?", "4", "The 4 partners share 30 days of leave.")).toBeNull();
     expect(unitLost("How long is it?", "5", "A fee of 5% after 5 days.")).toBeNull();
-    expect(unitLost("How long is it?", "2", "two months, or ten days")).toBeNull();
+    expect(unitLost("How long is it?", "5", "for five months, or five days")).toBeNull();
+    // Another number's unit isn't this one's.
+    expect(unitLost("Number of renewal terms?", "2", "two renewal terms of five years each")).toBeNull();
+    expect(unitLost("How long is it?", "4", "for twenty-four months")).toBeNull();
+    expect(unitLost("How long is it?", "24", "for twenty-four months")).toBe("month");
+    expect(unitLost("How long is it?", "2", "two months, or ten days")).toBe("month");
+    expect(unitLost("How much is it?", "2000000", "2 million euros for two years")).toBeNull();
   });
 });

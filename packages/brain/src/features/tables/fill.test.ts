@@ -113,6 +113,10 @@ describe("by the question's type", () => {
     expect(on("What is the cap, in dollars?", "The cap is €500.", "€500")).toBe("unchecked");
     expect(on("Interest owed in dollars", "Interest of $1,250 is owed.", "$1,250")).toBe("1250");
     expect(on("What percentage is the late fee?", "The late fee is five percent (5%).", "five percent (5%)")).toBe("5");
+    // A year that's named, and either of two units, are no reason to drop one.
+    expect(on("What is the base rent in year 2?", "Base rent in the second year is $60,000.", "$60,000")).toBe("60000");
+    expect(on("What is the late charge (% or $)?", "A late charge of $50 is due.", "$50")).toBe("50");
+    expect(on("What is the late charge (% or $)?", "A late charge of 5% is due.", "5%")).toBe("5");
     // An answer that left its unit out has the one beside it.
     expect(on("Interest owed in dollars", "The Borrower owes interest of 5% on the balance.", "5")).toBe("unchecked");
     expect(on("How many months of notice?", "On thirty (30) days' notice.", "30")).toBe("unchecked");

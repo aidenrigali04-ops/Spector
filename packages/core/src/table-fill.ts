@@ -45,32 +45,50 @@ export function inItsWords(type: TableAnswerType, answer: string, passage: strin
   return saysNo(answer) === saysNo(passage);
 }
 
-const LENGTH = "(minutes?|hours?|(?:business\\s+)?days?|weeks?|months?|quarters?|years?)(?!\\p{L})";
-/** The unit a question wants a length of time in: "how many days", "in months". Not the one in "rent per month" or "the first year". */
-const LENGTH_ASKED = new RegExp(`(?<!\\p{L})(?:how many|number of|in|\\()\\s*(?:calendar\\s+)?${LENGTH}`, "giu");
-/** The units an answer counts in: "thirty (30) days". Not the one in "$14,200 per month". */
-const LENGTH_GIVEN = new RegExp(`(?<!\\p{L})(?<!(?:per|an?|each|every|/)\\s*)${LENGTH}`, "giu");
+const LENGTH = "(?:minutes?|hours?|(?:business\\s+)?days?|weeks?|months?|quarters?|years?)(?!\\p{L})";
+const LENGTHS = LENGTH.replaceAll("s?", "s");
 /** Money and percentages, as either writes them. */
 const OTHER_UNITS = { percent: "%|per\\s?cent(?:age)?(?!\\p{L})", dollar: "\\$|(?:dollars?|usd)(?!\\p{L})", euro: "€|(?:euros?|eur)(?!\\p{L})", pound: "£|(?:pounds? sterling|gbp)(?!\\p{L})" };
-/** What asks for one: "in dollars", "how many dollars", "what percentage of", "(%)". Not the one in "percentage rent" or "a fee over $500". */
-const ASKS = "(?:(?<!\\p{L})(?:how many|number of|what|which|in|as)\\s+(?:(?:is|are)\\s+the\\s+|an?\\s+)?(?:u\\.?s\\.?\\s+)?|\\(\\s*(?:in\\s+)?)";
-const others = (before: string, after: string) => Object.entries(OTHER_UNITS).map(([unit, written]) => [unit, new RegExp(`${before}(?:${written})${after}`, "iu")] as const);
-const OTHERS_ASKED = others(ASKS, "(?!\\s+rent|\\s?\\d)");
-const OTHERS_GIVEN = others("(?<!\\p{L})", "");
+const OTHER = `(?:${Object.values(OTHER_UNITS).join("|")})`;
 
-const unitsIn = (s: string, length: RegExp, rest: typeof OTHERS_GIVEN) =>
-  new Set([...[...s.matchAll(length)].map((m) => m[1]!.toLowerCase().replace(/\s+/g, " ").replace(/s$/, "")), ...rest.filter(([, written]) => written.test(s)).map(([unit]) => unit)]);
+const ONES = "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen".split(" ");
+const TENS = "twenty thirty forty fifty sixty seventy eighty ninety".split(" ");
+const NUMBERED = `(?!\\s+(?:\\d|(?:${[...ONES, ...TENS].join("|")})(?!\\p{L})))`;
+/** What asks for a length of time in a unit: "how many days", "in months", "(years)". Not "rent per month", "the first year" or "in year 2". */
+const LENGTH_ASKED = `(?:(?<!\\p{L})(?:how many|number of)\\s+|\\(\\s*)(?:calendar\\s+)?${LENGTH}${NUMBERED}|(?<!\\p{L})in\\s+(?:calendar\\s+)?${LENGTHS}${NUMBERED}`;
+/** What asks for money or a percentage: "in dollars", "what percentage of", "(%)". Not "percentage rent" or "a fee over $500". */
+const OTHER_ASKED = `(?:(?<!\\p{L})(?:how many|number of|what|which|in|as)\\s+(?:(?:is|are)\\s+the\\s+|an?\\s+)?(?:u\\.?s\\.?\\s+)?|\\(\\s*(?:in\\s+)?)${OTHER}(?!\\s+rent|\\s?\\d)`;
+/** Another unit that will do as well: "(% or $)", "in days or months". */
+const OR_IN = `\\)?(?:\\s*[,/]\\s*|,?\\s+(?:or|and)\\s+)\\(?(?:\\p{L}+\\s+){0,2}?(?:${LENGTH}|${OTHER})`;
+const ASKED = new RegExp(`(?:${LENGTH_ASKED}|${OTHER_ASKED})(?:${OR_IN})*`, "giu");
+
+const ANY_LENGTH = new RegExp(`(?<!\\p{L})${LENGTH}`, "giu");
+/** The units an answer counts in: "thirty (30) days". Not the one in "$14,200 per month". */
+const LENGTH_GIVEN = new RegExp(`(?<!\\p{L})(?<!(?:per|an?|each|every|/)\\s*)${LENGTH}`, "giu");
+const OTHERS = Object.entries(OTHER_UNITS).map(([unit, written]) => [unit, new RegExp(`(?<!\\p{L})(?:${written})`, "iu")] as const);
+const unitsIn = (s: string, length: RegExp) => [
+  ...[...s.matchAll(length)].map((m) => m[0].toLowerCase().replace(/\s+/g, " ").replace(/s$/, "")),
+  ...OTHERS.filter(([, written]) => written.test(s)).map(([unit]) => unit),
+];
 /** The units a question asks for its number in, when it says: "day", "business day", "dollar", "percent". */
-export const unitsAsked = (question: string): Set<string> => unitsIn(question, LENGTH_ASKED, OTHERS_ASKED);
+export const unitsAsked = (question: string): Set<string> => new Set([...question.matchAll(ASKED)].flatMap((m) => unitsIn(m[0], ANY_LENGTH)));
 /** The units some words count in. */
-export const unitsGiven = (words: string): Set<string> => unitsIn(words, LENGTH_GIVEN, OTHERS_GIVEN);
+export const unitsGiven = (words: string): Set<string> => new Set(unitsIn(words, LENGTH_GIVEN));
 
-/** The unit a passage gives a number in; null when it has none, or there's no telling which is its own. */
-function unitOf(value: string, passage: string): string | null {
+/** A number as a passage may write it, in figures or, up to ninety-nine, in words. */
+function written(value: string): string {
   const [whole, part] = value.replace("-", "").split(".");
-  const figure = `${whole!.replace(/\B(?=(?:\d{3})+$)/g, ",?")}${part ? `\\.${part}0*` : "(?:\\.0+)?"}`;
-  const written = [...passage.matchAll(new RegExp(`(?:[$€£]\\s?)?(?<![\\d.,])${figure}(?!\\d|[.,]\\d)\\)?[\\s-]*(?:(?:calendar|business|per)\\s+)?\\S*`, "gu"))].map((m) => m[0]);
-  const units = new Set((written.length ? written : [passage]).flatMap((words) => [...unitsGiven(words)]));
+  const n = Number(whole);
+  const figure = `(?<![\\d.,])${whole!.replace(/\B(?=(?:\d{3})+$)/g, ",?")}${part ? `\\.${part}0*` : "(?:\\.0+)?"}(?!\\d|[.,]\\d)`;
+  if (part || n > 99) return figure;
+  const words = n < 20 ? ONES[n]! : `${TENS[Math.floor(n / 10) - 2]!}${n % 10 ? `[\\s-]${ONES[n % 10]!}` : ""}`;
+  return `(?:${figure}|(?<![\\p{L}-])${words}(?!\\p{L}))`;
+}
+
+/** The unit written beside a number in its passage; null when it has none, or there's no telling which is its own. */
+function unitOf(value: string, passage: string): string | null {
+  const beside = passage.matchAll(new RegExp(`(?:[$€£]\\s?)?${written(value)}(?=(\\)?[\\s-]*(?:(?:calendar|business|per)\\s+)?\\S*))`, "giu"));
+  const units = new Set([...beside].flatMap((m) => [...unitsGiven(m[0] + m[1])]));
   return units.size === 1 ? [...units][0]! : null;
 }
 
