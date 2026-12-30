@@ -121,6 +121,12 @@ describe("by the question's type", () => {
     expect(on("Interest owed in dollars", "The Borrower owes interest of 5% on the balance.", "5")).toBe("unchecked");
     expect(on("How many months of notice?", "On thirty (30) days' notice.", "30")).toBe("unchecked");
     expect(on("How many days of notice?", "On thirty (30) days' notice.", "thirty (30)")).toBe("30");
+    for (const passage of ["On two (2) full months' notice.", "On two (2) consecutive months' notice.", "On two (2) months' notice."])
+      for (const answer of ["two", "two (2)", "2"]) expect([passage, answer, on("How many days of notice?", passage, answer)]).toEqual([passage, answer, "unchecked"]);
+    expect(on("Late fee, in dollars", "A late fee of five (5) percent.", "five")).toBe("unchecked");
+    expect(on("Late fee, in dollars", "A late fee of 5 per cent.", "5")).toBe("unchecked");
+    expect(on("Interest owed in dollars", "Interest at 50 bps.", "50 bps")).toBe("unchecked");
+    expect(on("How many months of notice?", "On two (2) full months' notice.", "two (2)")).toBe("2");
   });
 
   it("gives no number that it can't read for certain, rather than a part of one", () => {
@@ -139,6 +145,18 @@ describe("by the question's type", () => {
       ["A term of two years and six (6) months.", "two years"],
       ["A term of two (2) years, six (6) months.", "two (2)"],
       ["A visit of one hour and thirty minutes.", "one hour"],
+      ["A term of one year and six months.", "six months"],
+      ["A term of one (1) year and six (6) months.", "six (6)"],
+      ["A fee of five dollars and fifty cents.", "fifty cents"],
+      ["Within 30 or 60 days.", "30"],
+      ["Within 30 or 60 days.", "60 days"],
+      ["A term of two to five years.", "five years"],
+      ["A term of two to five years.", "two"],
+      ["A term of two (2) to five (5) years.", "five (5) years"],
+      ["Within 30 days to 60 days.", "30 days"],
+      ["A fee of $500 to $1,000.", "$500"],
+      ["A fee of $500 or $1,000.", "$1,000"],
+      ["A fee of 5% to 10%.", "5%"],
       ["A fee of five dollars and fifty cents.", "five dollars"],
       ["Interest runs at 2½%.", "2½%"],
       ["Interest runs at 2 and one-half percent.", "2 and one-half percent"],
@@ -177,6 +195,12 @@ describe("by the question's type", () => {
       ["Within ten (10) days and two (2) months for other defaults.", "ten (10) days", "10"],
       ["Within ten (10) days and thirty (30) days for other defaults.", "thirty (30) days", "30"],
       ["On payment of $500 and ten days’ notice.", "$500", "500"],
+      ["Within ten days or thirty days for other defaults.", "ten days", "10"],
+      ["Within ten days or thirty days for other defaults.", "thirty days", "30"],
+      ["The greater of $500 or 5% of the fee.", "$500", "500"],
+      ["The greater of $500 or 5% of the fee.", "5%", "5"],
+      ["Pay $500 to 3 partners.", "$500", "500"],
+      ["One or more visits within 30 days.", "30 days", "30"],
       ["Rent is $4,200,000 (four million two hundred thousand dollars).", "$4,200,000 (four million two hundred thousand dollars)", "4200000"],
       ["A price of five hundred thousand dollars ($500,000), at closing.", "$500,000", "500000"],
     ];

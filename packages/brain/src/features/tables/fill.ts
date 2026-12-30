@@ -1,4 +1,4 @@
-import { isCitablePage, locateOccurrences, TABLE_FILL_READ_MAX, unitsAsked, unitsGiven, valueIn, type TableAnswerType } from "@spector/core";
+import { isCitablePage, locateOccurrences, TABLE_FILL_READ_MAX, TO_UNIT, unitsAsked, unitsGiven, valueIn, type TableAnswerType } from "@spector/core";
 import { z } from "zod";
 import { escapeAttr, escapeText } from "../../citecheck/prompts/escape";
 import { BRAIN_PROFILES } from "../../profiles";
@@ -115,6 +115,7 @@ function* places(some: string, all: string): Generator<{ before: string; after: 
   }
 }
 
+const UNIT_AFTER = new RegExp(`^${TO_UNIT}`, "u");
 /**
  * Whether an answer is in another unit than was asked for: "how many days?" isn't answered by "two months", nor what's
  * owed in dollars by "5%". An answer that left its unit out has the one beside it in the passage.
@@ -125,7 +126,7 @@ function inAnotherUnit(question: string, answer: string, passage: string): boole
   let given = unitsGiven(answer);
   if (!given.size)
     for (const { before, after } of places(flat(answer), flat(passage))) {
-      given = unitsGiven(`${/\S*$/.exec(before)![0]}${flat(answer)}${/^\S*(?:\s+(?:(?:calendar|business)\s+)?\S+)?/.exec(after)![0]}`);
+      given = unitsGiven(`${/\S*$/.exec(before)![0]}${flat(answer)}${UNIT_AFTER.exec(after)![0]}`);
       break;
     }
   return given.size > 0 && ![...given].some((u) => asked.has(u) || asked.has(u.replace(/^business /, "")));
@@ -168,6 +169,30 @@ function goesOn(words: string, after: string): boolean {
   return more[2]!.toLowerCase() === "cent" ? own.includes(-1) : SIZES.indexOf(more[2]!.toLowerCase()) < Math.max(...own);
 }
 
+const FIGURE = `([$€£¥]?)\\s?(?:(?:${NUMBER_WORDS})(?!\\p{L})|\\d[\\d,.]*)`;
+/** Another number it's given with: "[30] or 60 days", "[five] to ten years", "$500 to [$1,000]". Its sign, and any words between. */
+const NUMBER_AFTER = new RegExp(`^\\)?%?((?:[-\\s]+\\p{L}+)?)\\s+(or|to|through)\\s+${FIGURE}`, "iu");
+const NUMBER_BEFORE = new RegExp(`(?<![\\p{L}\\p{N}.,])${FIGURE}(?:\\s*\\([^)]{1,12}\\))?%?((?:[-\\s]+\\p{L}+)?)\\s+(or|to|through)\\s+\\(?$`, "iu");
+/** Whether it's one end of a range, or one of two numbers with one unit. "Ten days or thirty days" is two lengths, and "$500 to 3 partners" no range. */
+function oneOfTwo(words: string, before: string, after: string): boolean {
+  const money = /[$€£¥]/.test(words) || /[$€£¥]\s?$/.test(before);
+  const [, unit, by, sign] = NUMBER_AFTER.exec(after) ?? [];
+  if (by && money === Boolean(sign) && (by.toLowerCase() !== "or" || !(unit || unitsGiven(words).size) || money)) return true;
+  const [, priorSign, priorUnit, priorBy] = NUMBER_BEFORE.exec(before) ?? [];
+  return priorBy !== undefined && money === Boolean(priorSign) && (priorBy.toLowerCase() !== "or" || !priorUnit || money);
+}
+
+/** The first of a length or a sum: "one year and [six months]", "five dollars and [fifty cents]". */
+const MORE_BEFORE = /(?<!\p{L})(minute|hour|day|week|month|quarter|year|dollar)s?(?:,|,?\s+and)\s+$/iu;
+/** Whether an answer is only the end of a length, whose larger part it left out. */
+function endsOne(words: string, before: string, after: string): boolean {
+  const larger = MORE_BEFORE.exec(before)?.[1]?.toLowerCase();
+  if (!larger) return false;
+  const said = `${words}${UNIT_AFTER.exec(after)![0]}`;
+  if (larger === "dollar") return /(?<!\p{L})cents?(?!\p{L})/iu.test(said);
+  return [...unitsGiven(said)].some((u) => SIZES.includes(u.replace(/^business /, "")) && SIZES.indexOf(u.replace(/^business /, "")) < SIZES.indexOf(larger));
+}
+
 /** The one value that the numbers in some words come to; null when there's none, or more than one. */
 const oneValue = (s: string): number | null => {
   const values = new Set(writtenNumbers(s).map((n) => n.value));
@@ -190,7 +215,7 @@ function numberIn(words: string, passage: string): string | null {
     const whole = `${/\S*$/.exec(before)![0]}${some}${/^\S*/.exec(after)![0]}`;
     const near = `${BEFORE.exec(before)![0]}${some}${AFTER.exec(after)![0]}`;
     if (ODD_FIGURE.test(whole) || oneValue(whole) !== value || minus(whole, passage) !== negative) return null;
-    if (MORE_THAN_READ.test(near) || goesOn(some, after) || !writtenNumbers(near).some((n) => n.value === value)) return null;
+    if (MORE_THAN_READ.test(near) || goesOn(some, after) || endsOne(some, before, after) || oneOfTwo(some, before, after) || !writtenNumbers(near).some((n) => n.value === value)) return null;
   }
   const said = String(negative ? -value : value);
   return there && /^-?\d{1,15}(?:\.\d{1,6})?$/.test(said) ? said : null;
