@@ -79,6 +79,11 @@ export interface CaseTextCiting {
 /** The most cases in each of a citing answer's lists. */
 export const CASE_TEXT_CITERS = 12;
 
+/** The word stems counted in each opening, from `w.phrased` (the query as a tsquery) and `$1` (the query as typed). */
+export const CASE_TEXT_STEMS_SQL = `case when w.phrased::text like '%!%' or w.phrased::text like '%|%' then null
+              else (select array_agg(regexp_replace(l, 'i$', '')) from unnest(tsvector_to_array(to_tsvector('english', $1))) l
+                    where length(regexp_replace(l, 'i$', '')) >= 3) end`;
+
 /**
  * A search in two steps, so no step reads more text than it must.
  *
@@ -97,9 +102,7 @@ q as (
          -- The query's word stems, for the count below; none when a word is ruled out (its stem would count for it)
          -- or the query is an either-or (an opinion holding one side would count as holding nothing). A stem ending
          -- in "i" stands for a word ending in "y" (duti, duty), so the "i" is dropped to match both.
-         case when w.phrased::text like '%!%' or w.phrased::text like '%|%' then null
-              else (select array_agg(regexp_replace(l, 'i$', '')) from unnest(tsvector_to_array(to_tsvector('english', $1))) l
-                    where length(regexp_replace(l, 'i$', '')) >= 3) end as stems
+         ${CASE_TEXT_STEMS_SQL} as stems
   from (select websearch_to_tsquery('english', $1) as phrased) w
 ),
 -- The most cited opinions holding every word: small rows only, no text read.

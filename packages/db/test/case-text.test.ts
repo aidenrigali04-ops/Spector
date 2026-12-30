@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from "vitest";
-import { CASE_TEXT_SEARCH_SQL, PostgresCaseText, serverQueryable, type Queryable } from "../src";
+import { CASE_TEXT_SEARCH_SQL, CASE_TEXT_STEMS_SQL, PostgresCaseText, serverQueryable, type Queryable } from "../src";
 import { BEGIN_CITES_SQL, CITES_STAGE, FINISH_CITES_SQL, finishTextSql, MERGE_SLICE_SQL, RESTART_TEXT_SQL, sliceDoneSql, STAGE, STAGE_SQL } from "../scripts/case-text-lib";
 import { asAnon, asUser, createTestDb, createUser, type TestPg, testSpectorDb } from "./harness";
 
@@ -116,6 +116,16 @@ describe("PostgresCaseText", () => {
   it("returns one row for a case with two matching opinions, and at most the limit", async () => {
     expect((await text.search({ query: "tenant" }))!.filter((h) => h.clusterId === 1)).toHaveLength(1);
     expect(await text.search({ query: "landlord", limit: 1 })).toHaveLength(1);
+  });
+
+  it("counts a word ending in y by a stem its text holds, and counts nothing for an either-or or a ruled-out word", async () => {
+    const stems = async (query: string) =>
+      (await pg.query<{ stems: string[] | null }>(`select ${CASE_TEXT_STEMS_SQL} as stems from (select websearch_to_tsquery('english', $1) as phrased) w`, [query])).rows[0]?.stems;
+    // Postgres stems "duty" and "duties" to "duti", which neither word holds; "dut" is in both.
+    expect((await stems("duty of care"))?.sort()).toEqual(["care", "dut"]);
+    expect("the duties owed".includes("dut") && "a duty".includes("dut")).toBe(true);
+    expect(await stems("negligence or battery")).toBeNull();
+    expect(await stems("search -warrant")).toBeNull();
   });
 
   it("answers an empty list for a query with no searchable word", async () => {
