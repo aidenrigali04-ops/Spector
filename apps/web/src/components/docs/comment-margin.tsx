@@ -216,7 +216,8 @@ export function CommentMargin({
               (item.id === active || item.id === DRAFT) && "-translate-x-2",
             )}
             style={{
-              top: placed ?? 0,
+              // None until it has a place: from "auto" it appears there, where from 0 it would slide down the page.
+              top: placed,
               left: 16,
               width: CARD_WIDTH,
               visibility: placed === undefined ? "hidden" : undefined,
