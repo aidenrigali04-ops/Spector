@@ -186,6 +186,13 @@ export function appCaseIndex(env: Env = process.env): PostgresCaseIndex | null {
   return q ? new PostgresCaseIndex(q) : null;
 }
 
+/**
+ * How long one statement on the case-law database may run. A search on very common words ("summary judgment")
+ * or on text not yet in memory can run for minutes (measured on the full load, 2026-12-30); past this the store
+ * answers nothing and the search goes to the live source, which is what happened before the store existed.
+ */
+export const CASE_TEXT_STATEMENT_MS = 10_000;
+
 /** The case-law database's pool, kept for the life of the process (one per URL). */
 let caseTextPool: { url: string; q: Queryable } | undefined;
 
@@ -199,8 +206,13 @@ function caseTextQueryable(env: Env): Queryable | null {
       caseTextPool = {
         url,
         q: {
+          // Each statement in its own transaction, so the time limit holds through a pooler that shares connections.
           async query<T>(text: string, params: unknown[] = []) {
-            return { rows: (await sql.unsafe(text, params as never[])) as unknown as T[] };
+            const rows = await sql.begin(async (tx) => {
+              await tx.unsafe(`set local statement_timeout = ${CASE_TEXT_STATEMENT_MS}`);
+              return tx.unsafe(text, params as never[]);
+            });
+            return { rows: rows as unknown as T[] };
           },
         },
       };
