@@ -3,6 +3,8 @@
  * server imports); the action supplies the readers.
  */
 
+import { quotedWordCount, sourceWords } from "@spector/core";
+
 export type SelectionSourceKind = "case" | "check" | "chat";
 
 export interface SelectionSourceRef {
@@ -55,9 +57,6 @@ export interface SourceTexts {
   opinion(clusterId: number): Promise<string | null>;
 }
 
-const norm = (s: string) =>
-  s.replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/\s+/g, " ").trim().toLowerCase();
-
 /** Every string inside a stored message or event, in order. */
 function strings(value: unknown, out: string[] = []): string[] {
   if (typeof value === "string") out.push(value);
@@ -67,17 +66,20 @@ function strings(value: unknown, out: string[] = []): string[] {
   return out;
 }
 
+/** A quote has four words or twenty characters: "the" is in every opinion, and says nothing about this one. */
+const isQuotable = (text: string) => quotedWordCount(text) >= 4 || text.trim().length >= 20;
+
 function foundIn(text: string, stored: readonly string[]): boolean {
-  const q = norm(text);
-  if (q.length === 0) return false;
+  if (!isQuotable(text)) return false;
   // One field, or a selection that runs across fields shown one after another.
-  return stored.some((s) => norm(s).includes(q)) || norm(stored.join(" ")).includes(q);
+  return [...stored, stored.join(" ")].some((s) => sourceWords(s, text, { anyCase: true }) !== null);
 }
 
 /**
  * Whether `text` appears word for word (spacing and curly quotes aside) in the source it claims: the
  * chat's stored answers, the check run's stored results, or the CourtListener opinion the link names. A
- * link with no opinion id (the overruled-decisions table's) can't be checked, so it is false.
+ * link with no opinion id (the overruled-decisions table's) can't be checked, so it is false, and so is a
+ * selection too short to be a quote (`isQuotable`) or that starts or ends inside a word.
  */
 export async function textInSource(
   text: string,

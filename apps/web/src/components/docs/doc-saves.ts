@@ -31,6 +31,8 @@ import { hideSaveAlert, showSaveAlert, type SaveAlert } from "./save-alerts";
  *   save after Restore. Reloading keeps it in the browser, where the reloaded editor offers it as a
  *   conflict. A gone document's text is let go once its editor leaves the screen: there's no
  *   document to go back to.
+ * - A save refused because this person was made a viewer or commenter while it was open ("view_only") stops too: the
+ *   text stays to copy, and in the browser, which offers it back once they can edit again.
  * - Every save says the document schema this build knows (DOC_SCHEMA). Refused because the server's is newer
  *   ("outdated": the tab was left open on an older build), it stops too, with the text kept in the browser: the
  *   person is told to reload for the new version, leaving doesn't ask, and the text is offered back.
@@ -50,14 +52,18 @@ export type SaveStatus =
   | "locked"
   | "removed"
   | "outdated"
+  | "view_only"
   | "gone";
 
-/** Refused, with the text kept in the browser for the editor a reload opens: to compare, or after Restore to save. */
-const KEPT_ON_RELOAD = new Set<SaveStatus>(["stale", "locked", "removed"]);
+/**
+ * Refused, with the text kept in the browser for the editor a reload opens: to compare, after Restore to save, or to
+ * restore once this person can edit again.
+ */
+const KEPT_ON_RELOAD = new Set<SaveStatus>(["stale", "locked", "removed", "view_only"]);
 /** Not saved, and not saving by itself until something changes: the connection, a sign-in, Retry. */
 const WAITING_FOR_CHANCE = new Set<SaveStatus>(["error", "offline", "signed_out"]);
 /** Saving stopped for good: the text stays to copy (or, in the trash, to save after Restore). */
-const STOPPED = new Set<SaveStatus>(["stale", "locked", "removed", "outdated", "gone"]);
+const STOPPED = new Set<SaveStatus>(["stale", "locked", "removed", "outdated", "view_only", "gone"]);
 /** Whether saving has stopped for good: the editor can't be edited, and holds no lease. */
 export const savingStopped = (status: SaveStatus) => STOPPED.has(status);
 /** The statuses a notice raises for while the editor isn't on screen. */
@@ -69,6 +75,7 @@ const ALERTED = new Set<SaveStatus>([
   "locked",
   "removed",
   "outdated",
+  "view_only",
 ]);
 
 /** The document as the editor has it: ProseMirror's node, read as JSON only when it's sent. */
@@ -101,6 +108,7 @@ type Answer =
   | { removed: true }
   | { gone: GoneBecause }
   | { outdated: true }
+  | { viewOnly: true }
   | { signedOut: true }
   /** Worth trying again (the connection, the server), or not until the text changes. */
   | { failed: "retry" | "final"; tooLarge?: true };
@@ -232,7 +240,7 @@ export class DocSaves {
   change = (snapshot: Snapshot) => {
     if (this.stopped) {
       // Typed in the moment before the editor reads only: what the reload offers back has it too.
-      if (this.status === "outdated") {
+      if (this.status === "outdated" || this.status === "view_only") {
         this.kept = snapshot;
         void this.keepInBrowser(snapshot);
       }
@@ -458,7 +466,13 @@ export class DocSaves {
         this.lastSaved = { snapshot, revision: this.revision };
         continue;
       }
-      if ("stale" in answer || "locked" in answer || "removed" in answer || "gone" in answer) {
+      if (
+        "stale" in answer ||
+        "locked" in answer ||
+        "removed" in answer ||
+        "viewOnly" in answer ||
+        "gone" in answer
+      ) {
         // Nothing more is saved; what wasn't is kept until it's discarded or, after Restore, saved.
         this.stopped = true;
         this.kept = this.waiting ?? snapshot;
@@ -482,7 +496,9 @@ export class DocSaves {
               ? "locked"
               : "removed" in answer
                 ? "removed"
-                : "gone",
+                : "viewOnly" in answer
+                  ? "view_only"
+                  : "gone",
         );
         return;
       }
@@ -607,6 +623,8 @@ export class DocSaves {
     if (res.status === 401) return { signedOut: true };
     // Not there for this person (deleted, or now behind a wall), or refused outright: nothing will save it.
     if (res.status === 404) return { gone: "missing" };
+    // Made a viewer or commenter since it opened: they still read it, and what they typed is kept.
+    if (res.status === 403 && data?.error === "read_only") return { viewOnly: true };
     if (res.status === 403) return { gone: "forbidden" };
     if (res.status === 413) return { failed: "final", tooLarge: true };
     // The server failed partway: it may have saved before it did.

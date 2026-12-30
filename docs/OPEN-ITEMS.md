@@ -56,7 +56,6 @@ Built on feat/case-treatment; review fix rounds 1 and 2 done. Spec: `docs/superp
 - The Library of Congress table covers the Supreme Court through 2022-06-24. Its overruling passage is found in code; when that opinion's text can't be read, the line links to the overruling case with no passage.
 - `findNegativeTreatment` stays in `@spector/sources` for `build-datasets.ts`; the check no longer uses it.
 - Chat takes the treatment shortcut only for a short question about a named or cited case's status (it starts like a question or ends with "?", and asks for no work such as a draft, summary or explanation). Everything else goes to the router. The case is resolved only from a full citation or a full name that matches one case (and the year, when given); two or more matches ask which one.
-- Parked minor: the model's quote is checked case-insensitively with no minimum length, so a one-word quote passes, and the shown quote is the model's string rather than the source's own text. Fix: require a clause and show the source's text at the match.
 - Parked minor: the positive control passes at exactly 8 of 10 real cases green, the gate's minimum. 24 later-opinion texts stay unrecorded; one more unrecorded text, or a CourtListener change on re-recording, fails it. Recording the rest (`record:cl`, about 2 runs an hour apart) would add margin.
 - Parked minor: a short question about the client's own case ("Was Johnson v. Acme reversed?") still goes to a CourtListener name search, and a name that matches one case among the top results is taken even if a better-known case was not returned. The answer names the case and citation it resolved.
 - Parked minor: fix round 1's diff mixes formatting-only rewraps (courtlistener.ts, stages.ts, pipeline.ts, tests) with the real changes.
@@ -71,7 +70,7 @@ Built on feat/case-treatment; review fix rounds 1 and 2 done. Spec: `docs/superp
 - The treatment passages in the shared report page (`/checks/<id>/report`) offer nothing: that page has no matter in hand.
 - A selection is limited to the fact sheet's 1,000 characters; a longer one is refused with "Select 1,000 characters or fewer."
 - Parked minor: provenance on insert is still self-asserted through the Data API. A member session can insert `source_*` and `source_quote` directly (RLS checks only `approved_by` and the wall), so the server's text check binds only the server action. Who, when and the wall stay server-set. A stricter fix needs a server-only insert path (not a new callable function, because of the PG17 rule).
-- Parked minor: `textInSource` has no minimum length, so a selection of a character or two is "found" in any opinion and kept as a quote; and the title isn't checked against the link ("From X" can sit on a link to case Y). Suggested: about 20 characters or 4 words for a quote.
+- Parked minor: a saved quote's title isn't checked against its link ("From X" can sit on a link to case Y).
 - Parked minor: no per-user limit. Add to client context fetches the opinion text from CourtListener (uncached, in the `api` group) for any cluster id in a valid CourtListener link. A member can spend the shared allowance, and its 429 sets the block the existence checks read. Fix: read only the cache, or use the treatment group, or cap requests per user.
 - Not seen in a browser (owner, 2026-12-07: tests and the gate are enough). Shift and the arrow keys select text only where the browser allows a caret (after a click, or with caret browsing on).
 
@@ -160,7 +159,6 @@ These work on recorded data only. Each needs a real run before anyone relies on 
 - The reviewer estimates all name-check false reds together at 1-2% of real citations. That is an estimate; the test set has no abbreviated-name cases to measure it.
 - Star-page, paragraph and footnote pin cites are not checked.
 - A quote that runs from the text into a footnote is amber.
-- A UTF-16 text file is read as garbage and its citations are missed silently.
 - Hyphenated line breaks in PDFs are not rejoined; a quote across one may not match.
 - Reporter abbreviations before digits or capitals ("Mich. App.", "Wash. 2d") can split a sentence and shorten the proposition.
 - A short standalone quote (under four words of proposition) is not checked.
@@ -179,7 +177,6 @@ These work on recorded data only. Each needs a real run before anyone relies on 
 
 ### Checks that are weaker than they look
 
-- The second reviewer's own supporting quote is not verified in code; only the first reviewer's is.
 - The model is not told when an opinion's text was cut at the length limit.
 - The treatment search reads at most 10 snippets and says nothing when more exist.
 - The overruled table stops at June 2022.
@@ -613,7 +610,6 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 
 - **Speed with a footnote on every page.** `docs-performance.spec.ts` on the dev server, the same afternoon, on a loaded machine (numbers move a lot with load): main, without footnotes, typed at a 40 ms 95th percentile, Enter and Backspace 296 ms, and laid out 306 pages in 11.5 s. This branch, with 300 footnotes, typed at 72 ms, Enter and Backspace 360 ms, and laid out 322 pages in 43.7 s. The 16 ms budgets fail on both. `SPECTOR_PERF_FOOTNOTES=0` measures this branch on the same agreement without footnotes; that run didn't finish before the machine's load passed 300. Look first at the idle-time layout of pages with notes.
 - A note that runs on to the next page is edited in the room of its first part, and scrolls there. Google Docs edits it across both pages.
-- Printing lists the notes after the text, as endnotes: the browser makes its own pages, and the notes at each page's foot are the screen's. Slice 7 prints the pages as they're drawn.
 - The doubts in m4-docs-footnotes.md about the layout (a layout that stops early inside a run of all-note pages, `standIn()`, `unchanged()` with a note that runs on) weren't seen in the browser tests, but no test aims at them.
 
 ### From M2 Calendar, slice 5d (import and export; 2026-12-21)
@@ -649,7 +645,6 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 
 ### From Docs, the table of contents (M4, 2026-12-21)
 
-- Printed, a table of contents shows the screen's page numbers. The browser makes its own pages when printing, so they can differ until Slice 7's print and PDF lay the pages out the same way.
 - It goes only in the body's own text, not in a table, a list or a quote (Google Docs allows a table cell).
 - It lists Heading 1 to 3, as the outline does, without the Title. Docs has no Heading 4 to 6.
 - Copied into another app, it's an empty block: its entries are drawn from the document it's in, never stored.
@@ -662,10 +657,6 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - Suggestions come from `nspell`, which can take a second or two for a long or badly mangled word on a slow machine. The menu says "Looking for suggestions…" until they come.
 - English (US) only. The dictionary is `dictionary-en` 4.0.0 (Hunspell en_US), served from `public/spelling/`; a test checks the copies match the package.
 - The e2e checks the firm's dictionary with Priya opening Sam's document. There's no signed-in state for Sam, so Priya stands in as the second person.
-- From the review (minor):
-  - Adding a word to the firm's dictionary leaves its possessive ("Okafor's") underlined until that paragraph is edited. The plugin's `forget` matches the word's key only.
-  - Adding a word that's already there in another case ("okafor" when the firm has "Okafor") says it was added, but the lowercase form stays wrong.
-  - A word another admin removes stays right in an open tab until reload. `setFirm` only sends added words to the worker.
 
 ### From Docs images (M4, 2026-12-21)
 
@@ -707,11 +698,11 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - Upload leaves out a Word file's pictures, equations, comments, text boxes and drawings, and says which after it opens. Pictures would need the upload to store each one as the document's image (Task 19's flow, run on the server).
 - Upload maps Word's styles onto Docs' named styles: Heading 1 to 3 (Word's 4 to 9 become Heading 3), Title and Subtitle. Word's own style definitions, and a firm style built on Normal, aren't kept as styles, though their bold, sizes and colors stay on the text. Paragraph spacing before and after isn't kept; Docs has no setting for it. Small caps, all caps, character spacing, borders and shading on paragraphs, columns, text direction and section breaks (only the last section's paper and headers are read) aren't kept.
 - Upload keeps only the fonts Docs has (Arial, Courier New, Georgia, Times New Roman, Verdana). Text in any other font (Calibri, Aptos, Cambria…) takes the page's font.
-- In Word, the page's font (Source Serif 4) is Times New Roman and Instrument Sans is Arial. In the PDF, the standard fonts stand in: Times, Helvetica and Courier, with Georgia as Times and Verdana as Helvetica. A character outside Windows-1252 (Greek, Cyrillic, CJK, most symbols) prints as "?" in the PDF; it needs an embedded font (a TrueType file and `@pdf-lib/fontkit`).
+- In Word, the page's font (Source Serif 4) is Times New Roman and Instrument Sans is Arial. In the PDF, the standard fonts stand in: Times, Helvetica and Courier, with Georgia as Times and Verdana as Helvetica. A character outside Windows-1252 (Greek, Cyrillic, CJK, most symbols) prints as "?" in the PDF, and the person is told which after the download. Keeping them needs embedded fonts (TrueType files and `@pdf-lib/fontkit`).
 - Numbering edge cases in Word: a nested list's own restart number, and the restart of a list in the headings' scheme under numbered headings, aren't kept (Word continues from the list it's in). Docs' labels and Word's agree everywhere else; a test checks them on the sample agreement.
-- WebP images aren't in the Word file or the PDF (neither format takes them); they show as their alt text in brackets. GIFs are in the Word file but not the PDF (a grey box with the alt text).
+- WebP images aren't in the Word file or the PDF (neither format takes them); they show as their alt text in brackets. GIFs are in the Word file but not the PDF (a grey box with the alt text). The person is told how many after the download.
 - The PDF takes about 14 seconds for 30 pages on a loaded machine. A 300-page agreement may pass the route's 60 seconds; making it in the background and emailing a link would be the fix.
-- Printing prints the pages as drawn only where the window is wide enough for whole pages. Pageless, or in a narrow window, the browser makes its own pages: no headers or footers, and the footnotes listed after the text.
+- Printing prints the pages as drawn only where the window is wide enough for whole pages. Pageless, or in a narrow window, the browser makes its own pages: no headers or footers, the footnotes listed after the text, and a table of contents with the screen's page numbers.
 - Printed while a header, footer or footnote is being edited, that page shows its editor where the screen has it, which can be off by the desk between pages.
 - Print hides suggestions by their `ins[data-suggestion]` and `del[data-suggestion]` elements (Slice 4c). Leaving the inserted text out moves the lines, so a page with suggestions on it can print a little off its sheet; Viewing first, or accepting or rejecting them, avoids it.
 - Download goes through `fetch` and a blob, so the PDF's "Making the PDF…" notice stays until it's done but there's no progress or cancel. A very large document's download holds the whole file in the tab's memory once.
@@ -722,7 +713,7 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - Completing the task in My tasks doesn't resolve the thread; only resolving the thread completes the task.
 - A thread can't be reassigned, or assigned after it's made: Google Docs assigns from a reply too.
 - Mentions are read from the text against members' names as they are now, so a member renamed later is no longer found in older comments' highlighting (the kept `mentions` still name them).
-- Assigning: a deep link to a resolved thread opens the comment list on Open, where the thread isn't. Editing the first comment doesn't retitle its task. Reopening a thread reopens its task even when the assignee completed it in My tasks.
+- Assigning: editing the first comment doesn't retitle its task. Reopening a thread reopens its task even when the assignee completed it in My tasks.
 - A substitute covering a matter without the tasks action can't resolve an assigned thread there (the task's cover check refuses it), and sees "Couldn't save".
 - Mention notices about a document in the trash stay readable until it's deleted for good.
 - Only someone who can open the document can be assigned it ("can't open this document" beside the box). Covers and shares count, as they do for reading; on a walled matter neither does.
@@ -746,15 +737,13 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - Restoring isn't offered in Suggesting or Viewing. Google Docs restores in any mode the person can edit in.
 - Each version is one person's: two people editing in turns make a version each time the editing lease changes hands. Google Docs groups everyone's edits in a session into one version with all their names.
 - Any editor can still seal the newest version without holding the lease, which splits the lease holder's next saves into a new version. Sharing (5b) made sealing and naming an editor's, so a viewer or commenter can't. Only a restore seals, from the editor holding the lease; requiring a live lease, as `document_save` does, would close it.
-- Show changes on a long document: past 2000 changed lines on each side the comparison falls back to "all removed, all added" (`MAX_CELLS` in `packages/core/src/docs/diff.ts`), and it compares `bodyText`, which stops at 200,000 characters, so a change past that point doesn't show.
-- With "Only show named versions" on and an unnamed version selected, no row is highlighted and no row takes Tab. Comparing with a named version and then selecting that version leaves the Show changes select blank.
+- Show changes on a long document: past 2000 changed lines on each side the comparison falls back to "all removed, all added" (`MAX_CELLS` in `packages/core/src/docs/diff.ts`).
 
 ### From Docs sharing (M4 Slice 5b, 2026-12-22)
 
 - Commenters can't suggest. Google Docs lets them: the save would have to take a change made only of suggestion marks from someone who isn't an editor.
 - Nobody is told when a document is shared with them (Google Docs sends a notification and an email, with a message), and a viewer has no Request edit access.
 - Sharing changes aren't in the audit log, and a document's owner can't be changed.
-- Someone made a viewer while their editor is open finds out at their next save, not at once: the lease hook takes the lease route's 403 `read_only` as no answer (`use-doc-lock.ts`), so their editor looks editable until a save is refused, and what they typed in between isn't saved. It should hand `read_only` up to the editor's role.
 - File > Rename, Move, Move to trash and Page setup, and the Docs home's row actions, are still offered to viewers and commenters. The database refuses them, and the server actions report it as "failed" (`app/(paper)/(app)/docs/actions.ts`), so the person sees "Couldn't…".
 - A request to edit made at the moment its asker is made a viewer can outlive `document_drop_non_editors`; Hand over then fails with `read_only` instead of closing it. An editor who sets `general_role` straight through the API skips `document_drop_non_editors`, so a demoted holder's lease lingers until it lapses (60 seconds).
 - Shares of people who later lose access to the matter stay listed with their role.
@@ -1613,7 +1602,7 @@ Built: `case_index_*` tables, the loader (`pnpm --filter @spector/db case-index`
 - Smart fill takes "[Contact name]" under two parties as one blank, since it nearly always means the client's contact. The list shows every place it goes.
 - A line to write on with no words beside it is left as a signer's. A person fills it by hand.
 - Translate document has no language that's read from right to left (Arabic, Hebrew, Persian, Urdu): the editor, the PDF and the Word file lay out from left to right only.
-- A PDF can't show Armenian, Chinese, Hindi, Japanese, Korean, Polish, Russian, Ukrainian or Vietnamese: its fonts don't have the letters. The dialog says to download those as Word. The PDF download itself doesn't say so.
+- A PDF can't show Armenian, Chinese, Hindi, Japanese, Korean, Polish, Russian, Ukrainian or Vietnamese: its fonts don't have the letters. The dialog says to download those as Word.
 - In a translated document, what Docs writes itself stays in English: a merge field that isn't filled, a date it puts in, "Page 1 of 3".
 - Docs has no spell check in another language. In a translated document the browser's is off too, and Proofread has every respelled word looked at.
 - Each part of a translation counts as one of the person's questions for the day. A document of 120,000 characters is about 15.

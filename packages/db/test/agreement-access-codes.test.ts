@@ -117,7 +117,7 @@ describe("access codes", () => {
     const ag = await agreement([ADA], false);
     const ada = await recipientId(ag, ADA[1]);
     // Set on the draft, sent after: the link asks from the start.
-    expect(await setCode(SAM, ag, ada, "ab12 cd")).toEqual({ recipient_id: ada, access_code: true });
+    expect(await setCode(SAM, ag, ada, "kx12 pq")).toEqual({ recipient_id: ada, access_code: true });
     await asUser(SAM, (tx) => tx.query("select public.send_agreement($1)", [ag]));
     const link = await linkOf(ag, ADA[1]);
     expect(await refused(view(link))).toMatchObject({ hint: "signing_locked", message: "Enter the access code to open this agreement." });
@@ -127,7 +127,7 @@ describe("access codes", () => {
     expect(await unlock(link, "wrong")).toEqual({ ok: false, reason: "wrong", tries_left: 4 });
     expect(await lockOf(link)).toMatchObject({ tries_left: 4 });
     // Spaces and case don't matter.
-    const right = await unlock(link, "AB12CD");
+    const right = await unlock(link, "KX12PQ");
     expect(right).toMatchObject({ ok: true });
     expect(right.key).toMatch(/^[0-9a-f]{64}$/);
     const left = new Date(right.expires_at!).getTime() - Date.now();
@@ -156,8 +156,8 @@ describe("access codes", () => {
       ip: "198.51.100.7",
       details: { method: "access_code" },
     });
-    // The code itself is nowhere on the trail.
-    expect(JSON.stringify(trail)).not.toMatch(/AB12CD|ab12/i);
+    // No part of the code is on the trail. Its letters are ones a random id or a hash, both in hex, can't hold.
+    expect(JSON.stringify(trail)).not.toMatch(/kx12|12 ?pq/i);
   });
 
   it("locks for fifteen minutes after five wrong tries in a row, and says so on the trail", async () => {

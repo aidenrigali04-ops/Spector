@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { inItsWords, pagesSaid } from "./table-fill";
+import { inItsWords, pagesSaid, unitLost, unitsAsked, unitsGiven } from "./table-fill";
 
 describe("pages, as a sentence has them", () => {
   it.each([
@@ -48,5 +48,61 @@ describe("whether a passage gives the answer in its own words", () => {
   it("asks it of no date and no number: they were read out of the passage", () => {
     for (const type of ["date", "number"] as const) expect(inItsWords(type, "2026-03-04", "not later than March 4, 2026, and not before")).toBe(true);
     expect(inItsWords("text", "March 4, 2026", "dated March 4, 2026")).toBe(true);
+  });
+});
+
+describe("the unit of a number", () => {
+  it.each([
+    ["Interest owed in dollars", "dollar"],
+    ["What is the fee, in US dollars?", "dollar"],
+    ["Deposit ($)", "dollar"],
+    ["What percentage of the shares is sold?", "percent"],
+    ["Late fee (%)", "percent"],
+    ["How many business days are there to cure?", "business day"],
+    ["What is the term, in years?", "year"],
+    ["What is the late charge (% or $)?", "percent,dollar"],
+    ["What is the late charge, as a percentage or a dollar amount?", "percent,dollar"],
+    ["How long is the notice (days/months)?", "day,month"],
+    ["What is the term in months or years?", "month,year"],
+    // Not what the number is asked in.
+    ["What is the fee for the first year?", ""],
+    ["What is the base rent in year 2?", ""],
+    ["What is the base rent in years two and three?", ""],
+    ["What is the rent in month-to-month holdover?", ""],
+    ["How much percentage rent was paid?", ""],
+    ["How is an invoice over $500 paid?", ""],
+    ["How long is the notice?", ""],
+  ])("asked for by %j", (question, units) => expect([...unitsAsked(question)].join()).toBe(units));
+
+  it.each([
+    ["5%", "percent"],
+    ["six per cent", "percent"],
+    ["$14,200 per month", "dollar"],
+    ["€500", "euro"],
+    ["thirty (30) days", "day"],
+    ["6% a year", "percent"],
+    ["30", ""],
+  ])("given by %j", (words, units) => expect([...unitsGiven(words)].join()).toBe(units));
+
+  it("is said to be lost where the question doesn't say it, and the passage does", () => {
+    expect(unitLost("How long is the notice?", "2", "on two months' written notice")).toBe("month");
+    expect(unitLost("How long is the notice?", "30", "On thirty (30) days’ notice, or sixty (60) months later")).toBe("day");
+    expect(unitLost("What is the late fee?", "5", "A late payment bears a fee of 5% of what is due after 10 days.")).toBe("percent");
+    expect(unitLost("What is the price?", "1250", "The price is €1,250.")).toBe("euro");
+    // It's said by the question, or it's dollars.
+    expect(unitLost("How many days of notice?", "30", "thirty (30) days")).toBeNull();
+    expect(unitLost("What is the interest rate?", "6", "at 6% a year")).toBeNull();
+    expect(unitLost("Lease term, years", "5", "for five (5) years")).toBeNull();
+    expect(unitLost("What is the rent?", "14200", "Rent is $14,200 a month, due in 5 days.")).toBeNull();
+    // There's none, or no telling.
+    expect(unitLost("How many partners?", "4", "The 4 partners share 30 days of leave.")).toBeNull();
+    expect(unitLost("How long is it?", "5", "A fee of 5% after 5 days.")).toBeNull();
+    expect(unitLost("How long is it?", "5", "for five months, or five days")).toBeNull();
+    // Another number's unit isn't this one's.
+    expect(unitLost("Number of renewal terms?", "2", "two renewal terms of five years each")).toBeNull();
+    expect(unitLost("How long is it?", "4", "for twenty-four months")).toBeNull();
+    expect(unitLost("How long is it?", "24", "for twenty-four months")).toBe("month");
+    expect(unitLost("How long is it?", "2", "two months, or ten days")).toBe("month");
+    expect(unitLost("How much is it?", "2000000", "2 million euros for two years")).toBeNull();
   });
 });
