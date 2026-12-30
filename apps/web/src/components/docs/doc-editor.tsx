@@ -60,7 +60,7 @@ import { DraftLeaving, SharingUnfinished, type DraftLeavingHandle } from "./draf
 import { DraftReview } from "./draft-review";
 import { draftedIn } from "./extensions/drafted";
 import { focusNext, focusText as focusEditor } from "./focus-next";
-import { GoneNotice, KeptNotice, OutdatedNotice, RemovedNotice, StaleNotice } from "./doc-notices";
+import { GoneNotice, KeptNotice, OutdatedNotice, RemovedNotice, StaleNotice, ViewOnlyNotice } from "./doc-notices";
 import { whyNotAClause } from "./clause-dialogs";
 import { COMMENT_COLUMN } from "./comment-margin";
 import { useCommentSurface } from "./comment-surface";
@@ -233,7 +233,7 @@ export function DocEditor({
   const stale = status === "stale";
   // Moved to the trash while open: a save was refused for it.
   const lost = status === "removed";
-  // Saving stopped for good (a newer revision, someone else editing, the trash, a newer build, gone): the text
+  // Saving stopped for good (a newer revision, someone else editing, the trash, a newer build, no longer theirs to edit, gone): the text
   // stays to copy.
   const stopped = savingStopped(status);
 
@@ -253,23 +253,27 @@ export function DocEditor({
     starred: doc.starred,
     removed: doc.removed,
     pageSetup: serverSetup,
+    role: doc.role,
   });
   if (
     shown.title !== doc.title ||
     shown.starred !== doc.starred ||
     shown.removed !== doc.removed ||
-    shown.pageSetup !== serverSetup
+    shown.pageSetup !== serverSetup ||
+    shown.role !== doc.role
   ) {
     setShown({
       title: doc.title,
       starred: doc.starred,
       removed: doc.removed,
       pageSetup: serverSetup,
+      role: doc.role,
     });
     if (shown.title !== doc.title) setTitle(doc.title);
     if (shown.starred !== doc.starred) setStarred(doc.starred);
     if (shown.removed !== doc.removed) setRemoved(doc.removed);
     if (shown.pageSetup !== serverSetup) setPageSetup(doc.pageSetup);
+    if (shown.role !== doc.role) setRole(doc.role);
   }
 
   const contentOf = useCallback((node: Snapshot): DocJSON => {
@@ -338,11 +342,25 @@ export function DocEditor({
     [showNewer],
   );
   const shownRevision = useCallback(() => saves.revision, [saves]);
+  // Made a viewer or commenter while it's open. It reads from here on; what's typed and not saved goes once more, to be
+  // refused and kept (view_only below). The server says which of the two they are.
+  const cantEditNow = useCallback(() => {
+    setRole("viewer");
+    void saves.flush().then(() => {
+      if (saves.dirty()) return;
+      notify("You can't edit this document any more. Your access to it was changed.");
+      router.refresh();
+    });
+  }, [saves, notify, router]);
+  useEffect(() => {
+    if (status === "view_only") router.refresh();
+  }, [status, router]);
   const { lock, deciding, askToEdit, answerAsk } = useDocLock({
     docId: doc.id,
     active: !removed && !stopped && canEdit,
     revision: shownRevision,
     onText: showNewest,
+    onReadOnly: cantEditNow,
   });
   // Someone else is editing: this editor reads.
   const reading = lock.kind === "other";
@@ -1221,7 +1239,7 @@ export function DocEditor({
       ? saves.goneBecause === "forbidden"
         ? "You can no longer edit this document. Reload it to read it as it is now."
         : "This document was deleted, or your access to it was removed."
-      : !canEdit
+      : !canEdit || status === "view_only"
         ? role === "commenter"
           ? "You can comment on this document, but not edit it."
           : "You can view this document, but not edit it."
@@ -1424,6 +1442,8 @@ export function DocEditor({
         />
       ) : status === "gone" ? (
         <GoneNotice because={saves.goneBecause} />
+      ) : status === "view_only" ? (
+        <ViewOnlyNotice comments={role === "commenter"} />
       ) : kept.offer ? (
         <KeptNotice
           at={kept.offer.text.at}

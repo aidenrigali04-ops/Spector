@@ -212,7 +212,7 @@ Dec 29, about 3:30 pm Pacific, after #278 merged. The newest migration on `main`
 | `clients-brief`, `clients-log`, `clients-paste`, `clients-follow-up`, `clients-next-step`, `clients-filters`, `clients-cleanup` | 85 | Not worked out |
 | `agreements-reword`, `agreements-write`, `agreements-proofread`, `agreements-improve`, `agreements-fill`, `agreements-draft` | 68 | Not worked out |
 | `invoices-prebill`, `invoices-time`, `invoices-narratives` | 56 | Not worked out |
-| `calendar-create`, `calendar-prep` | 34 | Not worked out |
+| `calendar-create`, `calendar-prep`, `calendar-week` | 41 | Not worked out |
 | `messages-read`, `messages-catch-up`, `messages-search`, `messages-tasks` | 51 | $0.85 |
 | `meetings-read`, `meetings-tasks`, `meetings-recap` | 35 | $0.56 |
 
@@ -402,6 +402,7 @@ Transcription, recording, Zoom, Gmail and Outlook still wait: they need other pr
 - 🔄 Calendar's AI, seven parts, listed in [m2-calendar.md](m2-calendar.md) under "Calendar's AI" (the AI owner builds them).
   - Part 1, Create in words (`calendar/ai-create`, no migration, switch `calendar-create`): a line typed as an event's title fills the form in. The model is given the line and nothing of the firm's. Code works out the day, the hours, the colleagues and the matter (`packages/core/src/calendar/in-words.ts`, `apps/web/src/server/calendar/in-words.ts`), only from what the person can open, and stops for a client who declined AI use. The route is `POST /api/calendar/in-words`; it saves nothing. A later part that reads a day or an hour from words uses `whenInWords`, which settles AM or PM first (`hours-in-words.ts`): the reader Docs and the chat share takes "tonight 8:30" for the morning. The kind, the matter and the client already on the form stay.
   - Part 4, the prep brief (`calendar/ai-week-and-brief`, no migration, switch `calendar-prep`), with part 7's line on the card. The route is `POST /api/calendar/prep`; it saves nothing. The event is read as the person asking sees it (`apps/web/src/server/calendar/prep.ts`), so a private one of somebody else's and one behind a wall aren't there. Its matter's records come from `firmRecords` with `only`, which looks up nobody the event's words name. The panel is `components/calendar/prep-brief.tsx`, opened from the event's card.
+  - Part 6, My week (`calendar/my-week`, no migration, switch `calendar-week` for What needs preparing alone). `GET /api/calendar/week?date=` is the part code works out, with no model; `POST` with a day is Spector's. Both read `ownWeek` (`apps/web/src/server/calendar/my-week.ts`), which is the week view's own read of the person's own calendars. Several clients are read at once, so `firmRecords` now says whose each record is by id (`filed`, for the server's own checks), and `bearsOn` holds each thing said to its event's client and matter. Next are parts 2, 3 and 5.
 
 ### M3. Messages
 
@@ -465,6 +466,7 @@ Restarted on Dec 23. Slice 1 comes first, then Slice 2 is rebased on it.
   - What may be shared is decided in one place, `mayShare` in `server/messages/for-spector.ts`. An answer that was given any of the firm's records isn't to share, whatever it links to: the people in a conversation can read its messages, and not every record. A new thing that an answer can rest on has to be looked at there first. **Answer from the messages only** on such a card asks again without the records (`onlyMessages` in the route), and that one can be shared.
   - `for-spector.ts` is the only reader of messages for AI, and `firmRecords` (`server/ai/records.ts`) the only reader of records. Both read as the person asking.
   - Its browser walk is `local-messages-spector.spec.ts`, with the records specs and not the Messages project: a production build refuses recordings. A page that was left stays in the document, hidden, so look for what's visible.
+  - A copied answer names each record with what to know before it's relied on ("Needs review", "Client-reported"), as the card does beside its link (`answerMessage` in core's `messages/spector.ts`).
   - Where somebody can't post, `no-composer.tsx` stands in the message box's place: why, and a field to ask Spector. A new way to write in a conversation goes in the composer, not there.
 
 ### M4. Docs
@@ -483,6 +485,7 @@ Restarted on Dec 23. Slice 1 comes first, then Slice 2 is rebased on it.
 - ✅ Slice 6b: the clause library in Docs, on Agreements' `agreement_clauses`: one library for both. Insert > Clause and Insert > Save as clause ([m4-docs.md](m4-docs.md), Task 27) (#294, migration `20261228000540_docs_clauses.sql`).
 - ✅ Slice 7: Word, PDF and print (#160, no migration). Its open items are in OPEN-ITEMS under "From Docs Word, PDF and print".
 - ✅ Slice 9: acceptance, and what the side-by-side with Google Docs found missing (no migration). Its open items are in OPEN-ITEMS under "From Docs acceptance".
+- ✅ Known problems, first part (Dec 29, no migration). Somebody made a viewer while typing keeps their words, a comparison or a copy of a long document goes to its end, and a download says which characters and pictures the file couldn't hold. What's left is in OPEN-ITEMS, in the Docs sections.
 - ✅ Two fixes the browser tests on Linux found: Ctrl+Shift+Z redoes on Windows and Linux, as Ctrl+Y does, and a menu opened just after another closed stays open (no migration).
 - 🔄 Slice 8: AI in Docs. The AI owner's, task by task ([m4-docs.md](m4-docs.md), Tasks 36 to 45), each with its own switch. What's merged is on for the live site since Dec 29. The pattern every AI slice follows is [ai-slices.md](ai-slices.md).
   - ✅ Task 36: ask about the document and its summary (migration `20261228001028_product_ai_purposes.sql`). Its open items are in OPEN-ITEMS under "From the Docs assistant".
@@ -582,7 +585,7 @@ Restarted on Dec 23. Slice 1 comes first, then Slice 2 is rebased on it.
 - ✅ Slice 3: versions and export (#166, migration `20261224005180_review_question_versions.sql`). Its open items are in OPEN-ITEMS under "From M8, Slice 3".
 - ✅ Slice 4: acceptance (#168, no migration). Its open items are in OPEN-ITEMS under "From M8, Slice 4". The walk is `apps/web/e2e/local-review-acceptance.spec.ts`.
 - ✅ Documents added together keep the order they were ticked (#188, no migration). Before it, their order was a tie, and `local-review-acceptance` and `local-review-tables` failed now and then on it.
-- 🔨 Slice 5: Fill with Spector, in two parts (the M3 owner session's; the AI owner reviews). Part 1 (#436, migration `20261228001588_review_suggestions.sql`, switch `tables-fill`, off until the owner has decided on the AI limit) asks one question of the documents and suggests an answer beside its passage, to accept, change or dismiss. Part 2, a document's row and every empty cell, is paused on the branch `review-tables/fill-rest`, with no pull request. What each does is in [phase-5-review-tables.md](phase-5-review-tables.md).
+- 🔨 Slice 5: Fill with Spector, in two parts (the M3 owner session's; the AI owner reviews). Part 1 (#436, migration `20261228001588_review_suggestions.sql`, switch `tables-fill`, off until the owner has decided on the AI limit) asks one question of the documents and suggests an answer beside its passage, to accept, change or dismiss. Part 2 (#442, no migration, the same switch) asks a document's open questions from its own menu, and every empty cell from a button above the table. What each does is in [phase-5-review-tables.md](phase-5-review-tables.md).
 
 ### S. Site, lawyer directory and claim onboarding
 

@@ -41,6 +41,9 @@ type Answer =
   | { kind: "held"; asks: EditAsk[]; text?: { revision: number; content: DocJSON } }
   | { kind: "other"; holder: string | null; since: string | null; asking: boolean };
 
+/** The answer when this person was made a viewer or commenter since it opened: the lease isn't theirs to take. */
+const READ_ONLY = "read_only";
+
 type Op =
   | { op: "acquire"; text?: boolean; after?: number }
   | { op: "renew" }
@@ -77,6 +80,7 @@ export function useDocLock({
   active,
   revision,
   onText,
+  onReadOnly,
 }: {
   docId: string;
   /** False while the document can't be edited anyway (in the trash, saving stopped): the lease is let go. */
@@ -88,20 +92,28 @@ export function useDocLock({
    * reading, or a page kept for Back): shown before editing.
    */
   onText: (text: { revision: number; content: DocJSON }) => void;
+  /** This person can't edit the document any more: the lease asks nothing more until `active` says so again. */
+  onReadOnly: () => void;
 }) {
   const [lock, setLock] = useState<DocLock>(NONE);
   const now = useRef<DocLock>(lock);
   const lastRenewed = useRef(0);
   const showText = useRef(onText);
   const shownRevision = useRef(revision);
+  const sayReadOnly = useRef(onReadOnly);
   useEffect(() => {
     showText.current = onText;
     shownRevision.current = revision;
+    sayReadOnly.current = onReadOnly;
   });
   // The effect run the answers are for: an answer that comes back after the editor went is let go.
   const run = useRef(0);
 
-  const apply = useCallback((answer: Answer) => {
+  const apply = useCallback((answer: Answer | typeof READ_ONLY) => {
+    if (answer === READ_ONLY) {
+      sayReadOnly.current();
+      return;
+    }
     const before = now.current;
     let next: DocLock;
     if (answer.kind === "off") {
@@ -130,13 +142,17 @@ export function useDocLock({
 
   /** One request about the lease; its answer, or null when it didn't come (offline, signed out, the server). */
   const send = useCallback(
-    async (op: Op): Promise<Answer | null> => {
+    async (op: Op): Promise<Answer | typeof READ_ONLY | null> => {
       try {
         const res = await fetch(leaseUrl(docId), {
           method: "POST",
           headers: { "content-type": "application/json", accept: "application/json" },
           body: JSON.stringify(op),
         });
+        if (res.status === 403) {
+          const refused = (await res.json()) as { error?: unknown };
+          return refused.error === READ_ONLY ? READ_ONLY : null;
+        }
         if (!res.ok) return null;
         const data = (await res.json()) as { lock?: Answer };
         return data.lock ?? null;
@@ -165,6 +181,10 @@ export function useDocLock({
           : { op: "acquire", text: true, after: shownRevision.current() };
       const answer = await send(op);
       if (run.current !== mine) return;
+      if (answer === READ_ONLY) {
+        apply(answer);
+        return;
+      }
       if (answer) {
         if (op.op === "renew" && answer.kind === "held") lastRenewed.current = Date.now();
         apply(answer);
@@ -218,7 +238,7 @@ export function useDocLock({
     const mine = run.current;
     const answer = await send({ op: "ask" });
     if (answer && run.current === mine) apply(answer);
-    return answer !== null;
+    return answer !== null && answer !== READ_ONLY;
   }, [send, apply]);
 
   /**
@@ -231,7 +251,7 @@ export function useDocLock({
       const mine = run.current;
       const answer = await send({ op: "answer", request, handOver });
       if (answer && run.current === mine) apply(answer);
-      return answer?.kind ?? null;
+      return answer === READ_ONLY ? null : (answer?.kind ?? null);
     },
     [send, apply],
   );
