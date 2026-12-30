@@ -423,7 +423,7 @@ export function AssistantPanel({ docId, settle, onRead, onGoTo, writes = false, 
               ) : turn.reply.status === "terms" || turn.reply.status === "dates" || turn.reply.status === "changes" ? (
                 findIn ? <Findings findings={turn.reply} onGoTo={goTo} doc={{ id: docId, ...findIn }} /> : null
               ) : turn.reply.status === "handed" ? (
-                handOn ? <HandOnCards work={turn.reply} doc={{ id: docId, title: handOn.title }} alone={turn.picks.length > 0} onGoTo={goTo} /> : null
+                handOn ? <HandOnCards work={turn.reply} doc={{ id: docId, title: handOn.title }} alone={turn.picks.length > 0} onGoTo={goTo} onEmpty={() => input.current?.focus({ preventScroll: true })} /> : null
               ) : turn.reply.status === "compared" ? (
                 <RecordCheck check={turn.reply} notRead={turn.reply.notRead ?? []} onGoTo={goTo} />
               ) : (

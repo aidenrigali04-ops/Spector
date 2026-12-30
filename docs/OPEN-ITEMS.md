@@ -666,8 +666,6 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - An image sits in its line, with text around it (Google Docs' "In line"). Wrap text, Break text, Behind text and In front of text aren't there yet, nor crop, rotate or the image options pane.
 - Copied into another app (an email), an image's link points at Spector and doesn't show there.
 - There's no Insert image button on the toolbar. Insert > Image, paste and drop do it. At 1280px, one more button would push the list controls under More; it comes when the toolbar is laid out again (Comment, the mode menu).
-- An upload whose placeholder was deleted while it went up (the text around it cut) is dropped without a word.
-- **The browser test that drags a picture's corner fails now and then** (`docs-images.spec.ts`, line 157: the picture doesn't reach the expected size in time). Seen by Merge desk on 2026-12-24 in 2 of 3 runs on `main` and 1 of 2 on a branch that doesn't touch it. Whether the test or the drag is at fault isn't known.
 - On a hosted deployment, the upload goes straight to Supabase Storage from the browser. The bucket's own size and type limits apply there, and the server checks the bytes again before the image is served.
 
 ### From Docs comments (M4, 2026-12-21)
@@ -722,7 +720,6 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 
 - The phone layout is the narrow window's, not the device's: a narrow desktop window gets it too, and a tablet held wide gets the full editor.
 - A phone has no formatting: no toolbar, menus, styles or lists. Google Docs' app has a format sheet; text formatting from a phone's keyboard shortcuts (a Bluetooth keyboard's ⌘B) still works.
-- The More menu has no Share, Download or Version history yet; those come with their slices, and Download (Slice 7) and Version history (Slice 5) should join it when they land.
 - The round Add comment button can cover the last line's end until the text is scrolled; it has no room of its own at the foot of the text.
 - Tested at 390×844 with touch in Chromium only; Safari on iOS (its selection handles and keyboard resizing the window) isn't tested.
 - The text-only paste goes around ProseMirror's own paste handler, which leaves a paste during input-method composition to the browser (but on Android). On iOS mid-composition (Japanese, Chinese) the paste goes in anyway; untested.
@@ -744,7 +741,7 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - Commenters can't suggest. Google Docs lets them: the save would have to take a change made only of suggestion marks from someone who isn't an editor.
 - Nobody is told when a document is shared with them (Google Docs sends a notification and an email, with a message), and a viewer has no Request edit access.
 - Sharing changes aren't in the audit log, and a document's owner can't be changed.
-- File > Rename, Move, Move to trash and Page setup, and the Docs home's row actions, are still offered to viewers and commenters. The database refuses them, and the server actions report it as "failed" (`app/(paper)/(app)/docs/actions.ts`), so the person sees "Couldn't…".
+- File > Rename, Move, Move to trash and Page setup, and the Docs home's row actions, are still offered to viewers and commenters. The server refuses them and says they can only view it. Not offering them would be better.
 - A request to edit made at the moment its asker is made a viewer can outlive `document_drop_non_editors`; Hand over then fails with `read_only` instead of closing it. An editor who sets `general_role` straight through the API skips `document_drop_non_editors`, so a demoted holder's lease lingers until it lapses (60 seconds).
 - Shares of people who later lose access to the matter stay listed with their role.
 
@@ -789,7 +786,6 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - A matter's own pages say "This matter wasn't found" and a record's page says "This matter isn't available". Each says the same for a walled and a missing matter, but the two wordings differ from each other.
 - No release test opens the Defense Report or downloads its citations as Priya. The report is built only from a chat she can open, and the database test shows she can read none of what it draws on, but the route itself isn't called.
 - The two-editors test sends both corrections together, but the test database takes them one at a time, so the row locks are not raced against each other.
-- `e2e/local-records.spec.ts` leaves a record on the walled matter, and `e2e/local-review-tables.spec.ts` then finds three documents where it expects two. Run together in that order, the second fails; each passes alone. It predates this slice. The walk removes its own record when it ends.
 - No workflow runs the browser tests, so the walk protects the track only when someone runs it. Without the verify service it is skipped, and says so.
 - The walk doesn't include a chat answer: that needs a live model. The chat card and the Defense Report are covered by unit tests on stored answers only.
 - In local mode the sidebar shows "Couldn't load your checks." for every person. It predates track D.
@@ -827,7 +823,6 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - A review decision writes no line to the firm's activity log; the table keeps every decision itself.
 - The source picker loads the text of up to 300 pages of a record at once. A longer record's later pages can't be linked, and a long record is slow to open; loading one page's text when it is chosen would fix both.
 - Two people deciding on the same cell at the same moment both succeed; the later one stands.
-- `e2e/local-records.spec.ts` leaves a record on the walled matter, which `e2e/local-review-tables.spec.ts` then counts. Run together in that order, the second fails; each passes alone.
 
 ### From M8, Slice 3 (review tables: versions and export; 2026-12-22)
 
@@ -1161,7 +1156,7 @@ What Google Docs has and Docs leaves out, and why. None of it is on the blueprin
 - A card for an event has no guests, place, reminder or repeat, and one for time has no task code and is billable: they're set where it's made. A task can't be given to a client.
 - A message goes in the matter's channel, or the client's when the document is on no matter. It can't go to one colleague. A matter whose channel is archived has none.
 - What's brought in with @ isn't read for a card, which says so. The link and the document's name go in a task's or an event's notes, and the card doesn't show them before Confirm.
-- When the last card is dismissed, the keyboard is left on the page and not back in the question box. It's so in the live chat too.
+- In the live chat, when the last card is dismissed, the keyboard is left on the page and not back in the question box. In Docs it goes to the question box.
 - A request that turns out to be a question is asked again as one, which uses two of the day's questions.
 - The next question in the panel isn't told what was put on cards, so "make it Tuesday" is read as being about the document. The card itself can be changed.
 - A day the document counts from something else ("within ten days after the payment") is left open, even where the document gives the day it counts from.
@@ -1561,7 +1556,7 @@ Built: `case_index_*` tables, the loader (`pnpm --filter @spector/db case-index`
 - The records are up to 28,000 characters: the latest of each kind, and the parts of long texts that bear on the question. What was left out is said. A search over all of a matter's documents is the chat's.
 - What's read of the calendar runs to about two months ahead.
 - The chat has its own reader (`server/chat/firm-context.ts`): it gives a repeating event by its first date and says so, where `server/ai/records.ts` gives the next ones. Moving the chat onto the shared reader is a slice of its own.
-- Headers and footers aren't read, so "The document doesn't say" can miss a term that's only there. Read them, or say they weren't.
+- Headers and footers aren't read. When the document doesn't answer, the panel says so if its header or footer has words of its own.
 - A small count in words ("three ways to end it") isn't checked against the text unless a unit follows it ("three days"): it's as often the answer's own count.
 - An answer arrives whole, not word by word: its points are checked against the text before any is shown.
 - A question counts toward the person's daily limit for the chat. There's one limit for both.
@@ -1572,7 +1567,6 @@ Built: `case_index_*` tables, the loader (`pnpm --filter @spector/db case-index`
 - What's asked for in the panel is read twice: once to see what it is and where it goes, once to write it. That's about a cent each time.
 - A change to more than 20 paragraphs ("give notice in writing, throughout") is refused with the most it takes. It could be made in parts.
 - A new list item that's still a suggestion (typed while suggesting, or from Help me write) stands in its list inside an `<ins>`, which axe's list rule reports: a screen reader may not count it as part of the list until it's accepted. It has been so since Slice 7. The mark would have to go inside the item.
-- The menus and the floating buttons can open Help me write over an open rewrite, or the other way round: the two cards then overlap. The panel puts one away for the other.
 - What's asked for in the panel takes the place of a Help me write request that was typed and closed.
 - Words selected and moved since are found again by the server at the nearest paragraph that has them (`selectedRuns`). A single common word can be found in the wrong one.
 - **Open it again** in the panel asks for the text again. It doesn't bring back the draft that was closed.

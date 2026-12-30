@@ -6,8 +6,10 @@ import { clsx } from "clsx";
 import { useRef, useState } from "react";
 import {
   EllipsisVertical,
+  FileDown,
   FilePen,
   Hash,
+  History,
   Languages,
   ListChecks,
   MessageSquarePlus,
@@ -17,6 +19,7 @@ import {
   SpellCheck,
   TextCursorInput,
   Undo2,
+  UserPlus,
 } from "lucide-react";
 import { DropdownMenu } from "radix-ui";
 import { floating, FOCUS_RING, menuItem, Tip } from "../ui";
@@ -26,8 +29,8 @@ import { isEnabled, isShown, runCommand, type DocMode, type DocUi } from "./comm
  * The phone layout (Slice 4d): on a phone the menu bar and the toolbar give way to this one menu at the end of the
  * title bar, and to Add comment at the bottom of the screen. What a phone does with a document is read it, comment,
  * accept or reject suggestions, and change its words, so these are the commands it keeps: undo and redo, comments and
- * suggestions, find and the word count. Each runs the same command as the menus and keys, and is dimmed when it
- * can't run, as theirs are.
+ * suggestions, find and the word count, and sharing, downloading or looking back at the document. Each runs the same
+ * command as the menus and keys, and is dimmed when it can't run, as theirs are.
  */
 
 const ITEMS: readonly ({ id: ShortcutId; label: string; icon: React.ReactNode } | "separator")[] = [
@@ -52,6 +55,11 @@ const ITEMS: readonly ({ id: ShortcutId; label: string; icon: React.ReactNode } 
   { id: "proofread", label: "Proofread with AI", icon: <SpellCheck aria-hidden className="size-4" /> },
   { id: "fill_blanks", label: "Fill in the blanks with AI", icon: <TextCursorInput aria-hidden className="size-4" /> },
   { id: "translate_document", label: "Translate document", icon: <Languages aria-hidden className="size-4" /> },
+  "separator",
+  { id: "share", label: "Share", icon: <UserPlus aria-hidden className="size-4" /> },
+  { id: "download.docx", label: "Download as Word", icon: <FileDown aria-hidden className="size-4" /> },
+  { id: "download.pdf", label: "Download as PDF", icon: <FileDown aria-hidden className="size-4" /> },
+  { id: "version_history", label: "Version history", icon: <History aria-hidden className="size-4" /> },
 ];
 
 export function PhoneMenu({

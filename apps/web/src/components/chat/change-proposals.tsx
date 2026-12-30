@@ -80,6 +80,7 @@ export function ChangeProposals({
   fields,
   under,
   onOpen,
+  onEmpty,
 }: {
   proposals: readonly ChangeProposal[];
   heading?: string;
@@ -88,6 +89,8 @@ export function ChangeProposals({
   under?: (i: number) => ReactNode;
   /** A link to what was made opens beside the page: what's on it stays. */
   onOpen?: "new_tab";
+  /** The last card was dismissed: the keyboard goes where the next question is typed. */
+  onEmpty?: () => void;
 }) {
   const [items, setItems] = useState<ItemState[]>(() => proposals.map(() => ({ state: "open" })));
   const [announcement, setAnnouncement] = useState("");
@@ -134,6 +137,7 @@ export function ChangeProposals({
   function dismiss(i: number) {
     const next = shown.find((x) => x.i > i) ?? shown.findLast((x) => x.i < i);
     if (next) cards.current.get(next.i)?.focus({ preventScroll: true });
+    else onEmpty?.();
     set(i, { state: "dismissed" });
   }
 

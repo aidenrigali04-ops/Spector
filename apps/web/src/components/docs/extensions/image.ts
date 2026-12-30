@@ -7,6 +7,7 @@ import {
   MIN_IMAGE_WIDTH,
 } from "@spector/core/docs";
 import { Extension, Node } from "@tiptap/core";
+import { closeHistory } from "@tiptap/pm/history";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import {
   NodeSelection,
@@ -295,7 +296,8 @@ function resizeImage(view: EditorView, pos: number, width: number): boolean {
     naturalSizeOf(view, pos) ??
     (attrs.width && attrs.height ? { width: attrs.width, height: attrs.height } : null);
   const height = shape ? heightFor(width, shape) : attrs.height;
-  const tr = view.state.tr.setNodeMarkup(pos, undefined, { ...attrs, width, height });
+  // Its own step, however soon after what came before it (the picture going in, or the last drag).
+  const tr = closeHistory(view.state.tr).setNodeMarkup(pos, undefined, { ...attrs, width, height });
   tr.setSelection(NodeSelection.create(tr.doc, pos));
   view.dispatch(tr);
   return true;
@@ -392,7 +394,7 @@ export const Image = Node.create({
                   return { width: w, height: heightFor(w, shape) };
                 })();
           if (dispatch) {
-            tr.setNodeMarkup(image.pos, undefined, { ...attrs, ...size });
+            closeHistory(tr).setNodeMarkup(image.pos, undefined, { ...attrs, ...size });
             tr.setSelection(NodeSelection.create(tr.doc, image.pos));
           }
           return true;
@@ -477,8 +479,9 @@ function startUploads(view: EditorView, files: readonly File[], at: number, host
 }
 
 async function upload(view: EditorView, file: File, id: number, host: ImageHost): Promise<void> {
-  const done = (insert?: (tr: Transaction, pos: number) => number | null) => {
-    if (view.isDestroyed) return;
+  /** Whether it went in: false when the text it was going into was deleted while it went up. */
+  const done = (insert?: (tr: Transaction, pos: number) => number | null): boolean => {
+    if (view.isDestroyed) return true;
     const pos = findUpload(view.state, id);
     const tr = view.state.tr;
     const placed = pos !== null && insert ? insert(tr, pos) : null;
@@ -493,6 +496,7 @@ async function upload(view: EditorView, file: File, id: number, host: ImageHost)
       tr.setMeta(imageUploadsKey, { remove: id, after: { ids: later, pos: placed + 1 } } satisfies UploadMeta);
     }
     view.dispatch(tr);
+    return placed !== null;
   };
   const prepared = await prepareImage(file);
   if ("problem" in prepared) {
@@ -506,17 +510,18 @@ async function upload(view: EditorView, file: File, id: number, host: ImageHost)
     host.notify(IMAGE_MESSAGES[sent.problem]);
     return;
   }
-  done((tr, pos) => {
+  const went = done((tr, pos) => {
     const type = tr.doc.type.schema.nodes[IMAGE];
     const place = placeFor(view.state, pos);
     if (!type || place === null) return null;
     const box = { width: roomAt(view, place), height: pageTextHeight(view) * 0.9 };
     const size = fitImage(prepared, box);
     const caretHere = tr.selection.empty && tr.selection.from === place;
-    tr.insert(place, type.create({ imageId: sent.id, alt: "", ...size }));
+    closeHistory(tr).insert(place, type.create({ imageId: sent.id, alt: "", ...size }));
     if (caretHere) tr.setSelection(TextSelection.create(tr.doc, place + 1));
     return place;
   });
+  if (!went) host.notify(IMAGE_MESSAGES.gone);
 }
 
 const imageFiles = (list: FileList | null | undefined): File[] =>

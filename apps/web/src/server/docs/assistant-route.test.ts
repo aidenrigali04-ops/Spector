@@ -198,6 +198,13 @@ describe("asking about a document", () => {
     expect(await logged()).toHaveLength(before);
   });
 
+  it("says the header wasn't read when the document doesn't answer, and not when it does", async () => {
+    const id = await newDoc({ ...AMENDMENT, attrs: { header: { type: "doc", content: [p("Parking is at Landlord's cost.")] } } });
+    as("dana");
+    expect((await ask(id, { kind: "question", question: "Who pays for parking?" })).body).toMatchObject({ reading: { status: "not_in_document" }, notRead: ["This document's header wasn't read."] });
+    expect((await ask(id)).body.notRead).toEqual([]);
+  });
+
   it("says so when a local copy has no recording for a question", async () => {
     as("dana");
     expect(await ask(await newDoc(), { kind: "question", question: "What colour is it?" })).toMatchObject({ status: 422, body: { error: AI_NO_RECORDING_COPY } });

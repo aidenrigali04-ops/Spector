@@ -87,7 +87,7 @@ test.describe("on a phone", () => {
     await expectAccessible(page);
 
     await more(page).click();
-    for (const item of ["Undo", "Redo", "Add comment", "Review suggested edits", "Find in document", "Word count"])
+    for (const item of ["Undo", "Redo", "Add comment", "Review suggested edits", "Find in document", "Word count", "Share", "Download as Word", "Download as PDF", "Version history"])
       await expect(page.getByRole("menuitem", { name: item })).toBeVisible();
     await page.getByRole("menuitem", { name: "Word count" }).click();
     const count = page.getByRole("dialog", { name: "Word count" });

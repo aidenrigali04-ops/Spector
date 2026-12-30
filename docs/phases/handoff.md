@@ -485,6 +485,7 @@ Restarted on Dec 23. Slice 1 comes first, then Slice 2 is rebased on it.
 - ✅ Slice 7: Word, PDF and print (#160, no migration). Its open items are in OPEN-ITEMS under "From Docs Word, PDF and print".
 - ✅ Slice 9: acceptance, and what the side-by-side with Google Docs found missing (no migration). Its open items are in OPEN-ITEMS under "From Docs acceptance".
 - ✅ Known problems, first part (Dec 29, no migration). Somebody made a viewer while typing keeps their words, a comparison or a copy of a long document goes to its end, and a download says which characters and pictures the file couldn't hold. What's left is in OPEN-ITEMS, in the Docs sections.
+- ✅ Known problems, second part (Dec 29, no migration). Undo right after resizing a picture gives back its size and no longer removes it, a new comment's card appears beside its words without sliding there, Spector's cards in the text no longer open over each other, the panel says when a header or footer wasn't read, and a phone's More menu has Share, Download and Version history.
 - ✅ Two fixes the browser tests on Linux found: Ctrl+Shift+Z redoes on Windows and Linux, as Ctrl+Y does, and a menu opened just after another closed stays open (no migration).
 - 🔄 Slice 8: AI in Docs. The AI owner's, task by task ([m4-docs.md](m4-docs.md), Tasks 36 to 45), each with its own switch. What's merged is on for the live site since Dec 29. The pattern every AI slice follows is [ai-slices.md](ai-slices.md).
   - ✅ Task 36: ask about the document and its summary (migration `20261228001028_product_ai_purposes.sql`). Its open items are in OPEN-ITEMS under "From the Docs assistant".
@@ -599,7 +600,7 @@ The public site: the landing page, sign-up, lawyer and intern profiles, the dire
 - ✅ **Lighter pages** (S26, #213, `site/lighter-for-visitors`): public pages show up sooner, and one line of CSS that made every page of the site and the app restyle itself at each change is gone.
 - ✅ **The sample firm's chat is the real one** (S27, #216, no migration): `/try` has the product's own chat box, and its answers claim only what the real chat can do. It's on the screen in less than half the time.
   - While gating it, the "Book a call…" example lost a click made as the page loaded. The server draws the sample from its own day, so that sentence named another weekday there, and the examples were keyed by their text. They're now keyed by what each one does (`function-tiles.tsx`).
-  - Still open from its notes: `docs-comments.spec.ts:81` failed once on a production build (a comment 40 px from its words; the test allows 24). It passed in the full dev-server run, and nobody has checked a production build of `main`.
+  - ✅ `docs-comments.spec.ts:81` on a production build (a comment 40 px from its words): a new comment's card slid down from the top of the margin, and the test measured it on its way. It now appears in its place (Dec 29).
 - ✅ **Nothing typed or pressed early is lost** (S28, `site/keeps-early-main`, no migration): on a slow connection, what someone types, chooses or presses before a page's scripts are here is kept and done once they are. It's on the public pages, sign-in, onboarding, `/try`, and the intake, signing and payment pages. **A new page with something to type in needs its own `<KeepsEarly>`: the site's frames bring it, the layout around a page can't stand in for it, and a part inside a `<Suspense>` needs one inside that `<Suspense>`.** The workspace's own pages don't have it yet (OPEN-ITEMS).
 - ✅ **A consultation request sent before the page's scripts load is answered** (#223, `fix/consultation-form`, no migration). `form-without-scripts.test.ts` keeps every form in the app to the same rule: a component that keeps an action's answer binds nothing as it's drawn. What the action needs goes in the form.
 - ⬜ **About**: waits for the owner's story and names.
@@ -889,8 +890,6 @@ grep -lE "function (public|private)\.agreement_sign\(" supabase/migrations/*.sql
   - "walled member: the same reads as Sam" in `packages/evals/src/conversation.test.ts`
   - the property tests in core's `calendar/recurrence.test.ts`, `agreements/sections.test.ts` and `docs/paginate-notes.test.ts`
   - in a full browser-test run: `docs-chips`, `docs-comments`, `docs-styles`, `docs-editor` (save) and `docs-toolbar` (the accessibility check)
-  - `local-review-tables` beside another review spec on a second worker: its Select all also ticks the other spec's records on the same matter. Run the review specs on one worker.
-  - the "corner drag" test in `e2e/docs-images.spec.ts`, at its width check after Undo. It fails now and then on a clean `main` too.
 - **CI's Postgres was stricter than the local one.** Calling a function without permission to run it crashes its database, so check `has_function_privilege` instead. Add `collate "C"` when a test depends on text order.
 - **Next.js here is newer than most guides.** Read the matching page in `apps/web/node_modules/next/dist/docs/` before writing Next code.
 - **Next keeps a page you leave hidden and shows it again on Back.** State and refs survive; only effects run again. Reset anything that should happen once per visit in the effect's cleanup.
@@ -901,7 +900,7 @@ grep -lE "function (public|private)\.agreement_sign\(" supabase/migrations/*.sql
 - **The first browser-test run after a fresh install can time out at sign-in** while Next compiles the pages for the first time. Run it again before you look for a bug.
 - **`; echo` hides a failed run.** A command like `playwright test …; echo done` ends with exit code 0 even when tests failed. Search the output for "failed" instead.
 - **React warns about a `describedBy` prop on a DOM element** in the browser console. It's already on `main`, not from your slice.
-- **More that failed under load and passed alone (Dec 25):** in a full browser-test run, `local-review-tables:37`, `docs-menus:522`, `docs-images:157`, `docs-headers:475`, `docs-editor:509`, `local-calendar-done:143` and `local-try:257`; in `packages/db`, timeouts in `local-db.test.ts` and `seed-docs.test.ts`; and in `apps/web`, `beforeAll` timeouts in test files that build a database (calendar, calendar search, imports, notifications and others).
+- **More that failed under load and passed alone (Dec 25):** in a full browser-test run, `docs-menus:522`, `docs-headers:475`, `docs-editor:509`, `local-calendar-done:143` and `local-try:257`; in `packages/db`, timeouts in `local-db.test.ts` and `seed-docs.test.ts`; and in `apps/web`, `beforeAll` timeouts in test files that build a database (calendar, calendar search, imports, notifications and others).
 - **A Playwright locator that matches two elements fails the test.** A form and its field with the same name both answer `getByLabel`. Find the field by role instead: `getByRole("textbox", { name: "…", exact: true })`.
 
 ## Questions for the owner

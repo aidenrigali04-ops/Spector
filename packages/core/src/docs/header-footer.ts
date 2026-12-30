@@ -122,6 +122,21 @@ export function headerFooterSetOf(attrs: Record<string, unknown> | undefined): H
   };
 }
 
+/**
+ * What to say when Spector read the document and not its headers and footers: which of them have words of their own
+ * (a page number, "Page 2 of 9", has none), or null when neither does.
+ */
+export function headersNotRead(content: DocJSON): string | null {
+  const set = headerFooterSetOf(content.attrs);
+  const says = (...parts: (DocJSON | null)[]) =>
+    parts.some((part) => part?.content?.some((p) => /\p{L}/u.test((p.content ?? []).map((n) => n.text ?? " ").join("").replace(/\b(?:page|of)\b/gi, ""))));
+  const header = says(set.header, set.firstHeader);
+  const footer = says(set.footer, set.firstFooter);
+  if (!header && !footer) return null;
+  const which = header && footer ? "header and footer weren't" : header ? "header wasn't" : "footer wasn't";
+  return `This document's ${which} read.`;
+}
+
 /* ───────────────────────────── page numbers ───────────────────────────── */
 
 const hasNumber = (paragraph: DocJSON) =>

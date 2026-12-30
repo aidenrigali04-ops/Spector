@@ -119,6 +119,21 @@ describe("cards of work from a document", () => {
     expect(document.activeElement!.textContent).toContain("Put a meeting on the calendar for Harbor lease");
   });
 
+  it("says so when the last one is dismissed, so the keyboard has somewhere to go", async () => {
+    const onEmpty = vi.fn();
+    act(() =>
+      root.render(
+        <TooltipProvider>
+          <HandOnCards work={{ status: "handed", items: [item(task), item(event)], cant: [], dropped: 0, people: PEOPLE }} doc={{ id: "d1", title: "Demand letter" }} onGoTo={onGoTo} onEmpty={onEmpty} />
+        </TooltipProvider>,
+      ),
+    );
+    await press("Dismiss");
+    expect(onEmpty).not.toHaveBeenCalled();
+    await press("Dismiss");
+    expect(onEmpty).toHaveBeenCalledOnce();
+  });
+
   it("gives an event an hour from the time it's given, and none until there's a day", async () => {
     show([item({ ...event, day: null })]);
     expect(buttons("Confirm")[0]!.disabled).toBe(true);
