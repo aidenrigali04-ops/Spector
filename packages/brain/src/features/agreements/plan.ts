@@ -182,16 +182,21 @@ function unitOf({ end, written }: WrittenNumber, text: string): { unit: string; 
 
 /** A length of time by what it comes to, so that "two years" is "24 months". A month is no number of days, nor is a business day a day. */
 interface Length {
-  of: string;
-  comes: number;
+  /** What it comes to, of each thing it counts: two for "a year and a day". */
+  comes: Record<string, number>;
+  /** "Two to five years" and "a few years" are neither the one nor the other: what's said, beside what it comes to. */
+  as?: string;
   /** Its number, when it's all there is to it: "net 30" may be "30 days". */
   number?: number;
 }
+/** The units, from the smallest. */
+const SIZES = ["minute", "hour", "day", "week", "month", "quarter", "year"];
 const EACH: Record<string, [of: string, comes: number]> = { minute: ["time", 1], hour: ["time", 60], day: ["time", 1_440], week: ["time", 10_080], month: ["month", 1], quarter: ["month", 3], year: ["month", 12] };
 const lengthOf = (n: number, unit: string): Length | null => {
   const [of, comes] = EACH[unit] ?? (unit.startsWith("business ") ? [unit, 1] : []);
-  return of === undefined ? null : { of, comes: n * comes! };
+  return of === undefined ? null : { comes: { [of]: n * comes! } };
 };
+const sameLength = (a: Length, b: Length): boolean => a.as === b.as && Object.keys({ ...a.comes, ...b.comes }).every((of) => a.comes[of] === b.comes[of]);
 
 const TIME = "((?:business\\s+)?(?:minute|hour|hr|day|week|month|quarter|year|yr))";
 const timeUnit = (s: string) => s.toLowerCase().replace(/\s+/g, " ").replace(/hr$/, "hour").replace(/yr$/, "year");
@@ -202,6 +207,15 @@ const HALVES: [pattern: RegExp, whole: boolean][] = [
   [new RegExp(`(?:${COUNT}|(?<!\\p{L})an?)${ASIDE}[-\\s]+(?:full\\s+)?${TIME}s?${AND_HALF}(?!\\p{L})`, "giu"), true],
   [new RegExp(`(?<!\\p{L})(?:(?:an?|one)[-\\s])?(?:half|½|(?<!\\d\\s?)1/2)(?:\\s+of)?(?:\\s+an?)?[-\\s]+${TIME}(?!\\p{L})`, "giu"), false],
 ];
+/** "Two to five years", "2-5 years", "between one and three months", "one year to eighteen months"; and "two or three years". */
+const RANGE = (() => {
+  const [unit, count] = [TIME.slice(1, -1), COUNT.slice(COUNT.indexOf("((?:") + 1, -1)];
+  const low = `(?<![\\p{L}\\p{N}.,-])(?:(?<low>${count})${ASIDE}(?:[-\\s]+(?<lowUnit>${unit})s?)?|an?\\s+(?<oneUnit>${unit}))`;
+  const to = "(?:\\s+(?:to|through)\\s+|(?<=[\\d)])\\s*[-–—]\\s*(?=\\d)|\\s+(?<joined>or|and)\\s+)";
+  return new RegExp(`(?<between>between\\s+)?${low}${to}(?:(?<high>${count})${ASIDE}|an?)[-\\s]+(?:(?:full|calendar|consecutive)\\s+)?(?<unit>${unit})s?(?!\\p{L})`, "giu");
+})();
+/** "A couple of years" is no two years. */
+const VAGUE = new RegExp(`(?<!\\p{L})(couple|few|several)\\s+(?:of\\s+)?${TIME}s?(?!\\p{L})`, "giu");
 const ONE = new RegExp(`(?:(?<!\\p{L})(an?|per)\\s+|(/)\\s?)(?:(?:full|whole|single|further|additional|calendar)\\s+)?${TIME}(?!\\p{L})`, "giu");
 /** Units with no number: "for a year". `rate`: what something else is counted by, as in "$350 an hour" and "10 hours a week". */
 const onesIn = (text: string): { rate: boolean; unit: string; from: number; to: number }[] =>
@@ -215,41 +229,73 @@ const onesIn = (text: string): { rate: boolean; unit: string; from: number; to: 
 /** "The second year" is a point in time, and no length. */
 const ORDINAL = /(?:first|second|third|th)$/i;
 /** What a number of units comes to. "A quarter of the fee" is a share, and no three months. */
-const counted = (n: number, unit: string, after: string): Length | null => (unit === "quarter" && /^\s+of(?!\p{L})/iu.test(after) ? { of: "share", comes: n / 4 } : lengthOf(n, unit));
+const counted = (n: number, unit: string, after: string): Length | null => (unit === "quarter" && /^\s+of(?!\p{L})/iu.test(after) ? { comes: { share: n / 4 } } : lengthOf(n, unit));
+/** What joins "one year" to its "six months". */
+const JOINS = /^(?:\s*,|,?\s+and|\s*,\s*and)?\s+$/i;
 
 /** The lengths of time in a text, and the text with each blanked where it stood. */
 function lengthsIn(text: string): { lengths: Length[]; rest: string } {
-  const lengths: Length[] = [];
+  const found: { length: Length; unit: string; from: number; to: number }[] = [];
   let rest = text;
-  const take = (length: Length | null, from: number, to: number) => {
+  const take = (length: Length | null, unit: string, from: number, to: number) => {
     if (!length) return;
-    lengths.push(length);
+    found.push({ length, unit, from, to });
     rest = `${rest.slice(0, from)}${"·".repeat(to - from)}${rest.slice(to)}`;
   };
+  const valueOf = (count: string) => writtenNumbers(count)[0]!.value;
   for (const [pattern, whole] of HALVES)
     for (const m of rest.matchAll(pattern)) {
-      const count = whole ? (m[1] === undefined ? 1 : writtenNumbers(m[1])[0]!.value) : 0;
-      take(lengthOf(count + 0.5, timeUnit(m[whole ? 2 : 1]!)), m.index, m.index + m[0].length);
+      const unit = timeUnit(m[whole ? 2 : 1]!);
+      take(lengthOf((whole ? (m[1] === undefined ? 1 : valueOf(m[1])) : 0) + 0.5, unit), unit, m.index, m.index + m[0].length);
     }
+  for (const m of rest.matchAll(RANGE)) {
+    const { between, low, lowUnit, oneUnit, joined, high, unit } = m.groups!;
+    // "Two and three years" is two of them, unless it's between them; and so is "two years or three years".
+    if (joined && !between && (joined.toLowerCase() === "and" || lowUnit || oneUnit)) continue;
+    const least = lengthOf(low === undefined ? 1 : valueOf(low), timeUnit(oneUnit ?? lowUnit ?? unit!));
+    const most = lengthOf(high === undefined ? 1 : valueOf(high), timeUnit(unit!));
+    if (least && most) take({ ...most, as: `from ${JSON.stringify(least.comes)}` }, "", m.index, m.index + m[0].length);
+  }
+  for (const m of rest.matchAll(VAGUE)) take({ ...lengthOf(1, timeUnit(m[2]!))!, as: m[1]!.toLowerCase() }, "", m.index, m.index + m[0].length);
   for (const n of writtenNumbers(rest)) {
     const by = unitOf(n, rest);
     if (!by || ORDINAL.test(n.written)) continue;
     const length = counted(n.value, by.unit, rest.slice(by.end));
-    if (length) take({ ...length, ...(length.of === "share" ? {} : { number: n.value }) }, n.end - n.written.length, by.end);
+    if (length) take({ ...length, ...("share" in length.comes ? {} : { number: n.value }) }, by.unit, n.end - n.written.length, by.end);
   }
   for (const { rate, unit, from, to } of onesIn(text)) {
-    if (!rate && !rest.slice(from, to).includes("·")) take(counted(1, unit, text.slice(to)), from, to);
+    if (!rate && !rest.slice(from, to).includes("·")) take(counted(1, unit, text.slice(to)), unit, from, to);
+  }
+  // "One year and six months" is one length, of a year and a half. "Ten days and thirty days" is two.
+  const lengths: Length[] = [];
+  let last: (typeof found)[number] | undefined;
+  for (const next of found.toSorted((a, b) => a.from - b.from)) {
+    const [larger, smaller] = [SIZES.indexOf(last?.unit ?? ""), SIZES.indexOf(next.unit)];
+    if (last && smaller >= 0 && smaller < larger && JOINS.test(text.slice(last.to, next.from))) {
+      const comes = { ...lengths.pop()!.comes };
+      for (const [of, n] of Object.entries(next.length.comes)) comes[of] = (comes[of] ?? 0) + n;
+      lengths.push({ comes });
+    } else lengths.push(next.length);
+    last = next;
   }
   return { lengths, rest };
 }
+
+/** A number that says nothing of what it counts, and may be any length's: "net 30". Not "one of the parties", nor "Section 30". */
+const bareIn = (text: string): Set<number> =>
+  new Set(
+    writtenNumbers(text)
+      .filter((n) => !unitOf(n, text) && !(n.words && n.value < 3) && !/(?:(?<!\p{L})(?:sections?|articles?|paragraphs?|clauses?|exhibits?|schedules?)|§)\s*$/iu.test(text.slice(0, n.end - n.written.length)))
+      .map((n) => n.value),
+  );
 
 /** Whether `a` has a figure, a day or a length of time that `b` doesn't. "30%" isn't in "within 30 days", nor "a year" in "a year and a half". */
 function moreThan(a: string, b: string): boolean {
   const [own, other] = [lengthsIn(a), lengthsIn(b)];
   const numbers = writtenNumbers(b).map((n) => ({ value: n.value, unit: unitOf(n, b)?.unit }));
-  const bare = new Set(writtenNumbers(other.rest).filter((n) => !unitOf(n, other.rest)).map((n) => n.value));
+  const bare = bareIn(other.rest);
   return (
-    own.lengths.some((l) => !other.lengths.some((o) => o.of === l.of && o.comes === l.comes) && !(l.number !== undefined && bare.has(l.number))) ||
+    own.lengths.some((l) => !other.lengths.some((o) => sameLength(l, o)) && !(l.number !== undefined && bare.has(l.number))) ||
     // Blanked in both, so that a quotation with a length in it is still the same one.
     notIn(own.rest, `${b}\n${other.rest}`).length > 0 ||
     writtenNumbers(own.rest).some((n) => {
