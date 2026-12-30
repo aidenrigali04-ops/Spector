@@ -98,8 +98,8 @@ export function KeptConflictDialog({
 }) {
   const [step, setStep] = useState<Step>("compare");
   const [busy, setBusy] = useState<"copy" | "apart" | "discard" | null>(null);
-  const mine = useMemo(() => bodyText(kept.content as DocJSON), [kept.content]);
-  const compared = useMemo(() => compareLines(mine, bodyText(current)), [mine, current]);
+  const mine = useMemo(() => bodyText(kept.content as DocJSON, { whole: true }), [kept.content]);
+  const compared = useMemo(() => compareLines(mine, bodyText(current, { whole: true })), [mine, current]);
   const when = keptTime(new Date(kept.at), timeZone);
   const run = async (what: "copy" | "apart" | "discard", act: () => Promise<void>) => {
     setBusy(what);

@@ -1,5 +1,5 @@
 import "server-only";
-import { asRejected, downloadName, parsePageSetup, type DocJSON } from "@spector/core/docs";
+import { asRejected, downloadName, parsePageSetup, type DocJSON, type LeftOut } from "@spector/core/docs";
 import type { Member } from "@/lib/member";
 import { row, rows, tryAsMember } from "@/server/sql";
 import { imageStore, isImagePath } from "./image-store";
@@ -23,7 +23,7 @@ export const EXPORT_TYPES: Record<ExportFormat, string> = {
 };
 
 export type ExportResult =
-  | { bytes: Uint8Array; fileName: string; type: string }
+  | { bytes: Uint8Array; fileName: string; type: string; leftOut: LeftOut }
   | { error: "missing" | "failed" };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -95,8 +95,14 @@ export async function exportDocument(
       fonts: format === "pdf" ? PDF_FONTS : WORD_FONTS,
     });
     const source = (imageId: string) => images.get(imageId);
-    const bytes = format === "pdf" ? await writePdf(model, source) : await writeDocx(model, source);
-    return { bytes, fileName: downloadName(doc.title, format), type: EXPORT_TYPES[format] };
+    const { bytes, leftOut } =
+      format === "pdf"
+        ? await writePdf(model, source)
+        : {
+            bytes: await writeDocx(model, source),
+            leftOut: { characters: [], pictures: [...model.imageIds].filter((imageId) => !images.has(imageId)).length },
+          };
+    return { bytes, leftOut, fileName: downloadName(doc.title, format), type: EXPORT_TYPES[format] };
   } catch (err) {
     console.error(`[spector] Could not make a document's ${format}`, err);
     return { error: "failed" };
