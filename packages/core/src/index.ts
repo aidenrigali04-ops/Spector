@@ -13,6 +13,7 @@ export * from "./connector-findings";
 export * from "./answer";
 export * from "./record-page";
 export * from "./citation";
+export * from "./source-words";
 export * from "./suggestions";
 export * from "./roles";
 export * from "./ai-fields";

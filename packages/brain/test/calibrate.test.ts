@@ -29,6 +29,34 @@ describe("propositionSupportCheck", () => {
     expect(r.outcome).toBe("uncertain");
   });
 
+  it("a scrap of the opinion is no proof: part of a word, or fewer than four words", () => {
+    for (const supportingQuote of ["the", "perceive", "to be perceived", "isk reasonably to be perceived defines"]) {
+      const r = propositionSupportCheck({ audit: audit({ supportingQuote }), citedPassageIds: ["P1"], ledger });
+      expect([supportingQuote, r.outcome]).toEqual([supportingQuote, "uncertain"]);
+      expect(r.evidenceText).toBeUndefined();
+    }
+  });
+
+  it("a short passage of a record is proof as it stands, in whole words", () => {
+    const record = new EvidenceLedger([{ ...PALSGRAF_P1, id: "R1", sourceKind: "record", text: "No fracture." }]);
+    const check = (supportingQuote: string) =>
+      propositionSupportCheck({ audit: audit({ supportingQuote }), citedPassageIds: ["R1"], ledger: record }).outcome;
+    expect(check("No fracture.")).toBe("pass");
+    expect(check("No fract")).toBe("uncertain");
+  });
+
+  it("shows the source's own words, not the reviewer's copy of them", () => {
+    const text = "It held that  the “duty of care”\nis owed to passengers.";
+    const own = new EvidenceLedger([{ ...PALSGRAF_P1, text }]);
+    const r = propositionSupportCheck({
+      audit: audit({ supportingQuote: 'The "duty of care" is owed to passengers' }),
+      citedPassageIds: ["P1"],
+      ledger: own,
+    });
+    expect(r.outcome).toBe("pass");
+    expect(r.evidenceText).toBe("the “duty of care” is owed to passengers");
+  });
+
   it("fails when the source does not support or contradicts the claim", () => {
     expect(propositionSupportCheck({ audit: audit({ verdict: "unsupported" }), citedPassageIds: ["P1"], ledger }).outcome).toBe(
       "fail",
