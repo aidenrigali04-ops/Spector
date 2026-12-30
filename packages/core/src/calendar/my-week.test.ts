@@ -18,6 +18,7 @@ const event = (id: string, over: Partial<OwnEvent> = {}): OwnEvent => ({
   startsAt: at(17, "10:00"),
   endsAt: at(17, "11:00"),
   startDate: null,
+  seriesId: null,
   occurrence: null,
   client: null,
   matter: null,
@@ -35,7 +36,7 @@ describe("deadlines in my week", () => {
   it("are those they're responsible for or back up, not done, the soonest first, with what's late", () => {
     const got = week(
       [due("later", "2026-12-18"), due("late", "2026-12-14"), due("backed", "2026-12-16", { responsible: { id: SAM! }, backup: { id: ME! } }), due("sam's", "2026-12-16", { responsible: { id: SAM! } }), due("done", "2026-12-16", { done: { at: "x" } })],
-      { late: [{ id: "older", title: "older", day: "2026-12-01", overdue: true, backup: false, matter: null, client: null }] },
+      { late: [{ id: "older", at: null, title: "older", day: "2026-12-01", overdue: true, backup: false, matter: null, client: null }] },
     );
     expect(got.deadlines.map((d) => [d.id, d.overdue, d.backup])).toEqual([
       ["older", true, false],

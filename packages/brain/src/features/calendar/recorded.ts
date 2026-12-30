@@ -3,6 +3,7 @@ import { z } from "zod";
 import { FixtureFeatureModel, readRecording, type RecordedReply } from "../fixture";
 import { RawCalendarCreate } from "./create";
 import type { RawCalendarPrep } from "./prep";
+import type { RawCalendarWeek } from "./week";
 
 /** Calendar's recordings (`packages/evals/fixtures/features/calendar-*.json`). A line is found by its own words. */
 const RecordedCreate = z.object({ typed: z.string(), parts: RawCalendarCreate });
@@ -28,7 +29,7 @@ const RecordedPrep = z.object({ event: z.string(), points: z.array(z.object({ pa
 export type RecordedPrep = z.infer<typeof RecordedPrep>;
 
 const recordsIn = (user: string) =>
-  [...user.matchAll(/^<record n="(\d+)" kind="(\w+)" title="([^"]*)" of="[^"]*">([\s\S]*?)<\/record>$/gm)].map((m) => ({ n: Number(m[1]), kind: m[2]!, title: unescaped(m[3]!), text: unescaped(`${m[3]} ${m[4]}`) }));
+  [...user.matchAll(/^<record n="(\d+)" kind="(\w+)" title="([^"]*)" of="([^"]*)">([\s\S]*?)<\/record>$/gm)].map((m) => ({ n: Number(m[1]), kind: m[2]!, title: unescaped(m[3]!), of: unescaped(m[4]!), text: unescaped(`${m[3]} ${m[5]}`) }));
 
 const STAND_IN: Partial<Record<string, (typeof PREP_PARTS)[number]>> = { task: "issues", waiting: "issues", document: "bring", agreement: "bring" };
 
@@ -50,12 +51,41 @@ export function recordedPreps(recordings: readonly RecordedPrep[]): RecordedRepl
 
 export const loadRecordedPreps = (): RecordedPrep[] => z.array(RecordedPrep).parse(readRecording("calendar-prep"));
 
+/** What a week needs prepared is found by each event's title, and names records the same way. */
+const RecordedWeek = z.object({ event: z.string(), text: z.string(), from: z.array(z.string()) });
+export type RecordedWeek = z.infer<typeof RecordedWeek>;
+
+const STILL_OPEN: ReadonlySet<string> = new Set(["task", "waiting", "promise"]);
+
+export function recordedWeeks(recordings: readonly RecordedWeek[]): RecordedReply {
+  return (user): RawCalendarWeek => {
+    const given = recordsIn(user);
+    const ahead = [...user.matchAll(/^<ahead n="(\d+)"\/>$/gm)].flatMap((m) => given.find((r) => r.n === Number(m[1])) ?? []);
+    return {
+      items: ahead.flatMap((event) => {
+        const own = given.filter((r) => r === event || r.of === event.of);
+        const recorded = recordings.filter((r) => plain(r.event) === plain(event.title));
+        // An event nobody recorded anything for: what's open on file by name, a shape to look at.
+        if (!recorded.length) return own.filter((r) => STILL_OPEN.has(r.kind)).slice(0, 1).map((r) => ({ event: event.n, text: `${r.title}.`, passages: [r.n] }));
+        return recorded.flatMap(({ text, from }) => {
+          const passages = from.map((words) => own.find((r) => plain(r.text).includes(plain(words)))?.n);
+          return passages.every((n) => n !== undefined) ? [{ event: event.n, text, passages: passages as number[] }] : [];
+        });
+      }),
+    };
+  };
+}
+
+export const loadRecordedWeeks = (): RecordedWeek[] => z.array(RecordedWeek).parse(readRecording("calendar-week"));
+
 /** What answers in Calendar on a local copy. Reads the recordings on first use. */
 export function calendarFixtureModel(): FixtureFeatureModel {
   let create: RecordedReply | undefined;
   let prep: RecordedReply | undefined;
+  let week: RecordedReply | undefined;
   return new FixtureFeatureModel({
     calendar_create: (user) => (create ??= recordedCreates(loadRecordedCreates()))(user),
     calendar_prep: (user) => (prep ??= recordedPreps(loadRecordedPreps()))(user),
+    calendar_week: (user) => (week ??= recordedWeeks(loadRecordedWeeks()))(user),
   });
 }

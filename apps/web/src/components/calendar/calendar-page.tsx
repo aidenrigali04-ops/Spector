@@ -18,7 +18,7 @@ import {
   type CalendarView as View,
   type GuestResponse,
 } from "@spector/core";
-import { ChevronLeft, ChevronRight, EyeOff, PanelLeft, Search, Settings, Trash2 } from "lucide-react";
+import { ChevronLeft, ChevronRight, EyeOff, ListChecks, PanelLeft, Search, Settings, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Suspense, use, useCallback, useEffect, useMemo, useOptimistic, useRef, useState, useTransition } from "react";
@@ -59,6 +59,7 @@ import { PrepBrief } from "./prep-brief";
 import { CalendarSettingsDialog } from "./settings-dialog";
 import { MiniMonth } from "./mini-month";
 import { MonthGrid } from "./month-grid";
+import { MyWeekPanel } from "./my-week";
 import { blockAfter, blockOf, duplicateHref, editHref, eventKey, landing } from "./occurrence";
 import { QuickCreate, type Draft, type QuickFields } from "./quick-create";
 import { scopeWarnings, scopesFor, useRecurringChoice, type ScopeQuestion } from "./recurring-choice";
@@ -152,6 +153,9 @@ export function CalendarView({
   const [ticked, setTicked] = useState<{ week: Promise<CalendarWeek | null>; done: Record<string, boolean> }>({ week, done: {} });
   const taskDone = ticked.week === week ? ticked.done : NO_TICKS;
   const [sheet, setSheet] = useState(false);
+  const [myWeek, setMyWeek] = useState(false);
+  // Counted, so the event the address already names opens its card again when it's pressed in My week.
+  const [reopened, setReopened] = useState(0);
   // Meet with: who's picked, and whether Meet with turned their calendar on (so clearing them turns it off again).
   // Kept for this tab, so the editor and back (its own page) doesn't drop them while their calendars stay on.
   const [storedMeeting, storeMeeting] = usePersistentState(`spector:calendar:meeting:${viewerId}`, "", { session: true });
@@ -334,6 +338,10 @@ export function CalendarView({
         </h2>
         {moving ? <Spinner aria-label="Loading" className="size-4 text-muted" /> : null}
         <div className="ml-auto flex items-center gap-1">
+          <Button variant="ghost" size="sm" aria-haspopup="dialog" onClick={() => setMyWeek(true)}>
+            <ListChecks aria-hidden />
+            <span className="max-sm:sr-only">My week</span>
+          </Button>
           <IconButton label="Search the calendar" shortcut="/" size="sm" onClick={openSearch}>
             <Search />
           </IconButton>
@@ -358,6 +366,19 @@ export function CalendarView({
           </div>
         </div>
       </header>
+      {myWeek ? (
+        <MyWeekPanel
+          date={at.date}
+          stamp={week}
+          viewerId={viewerId}
+          home={home}
+          onClose={() => setMyWeek(false)}
+          onFollow={(event) => {
+            setMyWeek(false);
+            if (event && event.id === openEvent && event.at === openAt) setReopened((n) => n + 1);
+          }}
+        />
+      ) : null}
       <CalendarSettingsDialog
         key={settings.n}
         open={settings.open}
@@ -385,6 +406,7 @@ export function CalendarView({
             viewerId={viewerId}
             openEvent={openEvent}
             openAt={openAt}
+            reopened={reopened}
             inWords={inWords}
             prep={prep}
             recap={recap}
@@ -509,6 +531,7 @@ function GridFrom({
   viewerId,
   openEvent,
   openAt,
+  reopened,
   inWords,
   prep,
   recap,
@@ -525,6 +548,7 @@ function GridFrom({
   viewerId: string;
   openEvent: string | null;
   openAt: string | null;
+  reopened: number;
   inWords: boolean;
   prep: boolean;
   recap: boolean;
@@ -564,7 +588,7 @@ function GridFrom({
   // The event the address names opens its card once, when its block is on the week, on a hidden calendar or not. An
   // occurrence is named by its series and its key, and is found changed on its own too.
   const opened = useRef<string | null>(null);
-  const named = openEvent && `${openEvent}@${openAt ?? ""}`;
+  const named = openEvent && `${openEvent}@${openAt ?? ""}#${reopened}`;
   // Next keeps this page while search is open, so the same result opened again is asked for again.
   useEffect(() => () => void (opened.current = null), []);
   useEffect(() => {

@@ -165,3 +165,7 @@ One line a version. A new version needs a live eval before it is on ([docs/phase
 ## Calendar: the prep brief (`calendar/prep.ts`, `CALENDAR_PREP_PROMPT_VERSION`)
 
 - `2026-12-29.1`: first version. One call on the quick profile's composer, when someone asks for it on an event's card: the event, the last contact and the firm's records of its client and matter in, what's at stake, what's still open and what to have in hand out. Each point rests on a record, and one that names none is left out, as is something to bring that rests only on whose matter it is. Figures, days and quotations that aren't in those records are marked. Not run live yet.
+
+## Calendar: what needs preparing this week (`calendar/week.ts`, `CALENDAR_WEEK_PROMPT_VERSION`)
+
+- `2026-12-29.1`: first version. One call on the quick profile's composer, held to 6,000 tokens out, when someone presses What needs preparing in My week: at most six events ahead and the calendar, tasks, offers, waiting items and promises of their clients and matters in, what's still open before each out, two for an event at most. Each item names one of those events and rests on it or on records of its own client and matter. One that rests on anybody else's is left out whole. Figures, days and quotations that aren't in those records are marked. Not run live yet.

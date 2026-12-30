@@ -22,6 +22,8 @@ export interface OwnEvent {
   startsAt: string | null;
   endsAt: string | null;
   startDate: string | null;
+  /** The series an occurrence (whose id is its series') or one changed on its own (its own id) belongs to. */
+  seriesId: string | null;
   occurrence: string | null;
   client: Named | null;
   matter: Named | null;
@@ -32,6 +34,8 @@ export interface OwnEvent {
 
 export interface MyDeadline {
   id: string;
+  /** Which one of a series, by its key; null for one with an address of its own. */
+  at: string | null;
   title: string;
   /** YYYY-MM-DD. */
   day: string;
@@ -51,7 +55,8 @@ export interface MyTask {
 }
 export interface MyMeeting {
   id: string;
-  occurrence: string | null;
+  /** As a deadline's. */
+  at: string | null;
   title: string;
   startsAt: string;
   endsAt: string;
@@ -77,6 +82,9 @@ export interface MyWeek {
 /** A day is nearly full when this much of its working hours is taken. */
 export const NEARLY_FULL = 0.75;
 
+/** Which one of its series an event is, for its address: one changed on its own has an id of its own. */
+export const whichOne = (e: Pick<OwnEvent, "id" | "seriesId" | "occurrence">): string | null => (e.seriesId === e.id ? e.occurrence : null);
+
 const dayOf = (e: OwnEvent, timeZone: string) => (e.allDay ? e.startDate! : zonedParts(new Date(e.startsAt!), timeZone).date);
 
 /** A deadline of theirs that isn't done; null for any other event. */
@@ -85,7 +93,7 @@ export function ownDeadline(e: OwnEvent, me: string, today: string, timeZone: st
   const responsible = e.deadline.responsible.id === me;
   if (!responsible && e.deadline.backup?.id !== me) return null;
   const day = dayOf(e, timeZone);
-  return { id: e.id, title: e.title, day, overdue: day < today, backup: !responsible, matter: e.matter, client: e.client };
+  return { id: e.id, at: whichOne(e), title: e.title, day, overdue: day < today, backup: !responsible, matter: e.matter, client: e.client };
 }
 
 /** Whether they're at it: theirs, or one they're invited to and haven't declined. A deadline is nobody's hours. */
@@ -140,7 +148,7 @@ export function myWeek(input: {
   const today = zonedParts(now, timeZone).date;
   const mine = events.flatMap((e): MyMeeting[] =>
     !e.allDay && goingTo(e, me) && Date.parse(e.endsAt!) > now.getTime()
-      ? [{ id: e.id, occurrence: e.occurrence, title: e.title, startsAt: e.startsAt!, endsAt: e.endsAt!, unanswered: e.organizer.id !== me && e.myResponse === "needs_action" }]
+      ? [{ id: e.id, at: whichOne(e), title: e.title, startsAt: e.startsAt!, endsAt: e.endsAt!, unanswered: e.organizer.id !== me && e.myResponse === "needs_action" }]
       : [],
   );
   // A day's room is counted with what's over of it too: the morning's meetings took their time.
@@ -169,9 +177,28 @@ export function hoursAndMinutes(minutes: number): string {
   return [h ? `${h} h` : null, m || !h ? `${m} min` : null].filter(Boolean).join(" ");
 }
 
-/** One event of the week that needs something before it, as Spector says it, from the firm's records. */
+/** The most events What needs preparing reads for at once: each brings a matter and its client, and that many are read together. */
+export const PREPARE_EVENTS = 6;
+
+/** An event ahead that What needs preparing would read for. */
+export interface EventAhead {
+  id: string;
+  at: string | null;
+  title: string;
+  /** YYYY-MM-DD, on the person's clock. */
+  day: string;
+}
+
+/** What My week says of the days on screen, and what Spector could be asked of them. */
+export interface MyWeekRead {
+  week: MyWeek;
+  /** Hearings, depositions, meetings and consultations still ahead that are on a client or a matter. Null when Spector can't be asked. */
+  ahead: EventAhead[] | null;
+}
+
+/** One thing that's still to be got ready before an event, as Spector says it, from the firm's records. */
 export interface ToPrepare {
-  event: { id: string; occurrence: string | null; title: string };
+  event: EventAhead;
   text: string;
   /** What it rests on: never none. */
   records: RecordLink[];
@@ -180,9 +207,9 @@ export interface ToPrepare {
 }
 
 export type WeekPrep =
-  /** `dropped`: how many were left out because they named no record, or no event of the week. */
+  /** `dropped`: how many were left out because they named no record of their event's own, or no event of the week. */
   | { status: "answered"; items: ToPrepare[]; dropped: number }
-  /** Nothing ahead this week is on a client or a matter, or nothing on file bears on it. */
+  /** Nothing on file is still open before these events. */
   | { status: "nothing" }
   | { status: "unbacked" }
   | { status: "refused" };

@@ -462,11 +462,12 @@ export async function firmRecords(db: SpectorDb, member: Actor, ask: RecordsAsk)
   const reads = (...kinds: AiRecordKind[]) => kinds.some((kind) => wants(kind) && (!ask.clientReads || CLIENT_READS.has(kind)));
 
   const records: AiRecord[] = [];
-  const put = (kind: AiRecordKind, scope: Pick<Scope, "label"> | undefined, title: string, href: string, text: string, at?: string | null, mark?: string | null) => {
+  const put = (kind: AiRecordKind, scope: Pick<Scope, "label"> & Partial<Pick<Scope, "kind" | "id" | "clientId">> | undefined, title: string, href: string, text: string, at?: string | null, mark?: string | null) => {
     if (!scope || !text) return;
-    const record: AiRecord = { kind, title: flat(title), of: scope.label, href, text, ...(at ? { at } : {}), ...(mark ? { mark } : {}) };
-    // A client's pinned note is on each of its matters too.
-    if (!records.some((r) => r.kind === kind && r.title === record.title && r.text === text)) records.push(record);
+    const filed = scope.clientId ? { clientId: scope.clientId, matterId: scope.kind === "matter" ? scope.id! : null } : null;
+    const record: AiRecord = { kind, title: flat(title), of: scope.label, href, text, ...(at ? { at } : {}), ...(mark ? { mark } : {}), ...(filed ? { filed } : {}) };
+    // A client's pinned note is on each of its matters too. Another client's task may be word for word the same, and is its own.
+    if (!records.some((r) => r.kind === kind && r.title === record.title && r.text === text && r.filed?.clientId === filed?.clientId)) records.push(record);
   };
   const add = (...[kind, ...rest]: Parameters<typeof put>) => {
     if (reads(kind)) put(kind, ...rest);

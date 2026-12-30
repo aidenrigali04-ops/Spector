@@ -53,6 +53,7 @@ const PURPOSES: Record<string, string> = {
   clients_cleanup: "Looking for records to clean up",
   calendar_create: "Reading an event typed in words",
   calendar_prep: "Preparing for a hearing or a meeting",
+  calendar_week: "Finding what a week needs prepared",
   unspecified: "Other",
 };
 

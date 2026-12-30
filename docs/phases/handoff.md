@@ -212,7 +212,7 @@ Dec 29, about 3:30 pm Pacific, after #278 merged. The newest migration on `main`
 | `clients-brief`, `clients-log`, `clients-paste`, `clients-follow-up`, `clients-next-step`, `clients-filters`, `clients-cleanup` | 85 | Not worked out |
 | `agreements-reword`, `agreements-write`, `agreements-proofread`, `agreements-improve`, `agreements-fill`, `agreements-draft` | 68 | Not worked out |
 | `invoices-prebill`, `invoices-time`, `invoices-narratives` | 56 | Not worked out |
-| `calendar-create`, `calendar-prep` | 34 | Not worked out |
+| `calendar-create`, `calendar-prep`, `calendar-week` | 41 | Not worked out |
 | `messages-read`, `messages-catch-up`, `messages-search`, `messages-tasks` | 51 | $0.85 |
 | `meetings-read`, `meetings-tasks`, `meetings-recap` | 35 | $0.56 |
 
@@ -402,6 +402,7 @@ Transcription, recording, Zoom, Gmail and Outlook still wait: they need other pr
 - 🔄 Calendar's AI, seven parts, listed in [m2-calendar.md](m2-calendar.md) under "Calendar's AI" (the AI owner builds them).
   - Part 1, Create in words (`calendar/ai-create`, no migration, switch `calendar-create`): a line typed as an event's title fills the form in. The model is given the line and nothing of the firm's. Code works out the day, the hours, the colleagues and the matter (`packages/core/src/calendar/in-words.ts`, `apps/web/src/server/calendar/in-words.ts`), only from what the person can open, and stops for a client who declined AI use. The route is `POST /api/calendar/in-words`; it saves nothing. A later part that reads a day or an hour from words uses `whenInWords`, which settles AM or PM first (`hours-in-words.ts`): the reader Docs and the chat share takes "tonight 8:30" for the morning. The kind, the matter and the client already on the form stay.
   - Part 4, the prep brief (`calendar/ai-week-and-brief`, no migration, switch `calendar-prep`), with part 7's line on the card. The route is `POST /api/calendar/prep`; it saves nothing. The event is read as the person asking sees it (`apps/web/src/server/calendar/prep.ts`), so a private one of somebody else's and one behind a wall aren't there. Its matter's records come from `firmRecords` with `only`, which looks up nobody the event's words name. The panel is `components/calendar/prep-brief.tsx`, opened from the event's card.
+  - Part 6, My week (`calendar/my-week`, no migration, switch `calendar-week` for What needs preparing alone). `GET /api/calendar/week?date=` is the part code works out, with no model; `POST` with a day is Spector's. Both read `ownWeek` (`apps/web/src/server/calendar/my-week.ts`), which is the week view's own read of the person's own calendars. Several clients are read at once, so `firmRecords` now says whose each record is by id (`filed`, for the server's own checks), and `bearsOn` holds each thing said to its event's client and matter. Next are parts 2, 3 and 5.
 
 ### M3. Messages
 
