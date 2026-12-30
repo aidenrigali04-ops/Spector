@@ -82,6 +82,9 @@ beforeAll(async () => {
   dir = mkdtempSync(join(tmpdir(), "spector-brief-"));
   db = await openLocalDb(join(dir, "db"), resolve(process.cwd(), "..", "..", "supabase", "migrations"));
   await seedLocalFirm(db);
+  // The seeded hearing is on Wednesday morning of the week the seed runs, so it's past for the rest of every week. Here it's
+  // always an hour away, and the brief's "next" part holds it whatever day the tests run.
+  await server("update public.events set starts_at = now() + interval '1 hour', ends_at = now() + interval '2 hours' where workspace_id = $1 and title = 'Hearing: motion to compel'", [SEED.firmId]);
   await noCalls();
   const row = async (id: string) => (await memberOf(db, id, SEED.firmId))!;
   people = { dana: await row(dana), priya: await row(priya) };
