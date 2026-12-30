@@ -102,7 +102,6 @@ Settings, Team (`/settings/members`): owners and admins invite people, change ro
 - The last-owner race and the locked-row checks are tested in one connection only (PGlite); two real concurrent sessions are not tested.
 - A removed member's open tasks stay assigned to them (shown as a former member) until someone reassigns them; matters they lead, clients they are responsible for and their mailbox keep their name. Whether removal should hand open tasks or the mailbox to someone is the owner's call. Deleting such an account (offboarding or erasure through Supabase) is refused while its tasks or mailbox exist; nullable references are cleared. Nobody at the firm can read a removed member's filed mail through the app until the mailbox is given to someone (Phase 3).
 - A record can name a member at the moment they are removed (the check waits for the write, then the removal goes ahead).
-- A removed member's places on matter teams stay. They give no access while the person is out of the firm, but come back if the person joins again: for ethical walls, clear them on removal or ask on re-adding.
 - A cancelled invite deletes the account only if it never signed in and is in or invited to no firm; that can also be an account made some other way that was never used.
 - The resend limit is per firm and account; cancelling and inviting again starts a new count, and there is no per-email cap across firms. The firm's daily count is used even when the inviter's hourly limit then refuses.
 - Resending emails first and logs after: if the person joins in between, the email went out and isn't logged.
@@ -1533,7 +1532,7 @@ Built: `case_index_*` tables, the loader (`pnpm --filter @spector/db case-index`
 
 - **Money held for the client is a question, not a reading,** until Invoicing keeps trust balances. Then it belongs in `private.closing_items`, and the question goes.
 - **Suggested tasks nobody has accepted or skipped aren't on the list.** They're offers, not promises, so a matter closes with them (`workflow_proposals`).
-- **Nobody can open a walled matter once everyone on its team has left the firm,** or put someone on its team. A task or a promise about its client's contact, on another matter, can't be finished or deleted then either. It doesn't hold up that matter's closing: a lawyer can leave it open, under a label that says nobody can open it.
+- **Nobody can open a walled matter once everyone on its team has left the firm,** or put someone on its team. A task or a promise about its client's contact, on another matter, can't be finished or deleted then either. It doesn't hold up that matter's closing: a lawyer can leave it open, under a label that says nobody can open it. Joining the firm again doesn't put somebody back on its team either. A team left with members but no lead, owner or admin can be read, but nobody can be added to it. The owner decides who may put somebody on the team of a matter like these; settle it before somebody with an account can be invited back.
 
 ### From Firm setup, Slice 5 (documents and search; 2026-12-25)
 

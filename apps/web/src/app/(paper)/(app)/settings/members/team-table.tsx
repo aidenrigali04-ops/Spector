@@ -142,7 +142,7 @@ export function TeamTable({
         open={removing !== null}
         onOpenChange={(open) => (open ? undefined : setRemoving(null))}
         title={removing ? `Remove ${removing.name || removing.email}?` : "Remove"}
-        description="They lose access to the firm at once. What they did stays, under their name."
+        description="They lose access to the firm at once. What they did stays, under their name. If they join again, they start on no matter's team."
         footer={
           <>
             <DialogClose asChild>
