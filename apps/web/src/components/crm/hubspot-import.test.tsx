@@ -123,6 +123,7 @@ describe("bringing in from HubSpot", () => {
     expect(sent.at(-1)).toEqual({ ...sent[0], dry: false });
     expect(text()).toContain("Brought in 2 clients and 1 person from HubSpot");
     expect(text()).toContain("1 person is at their client.");
+    expect(container.querySelector('a[href="/clients"]')?.textContent).toBe("See clients");
     expect(refresh).toHaveBeenCalled();
     expect(sent.at(-1)).toMatchObject({ readFrom: SETUP.at, parts: [{ sources: ["name", "fleet"], stages: { customer: "client" } }, { sources: ["firstname"] }] });
     // Offered, and off.
@@ -134,6 +135,15 @@ describe("bringing in from HubSpot", () => {
     expect(text()).toContain("2 records went to Recently deleted");
     expect(container.querySelector('[role="switch"]')).toBeNull();
     expect(text()).toContain("The new property stays, empty.");
+  });
+
+  it("goes to People when only people came in", async () => {
+    show();
+    await press(container.querySelectorAll<HTMLElement>('[role="checkbox"]')[0]!);
+    await press(button("Check 1 contact"));
+    await press(button("Bring in 1 person"));
+    expect(container.querySelector('a[href="/clients/people"]')?.textContent).toBe("See people");
+    expect(text()).not.toContain("See clients");
   });
 
   it("asks about a name on the other side of a matter, and leaves it out when told to", async () => {

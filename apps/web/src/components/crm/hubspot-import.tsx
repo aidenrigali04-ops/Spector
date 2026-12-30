@@ -274,6 +274,8 @@ export function HubspotImport({ setup: given }: { setup: HubspotSetup }) {
   const toMake = checked?.result.parts.map((p, i) => ({ object: p.object, made: p.counts.created - (leaveOut ? flagged[i]! : 0) })) ?? [];
   const toFill = checked?.result.parts.reduce((n, p) => n + p.counts.updated, 0) ?? 0;
   const made = madeText(toMake);
+  const cameIn = done?.results.flatMap((r) => r.parts).filter((p) => p.run) ?? [];
+  const onlyPeople = cameIn.length > 0 && cameIn.every((p) => p.object === "person");
   const fills = toFill ? `${onMatch === "fill" ? "fill in" : "update"} ${toFill.toLocaleString("en-US")}` : "";
   const [rest, still] = [checked ? leftText(checked.left) : "", done ? leftText(done.left) : ""];
   const bring = rest
@@ -348,8 +350,8 @@ export function HubspotImport({ setup: given }: { setup: HubspotSetup }) {
               <Link href="/clients/imports" className={buttonClass(still && !undone ? "ghost" : "secondary")}>
                 Import history
               </Link>
-              <Link href="/clients" className={buttonClass(still && !undone ? "secondary" : "primary")}>
-                See clients
+              <Link href={onlyPeople ? "/clients/people" : "/clients"} className={buttonClass(still && !undone ? "secondary" : "primary")}>
+                {onlyPeople ? "See people" : "See clients"}
               </Link>
               {still && !undone ? (
                 <Button variant="primary" className="max-sm:w-full" onClick={() => void alone(() => goOn(done!.results, done!.left))} loading={busy !== null}>

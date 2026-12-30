@@ -22,6 +22,7 @@ const RUN: ImportRun = {
   id: "00000000-0000-4000-8000-0000000000f1",
   object: "client",
   fileName: "clients.csv",
+  hubspot: false,
   onMatch: "skip",
   headers: ["Company", "Email"],
   rowCount: 3,
@@ -59,11 +60,11 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function show(run: ImportRun = RUN) {
+function show(run: ImportRun = RUN, rows = ROWS) {
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
-  act(() => root.render(<ImportRunView run={run} rows={ROWS} now="2026-12-13T18:00:00.000Z" timeZone="America/New_York" />));
+  act(() => root.render(<ImportRunView run={run} rows={rows} now="2026-12-13T18:00:00.000Z" timeZone="America/New_York" />));
 }
 const text = () => document.body.textContent ?? "";
 const button = (name: string) => [...document.querySelectorAll("button, a")].find((b) => b.textContent?.trim() === name) as HTMLElement | undefined;
@@ -79,6 +80,16 @@ describe("a run in Import history", () => {
       expect.stringMatching(/^Row 4.*Refused.*Email: Enter an email address like name@example\.com\./),
     ]);
     expect(document.querySelector('a[href="/clients/00000000-0000-4000-8000-0000000000c2"]')?.textContent).toBe("Acme Supply");
+  });
+
+  it("speaks of records, not rows, when they came from HubSpot", () => {
+    const twice: ImportRunRow = { ...ROWS[1]!, reason: "duplicate_in_file", detail: "Repeats row 2", recordId: null, recordName: null };
+    show({ ...RUN, hubspot: true, fileName: "HubSpot companies" }, [ROWS[0]!, twice, ROWS[2]!]);
+    expect(text()).toContain("3 records. 1 created");
+    expect(text()).toContain("Any client already in Spector was left as it was.");
+    expect(text()).toContain("HubSpot has them twice");
+    expect(button("Download those not imported")).toBeDefined();
+    expect(text()).not.toMatch(/\brows?\b/i);
   });
 
   it("downloads the rows not imported with the file's own columns, to fix and import again", async () => {
