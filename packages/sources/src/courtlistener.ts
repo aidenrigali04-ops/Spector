@@ -707,6 +707,8 @@ const HISTORY_TERMS = '(reversed OR vacated OR "reverse the judgment" OR "vacate
 export const MAX_CITING_OPINIONS = 6;
 /** Of those, at most this many come from the subsequent-history search (the appeal). */
 export const MAX_HISTORY_OPINIONS = 2;
+/** How many of the map's overruling candidates are read before anything else that cites the case. */
+const MAX_OVERRULING_OPINIONS = 2;
 
 export interface CitingOpinion {
   clusterId: number;
@@ -808,6 +810,9 @@ async function citingFromOwn(
     from,
   });
   for (const c of own.history.slice(0, MAX_HISTORY_OPINIONS)) take(held(c, "history"));
+  // First the opinions that say "overrule" beside the case's name: the one decision a cite check must not miss
+  // (Loper Bright for Chevron) was fifth among the newest of its court, and only two of those are read.
+  for (const c of own.overruling.slice(0, MAX_OVERRULING_OPINIONS)) take(held(c, "citing"));
   // In turn: the newest since the snapshot, the map's newest from a court that can overrule the case (its own
   // court or the Supreme Court), the map's most cited, the map's most recent. An overruling comes from such a
   // court and is usually much cited; the newest opinions of every court alone would crowd it out.

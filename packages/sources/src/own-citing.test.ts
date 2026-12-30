@@ -7,7 +7,7 @@ import type { SourceDeps } from "./http";
 /** The treatment check's reading list from our own citation map, with one live search for what came after it. */
 
 const citer = (id: number, year: number): CaseTextCiter => ({ clusterId: id, caseName: `Case ${id}`, dateFiled: `${year}-01-02`, courtId: "ca2", citations: [`${id} A.2d 1`, `${id} Conn. 5`] });
-const map = (over: Partial<CaseTextCiting> = {}): CaseTextCiting => ({ through: "2026-09-30", opinionIds: [70, 71], recent: [citer(1, 2020), citer(2, 2019)], cited: [citer(3, 1990), citer(1, 2020)], binding: [], history: [citer(9, 1980)], found: 4, ...over });
+const map = (over: Partial<CaseTextCiting> = {}): CaseTextCiting => ({ through: "2026-09-30", opinionIds: [70, 71], recent: [citer(1, 2020), citer(2, 2019)], cited: [citer(3, 1990), citer(1, 2020)], binding: [], overruling: [], history: [citer(9, 1980)], found: 4, ...over });
 
 function setup(store: Partial<CaseText> | null, live: (url: string) => Response) {
   const urls: string[] = [];
@@ -54,6 +54,12 @@ describe("findCitingOpinions with our own citation map", () => {
     const { deps } = setup({ citing: async () => map({ history: [], binding: [citer(8, 2024)] }) }, none);
     const got = await findCitingOpinions(7, deps, { history: false });
     expect(got.ok && got.value.opinions.map((o) => o.clusterId)).toEqual([8, 3, 1, 2]);
+  });
+
+  it("reads first the opinions that say overrule beside the case's name, two at most", async () => {
+    const { deps } = setup({ citing: async () => map({ history: [], overruling: [citer(30, 2024), citer(31, 1992), citer(32, 1980)] }) }, none);
+    const got = await findCitingOpinions(7, deps, { history: false });
+    expect(got.ok && got.value.opinions.map((o) => o.clusterId)).toEqual([30, 31, 3, 1, 2]);
   });
 
   it("reads a case held under two ids once, though one list holds one id and another the other", async () => {
