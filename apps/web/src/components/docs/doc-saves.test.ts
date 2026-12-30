@@ -184,6 +184,26 @@ describe("a save refused for a reason that saving again can't change, said as th
     },
   );
 
+  it("403 read_only: made a viewer while editing. Saving stops, and the text stays in the browser for when they can edit again", async () => {
+    fetchMock.mockResolvedValue(json(403, { error: "read_only" }));
+    const saves = new DocSaves(DOC);
+    saves.change(snapshot("Typed after the change"));
+    await saves.flush();
+    expect(saves.getStatus()).toBe("view_only");
+    expect(saves.dirty()).toBe(true);
+    // Typed in the moment before the editor reads only: kept with the rest, and not sent.
+    saves.change(snapshot("Typed after the change, and more"));
+    await waitOut();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(textOf(await keptNow())).toBe("Typed after the change, and more");
+    // Reloaded and an editor again: offered back.
+    saves.discard();
+    await vi.advanceTimersByTimeAsync(0);
+    const found = await new DocSaves(DOC).keptCopy();
+    expect(found).toMatchObject({ kind: "restore" });
+    expect(textOf(found)).toBe("Typed after the change, and more");
+  });
+
   it("423: someone else is editing. Saving stops, the text is kept to copy, and the notice names them", async () => {
     fetchMock.mockResolvedValue(json(423, { locked: { holder_name: "Dana Okafor" } }));
     const saves = new DocSaves(DOC);

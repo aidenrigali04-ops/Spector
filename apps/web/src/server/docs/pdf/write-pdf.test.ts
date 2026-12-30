@@ -10,9 +10,9 @@ const decoder = new TextDecoder("latin1");
 
 async function pdfOf(content: DocJSON, setup = DEFAULT_PAGE_SETUP) {
   const model = exportModel({ title: "Sample", content: asRejected(content), pageSetup: setup, fonts: PDF_FONTS });
-  const bytes = await writePdf(model, () => undefined);
+  const { bytes, leftOut } = await writePdf(model, () => undefined);
   if (process.env.SPECTOR_PDF_OUT) writeFileSync(process.env.SPECTOR_PDF_OUT, bytes);
-  return { bytes, raw: decoder.decode(bytes) };
+  return { bytes, raw: decoder.decode(bytes), leftOut };
 }
 
 /** Each page's size, in points. */
@@ -77,6 +77,14 @@ describe("a document as a PDF", () => {
     );
     expect(uriString(href).decodeText()).toBe("https://example.com/x)%20/S%20/JavaScript%20/JS%20(app.alert(1)");
     expect(uriString("https://example.com/é\\").decodeText()).toBe("https://example.com/%C3%A9\\");
+  });
+
+  it("gives back the characters its fonts can't draw, once each, wherever they are, and not what has nothing to draw", async () => {
+    const text = (t: string): DocJSON => ({ type: "paragraph", content: [{ type: "text", text: t }] });
+    const plain = await pdfOf({ type: "doc", content: [text("Café Cafe\u0301 “Zoë” – €5\u200d\u00ad\u2011x")] });
+    expect(plain.leftOut).toEqual({ characters: [], pictures: 0 });
+    const names = await pdfOf({ type: "doc", content: [text("Dvořák and Wałęsa"), text("Dvořák again")] });
+    expect(names.leftOut.characters).toEqual(["ř", "ł", "ę"]);
   });
 
   it("lays out a long agreement", async () => {

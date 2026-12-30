@@ -111,7 +111,7 @@ The grid, the source picker, the question history, the record's page with its ma
 The M3 owner session's; the AI owner reviews. Switch `tables-fill`. In two parts.
 
 1. **A question** (2026-12-29, migration `20261228001588_review_suggestions.sql`): below.
-2. **A document, and every empty cell:** a row's menu and the table's own button, up to ten questions a document in one call. Paused on the branch `review-tables/fill-rest`.
+2. **A document, and every empty cell** (2026-12-29, no migration): below, after part 1.
 
 ### Part 1: built (2026-12-29)
 
@@ -124,7 +124,16 @@ The M3 owner session's; the AI owner reviews. Switch `tables-fill`. In two parts
 - **A client's no:** nothing is read for a table on the matter of a client who declined AI use, and a question that names one stops, saying so, until it's changed. What a document on file mentions doesn't matter (rule 6 in [ai-slices.md](ai-slices.md)).
 - **Only what was read is there.** Code finds each passage on its page and drops an answer whose passage isn't there (`packages/brain/src/features/tables/fill.ts`).
 
-**Tests:** `packages/db/test/review-suggestions.test.ts`; `fill-route.test.ts` in `apps/web/src/server/review-tables`; `review-fill.test.ts` in `apps/web/src/lib`; `table-fill.test.tsx` in `apps/web/src/components/review-tables`; `fill.test.ts` in the brain's `features/tables`; thirteen constructed cases in `packages/evals/datasets/features/tables-fill.jsonl`; and the browser walk, `apps/web/e2e/local-review-fill.spec.ts`. None is a live run.
+**Tests:** `packages/db/test/review-suggestions.test.ts`; `fill-route.test.ts` in `apps/web/src/server/review-tables`; `review-fill.test.ts` in `apps/web/src/lib`; `table-fill.test.tsx` in `apps/web/src/components/review-tables`; `fill.test.ts` in the brain's `features/tables`; fifteen constructed cases in `packages/evals/datasets/features/tables-fill.jsonl`; and the browser walk, `apps/web/e2e/local-review-fill.spec.ts`. None is a live run.
+
+### Part 2: built (2026-12-29)
+
+- **Asking.** "Fill with Spector" in a document's menu asks its open questions of that document, and "Fill empty cells" above the table asks every open question of every document. Both leave alone what the question's own menu does: a cell that's answered, that has a suggestion waiting, or where one was dismissed or its answer cleared. The button goes when there's nothing left to ask.
+- **What a press reads.** A document's questions go together, up to ten in a call, so filling ten columns reads each document once. A press is five documents however it was asked for, and the bar says how many are left, with a button that names what the next press reads. A document with more than ten open questions comes round again after the others, on a later press.
+- **Units.** A number's cell has no unit. A number in another unit than its question asks for is left out: 5% for "Interest owed in dollars", two months for "how many days". Where the question names no unit and the passage gives one other than dollars, the suggestion says so before it's accepted: "The page gives this in months. A number answer doesn't keep the unit."
+- **Two lengths side by side** are two numbers, so "ten (10) days and thirty (30) days for other defaults" gives 10 for the first. A smaller unit after it is still the rest of the same length, and "two years" out of "two years and six months" is left out.
+
+**Tests:** in the same files as part 1's, with the menus and the button at the end of the browser walk. None is a live run.
 
 ### Later
 

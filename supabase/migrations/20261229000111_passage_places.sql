@@ -299,7 +299,7 @@ revoke all on function public.accept_review_suggestion(uuid, text) from public;
 grant execute on function public.accept_review_suggestion(uuid, text) to anon, authenticated, service_role;
 
 -- ───────────────────────────── a fact's source ─────────────────────────────
--- As in 20261229000101, with the same change.
+-- As in 20261229000106, with the same change.
 create or replace function public.fact_set_source(
   p_fact uuid,
   p_expected_version uuid,
