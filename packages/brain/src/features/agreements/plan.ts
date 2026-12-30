@@ -28,7 +28,7 @@ import { buildSystemLayers, type SystemLayer } from "../../prompt";
 import type { StructuredModel } from "../../providers/types";
 import type { CallContext } from "../../worklog/purposes";
 import { notIn } from "../docs/checks";
-import { NUMBER_WORDS, writtenNumbers, type WrittenNumber } from "../docs/numbers";
+import { ITS_OWN, NUMBER_WORDS, writtenNumbers, type WrittenNumber } from "../docs/numbers";
 import { orRefused } from "../docs/read";
 import { whyNot } from "../docs/rewrite";
 
@@ -266,12 +266,13 @@ function lengthsIn(text: string): { lengths: Length[]; rest: string } {
   for (const { rate, unit, from, to } of onesIn(text)) {
     if (!rate && !rest.slice(from, to).includes("·")) take(counted(1, unit, text.slice(to)), unit, from, to);
   }
-  // "One year and six months" is one length, of a year and a half. "Ten days and thirty days" is two.
+  // "One year and six months" is one length, of a year and a half. "Ten days and thirty days" is two, and so is "one year
+  // and 30 days' notice".
   const lengths: Length[] = [];
   let last: (typeof found)[number] | undefined;
   for (const next of found.toSorted((a, b) => a.from - b.from)) {
     const [larger, smaller] = [SIZES.indexOf(last?.unit ?? ""), SIZES.indexOf(next.unit)];
-    if (last && smaller >= 0 && smaller < larger && JOINS.test(text.slice(last.to, next.from))) {
+    if (last && smaller >= 0 && smaller < larger && JOINS.test(text.slice(last.to, next.from)) && !ITS_OWN.test(text.slice(next.to))) {
       const comes = { ...lengths.pop()!.comes };
       for (const [of, n] of Object.entries(next.length.comes)) comes[of] = (comes[of] ?? 0) + n;
       lengths.push({ comes });

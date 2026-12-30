@@ -6,7 +6,7 @@ import { buildSystemLayers, type SystemLayer } from "../../prompt";
 import { BrainError, type StructuredModel } from "../../providers/types";
 import type { CallContext } from "../../worklog/purposes";
 import { notIn } from "../docs/checks";
-import { NUMBER_WORDS, writtenNumbers } from "../docs/numbers";
+import { ITS_OWN, NUMBER_WORDS, writtenNumbers } from "../docs/numbers";
 import { flat, says } from "../words";
 
 /**
@@ -160,10 +160,10 @@ const AFTER = /^\S*(?:(?:\s+\S+)?\s+and\s+\S+(?:\s+\S+)?|\s+\S+)?/;
 /** More of the same kind after it: "[two years] and six (6) months", "[five dollars] and fifty cents". */
 const AND_MORE = new RegExp(`^(\\S*(?:\\s+\\p{L}+)?)(?:,|,?\\s+and)\\s+(?:(?:${NUMBER_WORDS}|[\\d(),.]+)[\\s-]+)+(?:(?:calendar|business)\\s+)?(minute|hour|day|week|month|quarter|year|cent)s?(?!\\p{L})`, "iu");
 const SIZES = ["minute", "hour", "day", "week", "month", "quarter", "year"];
-/** Whether that's the rest of this one: cents of an amount, or a smaller unit of a length. The same unit or a larger one is another length: "ten days and thirty days for other defaults". */
+/** Whether that's the rest of this one: cents of an amount, or a smaller unit of a length. The same unit or a larger one is another length ("ten days and thirty days for other defaults"), and so is one that's something's own ("one year and 30 days' notice"). */
 function goesOn(words: string, after: string): boolean {
   const more = AND_MORE.exec(after);
-  if (!more) return false;
+  if (!more || ITS_OWN.test(after.slice(more[0].length))) return false;
   const own = [...unitsGiven(`${words}${more[1]}`)].map((u) => SIZES.indexOf(u.replace(/^business /, "")));
   if (!own.length) return true;
   return more[2]!.toLowerCase() === "cent" ? own.includes(-1) : SIZES.indexOf(more[2]!.toLowerCase()) < Math.max(...own);
@@ -184,10 +184,11 @@ function oneOfTwo(words: string, before: string, after: string): boolean {
 
 /** The first of a length or a sum: "one year and [six months]", "five dollars and [fifty cents]". */
 const MORE_BEFORE = /(?<!\p{L})(minute|hour|day|week|month|quarter|year|dollar)s?(?:,|,?\s+and)\s+$/iu;
+const TO_LENGTH = /^.*?(?<!\p{L})(?:minute|hour|day|week|month|quarter|year)s?(?!\p{L})/isu;
 /** Whether an answer is only the end of a length, whose larger part it left out. */
 function endsOne(words: string, before: string, after: string): boolean {
   const larger = MORE_BEFORE.exec(before)?.[1]?.toLowerCase();
-  if (!larger) return false;
+  if (!larger || ITS_OWN.test(`${words}${after}`.replace(TO_LENGTH, ""))) return false;
   const said = `${words}${UNIT_AFTER.exec(after)![0]}`;
   if (larger === "dollar") return /(?<!\p{L})cents?(?!\p{L})/iu.test(said);
   return [...unitsGiven(said)].some((u) => SIZES.includes(u.replace(/^business /, "")) && SIZES.indexOf(u.replace(/^business /, "")) < SIZES.indexOf(larger));
