@@ -17,9 +17,10 @@ export interface SaveAlert {
   title: string;
   /**
    * Failing and trying again; offline; signed out; refused for a newer revision, or because someone else is
-   * editing; the document went to the trash; or refused because this tab is on an older version of Spector.
+   * editing; the document went to the trash; refused because this tab is on an older version of Spector; or this
+   * person can't edit it any more.
    */
-  status: "error" | "offline" | "signed_out" | "stale" | "locked" | "removed" | "outdated";
+  status: "error" | "offline" | "signed_out" | "stale" | "locked" | "removed" | "outdated" | "view_only";
   /** The save was refused as too long: said as that, not as a failure that will pass. */
   tooLarge?: boolean;
 }
@@ -34,6 +35,7 @@ const LINE: Record<SaveAlert["status"], string> = {
   locked:
     "Someone else is editing it now. Your changes are kept in this browser: open it to compare and copy them.",
   removed: "It was moved to the trash. Open it and restore it to keep your changes.",
+  view_only: "You can't edit it any more. Open it to copy your latest changes.",
   outdated:
     "There's a new version of Spector. Open it and reload: your latest changes are offered back to restore.",
 };

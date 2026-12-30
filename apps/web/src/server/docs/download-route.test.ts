@@ -1,3 +1,4 @@
+import { LEFT_OUT_HEADER, leftOutWords } from "@spector/core/docs";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -111,6 +112,25 @@ describe("the download route", () => {
     expect(pdf.getPageCount()).toBe(2);
     expect(pdf.getPage(0).getSize()).toEqual({ width: 612, height: 792 });
   }, 60_000);
+
+  it("says what a PDF couldn't hold, and says nothing of a Word file that holds it", async () => {
+    const id = await newDoc({
+      type: "doc",
+      content: [
+        { type: "paragraph", content: [{ type: "text", text: "Between Dvořák and Bellhaven." }] },
+        { type: "paragraph", content: [{ type: "image", attrs: { imageId: MISSING, alt: "Site plan" } }] },
+      ],
+    });
+    as("dana");
+    expect(leftOutWords((await download(id, "pdf")).headers.get(LEFT_OUT_HEADER), "pdf")).toBe(
+      'The PDF can\'t show these characters, and has "?" in their place: ř. Download it as Word to keep them. One picture isn\'t in the PDF: the description is there instead.',
+    );
+    expect(leftOutWords((await download(id, "docx")).headers.get(LEFT_OUT_HEADER), "docx")).toBe(
+      "One picture isn't in the Word file: the description is there instead.",
+    );
+    const whole = await newDoc(SAMPLE);
+    expect((await download(whole, "pdf")).headers.get(LEFT_OUT_HEADER)).toBeNull();
+  });
 
   it("leaves suggestions out, as if each were rejected", async () => {
     const by = { id: "s1", by: null, name: "Dana" };

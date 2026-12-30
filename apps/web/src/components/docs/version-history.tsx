@@ -119,6 +119,8 @@ export function VersionHistory({
     () => (versions ?? []).filter((v, i) => !onlyNamed || v.name !== null || i === 0),
     [versions, onlyNamed],
   );
+  // Tab reaches the list at the version on show, or at its first when the list leaves that one out.
+  const tabStop = shown.some((v) => v.id === selectedId) ? selectedId : (shown[0]?.id ?? null);
   const selected = versions?.find((v) => v.id === selectedId) ?? null;
   const selectedAt = versions && selected ? versions.indexOf(selected) : -1;
   const baseId =
@@ -319,7 +321,7 @@ export function VersionHistory({
                   <Select
                     aria-describedby="version-compare"
                     aria-label="Show changes"
-                    value={compareWith}
+                    value={compareWith === selectedId ? "off" : compareWith}
                     onValueChange={setCompareWith}
                     options={compareOptions}
                   />
@@ -351,6 +353,7 @@ export function VersionHistory({
                             version={v}
                             current={v.id === newest?.id}
                             selected={v.id === selectedId}
+                            tabStop={v.id === tabStop}
                             time={clockTime(new Date(v.savedAt), timeZone)}
                             naming={naming?.id === v.id ? naming.draft : null}
                             onSelect={() => select(v.id)}
@@ -398,6 +401,7 @@ function VersionRow({
   version,
   current,
   selected,
+  tabStop,
   time,
   naming,
   onSelect,
@@ -410,6 +414,8 @@ function VersionRow({
   version: VersionView;
   current: boolean;
   selected: boolean;
+  /** Tab reaches the list here. */
+  tabStop: boolean;
   /** Its time of day, under its name when it has one. */
   time: string;
   /** The name being typed for it, or null. */
@@ -453,7 +459,7 @@ function VersionRow({
           type="button"
           data-version={version.id}
           aria-current={selected ? "true" : undefined}
-          tabIndex={selected ? 0 : -1}
+          tabIndex={tabStop ? 0 : -1}
           onClick={onSelect}
           className="flex min-h-11 min-w-0 flex-1 flex-col items-start justify-center py-2 text-left outline-none focus-visible:shadow-[inset_0_0_0_2px_var(--cta)]"
         >
@@ -516,7 +522,10 @@ function VersionRow({
 
 /** What changed from `before` to `after`, in reading order: added words tinted green, removed ones struck in red. */
 function Changes({ before, after }: { before: DocJSON; after: DocJSON }) {
-  const parts = useMemo(() => diffTexts(bodyText(before), bodyText(after)), [before, after]);
+  const parts = useMemo(
+    () => diffTexts(bodyText(before, { whole: true }), bodyText(after, { whole: true })),
+    [before, after],
+  );
   const { added, removed } = diffCounts(parts);
   const words = (n: number) => `${n} ${n === 1 ? "word" : "words"}`;
   return (

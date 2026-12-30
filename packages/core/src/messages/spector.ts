@@ -126,7 +126,8 @@ export function inParts(points: readonly SaidPoint[]): { part: PointPart | null;
 /**
  * An answer as a message: it says the words are Spector's, and each point leads to the messages it rests on. `question`
  * is null for a thread's summary. Without `address`, for the clipboard, each point says who said it and when. A point
- * from the firm's records says which: only the clipboard has those, for such an answer isn't posted.
+ * from the firm's records says which, and what to know before it's relied on: only the clipboard has those, for such an
+ * answer isn't posted.
  */
 export function answerMessage(points: readonly SaidPoint[], question: string | null, address?: (messageId: string) => string): string {
   const line = (p: SaidPoint) => {
@@ -134,7 +135,7 @@ export function answerMessage(points: readonly SaidPoint[], question: string | n
       const who = `${m.by}, ${m.at}`;
       return (address && linkMarkup(who, address(m.id))) ?? who;
     });
-    const filed = (p.records ?? []).map((r) => r.title);
+    const filed = (p.records ?? []).map((r) => (r.mark ? `${r.title}, ${r.mark}` : r.title));
     return `- ${quiet(p.text)} (${[...from, ...filed].join("; ")})${p.unsure.length ? ` ${checkAgainst(p)}: ${quiet(p.unsure.join(", "))}.` : ""}`;
   };
   return [
