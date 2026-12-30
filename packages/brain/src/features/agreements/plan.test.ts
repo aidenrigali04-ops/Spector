@@ -163,12 +163,37 @@ describe("a plan that came back", () => {
     expect(kind("Either side says so seven days before.", "a week before")).toBe("there");
     expect(kind("Either side says so three days before.", "a week before")).toBe("change");
     // Half of one, and one and a half, are neither one.
-    const lengths = { "for half a year": ["for six months", "for half a year", "for one-half of a year"], "for a year and a half": ["for eighteen (18) months", "for a year and a half", "for 1.5 years"], "for a year": ["for a year"] };
+    const lengths = {
+      "for half a year": ["for six months", "for half a year", "for one-half of a year", "for a half year", "for a half-year", "for two quarters"],
+      "for a year and a half": ["for eighteen (18) months", "for a year and a half", "for 1.5 years", "for one and a half years", "for one and one-half (1.5) years", "for 1½ years", "for 1 1/2 years", "for one year and a half"],
+      "for a year": ["for a year", "for four quarters"],
+      "for two years": ["for 24 months", "for twenty-four (24) months", "for two (2) years"],
+      "for two and a half years": ["for 30 months", "for two years and a half", "for 2.5 years"],
+      "for a quarter": ["for three months", "for one quarter"],
+      "for an hour and a half": ["for 90 minutes", "for one and a half hours"],
+      "for two weeks": ["for 14 days", "for fourteen (14) days"],
+      "for 30 days": ["for thirty days"],
+      "for a month": ["for one month"],
+      "for 14 business days": ["for fourteen (14) business days"],
+    };
     for (const [asked, same] of Object.entries(lengths)) {
       for (const [other, says] of Object.entries(lengths).flatMap(([k, all]) => all.map((x) => [k, x] as const)))
         expect([asked, says, kind(`Neither side hires the other side's people ${says}.`, `nobody hires the other side's people ${asked}`)]).toEqual([asked, says, other === asked ? "there" : "change"]);
       expect(same.length).toBeGreaterThan(0);
     }
+    // Said the longer way, it's asked for the same.
+    for (const [asked, says, same] of [
+      ["for one and a half years", "for one year", false],
+      ["for one and a half years", "for 18 months", true],
+      ["for a half year", "for a year", false],
+      ["for a half year", "for six (6) months", true],
+      ["for 24 months", "for two years", true],
+      ["for 24 months", "for 24 days", false],
+      ["for one year", "for one and a half years", false],
+      ["for a quarter of the season", "for three months", false],
+      ["for three months", "for a quarter of the season", false],
+    ] as const)
+      expect([asked, says, kind(`Neither side hires the other side's people ${says}.`, `nobody hires the other side's people ${asked}`)]).toEqual([asked, says, same ? "there" : "change"]);
     // The rate's own blank says what it's for each of, or doesn't.
     expect(planned(raw({ parts: [part({ name: "Fees", words: ["Hourly at $350"], how: "there", section: 2 })] })).parts[0]!.kind).toBe("there");
   });
