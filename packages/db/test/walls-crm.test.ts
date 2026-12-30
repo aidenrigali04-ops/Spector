@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from "vitest";
-import { asUser, createTestDb, createTestDbBefore, createUser, ON_REAL_POSTGRES, type TestPg, type TestTx } from "./harness";
+import { allowSeveralFirms, asUser, createTestDb, createTestDbBefore, createUser, ON_REAL_POSTGRES, type TestPg, type TestTx } from "./harness";
 
 // The shell's tables (people, parties, activities, tasks, pins, property history) and its views follow the
 // applied walls: a walled matter, and a client whose only matter is walled, are invisible to the rest of the firm.
@@ -23,6 +23,7 @@ let openFirm: string; // a second firm, with nothing walled
 
 beforeAll(async () => {
   db = await createTestDb();
+  await allowSeveralFirms(db);
   await createUser(db, OWNER, "owner@walls.example");
   await createUser(db, TEAM, "team@walls.example");
   await createUser(db, OTHER, "other@walls.example");

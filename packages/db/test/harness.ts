@@ -392,3 +392,9 @@ async function runAs<T>(
 }
 
 const ROLLBACK = Symbol("rollback");
+
+/**
+ * Lets one person be in several firms, as some were before 20261229000112 (nobody joins a second one since): what each
+ * firm shows them must still be that firm's alone.
+ */
+export const allowSeveralFirms = (db: TestPg) => db.exec("alter table public.workspace_members disable trigger a_workspace_members_one_firm");

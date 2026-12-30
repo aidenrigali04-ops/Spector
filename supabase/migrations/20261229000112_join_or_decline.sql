@@ -5,14 +5,15 @@
 -- 2. A workspace somebody has to themselves is set aside when they join a firm: its membership goes to
 --    public.memberships_aside, so every rule that asks who's a member says no, and nothing else in it changes. It comes
 --    back by itself when they're in no firm any more. Neither move is somebody leaving or joining: no log line says so,
---    their public page stays up, and what they were given there stays theirs.
+--    and what they were given there stays theirs. Their public page names a firm they aren't at, so it comes down, and
+--    goes up again as the workspace comes back.
 -- 3. Nobody joins a second firm. Whoever is in two already stays in both.
 -- 4. What has to be finished first, before a workspace can be set aside (private.open_work).
 -- 5. The invitation, for the person invited: public.my_invitations and public.answer_invitation. Whoever sent it gets a
 --    notice of the answer, and the firm's log keeps it. public.firm_team says which invitations have ended.
 -- 6. While a workspace is set aside, the links that work without signing in open nothing (intake forms, booking, the
---    portal, signing and paying), and its public page takes no requests. public.paused_firm names the firm, for the page
---    to say so. The link to a copy of a signed agreement (agreement_copy) still opens.
+--    portal, signing and paying). public.paused_firm names the firm, for the page to say so. What's finished stays
+--    readable from its link: an agreement everyone has signed, and what was paid.
 -- 7. A private event moved to a day still to come drops the guests asked before they last joined the firm, as joining
 --    does for the events still to come then (20261229000105).
 
@@ -58,11 +59,14 @@ create table public.memberships_aside (
   joined_at timestamptz not null,
   -- The firm they joined. Empty once that firm is gone.
   for_firm uuid references public.workspaces (id) on delete set null,
+  -- The copy of their public page that was up under it, to go up again.
+  page uuid references public.member_profile_versions (id) on delete set null,
   set_aside_at timestamptz not null default now(),
   primary key (workspace_id, user_id)
 );
 create index memberships_aside_user_idx on public.memberships_aside (user_id);
 create index memberships_aside_for_firm_idx on public.memberships_aside (for_firm) where for_firm is not null;
+create index memberships_aside_page_idx on public.memberships_aside (page) where page is not null;
 alter table public.memberships_aside enable row level security;
 revoke all on public.memberships_aside from anon, authenticated;
 grant select on public.memberships_aside to authenticated;
@@ -184,6 +188,13 @@ begin
   for a in select * from public.memberships_aside x where x.user_id = old.user_id order by x.joined_at, x.workspace_id for update loop
     insert into public.workspace_members (workspace_id, user_id, role, created_at) values (a.workspace_id, a.user_id, a.role, a.joined_at);
     delete from public.memberships_aside x where x.workspace_id = a.workspace_id and x.user_id = a.user_id;
+    -- A copy of its own, so the record of what was up, and when, keeps both times. Not over a page that's up now, and not
+    -- when they've chosen since to keep their profile to their firm.
+    insert into public.member_profile_versions (user_id, workspace_id, slug, visibility, content, kept, status, decided_at, decided_by)
+    select v.user_id, v.workspace_id, p.slug, case when p.visibility = 'link' then 'link' else v.visibility end, v.content, v.kept, 'published', now(), v.user_id
+    from public.member_profile_versions v join public.member_profiles p on p.user_id = v.user_id
+    where v.id = a.page and p.visibility <> 'firm'
+      and not exists (select 1 from public.member_profile_versions up where up.user_id = v.user_id and up.status = 'published');
     -- Not in the name of whoever took them off the firm: nobody there knows of this workspace.
     insert into public.audit_events (workspace_id, actor_id, actor_label, action, summary)
     values (a.workspace_id, a.user_id, 'Spector', 'workspace.brought_back', 'Brought the workspace back: its owner is in no other firm');
@@ -196,32 +207,41 @@ create trigger workspace_members_bring_back after delete on public.workspace_mem
   for each row when (not private.membership_moving(old.workspace_id, old.user_id)) execute function private.bring_back();
 
 -- ───────────────────────────── 3. one firm at a time ─────────────────────────────
-create or replace function private.start_membership()
+-- After the row is in, so a caller the table's own rules refuse learns nothing here: not whether somebody is in a firm,
+-- and not whether a workspace is set aside. Both are named to run before every other trigger, whose rows need the anchor.
+create or replace function private.anchor_membership()
 returns trigger language plpgsql security definer set search_path = '' as $$
 begin
-  if not private.membership_moving(new.workspace_id, new.user_id)
-    and exists (select 1 from public.workspaces w where w.id = new.workspace_id and w.kind = 'org')
-  then
-    -- Waits for whoever is setting this workspace aside, and for another answer of the same person's.
-    perform 1 from public.workspaces w where w.id = new.workspace_id for key share;
-    if private.workspace_aside(new.workspace_id) then
-      raise exception 'This workspace is set aside.' using errcode = 'check_violation';
-    end if;
-    perform private.lock_account(new.user_id);
-    if exists (select 1 from public.workspace_members m join public.workspaces w on w.id = m.workspace_id and w.kind = 'org'
-               where m.user_id = new.user_id and m.workspace_id <> new.workspace_id)
-      and not exists (select 1 from public.workspace_members m where m.workspace_id = new.workspace_id and m.user_id = new.user_id)
-    then
-      raise exception 'They are in another firm.' using errcode = 'check_violation';
-    end if;
-  end if;
   insert into public.member_anchors (workspace_id, user_id) values (new.workspace_id, new.user_id) on conflict do nothing;
-  return new;
+  return null;
 end;
 $$;
-revoke all on function private.start_membership() from public, anon, authenticated;
-create trigger workspace_members_start before insert on public.workspace_members
-  for each row execute function private.start_membership();
+revoke all on function private.anchor_membership() from public, anon, authenticated;
+create trigger a_workspace_members_anchor after insert on public.workspace_members
+  for each row execute function private.anchor_membership();
+
+create or replace function private.one_firm_at_a_time()
+returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+  if not exists (select 1 from public.workspaces w where w.id = new.workspace_id and w.kind = 'org') then
+    return null;
+  end if;
+  -- The foreign key has already waited for whoever is setting this workspace aside. This waits for another answer, or
+  -- another firm adding them.
+  perform private.lock_account(new.user_id);
+  if private.workspace_aside(new.workspace_id) then
+    raise exception 'This workspace is set aside.' using errcode = 'check_violation';
+  end if;
+  if exists (select 1 from public.workspace_members m join public.workspaces w on w.id = m.workspace_id and w.kind = 'org'
+             where m.user_id = new.user_id and m.workspace_id <> new.workspace_id) then
+    raise exception 'They are in another firm.' using errcode = 'check_violation';
+  end if;
+  return null;
+end;
+$$;
+revoke all on function private.one_firm_at_a_time() from public, anon, authenticated;
+create trigger a_workspace_members_one_firm after insert on public.workspace_members
+  for each row when (not private.membership_moving(new.workspace_id, new.user_id)) execute function private.one_firm_at_a_time();
 
 -- ───────────────────────────── 4. what has to be finished first ─────────────────────────────
 -- How many of each are still open, leaving out the ones there are none of: {"matters": 3, "invoices": 1}. Money a client
@@ -261,8 +281,9 @@ begin
     ) x);
 end;
 $$;
-revoke all on function private.open_work(uuid[]) from public, anon, authenticated;
-grant execute on function private.open_work(uuid[]) to service_role;
+-- Granted, and refused inside: a missing grant once crashed the server (20261207500000).
+revoke all on function private.open_work(uuid[]) from public;
+grant execute on function private.open_work(uuid[]) to anon, authenticated, service_role;
 
 -- ───────────────────────────── 5. the invitation ─────────────────────────────
 -- The notices, beside whatever other kinds the checks hold by now (as 20261228001578). `detail` is who answered: the name
@@ -287,7 +308,7 @@ alter table public.notifications add constraint notifications_invite_says check 
   case when kind in ('invite_joined', 'invite_declined') then object is null and detail is not null else true end is true);
 
 -- The firm the caller is in now, for the page to say what joining another would do: null in none, "own" when it's theirs
--- alone (with what's open in it), or "firm" (with who can take them off, or that they're its only owner).
+-- alone (with what's open in it, and how many people who wrote to it have had no answer), or "firm" (with who can take them off, or that they're its only owner).
 create or replace function private.standing_now(person uuid)
 returns jsonb language plpgsql stable security invoker set search_path = '' as $$
 declare
@@ -307,7 +328,12 @@ begin
     return null;
   end if;
   if shared is null then
-    return jsonb_build_object('in', 'own', 'firm', (select w.name from public.workspaces w where w.id = mine[1]), 'open', private.open_work(mine));
+    return jsonb_build_object('in', 'own', 'firm', (select w.name from public.workspaces w where w.id = mine[1]), 'open', private.open_work(mine),
+      -- An intake form nobody has reviewed, and a request from their public page: these don't stop them.
+      'unanswered', (select count(*) from public.intake_inquiries i join public.clients c on c.id = i.client_id
+                     where i.workspace_id = any (mine) and i.review = 'pending' and c.deleted_at is null and c.status = 'lead'
+                       and not exists (select 1 from public.profile_requests r where r.client_id = i.client_id))
+                  + (select count(*) from public.profile_requests r where r.to_user = person and r.to_workspace = any (mine) and r.status = 'new'));
   end if;
   return (
     select jsonb_build_object('in', 'firm', 'firm', w.name,
@@ -323,8 +349,8 @@ begin
     where w.id = shared);
 end;
 $$;
-revoke all on function private.standing_now(uuid) from public, anon, authenticated;
-grant execute on function private.standing_now(uuid) to service_role;
+revoke all on function private.standing_now(uuid) from public;
+grant execute on function private.standing_now(uuid) to anon, authenticated, service_role;
 
 -- The caller's invitations, newest first, and where they are now (null too when nobody has invited them: nothing asks).
 -- `ask` is who can send an ended one again: whoever sent it, while they may give that role, or else the firm's owner.
@@ -406,8 +432,12 @@ begin
       return 'open_work';
     end if;
     select w.name into firm from public.workspaces w where w.id = ws;
-    insert into public.memberships_aside (workspace_id, user_id, role, joined_at, for_firm)
-    select m.workspace_id, m.user_id, m.role, m.created_at, ws from public.workspace_members m where m.user_id = me and m.workspace_id = any (mine);
+    insert into public.memberships_aside (workspace_id, user_id, role, joined_at, for_firm, page)
+    select m.workspace_id, m.user_id, m.role, m.created_at, ws,
+           (select v.id from public.member_profile_versions v where v.user_id = me and v.workspace_id = m.workspace_id and v.status = 'published')
+    from public.workspace_members m where m.user_id = me and m.workspace_id = any (mine);
+    update public.member_profile_versions v set status = 'withdrawn', decided_at = now()
+    where v.user_id = me and v.workspace_id = any (mine) and v.status in ('published', 'pending');
     insert into public.audit_events (workspace_id, actor_id, action, summary)
     select x, me, 'workspace.set_aside', left(format('Set the workspace aside to join %s', firm), 500) from unnest(mine) x;
     delete from public.workspace_members m where m.user_id = me and m.workspace_id = any (mine);
@@ -457,7 +487,8 @@ revoke all on function public.firm_team(uuid) from public;
 grant execute on function public.firm_team(uuid) to anon, authenticated, service_role;
 
 -- ───────────────────────────── 6. links while a workspace is set aside ─────────────────────────────
--- Each is where every page of its kind finds the firm, the invoice, the request or the agreement.
+-- Each is where every page of its kind finds the firm, the invoice, the request or the agreement. What was paid still
+-- shows its receipt, and nothing more can be paid there.
 create or replace function private.intake_firm(p_address text)
 returns uuid language sql stable security invoker set search_path = '' as $$
   select k.workspace_id
@@ -470,7 +501,7 @@ create or replace function private.invoice_for_token(p_token text)
 returns public.invoices language sql stable security definer set search_path = '' as $$
   select i.* from public.invoice_pay_links l join public.invoices i on i.id = l.invoice_id
   where p_token is not null and length(p_token) between 20 and 200 and l.token_hash = sha256(convert_to(p_token, 'UTF8'))
-    and not private.workspace_aside(i.workspace_id);
+    and (i.status = 'paid' or not private.workspace_aside(i.workspace_id));
 $$;
 
 create or replace function private.retainer_for_token(p_token text)
@@ -481,11 +512,11 @@ begin
   end if;
   return (select l.retainer_id from public.retainer_pay_links l join public.retainer_requests r on r.id = l.retainer_id
           where p_token is not null and length(p_token) between 20 and 200 and l.token_hash = sha256(convert_to(p_token, 'UTF8'))
-            and not private.workspace_aside(r.workspace_id));
+            and (r.status = 'paid' or not private.workspace_aside(r.workspace_id)));
 end;
 $$;
 
--- As before (20261224003200), but for a workspace set aside.
+-- As before (20261224003200), but for a workspace set aside: only an agreement everyone has signed opens then, to read.
 create or replace function private.agreement_by_token(p_token text, out rec public.agreement_recipients, out ag public.agreements)
 language plpgsql security definer set search_path = '' as $$
 declare
@@ -506,13 +537,14 @@ begin
       select * into rec from public.agreement_recipients r where r.id = sitting.recipient_id and r.token_hash = sitting.link_hash;
     end if;
   end if;
-  if rec.id is null or private.workspace_aside(rec.workspace_id) then
+  if rec.id is null then
     rec := null;
     return;
   end if;
   select * into ag from public.agreements a where a.id = rec.agreement_id and a.deleted_at is null for update;
-  if ag.id is null then
+  if ag.id is null or (ag.status <> 'completed' and private.workspace_aside(ag.workspace_id)) then
     rec := null;
+    ag := null;
     return;
   end if;
   -- Read again under the lock: a second request for the same link (a double click) sees what the first did, and a
@@ -548,73 +580,6 @@ begin
 end;
 $$;
 
--- A public page stays up, and takes no requests: nobody would hear of one. As before (20261224011390) but for that.
-create or replace function public.request_consultation(p_slug text, p_name text, p_email text, p_phone text, p_message text, p_others text[] default '{}')
-returns uuid language plpgsql security definer set search_path = '' as $$
-declare
-  target uuid;
-  made uuid;
-  mail text := lower(btrim(p_email));
-begin
-  if coalesce(current_setting('role', true), 'none') not in ('none', 'service_role') then
-    raise exception 'only the server saves consultation requests' using errcode = 'insufficient_privilege';
-  end if;
-  select v.user_id into target
-    from public.member_profile_versions v join public.member_profiles m on m.user_id = v.user_id
-    where v.slug = p_slug and v.status = 'published' and v.content ->> 'kind' = 'lawyer' and m.open_to_requests
-      and not private.workspace_aside(v.workspace_id);
-  if target is null then return null; end if;
-  perform pg_advisory_xact_lock(hashtextextended('spector:consult:' || mail, 0));
-  if (select count(*) from public.profile_requests r where lower(r.from_email) = mail and r.created_at > now() - interval '1 day') >= 10
-     or (select count(*) from public.profile_requests r where lower(r.from_email) = mail and r.to_user = target and r.created_at > now() - interval '1 day') >= 3 then
-    return null;
-  end if;
-  insert into public.profile_requests (to_user, kind, from_name, from_email, from_phone, message, other_parties)
-    values (target, 'consultation', btrim(p_name), mail, nullif(btrim(p_phone), ''), btrim(p_message),
-      (select coalesce(array_agg(distinct left(btrim(x), 200)) filter (where length(btrim(x)) >= 2), '{}') from unnest(coalesce(p_others, '{}')) x))
-    returning id into made;
-  return made;
-end;
-$$;
-
--- As before (20261224011290), but for that too.
-create or replace function public.invite_to_interview(ws uuid, p_slug text, p_message text, p_times timestamptz[])
-returns uuid language plpgsql security definer set search_path = '' as $$
-declare
-  me uuid := (select auth.uid());
-  target uuid;
-  made uuid;
-begin
-  if me is null or not private.is_member_of(ws, me)
-     or not exists (select 1 from public.workspaces w where w.id = ws and w.kind = 'org')
-     or exists (select 1 from public.member_profiles m where m.user_id = me and m.law_student) then
-    raise exception 'Only a firm invites students to interview.' using errcode = '42501';
-  end if;
-  if coalesce(cardinality(p_times), 0) not between 1 and 3 or exists (select 1 from unnest(p_times) t where t is null or t <= now()) then
-    raise exception 'Offer one to three times that haven''t passed.' using errcode = '22023';
-  end if;
-  select v.user_id into target
-    from public.member_profile_versions v join public.member_profiles m on m.user_id = v.user_id
-    where v.slug = p_slug and v.status = 'published' and v.content ->> 'kind' = 'student' and m.open_to_requests
-      and not private.workspace_aside(v.workspace_id);
-  if target is null then
-    raise exception 'That student isn''t taking requests.' using errcode = 'P0002';
-  end if;
-  perform pg_advisory_xact_lock(hashtextextended('spector:invite:' || ws::text, 0));
-  if exists (select 1 from public.profile_requests r where r.from_workspace = ws and r.to_user = target and r.status = 'new') then
-    raise exception 'Your firm already has an invitation waiting.' using errcode = '23505';
-  end if;
-  if (select count(*) from public.profile_requests r where r.from_workspace = ws and r.created_at > now() - interval '1 day') >= 30 then
-    raise exception 'Too many invitations today.' using errcode = '54000';
-  end if;
-  insert into public.profile_requests (to_user, kind, from_user, from_workspace, from_name, from_email, from_firm, message, times)
-    select target, 'interview', me, ws, coalesce(nullif(btrim(p.display_name), ''), p.email), p.email, w.name, btrim(p_message), p_times
-    from public.profiles p, public.workspaces w where p.id = me and w.id = ws
-    returning id into made;
-  return made;
-end;
-$$;
-
 -- The name of the firm a link belongs to while its workspace is set aside, for the page to say so; null otherwise, as for
 -- a link nobody made. p_kind: 'address' (intake, booking and the portal), 'pay', 'sign', or 'assistant' (the secret's
 -- SHA-256, which is all the server keeps of it).
@@ -637,12 +602,12 @@ begin
         select 1 from public.brand_kits k where k.workspace_id = w.id and k.stage = 'published' and k.portal_address = lower(btrim(p_key)))
       when 'pay' then exists (
         select 1 from public.invoice_pay_links l join public.invoices i on i.id = l.invoice_id
-        where i.workspace_id = w.id and l.token_hash = sha256(convert_to(p_key, 'UTF8')))
+        where i.workspace_id = w.id and i.status <> 'paid' and l.token_hash = sha256(convert_to(p_key, 'UTF8')))
         or exists (
         select 1 from public.retainer_pay_links l join public.retainer_requests r on r.id = l.retainer_id
-        where r.workspace_id = w.id and l.token_hash = sha256(convert_to(p_key, 'UTF8')))
+        where r.workspace_id = w.id and r.status <> 'paid' and l.token_hash = sha256(convert_to(p_key, 'UTF8')))
       when 'sign' then exists (
-        select 1 from public.agreement_recipients r
+        select 1 from public.agreement_recipients r join public.agreements g on g.id = r.agreement_id and g.status <> 'completed'
         where r.workspace_id = w.id
           and (r.token_hash = hash or exists (select 1 from public.agreement_host_sessions s where s.recipient_id = r.id and s.token_hash = hash)))
       when 'assistant' then exists (

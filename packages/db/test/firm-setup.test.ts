@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { SEED } from "../src";
-import { asUser, type TestPg, createTestDb, createTestDbBefore, createUser, ON_REAL_POSTGRES, seedTestFirm } from "./harness";
+import { allowSeveralFirms, asUser, type TestPg, createTestDb, createTestDbBefore, createUser, ON_REAL_POSTGRES, seedTestFirm } from "./harness";
 
 // Synthetic firms; every name and address is invented. Each fact gets its own firm, so the tests stay apart.
 const OWNER = "00000000-0000-4000-8000-0000000005e1";
@@ -27,6 +27,7 @@ const setupAs = (user: string, ws: string) => asUser(db, user, async (tx) => (aw
 
 beforeAll(async () => {
   db = await createTestDb();
+  await allowSeveralFirms(db);
   await createUser(db, OWNER, "rachel.lee@haleortiz.example");
   await createUser(db, ADMIN, "marcus.ortiz@haleortiz.example");
   await createUser(db, ATTORNEY, "priya.shah@haleortiz.example");

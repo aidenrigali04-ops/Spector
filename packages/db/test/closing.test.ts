@@ -1,6 +1,6 @@
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { Queryable } from "../src/types";
-import { createTestDb, createUser, testSpectorDb, type TestPg } from "./harness";
+import { allowSeveralFirms, createTestDb, createUser, testSpectorDb, type TestPg } from "./harness";
 
 /*
  * Closing a matter (O: Firm operations, slice 5): the checklist reads every product, an exception covers only what
@@ -110,6 +110,7 @@ const log = async (m = matter) =>
 
 beforeAll(async () => {
   db = await createTestDb();
+  await allowSeveralFirms(db);
   await createUser(db, DANA, "dana@example.test");
   await createUser(db, SAM, "sam@example.test");
   await createUser(db, PRIYA, "priya@example.test");

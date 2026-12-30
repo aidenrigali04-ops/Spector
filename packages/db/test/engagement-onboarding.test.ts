@@ -1,7 +1,7 @@
 import { markupToDoc } from "@spector/core/agreements";
 import { beforeAll, describe, expect, it } from "vitest";
 import type { Queryable } from "../src/types";
-import { createTestDb, createTestDbBefore, createUser, testSpectorDb, type TestPg } from "./harness";
+import { allowSeveralFirms, createTestDb, createTestDbBefore, createUser, testSpectorDb, type TestPg } from "./harness";
 
 /*
  * Open the file after an engagement is signed (Agreements, slice 27). The first move to completed opens one
@@ -144,6 +144,7 @@ const clearConflicts = (m: string) =>
 
 beforeAll(async () => {
   db = await createTestDb();
+  await allowSeveralFirms(db);
   await createUser(db, RACHEL, "rachel.lee@haleortiz.example");
   await createUser(db, PRIYA, "priya.shah@haleortiz.example");
   await createUser(db, SAM, "sam.ortiz@haleortiz.example");

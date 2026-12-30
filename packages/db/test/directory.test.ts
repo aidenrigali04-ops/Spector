@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { countDirectory, countProfileVisit, directoryPhoto, lawyerChoices, listDirectory, listedPlaces, listedSlugs, pagePhoto, pendingBarAdmissions, publishedProfile, requestConsultation, type DirectorySearch } from "../src/repo/directory";
 import type { Queryable, SpectorDb } from "../src/types";
-import { asAnon, createTestDb, createUser, testSpectorDb, type TestPg } from "./harness";
+import { allowSeveralFirms, asAnon, createTestDb, createUser, testSpectorDb, type TestPg } from "./harness";
 
 // S4: the public directory, bar admissions, student profiles and the requests a page brings in.
 const LAWYER = "5e4a0000-0000-4000-8000-0000000000c1";
@@ -35,6 +35,7 @@ const addBar = (who: string, state: string, number: string) =>
 
 beforeAll(async () => {
   db = await createTestDb();
+  await allowSeveralFirms(db);
   sdb = testSpectorDb(db);
   for (const [id, name, firm, ws] of PEOPLE) {
     await createUser(db, id, `${name.split(" ")[0]!.toLowerCase()}@x.example`);

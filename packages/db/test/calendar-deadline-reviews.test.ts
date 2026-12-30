@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from "vitest";
-import { asUser, createTestDb, createUser, type TestPg, type TestTx } from "./harness";
+import { allowSeveralFirms, asUser, createTestDb, createUser, type TestPg, type TestTx } from "./harness";
 
 /*
  * M2 Calendar, slice 7a: a critical deadline stays pending until an attorney who didn't prepare it enters the same
@@ -58,6 +58,7 @@ const confirm = async (tx: TestTx, event: string, hash: string, date: string, ba
 
 beforeAll(async () => {
   db = await createTestDb();
+  await allowSeveralFirms(db);
   await createUser(db, RACHEL, "rachel.lee@haleortiz.example");
   await createUser(db, SAM, "sam.okafor@haleortiz.example");
   await createUser(db, DEV, "dev.patel@haleortiz.example");

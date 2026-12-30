@@ -1,6 +1,6 @@
 import { CONFLICTS_STATUSES, ENGAGEMENT_STATUSES, FEE_TERMS, REQUIRABLE_PROPERTIES } from "@spector/core";
 import { beforeAll, describe, expect, it } from "vitest";
-import { asUser, type TestPg, type TestTx, createTestDb, createTestDbBefore, createUser, ON_REAL_POSTGRES } from "./harness";
+import { allowSeveralFirms, asUser, type TestPg, type TestTx, createTestDb, createTestDbBefore, createUser, ON_REAL_POSTGRES } from "./harness";
 
 /*
  * M1 Clients and matters, slice 3: each matter's place in the firm's intake pipeline and, once it's
@@ -111,6 +111,7 @@ async function refused(tx: TestTx, write: () => Promise<unknown>): Promise<{ cod
 
 beforeAll(async () => {
   db = await createTestDb();
+  await allowSeveralFirms(db);
   // These suites test firm-wide records, so their matters are open to the firm. Walls on the
   // new tables are tested in walls-crm.test.ts.
   await db.query("alter table public.matters alter column access set default 'open'");

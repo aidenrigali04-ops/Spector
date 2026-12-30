@@ -1,6 +1,6 @@
 import { fold } from "@spector/core";
 import { beforeAll, describe, expect, it } from "vitest";
-import { asUser, type TestPg, type TestTx, createTestDb, createUser } from "./harness";
+import { allowSeveralFirms, asUser, type TestPg, type TestTx, createTestDb, createUser } from "./harness";
 
 /*
  * M1 Clients and matters, slice 1: client properties, people, matter parties, activities, tasks,
@@ -43,6 +43,7 @@ async function client(ws: string, kind: string, name: string, status: string): P
 
 beforeAll(async () => {
   db = await createTestDb();
+  await allowSeveralFirms(db);
   // These suites test firm-wide records, so their matters are open to the firm. Walls on the
   // new tables are tested in walls-crm.test.ts.
   await db.query("alter table public.matters alter column access set default 'open'");

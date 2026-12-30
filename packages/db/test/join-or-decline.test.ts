@@ -37,7 +37,7 @@ const answer = (who: string, joining: boolean, ws = firm) => as<string>(who, "se
 const remove = (who: string) => removeTeamMember(db, { userId: dana, firmId: firm }, who);
 interface Mine {
   invitations: { firm_id: string; firm: string; role: string; by: string; ended: boolean; ask: string | null }[];
-  now: null | { in: "own"; firm: string; open: Record<string, number> } | { in: "firm"; firm: string; only_owner: boolean; ask: string[] };
+  now: null | { in: "own"; firm: string; open: Record<string, number>; unanswered: number } | { in: "firm"; firm: string; only_owner: boolean; ask: string[] };
 }
 const mine = (who: string) => as<Mine>(who, "select public.my_invitations() as v");
 const firms = async (who: string) =>
@@ -174,6 +174,15 @@ describe("one firm at a time", () => {
     expect(await answer(worker, true)).toBe("joined");
   });
 
+  it("a caller who may not add members learns nothing by trying", async () => {
+    // Refused by the table's own rule, whether or not the person is in a firm and whether or not the workspace is set aside.
+    const add = (ws: string, who: string) => refusal(as(dana, "insert into public.workspace_members (workspace_id, user_id, role) values ($1, $2, 'staff') returning true as v", [ws, who]));
+    const said = [await add(firm, person), await add(own, person), await add(firm, await account("Ira Moss"))];
+    expect(new Set(said).size).toBe(1);
+    expect(said[0]).toMatch(/row-level security|permission denied/);
+    for (const f of ["private.open_work(array[$1]::uuid[])", "private.standing_now($1)"]) expect(await refusal(as(dana, `select ${f} as v`, [person]))).toMatch(/only the database/);
+  });
+
   it("nobody is put in a second firm, by the server either, and whoever is in one already may be added to it again", async () => {
     const add = (ws: string, who: string) => pg.query("insert into public.workspace_members (workspace_id, user_id, role) values ($1, $2, 'staff') on conflict (workspace_id, user_id) do nothing", [ws, who]);
     expect(await refusal(add(firm, person))).toMatch(/They are in another firm/);
@@ -192,12 +201,12 @@ describe("one firm at a time", () => {
   });
 });
 
-/** Every table that says which workspace a row is in, and its rows for this one. */
+/** Every table that says which workspace a row is in, and its rows for this one. The log, and the record of what was on their public page and when, are looked at by themselves. */
 const everything = async (ws: string) => {
   const tables = (
     await pg.query<{ t: string }>(
       `select c.table_name as t from information_schema.columns c join pg_tables p on p.schemaname = 'public' and p.tablename = c.table_name
-       where c.table_schema = 'public' and c.column_name = 'workspace_id' and c.table_name not in ('audit_events', 'memberships_aside') order by 1`,
+       where c.table_schema = 'public' and c.column_name = 'workspace_id' and c.table_name not in ('audit_events', 'memberships_aside', 'member_profile_versions') order by 1`,
     )
   ).rows.map((r) => r.t);
   const all: Record<string, Row[]> = {};
@@ -251,6 +260,7 @@ async function furnish() {
     [person, own, `morgan-reyes-${n}`],
   );
   await pg.query("insert into public.member_profiles (user_id, open_to_requests) values ($1, true) on conflict (user_id) do update set open_to_requests = true", [person]);
+  await pg.query("update public.member_profiles set visibility = 'public', slug = $2 where user_id = $1", [person, `morgan-reyes-${n}`]);
   const link = secret();
   await pg.query("insert into public.connector_links (token_hash, kind, owner_id, firm_id) values ($1, 'member', $2, $3)", [sha(link), person, own]);
   await pg.query(
@@ -288,6 +298,51 @@ describe("a workspace set aside", () => {
     expect(await answer(person, true)).toBe("joined");
     await remove(person);
     expect(await everything(own)).toEqual(before);
+  });
+
+  it("their public page comes down with it, and goes up again as it was, each time kept in the record", async () => {
+    const { slug } = await furnish();
+    const copies = async () =>
+      (await pg.query<{ status: string; slug: string; name: string; up: boolean; was: boolean }>(
+        "select status, slug, content ->> 'name' as name, live_from is not null and live_until is null as up, live_until is not null as was from public.member_profile_versions where user_id = $1 order by submitted_at", [person])).rows;
+    const listed = { slug, name: "Morgan Reyes" };
+    await invite(person);
+    expect(await answer(person, true)).toBe("joined");
+    expect(await copies()).toEqual([{ ...listed, status: "withdrawn", up: false, was: true }]);
+    await remove(person);
+    expect(await copies()).toEqual([
+      { ...listed, status: "withdrawn", up: false, was: true },
+      { ...listed, status: "published", up: true, was: false },
+    ]);
+    expect(await one("select workspace_id as v from public.member_profile_versions where user_id = $1 and status = 'published'", [person])).toBe(own);
+  });
+
+  it("they publish a page at the firm meanwhile, and only one is ever up", async () => {
+    await furnish();
+    const up = async () => (await pg.query<{ ws: string }>("select workspace_id as ws from public.member_profile_versions where user_id = $1 and status = 'published'", [person])).rows.map((r) => r.ws);
+    await invite(person);
+    expect(await answer(person, true)).toBe("joined");
+    await as(person, "select status as v from public.publish_member_profile($1)", [firm]);
+    expect(await up()).toEqual([firm]);
+    // It names a firm they've left, so it goes, and their own is back.
+    await remove(person);
+    expect(await up()).toEqual([own]);
+    // Whatever is up as the workspace comes back stays up.
+    await invite(person);
+    await answer(person, true);
+    const elsewhere = await workspace(await account("Ira Moss"), "Moss PLLC");
+    await pg.query("insert into public.member_profile_versions (user_id, workspace_id, slug, status, visibility, content) values ($1, $2, 'kept-up', 'published', 'public', '{}')", [person, elsewhere]);
+    await remove(person);
+    expect(await up()).toEqual([elsewhere]);
+  });
+
+  it("their page stays down when they've chosen since to keep their profile to their firm", async () => {
+    await furnish();
+    await invite(person);
+    await answer(person, true);
+    await pg.query("update public.member_profiles set visibility = 'firm' where user_id = $1", [person]);
+    await remove(person);
+    expect(await one("select count(*)::int as v from public.member_profile_versions where user_id = $1 and status = 'published'", [person])).toBe(0);
   });
 
   it("comes back when they leave by themselves too", async () => {
@@ -404,6 +459,25 @@ describe("work that has to be finished first", () => {
   });
 });
 
+describe("people who wrote to it and have had no answer", () => {
+  it("are counted, forms and requests alike, and stop nobody joining", async () => {
+    const { slug } = await furnish();
+    await invite(person);
+    const waiting = async () => ((await mine(person)).now as { unanswered: number }).unanswered;
+    expect(await waiting()).toBe(0);
+    const request = await server<string>("select public.request_consultation($1, 'Pat Doe', $2, null, 'A question about a lease.') as v", [slug, `pat.${++n}@example.com`]);
+    const c = await one<string>("insert into public.clients (workspace_id, kind, name, status, created_by) values ($1, 'person', 'Sam Vale', 'lead', $2) returning id as v", [own, person]);
+    const form = await one<string>("insert into public.intake_inquiries (id, workspace_id, client_id, kind, name, summary, possible_conflict, matches_client) values (gen_random_uuid(), $1, $2, 'person', 'Sam Vale', 'A lease', false, false) returning id as v", [own, c]);
+    expect(await waiting()).toBe(2);
+    await pg.query("update public.profile_requests set status = 'declined', answered_at = now() where id = $1", [request]);
+    expect(await waiting()).toBe(1);
+    await as(person, "update public.intake_inquiries set review = 'clear' where id = $1 returning true as v", [form]);
+    expect(await waiting()).toBe(0);
+    await pg.query("update public.profile_requests set status = 'new', answered_at = null where id = $1", [request]);
+    expect(await answer(person, true)).toBe("joined");
+  });
+});
+
 describe("a private event moved to a day to come", () => {
   const LEE = randomUUID();
   const set = (e: string, sql: string, params: unknown[] = []) => as(dana, `update public.events set ${sql} where id = $1 returning true as v`, [e, ...params]);
@@ -449,60 +523,76 @@ describe("a private event moved to a day to come", () => {
 });
 
 describe("its links", () => {
-  it("open nothing while it's set aside, say whose they are, and work again once it's back", async () => {
+  it("open nothing while it's set aside, say whose they are, and work again once it's back; what's finished still opens", async () => {
     const { c, m, link, address, slug } = await furnish();
-    const pay = secret();
-    const r = await one<string>(
-      "insert into public.retainer_requests (workspace_id, matter_id, amount_cents, received_cents, status, paid_at, asked_on, due_on, idempotency_key, created_by) values ($1, $2, 500, 500, 'paid', now(), current_date, current_date, gen_random_uuid(), $3) returning id as v",
-      [own, m, person],
-    );
-    await pg.query("insert into public.retainer_pay_links (retainer_id, workspace_id, token_hash) values ($1, $2, sha256(convert_to($3, 'UTF8')))", [r, own, pay]);
-    const sign = secret();
-    const copy = secret();
-    const invoiceLink = secret();
+    // One of each that's finished, and one that isn't: called off, so that it doesn't stop them joining.
+    const [paid, canceled, invoicePaid, invoiceVoid, signed, voided, copy] = Array.from({ length: 7 }, secret) as [string, string, string, string, string, string, string];
     await restoring(async () => {
-      const a = await one<string>(
-        `insert into public.agreements (workspace_id, client_id, matter_id, title, owner_id, created_by, updated_by, status, sent_at, completed_at, sent_content, content_hash)
-         values ($1, $2, $3, 'Lease', $4, $4, $4, 'completed', now(), now(), '{"type":"doc","content":[]}', repeat('a', 64)) returning id as v`,
-        [own, c, m, person],
-      );
-      for (const [column, token, role] of [["token_hash", sign, "signer"], ["copy_token_hash", copy, "cc"]] as const)
-        await pg.query(`insert into public.agreement_recipients (agreement_id, workspace_id, name, email, role, status, completed_at, ${column}) values ($1, $2, 'Pat Doe', $3, $4, 'signed', now(), $5)`, [a, own, `${role}@example.com`, role, sha(token)]);
-      const i = await one<string>(
-        `insert into public.invoices (workspace_id, client_id, matter_id, status, subtotal_cents, total_cents, amount_due_cents, amount_paid_cents, issued_on, due_on, number, number_year, number_sequence, created_by, finalized_at, paid_at)
-         values ($1, $2, $3, 'paid', 100, 100, 0, 100, current_date, current_date, 'R-1', 2026, 1, $4, now(), now()) returning id as v`,
-        [own, c, m, person],
-      );
-      await pg.query("insert into public.invoice_pay_links (invoice_id, workspace_id, token_hash) values ($1, $2, sha256(convert_to($3, 'UTF8')))", [i, own, invoiceLink]);
+      for (const [status, token] of [["paid", paid], ["canceled", canceled]] as const) {
+        const r = await one<string>(
+          `insert into public.retainer_requests (workspace_id, matter_id, amount_cents, received_cents, status, paid_at, asked_on, due_on, idempotency_key, created_by)
+           values ($1, $2, 500, case when $4 = 'paid' then 500 else 0 end, $4, case when $4 = 'paid' then now() end, current_date, current_date, gen_random_uuid(), $3) returning id as v`,
+          [own, m, person, status],
+        );
+        await pg.query("insert into public.retainer_pay_links (retainer_id, workspace_id, token_hash) values ($1, $2, sha256(convert_to($3, 'UTF8')))", [r, own, token]);
+      }
+      let seq = 0;
+      for (const [status, token] of [["paid", invoicePaid], ["void", invoiceVoid]] as const) {
+        const i = await one<string>(
+          `insert into public.invoices (workspace_id, client_id, matter_id, status, subtotal_cents, total_cents, amount_due_cents, amount_paid_cents, issued_on, due_on, number, number_year, number_sequence, created_by, finalized_at, paid_at, voided_at)
+           values ($1, $2, $3, $5::public.invoice_status, 100, 100, case when $5 = 'paid' then 0 else 100 end, case when $5 = 'paid' then 100 else 0 end, current_date, current_date, 'R-' || $6::int, 2026, $6, $4, now(),
+                   case when $5 = 'paid' then now() end, case when $5 = 'void' then now() end) returning id as v`,
+          [own, c, m, person, status, ++seq],
+        );
+        await pg.query("insert into public.invoice_pay_links (invoice_id, workspace_id, token_hash) values ($1, $2, sha256(convert_to($3, 'UTF8')))", [i, own, token]);
+      }
+      for (const [status, token] of [["completed", signed], ["voided", voided]] as const) {
+        const a = await one<string>(
+          `insert into public.agreements (workspace_id, client_id, matter_id, title, owner_id, created_by, updated_by, status, sent_at, completed_at, voided_at, sent_content, content_hash)
+           values ($1, $2, $3, 'Lease', $4, $4, $4, $5, now(), case when $5 = 'completed' then now() end, case when $5 = 'voided' then now() end, '{"type":"doc","content":[]}', repeat('a', 64)) returning id as v`,
+          [own, c, m, person, status],
+        );
+        const people = status === "completed" ? ([["token_hash", token, "signer"], ["copy_token_hash", copy, "cc"]] as const) : ([["token_hash", token, "signer"]] as const);
+        for (const [column, key, role] of people)
+          await pg.query(`insert into public.agreement_recipients (agreement_id, workspace_id, name, email, role, status, completed_at, ${column}) values ($1, $2, 'Pat Doe', $3, $4, 'signed', now(), $5)`, [a, own, `${role}@example.com`, role, sha(key)]);
+      }
     });
-    const works = async () => ({
-      sign: (await server("select public.agreement_for_signing($1) as v", [sign])) !== null,
-      copy: (await server("select public.agreement_copy($1) as v", [copy])) !== null,
-      invoice: (await server("select public.pay_page($1) as v", [invoiceLink])) !== null,
-      intake: (await server("select public.intake_form($1) as v", [address])) !== null,
-      portal: (await server("select public.portal_firm($1) as v", [address])) !== null,
-      pay: (await server("select public.retainer_page($1) as v", [pay])) !== null,
+    const opens = async (sql: string, key: string) => (await server(`select ${sql} as v`, [key])) !== null;
+    const finished = async () => ({
+      signed: await opens("public.agreement_for_signing($1)", signed),
+      copy: await opens("public.agreement_copy($1)", copy),
+      invoice: await opens("public.pay_page($1)", invoicePaid),
+      retainer: await opens("public.retainer_page($1)", paid),
+    });
+    const rest = async () => ({
+      agreement: await opens("public.agreement_for_signing($1)", voided),
+      invoice: await opens("public.pay_page($1)", invoiceVoid),
+      retainer: await opens("public.retainer_page($1)", canceled),
+      intake: await opens("public.intake_form($1)", address),
+      portal: await opens("public.portal_firm($1)", address),
       request: (await server("select public.request_consultation($1, 'Pat Doe', $2, null, 'A question about a lease.') as v", [slug, `pat.${++n}@example.com`])) !== null,
       page: (await one("select count(*)::int as v from public.member_profile_versions where slug = $1 and status = 'published'", [slug])) === 1,
     });
-    const paused = async () => [
-      await server("select public.paused_firm('address', $1) as v", [` ${address.toUpperCase()} `]),
-      await server("select public.paused_firm('pay', $1) as v", [pay]),
-      await server("select public.paused_firm('pay', $1) as v", [invoiceLink]),
-      await server("select public.paused_firm('sign', $1) as v", [sign]),
-      await server("select public.paused_firm('assistant', $1) as v", [sha(link)]),
-      await server("select public.paused_firm('address', 'nobody') as v"),
-      await server("select public.paused_firm('sign', $1) as v", [secret()]),
-    ];
-    const all = { sign: true, copy: true, invoice: true, intake: true, portal: true, pay: true, request: true, page: true };
-    expect(await works()).toEqual(all);
-    expect(await paused()).toEqual([null, null, null, null, null, null, null]);
+    const paused = (kind: string, key: string) => server<string | null>("select public.paused_firm($1, $2) as v", [kind, key]);
+    const theirs = [["address", ` ${address.toUpperCase()} `], ["pay", canceled], ["pay", invoiceVoid], ["sign", voided], ["assistant", sha(link)]] as const;
+    const said = () => Promise.all(theirs.map(([kind, key]) => paused(kind, key)));
+    const nothing = async () => {
+      for (const [kind, key] of [["pay", paid], ["pay", invoicePaid], ["sign", signed], ["address", "nobody"], ["sign", secret()], ["pay", ""]] as const) expect(await paused(kind, key), kind).toBeNull();
+    };
+    const every = { agreement: true, invoice: true, retainer: true, intake: true, portal: true, request: true, page: true };
+    const all = { signed: true, copy: true, invoice: true, retainer: true };
+    expect([await finished(), await rest(), await said()]).toEqual([all, every, theirs.map(() => null)]);
+    await nothing();
+
     await invite(person);
+    expect((await mine(person)).now).toMatchObject({ in: "own", open: {}, unanswered: 1 });
     expect(await answer(person, true)).toBe("joined");
-    expect(await works()).toEqual({ sign: false, copy: true, invoice: false, intake: false, portal: false, pay: false, request: false, page: true });
-    expect(await paused()).toEqual(["Reyes Law", "Reyes Law", "Reyes Law", "Reyes Law", "Reyes Law", null, null]);
+    expect(await finished()).toEqual(all);
+    expect(await rest()).toEqual({ agreement: false, invoice: false, retainer: false, intake: false, portal: false, request: false, page: false });
+    expect(await said()).toEqual(theirs.map(() => "Reyes Law"));
+    await nothing();
+
     await remove(person);
-    expect(await works()).toEqual(all);
-    expect(await paused()).toEqual([null, null, null, null, null, null, null]);
+    expect([await finished(), await rest(), await said()]).toEqual([all, every, theirs.map(() => null)]);
   });
 });

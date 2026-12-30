@@ -76,9 +76,7 @@ const ADMISSIONS = `coalesce((
   from public.bar_admissions b
   where b.user_id = v.user_id and b.status = 'verified' and v.content ->> 'kind' = 'lawyer'
     and lower(btrim(b.verified_name)) = lower(btrim(v.content ->> 'name'))), '[]'::json)`;
-/** Whether a page takes requests: not while its workspace is set aside, when nobody would hear of one. */
-export const TAKES_REQUESTS = `(m.open_to_requests and exists (select 1 from public.workspace_members seat where seat.workspace_id = v.workspace_id and seat.user_id = v.user_id))`;
-export const ENTRY = `v.slug, v.content, ${TAKES_REQUESTS} as open, ${ADMISSIONS} as admissions`;
+export const ENTRY = `v.slug, v.content, m.open_to_requests as open, ${ADMISSIONS} as admissions`;
 export const FROM = `from public.member_profile_versions v join public.member_profiles m on m.user_id = v.user_id`;
 /** On a list: public, and for a lawyer a checked admission in the name they publish under. */
 export const LISTED = `v.status = 'published' and v.visibility = 'public'

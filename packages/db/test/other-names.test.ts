@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { SEED, type SpectorDb } from "../src/index";
-import { createTestDb, createTestDbBefore, ON_REAL_POSTGRES, seedTestFirm, testSpectorDb, type TestPg } from "./harness";
+import { allowSeveralFirms, createTestDb, createTestDbBefore, ON_REAL_POSTGRES, seedTestFirm, testSpectorDb, type TestPg } from "./harness";
 
 /**
  * A conflict search reads a record's other names (20261228000810): somebody the firm knows as Quill is found by Marsh,
@@ -48,6 +48,7 @@ const searched = async (who: Parameters<typeof party>[2], c?: string) => {
 
 beforeAll(async () => {
   pg = await createTestDb();
+  await allowSeveralFirms(pg);
   await seedTestFirm(pg);
   db = testSpectorDb(pg);
 }, 180_000);

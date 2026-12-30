@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { SEED } from "../src/seed-ids";
-import { createTestDb, createUser, seedTestFirm, testSpectorDb, type TestPg } from "./harness";
+import { allowSeveralFirms, createTestDb, createUser, seedTestFirm, testSpectorDb, type TestPg } from "./harness";
 
 /**
  * M5, Slice 5d: the firm's expense types and flat fees. Who changes them, what a type in use does when it is removed,
@@ -43,6 +43,7 @@ const audits = async () => (await pg.query<{ summary: string }>("select summary 
 
 beforeAll(async () => {
   pg = await createTestDb();
+  await allowSeveralFirms(pg);
   await seedTestFirm(pg);
   db = testSpectorDb(pg);
   await createUser(pg, bea, "bea-lists@example.com");

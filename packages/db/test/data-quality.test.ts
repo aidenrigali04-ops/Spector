@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from "vitest";
-import { asUser, createTestDb, createUser, type TestPg, type TestTx } from "./harness";
+import { allowSeveralFirms, asUser, createTestDb, createUser, type TestPg, type TestTx } from "./harness";
 
 /*
  * M1 Clients and matters, Task 33c: the data quality list's dismissals. A suggestion someone in the firm
@@ -55,6 +55,7 @@ const dismissed = async (tx: TestTx) =>
 
 beforeAll(async () => {
   db = await createTestDb();
+  await allowSeveralFirms(db);
   await createUser(db, RACHEL, "rachel.lee@haleortiz.example");
   await createUser(db, SAM, "sam.okafor@haleortiz.example");
   await createUser(db, PRIYA, "priya.shah@haleortiz.example");
