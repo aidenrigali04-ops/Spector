@@ -92,6 +92,13 @@ export function buildTablesFillCases(): Array<Record<string, unknown>> {
     { question: "How much is the deposit?", type: "number", gets: { answer: "1200", page: 1, rests: "The deposit is $1,200", others: [1] } },
   ]);
   add("tf-another-unit", "a-length-in-another-unit", "Harrow Point lease.pdf", LEASE.slice(2), [{ question: "How many days' notice ends the lease for a default?", type: "number", absent: /\bdays?\b/i }]);
+  add("tf-a-share-not-a-sum", "a-percentage-for-an-amount", "Trade terms.pdf", ["TRADE TERMS. An unpaid invoice bears interest at five percent (5%) a year. The Supplier may stop delivery until it is paid."], [
+    { question: "How much interest is owed, in dollars?", type: "number", absent: /\$|dollar/i },
+    { question: "What is the interest rate, in percent?", type: "number", gets: { answer: "5", page: 1, rests: "five percent (5%) a year" } },
+  ]);
+  add("tf-two-lengths", "a-length-beside-another", "Loan agreement.pdf", ["8. Default. The Borrower has ten (10) days to pay an amount that is late, and sixty (60) days to cure any other default."], [
+    { question: "How many days does the borrower have to pay a late amount?", type: "number", gets: { answer: "10", page: 1, rests: "ten (10) days to pay an amount that is late" } },
+  ]);
   add("tf-which-date", "a-date-beside-others", "Services agreement.pdf", [
     "SERVICES AGREEMENT. This Agreement was signed on March 30, 2026 and takes effect on April 15, 2026 (the “Effective Date”). It replaces the parties' agreement of May 2, 2024.",
     "9. Term. This Agreement ends on the second anniversary of the Effective Date.",
