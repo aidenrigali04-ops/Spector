@@ -510,7 +510,7 @@ function ResponseForm({ itemId, replacing, act, onClose }: { itemId: string; rep
   const { busy, submit } = useSubmit(onClose);
   return (
     <form
-      aria-label="Response"
+      aria-label={replacing ? "Replace the response" : "Record a response"}
       className="flex flex-col gap-2"
       onSubmit={(e) => submit(e, () => act(() => recordResponse(itemId, { body, servedOn: served }), replacing ? `Version ${replacing + 1} recorded; version ${replacing} is kept.` : "Response recorded."))}
     >

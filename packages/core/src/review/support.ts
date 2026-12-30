@@ -271,6 +271,14 @@ export function readingNow(
   return { quality, ...(typed ? { typed } : {}), compared: deciding?.outcome ?? null, ...(ambiguous ? { ambiguous: true } : {}) };
 }
 
+/**
+ * Whether somebody found a page's text to differ from its image and nobody has settled it: a newer "matches" over all of
+ * what differed does, and so does a correction, which starts the page with no comparisons. `comparisons` are the newest first.
+ */
+export function pageDisputed(comparisons: PageNow["comparisons"]): boolean {
+  return comparisons.some((c, i) => c.outcome === "differs" && !comparisons.slice(0, i).some((m) => m.outcome === "matches" && m.start <= c.start && m.end >= c.end));
+}
+
 /** A stored span as it's cited today: its page may have got its printed number since the quote was taken. */
 export function spanNow<S extends { printedPage?: string | undefined }>(span: S, page: PageNow | null | "unread" | undefined): S {
   const printed = page && page !== "unread" ? page.printedPage : null;

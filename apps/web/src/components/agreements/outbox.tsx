@@ -104,8 +104,11 @@ function PassOnActions({ message: m, size = "sm" }: { message: OutboxMessage; si
   );
 }
 
-/** What happened to a message: waiting, or how it went and who sent it on. */
-export function HandledNote({ message: m, timeZone, className }: { message: OutboxMessage; timeZone: string; className?: string }) {
+/**
+ * What happened to a message: waiting, or how it went and who sent it on. `now` is when the page was read, so the
+ * server and the browser say the same "2 minutes ago".
+ */
+export function HandledNote({ message: m, timeZone, now, className }: { message: OutboxMessage; timeZone: string; now: string; className?: string }) {
   if (!m.handled_at || !m.handled_how) return <span className={clsx("text-xs font-medium text-warn", className)}>Waiting to be sent</span>;
   // Someone at the firm: nothing was passed on; they sign from the agreement's page.
   if (m.handled_how === "in_app") {
@@ -120,14 +123,13 @@ export function HandledNote({ message: m, timeZone, className }: { message: Outb
     <span className={clsx("inline-flex items-center gap-1 text-xs text-muted", className)} title={stampText(m.handled_at, timeZone)}>
       <MailCheck aria-hidden className="size-3.5 text-ok-mark" />
       {HANDLED[m.handled_how]}
-      {m.handled_by_name ? ` by ${m.handled_by_name}` : ""} · {ago(m.handled_at, new Date(), timeZone)}
+      {m.handled_by_name ? ` by ${m.handled_by_name}` : ""} · {ago(m.handled_at, new Date(now), timeZone)}
     </span>
   );
 }
 
 /** The outbox page's list: newest first, each message with what it is, who it's for and what to do. */
-export function OutboxList({ messages, timeZone }: { messages: OutboxMessage[]; timeZone: string }) {
-  const now = new Date();
+export function OutboxList({ messages, timeZone, now }: { messages: OutboxMessage[]; timeZone: string; now: string }) {
   return (
     <ul className="divide-y divide-line rounded-lg border border-line bg-paper">
       {messages.map((m) => (
@@ -142,9 +144,9 @@ export function OutboxList({ messages, timeZone }: { messages: OutboxMessage[]; 
               <Link href={`/agreements/${m.agreement_id}`} className="hover:underline">
                 {m.agreement_title}
               </Link>{" "}
-              · {m.client_name} · <span title={stampText(m.created_at, timeZone)}>{ago(m.created_at, now, timeZone)}</span>
+              · {m.client_name} · <span title={stampText(m.created_at, timeZone)}>{ago(m.created_at, new Date(now), timeZone)}</span>
             </p>
-            <HandledNote message={m} timeZone={timeZone} className="mt-1" />
+            <HandledNote message={m} timeZone={timeZone} now={now} className="mt-1" />
           </div>
           <MessageActions message={m} />
         </li>

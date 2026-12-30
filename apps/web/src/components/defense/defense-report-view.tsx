@@ -40,7 +40,7 @@ export function DefenseReportView({ report, chatId }: { report: DefenseReport; c
         <p className="text-xs text-muted">{DEFENSE_TITLE}</p>
         <h1 className="text-lg font-medium tracking-headline break-words">{report.question || "A chat answer"}</h1>
         <p className="text-sm text-muted">
-          {[report.matterName, report.askedAt ? `Asked ${report.askedAt.slice(0, 10)}` : null].filter(Boolean).join(" · ")}
+          {[report.matterName, report.askedOn ? `Asked ${report.askedOn}` : null].filter(Boolean).join(" · ")}
         </p>
       </header>
 

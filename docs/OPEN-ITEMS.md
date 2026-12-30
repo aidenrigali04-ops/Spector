@@ -747,14 +747,9 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - A request to edit made at the moment its asker is made a viewer can outlive `document_drop_non_editors`; Hand over then fails with `read_only` instead of closing it. An editor who sets `general_role` straight through the API skips `document_drop_non_editors`, so a demoted holder's lease lingers until it lapses (60 seconds).
 - Shares of people who later lose access to the matter stay listed with their role.
 
-### From O slice 4, the discovery register (Merge desk, 2026-12-21)
-
-- The register's forms spread `Field`'s `ids` onto inputs (`{...ids}` in `components/discovery/matter-discovery.tsx`), so `describedBy` reaches the DOM as an unknown prop (a React warning in the console) and a field's hint, such as "Version 1 stays on the record.", isn't linked by `aria-describedby`. Pass `id`, `aria-describedby={ids.describedBy}` and `invalid` instead. `crm/bulk-bar.tsx` and `crm/segments.tsx` on main do the same.
-- The Response form is named "Response" and so is its field, so a screen reader hears the name twice. The e2e now finds the field by role.
 
 ### From D, Slice 3 (doubtful scans; 2026-12-21)
 
-- A page a member marked "It differs" still shows its first badge in the page list, and doesn't count in the record's "pages to check".
 - An answer still on screen from its own stream doesn't notice a page corrected after it; it does after a reload, and the Defense Report always does.
 - A chat whose answers quote more than 200 different record pages looks up only the first 200; the rest keep what their spans say.
 - The record viewer's page had no scrolling of its own, so the bottom of a tall page couldn't be reached. Fixed here; other pages under `matters/[id]/records` weren't audited.
@@ -766,7 +761,6 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - Chat is not told a fact's basis. An answer can state a client-reported fact plainly; the Defense Report marks it Unverified, the chat card only says "From the fact sheet". Telling the model changes the prompt and needs an eval run.
 - The basis picker shows "Verified fact" to everyone; a paralegal learns they can't use it only after saving.
 - An answer that read a version shows Needs review after any later change, even one that left the value alone (a new basis, or retire then restore).
-- The Defense Report's dates are UTC days; the fact sheet's history uses the firm's time zone.
 - The fact sheet's history loads every version of every fact on the matter with the page; there is no paging.
 - A client release package can't be offered a retired fact any more, but the database's check on a package's facts still only asks that the fact exists.
 - The Defense Report reads a matter's facts and their versions in two steps. A change landing between them shows that fact as "nothing shows which version" until the report is opened again.
@@ -781,15 +775,13 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - Chat's scope line counts readable pages on ready records; a record still being read is left out without saying so in the line (the review panel does say it).
 - When the count of a matter's readable pages fails, or the matter has none, an answer carries no scope, so nothing is held back on it. The failure is logged.
 - The database refuses to finish a review with a page pending or failed, but doesn't itself stop pages being added to or removed from a running review; only the server writes them.
-- If the Records tab is switched to another matter while a review is running, the old run's last result can briefly show.
 
 ### From D, Slice 8 (acceptance; 2026-12-22)
 
 - A matter's own pages say "This matter wasn't found" and a record's page says "This matter isn't available". Each says the same for a walled and a missing matter, but the two wordings differ from each other.
-- No release test opens the Defense Report or downloads its citations as Priya. The report is built only from a chat she can open, and the database test shows she can read none of what it draws on, but the route itself isn't called.
 - The two-editors test sends both corrections together, but the test database takes them one at a time, so the row locks are not raced against each other.
 - `e2e/local-records.spec.ts` leaves a record on the walled matter, and `e2e/local-review-tables.spec.ts` then finds three documents where it expects two. Run together in that order, the second fails; each passes alone. It predates this slice. The walk removes its own record when it ends.
-- No workflow runs the browser tests, so the walk protects the track only when someone runs it. Without the verify service it is skipped, and says so.
+- The walk runs in the "Browser tests" workflow, on request or when that file changes, not on every pull request. Without the verify service it is skipped, and says so.
 - The walk doesn't include a chat answer: that needs a live model. The chat card and the Defense Report are covered by unit tests on stored answers only.
 - In local mode the sidebar shows "Couldn't load your checks." for every person. It predates track D.
 - The dev server logged a hydration mismatch (a `margin-left` style) while the walk ran. It wasn't traced.
@@ -868,7 +860,6 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - The cost limit counts what the handler reports. Nothing meters a model call for it yet.
 - The recovery list has no link in the navigation and shows at most 200 jobs. It is reached at `/workflows/recovery`.
 - `SPECTOR_WORKFLOW_EVENTS` is unset in production, so the page and routes are 404 there. The tables, triggers and functions exist all the same; with no consumer registered an event makes no job.
-- The outbox has no reader until Slice 3.
 - "Two tabs at once" is tested on one database connection (the test database has only one), so the proposal's row lock is never truly contended in a test. The unique keys on decisions and receipts hold either way; a two-connection test on a real Postgres would prove the lock.
 
 ### From F, Slice 1 (scoped readers; 2026-12-22)
@@ -1450,9 +1441,6 @@ Fixed in the same change: a "case: point" list is checked point by point; a Rese
 - **Reloading the page loses** words typed and not sent, answers to "Does it cover…", and taking one page of a set of photos again. The files stay.
 - **A lawyer who signs in with a link they made for a client** sees the names and page counts of files not sent yet, though not what's in them. The firm's side shows them to nobody.
 
-### From Phase 3, Slice 5 (acceptance; 2026-12-25)
-
-- **"Just now" can differ between the server and the browser on the Agreements Outbox** when a minute passes in between, so React draws the list again (`outbox.tsx`). Other lists that say how long ago work the same way. Pass the time the page was read, as the client portal does.
 
 ### From M1, a merge moves everything (2026-12-25)
 

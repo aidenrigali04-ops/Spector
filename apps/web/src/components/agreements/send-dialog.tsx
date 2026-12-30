@@ -353,7 +353,7 @@ export function PassItOnDialog({ messages, timeZone, onClose }: { messages: Outb
                     to your email.
                   </p>
                 ) : null}
-                <HandledNote message={m} timeZone={timeZone} />
+                <HandledNote message={m} timeZone={timeZone} now={new Date().toISOString()} />
               </div>
               <MessageActions message={m} />
             </li>

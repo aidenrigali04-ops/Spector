@@ -84,6 +84,10 @@ test.describe("checking a page's text against its image, as Dana", () => {
     await expect(panel.getByRole("status")).toHaveText("Saved: the text differs from the image.");
     const comparisons = panel.getByRole("list", { name: "Comparisons with the image" });
     await expect(comparisons.getByRole("listitem")).toHaveText(/found the highlighted passage differs from the image/);
+    // The page is one to check, however well it was read.
+    const list = page.getByRole("navigation", { name: "Pages" });
+    await expect(list.getByRole("heading", { name: "To check" })).toBeVisible();
+    await expect(list.getByRole("link", { name: "Page 1 Text differs" }).first()).toBeVisible();
 
     // She corrects the misread date. Saving needs a reason and a change.
     await panel.getByRole("button", { name: "Correct the text" }).click();
@@ -98,6 +102,7 @@ test.describe("checking a page's text against its image, as Dana", () => {
     await expect(page.getByText("as corrected (version 2)", { exact: false })).toBeVisible();
     await expect(pageText).toContainText("02/10/2026");
     await expect(page.getByRole("list", { name: "Comparisons with the image" })).toHaveCount(0);
+    await expect(list.getByText("Text differs")).toHaveCount(0);
     const correction = page.getByRole("list", { name: "Corrections to the text" }).getByRole("listitem");
     await expect(correction).toContainText("The date read 1O for 10");
     // The earlier text is kept and can be read.

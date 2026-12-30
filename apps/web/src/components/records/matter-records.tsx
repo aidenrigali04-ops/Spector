@@ -296,7 +296,7 @@ export function MatterRecords({
         </Table>
       )}
 
-      {live.some((r) => r.status === "ready") ? <RecordsReview matterId={matterId} readOnly={readOnly} timeZone={timeZone} /> : null}
+      {live.some((r) => r.status === "ready") ? <RecordsReview key={matterId} matterId={matterId} readOnly={readOnly} timeZone={timeZone} /> : null}
 
       {removed.length > 0 && !readOnly ? (
         <details className="text-sm">

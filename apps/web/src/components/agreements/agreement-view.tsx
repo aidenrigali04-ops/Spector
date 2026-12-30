@@ -647,7 +647,7 @@ export function AgreementView({
               ) : null}
               <TabPanel value="recipients">
                 {retainer?.asks && !draft ? <RetainerAsked agreementId={saved.id} retainer={retainer} asks={retainer.asks} status={saved.status} /> : null}
-                <Recipients agreement={a} editable={draft} viewOnly={looks} numbers={numbers} timeZone={timeZone} pointed={pointed} />
+                <Recipients agreement={a} editable={draft} viewOnly={looks} numbers={numbers} timeZone={timeZone} now={now} pointed={pointed} />
               </TabPanel>
               <TabPanel value="variables">
                 <Variables agreement={a} editable={draft} />
@@ -1045,6 +1045,7 @@ function Recipients({
   viewOnly,
   numbers,
   timeZone,
+  now,
   pointed,
 }: {
   agreement: AgreementDetail;
@@ -1054,6 +1055,7 @@ function Recipients({
   /** Each signer's step, as the progress strip and their signature box number it. */
   numbers: Record<string, number>;
   timeZone: string;
+  now: string;
   pointed: string[] | null;
 }) {
   const router = useRouter();
@@ -1172,7 +1174,7 @@ function Recipients({
                       <MessageActions message={link(r.id)!} size="xs" />
                       {canSignInPerson(a, r) ? <SignInPerson agreementId={a.id} recipient={r} /> : null}
                     </div>
-                    <HandledNote message={link(r.id)!} timeZone={timeZone} />
+                    <HandledNote message={link(r.id)!} timeZone={timeZone} now={now} />
                   </div>
                 ) : canSignInPerson(a, r) ? (
                   <div className="mt-2">

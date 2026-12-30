@@ -1,4 +1,4 @@
-import { isCitablePage, locateOccurrences, passageContext } from "@spector/core";
+import { isCitablePage, locateOccurrences, pageDisputed, passageContext } from "@spector/core";
 import { getRecord, listPageComparisons, listPageCorrections, listRecordPages, passageRepeats, type PageComparison, type PageCorrection, type RecordPage, type RecordRow } from "@spector/db";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
@@ -65,7 +65,9 @@ async function RecordViewer({ params, searchParams }: PageProps<"/matters/[id]/r
   const { record, pages, comparisons, corrections, canBeRead, timeZone } = loaded.value;
   const viewed = await viewOnly("matter", id);
 
-  const flagged = pages.filter((p) => isFlagged(p.quality));
+  // A page somebody found to differ from its image is still to be checked, however well it was read.
+  const disputed = new Set(pages.filter((p) => pageDisputed(comparisons.filter((c) => c.pageNo === p.pageNo))).map((p) => p.pageNo));
+  const flagged = pages.filter((p) => isFlagged(p.quality) || disputed.has(p.pageNo));
   // `p` (a cited span's link, `?p=4&s=120-188`) or `page` (older links): the page to open.
   const pick = (k: string) => (typeof query[k] === "string" ? (query[k] as string) : undefined);
   const asked = Number(pick("p") ?? pick("page") ?? NaN);
@@ -148,7 +150,7 @@ async function RecordViewer({ params, searchParams }: PageProps<"/matters/[id]/r
 
       {current ? (
         <div className="grid gap-6 md:grid-cols-[14rem_1fr]">
-          <PageList matterId={id} fileId={fileId} pages={pages} flagged={flagged} current={current.pageNo} />
+          <PageList matterId={id} fileId={fileId} pages={pages} flagged={flagged} disputed={disputed} current={current.pageNo} />
           <PageView
             matterId={id}
             fileId={fileId}
@@ -202,7 +204,7 @@ function Summary({ record, flagged, typed }: { record: RecordRow; flagged: numbe
 
 const pageHref = (matterId: string, fileId: string, pageNo: number) => `/matters/${matterId}/records/${fileId}?p=${pageNo}`;
 
-function PageLink({ matterId, fileId, page, current }: { matterId: string; fileId: string; page: RecordPage; current: boolean }) {
+function PageLink({ matterId, fileId, page, disputed, current }: { matterId: string; fileId: string; page: RecordPage; disputed: boolean; current: boolean }) {
   const q = PAGE_QUALITY[page.quality];
   return (
     <li>
@@ -212,13 +214,13 @@ function PageLink({ matterId, fileId, page, current }: { matterId: string; fileI
         className={cn("flex items-center justify-between gap-2 rounded-sm px-2 py-1 text-sm hover:bg-surface", current && "bg-surface-strong", FOCUS_RING)}
       >
         <span className="tabular-nums text-ink">Page {page.pageNo}</span>
-        {page.quality === "ok" ? null : <Badge tone={q.tone}>{q.label}</Badge>}
+        {disputed ? <Badge tone="warn">Text differs</Badge> : page.quality === "ok" ? null : <Badge tone={q.tone}>{q.label}</Badge>}
       </ViewerLink>
     </li>
   );
 }
 
-function PageList({ matterId, fileId, pages, flagged, current }: { matterId: string; fileId: string; pages: RecordPage[]; flagged: RecordPage[]; current: number }) {
+function PageList({ matterId, fileId, pages, flagged, disputed, current }: { matterId: string; fileId: string; pages: RecordPage[]; flagged: RecordPage[]; disputed: ReadonlySet<number>; current: number }) {
   return (
     <nav aria-label="Pages" className="scroll-quiet flex max-h-[70vh] flex-col gap-4 overflow-y-auto">
       <FoundPages matterId={matterId} record={fileId} page={current} />
@@ -227,7 +229,7 @@ function PageList({ matterId, fileId, pages, flagged, current }: { matterId: str
           <h2 className="px-2 pb-1 text-xs font-medium text-muted">To check</h2>
           <ul className="flex flex-col">
             {flagged.map((p) => (
-              <PageLink key={`f${p.id}`} matterId={matterId} fileId={fileId} page={p} current={false} />
+              <PageLink key={`f${p.id}`} matterId={matterId} fileId={fileId} page={p} disputed={disputed.has(p.pageNo)} current={false} />
             ))}
           </ul>
         </div>
@@ -236,7 +238,7 @@ function PageList({ matterId, fileId, pages, flagged, current }: { matterId: str
         <h2 className="px-2 pb-1 text-xs font-medium text-muted">All pages</h2>
         <ul className="flex flex-col">
           {pages.map((p) => (
-            <PageLink key={p.id} matterId={matterId} fileId={fileId} page={p} current={p.pageNo === current} />
+            <PageLink key={p.id} matterId={matterId} fileId={fileId} page={p} disputed={disputed.has(p.pageNo)} current={p.pageNo === current} />
           ))}
         </ul>
       </div>

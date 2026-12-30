@@ -17,7 +17,7 @@ const { firmId } = SEED;
 const SAM = { userId: SEED.people.sam, firmId, firmName: "Marrow & Lisle LLP", name: "Sam Reyes", email: "s@x", role: "attorney" };
 const PRIYA = { userId: SEED.people.priya, firmId, firmName: "Marrow & Lisle LLP", name: "Priya Natarajan", email: "p@x", role: "paralegal" };
 let member: { userId: string; firmId: string; firmName: string; name: string; email: string; role: string } | null = SAM;
-vi.mock("@/lib/member", () => ({ currentMember: async () => member }));
+vi.mock("@/lib/member", () => ({ currentMember: async () => member, requireMember: async () => member }));
 let db: LocalDb;
 vi.mock("@/lib/db", () => ({ firmDbFromEnv: async () => db }));
 vi.mock("@/lib/chat-server", () => ({ chatOn: () => true }));
