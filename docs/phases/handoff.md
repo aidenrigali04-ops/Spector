@@ -465,6 +465,7 @@ Restarted on Dec 23. Slice 1 comes first, then Slice 2 is rebased on it.
   - What may be shared is decided in one place, `mayShare` in `server/messages/for-spector.ts`. An answer that was given any of the firm's records isn't to share, whatever it links to: the people in a conversation can read its messages, and not every record. A new thing that an answer can rest on has to be looked at there first. **Answer from the messages only** on such a card asks again without the records (`onlyMessages` in the route), and that one can be shared.
   - `for-spector.ts` is the only reader of messages for AI, and `firmRecords` (`server/ai/records.ts`) the only reader of records. Both read as the person asking.
   - Its browser walk is `local-messages-spector.spec.ts`, with the records specs and not the Messages project: a production build refuses recordings. A page that was left stays in the document, hidden, so look for what's visible.
+  - A copied answer names each record with what to know before it's relied on ("Needs review", "Client-reported"), as the card does beside its link (`answerMessage` in core's `messages/spector.ts`).
   - Where somebody can't post, `no-composer.tsx` stands in the message box's place: why, and a field to ask Spector. A new way to write in a conversation goes in the composer, not there.
 
 ### M4. Docs
