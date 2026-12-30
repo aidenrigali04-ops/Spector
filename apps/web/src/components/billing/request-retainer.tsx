@@ -243,7 +243,7 @@ function EmailPreview({ subject, text }: { subject: string; text: string }) {
   return (
     <div className="flex flex-col gap-1.5">
       <p className="text-xs text-muted">The email</p>
-      <div data-testid="email-preview" className="max-h-64 overflow-y-auto rounded-md border border-line bg-surface p-3 text-sm break-words text-ink-2" tabIndex={0} role="group" aria-label="The email">
+      <div data-testid="email-preview" className="max-h-64 overflow-y-auto rounded-md border border-line bg-surface p-3 text-sm wrap-anywhere text-ink-2" tabIndex={0} role="group" aria-label="The email">
         <p className="mb-3 font-medium text-ink">{subject}</p>
         <p className="whitespace-pre-line">{text}</p>
       </div>

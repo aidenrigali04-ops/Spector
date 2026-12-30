@@ -165,17 +165,17 @@ export function SendInvoice({
           {to.length ? (
             <>
               <dt className="text-muted">To</dt>
-              <dd className="min-w-0 break-words text-ink">{to.map((r) => (r.name ? `${r.name} <${r.email}>` : r.email)).join(", ")}</dd>
+              <dd className="min-w-0 wrap-anywhere text-ink">{to.map((r) => (r.name ? `${r.name} <${r.email}>` : r.email)).join(", ")}</dd>
             </>
           ) : null}
           {cc.length ? (
             <>
               <dt className="text-muted">Cc</dt>
-              <dd className="min-w-0 break-words text-ink">{cc.map((r) => (r.name ? `${r.name} <${r.email}>` : r.email)).join(", ")}</dd>
+              <dd className="min-w-0 wrap-anywhere text-ink">{cc.map((r) => (r.name ? `${r.name} <${r.email}>` : r.email)).join(", ")}</dd>
             </>
           ) : null}
           <dt className="text-muted">Subject</dt>
-          <dd className="min-w-0 break-words text-ink">{preview.subject}</dd>
+          <dd className="min-w-0 wrap-anywhere text-ink">{preview.subject}</dd>
         </dl>
         {draftsFor ? (
           <DraftReminder
@@ -208,7 +208,8 @@ export function SendInvoice({
         </Field>
         <div className="flex flex-col gap-1.5">
           <p className="text-xs text-muted">The email</p>
-          <p data-testid="email-preview" className="max-h-64 overflow-y-auto max-sm:max-h-36 rounded-md border border-line bg-surface p-3 text-sm break-words whitespace-pre-line text-ink-2" tabIndex={0}>
+          {/* It breaks inside the payment link too, or the link holds the whole dialog wider than a phone. */}
+          <p data-testid="email-preview" className="max-h-64 overflow-y-auto max-sm:max-h-36 rounded-md border border-line bg-surface p-3 text-sm wrap-anywhere whitespace-pre-line text-ink-2" tabIndex={0}>
             {preview.text}
           </p>
         </div>

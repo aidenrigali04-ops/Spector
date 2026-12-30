@@ -60,6 +60,9 @@ test("the whole email is copied or opened in Dana's own mail, with a link that w
 
   await page.setViewportSize({ width: 375, height: 760 });
   expect(await sidewaysScroll(page)).toBeLessThanOrEqual(0);
+  const box = (await dialog.boundingBox())!;
+  expect(box.x).toBeGreaterThanOrEqual(0);
+  expect(box.x + box.width).toBeLessThanOrEqual(375);
   for (const name of ["Copy email", "Open in your mail app"]) await expect(dialog.getByRole("button", { name })).toBeInViewport({ ratio: 1 });
   await shot(page, "own-mail-2-phone");
   await page.setViewportSize({ width: 1280, height: 900 });

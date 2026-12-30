@@ -89,6 +89,9 @@ test.describe("on a phone", () => {
     await dialog(page).getByRole("button", { name: "Draft it" }).click();
     await expect(note(page)).toHaveValue(NOTE);
     expect(await sidewaysScroll(page)).toBeLessThanOrEqual(0);
+    const box = (await dialog(page).boundingBox())!;
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(375);
     await expectAccessible(page);
     await shot(page, "reminder-2-phone");
   });
