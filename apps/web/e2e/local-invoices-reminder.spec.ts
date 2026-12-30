@@ -55,8 +55,9 @@ test("a past-due invoice's note is drafted from the file, and is Dana's to chang
   // The third paragraph of the recording sets a day and adds interest, which nothing on file says.
   await expect(note(page)).not.toHaveValue(/7 days|interest/);
   await expect(dialog(page)).toContainText("One point was left out");
-  await dialog(page).getByText("Written from 3 things on file").click();
-  await expect(dialog(page).getByRole("listitem").filter({ hasText: "Marcus hopes to pay the rest once their insurer pays the claim." })).toBeVisible();
+  // A second try finds the first one's call on file too.
+  await dialog(page).getByText(/^Written from \d+ things on file$/).click();
+  await expect(dialog(page).getByRole("listitem").filter({ hasText: "Marcus hopes to pay the rest once their insurer pays the claim." }).first()).toBeVisible();
   await expect(dialog(page)).not.toContainText("slow payer");
   await expect(dialog(page).getByTestId("email-preview")).toContainText("Hello Marcus Hale,\n\nThank you for your payment of $5,000.00.");
   await expectAccessible(page);

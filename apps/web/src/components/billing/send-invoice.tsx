@@ -208,7 +208,7 @@ export function SendInvoice({
         </Field>
         <div className="flex flex-col gap-1.5">
           <p className="text-xs text-muted">The email</p>
-          <p data-testid="email-preview" className="max-h-64 overflow-y-auto rounded-md border border-line bg-surface p-3 text-sm break-words whitespace-pre-line text-ink-2" tabIndex={0}>
+          <p data-testid="email-preview" className="max-h-64 overflow-y-auto max-sm:max-h-36 rounded-md border border-line bg-surface p-3 text-sm break-words whitespace-pre-line text-ink-2" tabIndex={0}>
             {preview.text}
           </p>
         </div>

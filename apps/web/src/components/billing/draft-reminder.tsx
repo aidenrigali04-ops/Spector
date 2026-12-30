@@ -125,7 +125,7 @@ const WrittenFrom = ({ facts }: { facts: readonly ReminderFact[] }) => (
         <li key={i} className="break-words text-ink-2">
           {/* What's on this invoice is on the page already. */}
           {f.href && f.kind !== "invoice" && f.kind !== "payment" && f.kind !== "email" ? (
-            <a href={f.href} target="_blank" rel="noopener" aria-label={`Open ${f.label}, in a new tab`} className="rounded-sm text-cta-ink underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-cta">
+            <a href={f.href} target="_blank" rel="noopener" aria-label={`Open ${f.label}, in a new tab`} className="rounded-sm text-cta-ink underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-cta">
               {f.label}
             </a>
           ) : (
