@@ -123,8 +123,8 @@ test.describe("versions and export, as Dana", () => {
     const csv = await page.request.get(`/api${tableUrl}/export?format=csv`);
     expect(csv.status()).toBe(200);
     const lines = (await csv.text()).replace(/^﻿/, "").trimEnd().split("\r\n");
-    expect(lines[0]).toBe(`"Document","Document status","${SECOND} (version 2)","${SECOND} (version 2): review","${SECOND} (version 2): source"`);
-    expect(lines[1]).toBe(`"${DOC}","","Delaware","Not reviewed",""`);
+    expect(lines[0]).toBe(`"Document","Document status","${SECOND} (version 2)","${SECOND} (version 2): answered by","${SECOND} (version 2): review","${SECOND} (version 2): source"`);
+    expect(lines[1]).toMatch(new RegExp(`^"${DOC.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}","","Delaware","Dana Okafor, [^"]+","Not reviewed",""$`));
 
     const xlsx = await page.request.get(`/api${tableUrl}/export?format=xlsx`);
     expect(xlsx.status()).toBe(200);

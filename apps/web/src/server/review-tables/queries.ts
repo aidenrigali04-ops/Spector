@@ -19,7 +19,10 @@ export interface ReviewTableSummary {
   createdByName: string;
   createdAt: string;
   documents: number;
+  /** How many of the documents are excluded from review. */
+  excluded: number;
   questions: number;
+  /** Answers to the questions as asked now, on documents that aren't excluded. */
   answered: number;
 }
 
@@ -207,6 +210,10 @@ export async function reviewCellOn(q: Queryable, firmId: string, rowId: string, 
   return row<ReviewCell>(q, `${CELLS} where c.row_id = $1 and c.column_id = $2 and c.workspace_id = $3`, [rowId, columnId, firmId]);
 }
 
+/** Whether a row's document is excluded from review: its latest decision about the document itself. */
+const EXCLUDED = (rowId: string) => `coalesce((select x.decision = 'excluded' from public.review_decisions x
+              where x.row_id = ${rowId} and x.column_id is null order by x.decided_at desc, x.id desc limit 1), false)`;
+
 /** The firm's tables the member can read, newest first. */
 export function listReviewTablesOn(q: Queryable, firmId: string): Promise<ReviewTableSummary[]> {
   return rows<ReviewTableSummary>(
@@ -214,9 +221,10 @@ export function listReviewTablesOn(q: Queryable, firmId: string): Promise<Review
     `select t.id, t.name, t.matter_id as "matterId", ${MATTER_LABEL} as "matterLabel",
             ${PERSON("t.created_by")} as "createdByName", t.created_at as "createdAt",
             (select count(*)::int from public.review_rows r where r.table_id = t.id) as documents,
+            (select count(*)::int from public.review_rows r where r.table_id = t.id and ${EXCLUDED("r.id")}) as excluded,
             (select count(*)::int from public.review_columns c where c.table_id = t.id and ${CURRENT("c")}) as questions,
             (select count(*)::int from public.review_cells x join public.review_columns c on c.id = x.column_id
-             where x.table_id = t.id and ${CURRENT("c")}) as answered
+             where x.table_id = t.id and ${CURRENT("c")} and not ${EXCLUDED("x.row_id")}) as answered
      from public.review_tables t
      join public.matters m on m.id = t.matter_id
      where t.workspace_id = $1

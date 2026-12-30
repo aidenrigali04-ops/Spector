@@ -588,6 +588,9 @@ Restarted on Dec 23. Slice 1 comes first, then Slice 2 is rebased on it.
 - ✅ Slice 4: acceptance (#168, no migration). Its open items are in OPEN-ITEMS under "From M8, Slice 4". The walk is `apps/web/e2e/local-review-acceptance.spec.ts`.
 - ✅ Documents added together keep the order they were ticked (#188, no migration). Before it, their order was a tie, and `local-review-acceptance` and `local-review-tables` failed now and then on it.
 - 🔨 Slice 5: Fill with Spector, in two parts (the M3 owner session's; the AI owner reviews). Part 1 (#436, migration `20261228001588_review_suggestions.sql`, switch `tables-fill`, off until the owner has decided on the AI limit) asks one question of the documents and suggests an answer beside its passage, to accept, change or dismiss. Part 2 (#442, no migration, the same switch) asks a document's open questions from its own menu, and every empty cell from a button above the table. What each does is in [phase-5-review-tables.md](phase-5-review-tables.md).
+- ✅ Open items, part 1 (`review-tables/open-items`, no migration): an excluded document's answers aren't counted as answered; a cell says who reviewed it and when; a changed source is linked again before the cell can be marked reviewed; a list opens on the earlier version's answer, to confirm; and the export says who answered and when, with the last answer to an earlier version where a cell is empty.
+  - Each question has four columns in the export: the answer, "answered by", "review" and "source".
+  - A tooltip opens on focus only when the keyboard brought the focus (`components/ui/tip.tsx`), so a menu that closes doesn't leave one over the page.
 
 ### S. Site, lawyer directory and claim onboarding
 

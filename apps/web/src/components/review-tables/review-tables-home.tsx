@@ -53,7 +53,7 @@ export function ReviewTablesHome({
                 <TD numeric>{t.documents}</TD>
                 <TD numeric>{t.questions}</TD>
                 <TD numeric>
-                  {t.answered} of {t.documents * t.questions}
+                  {t.answered} of {(t.documents - t.excluded) * t.questions}
                 </TD>
                 <TD className="text-ink-2">
                   {t.createdByName} · {formatDay(t.createdAt, timeZone)}

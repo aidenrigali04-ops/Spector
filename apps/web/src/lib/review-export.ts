@@ -1,10 +1,10 @@
 import { citationText, guardCell, type XlsxCell } from "@spector/core";
-import type { ReviewCell, ReviewDocument, ReviewQuestion, ReviewTable } from "@/server/review-tables/queries";
-import { formatMoment, REVIEW_STATUS_LABELS, reviewStatus, sourceHref } from "./review-tables";
+import type { EarlierAnswer, ReviewCell, ReviewDocument, ReviewQuestion, ReviewTable } from "@/server/review-tables/queries";
+import { formatAnswer, formatMoment, REVIEW_STATUS_LABELS, reviewStatus, sourceHref } from "./review-tables";
 
 /*
- * A review table as a spreadsheet (phase 5, slice 3). One row per document, and three columns per question: the
- * answer, its review state, and where it came from. The file is made from the table as the person exporting it
+ * A review table as a spreadsheet (phase 5, slice 3). One row per document, and four columns per question: the
+ * answer, who gave it, its review state, and where it came from. The file is made from the table as the person exporting it
  * reads it, so a table behind a wall exports nothing. An excluded document stays in, saying so and why: a row
  * that silently went missing would read as a document nobody looked at.
  */
@@ -28,6 +28,16 @@ function answerCell(q: ReviewQuestion, answer: string): XlsxCell {
   if (q.answerType === "number" && EXACT.test(answer) && answer.replace(/[-.]/g, "").length <= 15) return Number(answer);
   return answer;
 }
+
+/** Who answered a cell and when, and what Spector had suggested when the answer began as its suggestion. */
+export function answeredText(q: ReviewQuestion, cell: ReviewCell, timeZone: string): string {
+  const by = `${cell.answeredByName}, ${formatMoment(cell.answeredAt, timeZone)}`;
+  if (!cell.began) return by;
+  return `${by}. Started as Spector's suggestion${cell.began.answer === cell.answer ? "" : `: ${formatAnswer(q.answerType, cell.began.answer)}`}`;
+}
+
+/** The answer a document had under the question's earlier wording, where it has none now. It stays out of the answer's own column, so nothing counts it as an answer to the question as asked. */
+const earlierText = (e: EarlierAnswer) => `Not answered. Version ${e.version} answer: ${formatAnswer(e.answerType, e.answer)} (${e.answeredByName})`;
 
 /** A cell's review state in a sentence, with who decided and when. */
 export function reviewText(cell: ReviewCell, timeZone: string): string {
@@ -62,14 +72,16 @@ export function sourceText(table: Pick<ReviewTable, "matterId">, d: ReviewDocume
 /** The table's rows for a spreadsheet, the first being the header. */
 export function reviewExportRows(table: ReviewTable, origin: string, timeZone: string): XlsxCell[][] {
   const cells = new Map(table.cells.map((c) => [`${c.rowId}:${c.columnId}`, c]));
-  const head: XlsxCell[] = ["Document", "Document status", ...table.questions.flatMap((q) => [header(q), `${header(q)}: review`, `${header(q)}: source`])];
+  const earlier = new Map(table.earlier.map((e) => [`${e.rowId}:${e.columnId}`, e]));
+  const head: XlsxCell[] = ["Document", "Document status", ...table.questions.flatMap((q) => [header(q), `${header(q)}: answered by`, `${header(q)}: review`, `${header(q)}: source`])];
   const body = table.documents.map((d): XlsxCell[] => [
     d.name,
     documentStatus(d, timeZone),
     ...table.questions.flatMap((q): XlsxCell[] => {
       const cell = cells.get(`${d.id}:${q.id}`);
-      if (!cell) return ["", "", ""];
-      return [answerCell(q, cell.answer), reviewText(cell, timeZone), sourceText(table, d, cell, origin)];
+      const before = earlier.get(`${d.id}:${q.id}`);
+      if (!cell) return ["", before ? earlierText(before) : "", "", ""];
+      return [answerCell(q, cell.answer), answeredText(q, cell, timeZone), reviewText(cell, timeZone), sourceText(table, d, cell, origin)];
     }),
   ]);
   return [head, ...body];

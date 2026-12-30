@@ -820,29 +820,20 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 ### From M8, Slice 2 (review tables: sources and review; 2026-12-22)
 
 - A passage can't be linked on a page with characters outside the common range (some emoji and rare scripts) before or inside it, or on a page whose text has Windows line endings: the browser and the database count those differently, and the link is refused with "couldn't be matched". Converting the browser's offsets would lift this. The fact sheet's Add source picks a passage the same way, so it has the same limit; a page of text messages is where someone would meet it.
-- "Review again" stays until the source is linked again or unlinked: a second "Mark reviewed" on a changed source doesn't clear it.
-- A cell shows who reviewed it and when only in the badge's tooltip.
-- After a row's or cell's menu closes, its tooltip can sit over the source link until the pointer moves or Escape is pressed.
 - A review decision writes no line to the firm's activity log; the table keeps every decision itself.
 - The source picker loads the text of up to 300 pages of a record at once. A longer record's later pages can't be linked, and a long record is slow to open; loading one page's text when it is chosen would fix both.
-- Two people deciding on the same cell at the same moment both succeed; the later one stands.
-- `e2e/local-records.spec.ts` leaves a record on the walled matter, which `e2e/local-review-tables.spec.ts` then counts. Run together in that order, the second fails; each passes alone.
+- Two people deciding on the same cell at the same moment both succeed; the later one stands. It stays so: the cell names whoever decided last, and the table keeps both decisions.
 
 ### From M8, Slice 3 (review tables: versions and export; 2026-12-22)
 
-- The export holds the table as it is asked now. Answers kept under a question's earlier versions are on screen ("Earlier versions…") and not in the file.
-- The export doesn't say who answered each cell or when; the grid does.
+- The export holds the table as it is asked now. Where a cell has no answer to the question's newest version, the file gives the last answer to an earlier one, marked as such. The full history of a question is on screen only ("Earlier versions…"), so the file stays one row per document. Nobody has asked for more.
 - An export writes no line to the firm's activity log.
 - A question can't be removed or moved, only reworded.
-- A list answer (yes or no, a choice) doesn't open on the earlier version's answer; a typed one does.
-- A CSV cell guarded with an apostrophe shows the apostrophe in a plain-text reader.
-- An accessibility scan with a menu open reports the page behind it as hidden but focusable. That is the menu library's doing on every menu in the app, so the browser tests scan with menus closed.
+- A CSV cell guarded with an apostrophe shows the apostrophe in a plain-text reader. It stays: without it, a spreadsheet could run the text as a formula. The Excel file has no apostrophe.
+- An accessibility scan with a menu open reports the page behind it as hidden but focusable. That is the menu library's doing on every menu in the app, so the browser tests scan with menus closed. It waits for a fix in the library.
 
 ### From M8, Slice 4 (review tables: acceptance; 2026-12-22)
 
-- The "answered" count at the top of a table includes answers on excluded documents.
-- The yes-or-no and choice answers in the walk are picked with the mouse; only typed answers are filled by keyboard alone.
-- The browser walks run on a developer's computer in local mode, not in CI (as for D8).
 - Review tables are not in search yet. When they are, add the wall check for Priya to the walk.
 
 ### From F, Slice 2 (review once, commit once; 2026-12-22)

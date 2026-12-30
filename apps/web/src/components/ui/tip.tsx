@@ -28,7 +28,10 @@ export function Tip({
 }) {
   return (
     <Tooltip.Root>
-      <Tooltip.Trigger asChild>{children}</Tooltip.Trigger>
+      {/* On focus only when the keyboard brought it: a menu or dialog that closes gives its button the focus back, and a tooltip nobody asked for would sit over what's below. */}
+      <Tooltip.Trigger asChild onFocus={(e) => !e.currentTarget.matches(":focus-visible") && e.preventDefault()}>
+        {children}
+      </Tooltip.Trigger>
       <Tooltip.Portal>
         <Tooltip.Content
           side={side}

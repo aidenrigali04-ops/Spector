@@ -111,8 +111,6 @@ test.describe("sources and review, as Dana", () => {
     await expect(page.getByText("A draft, not the signed copy")).toBeHidden();
 
     // The link opens the record on its page, with the passage marked.
-    // The row's menu left its tooltip over the link: Escape puts it away, as a person's next move would.
-    await page.keyboard.press("Escape");
     await page.getByRole("link", { name: "Source p. 1" }).click();
     await expect(page).toHaveURL(new RegExp(`/records/[0-9a-f-]{36}\\?p=1&s=${start}-${start + PASSAGE.length}&r=1#passage$`));
     await expect(page.locator("mark#passage")).toHaveText(PASSAGE);
@@ -130,6 +128,10 @@ test.describe("sources and review, as Dana", () => {
     // The review was of the earlier passage: it no longer reads as reviewed.
     await expect(page.getByText("Review again", { exact: true })).toBeVisible();
     await expect(page.getByText("Reviewed", { exact: true })).toHaveCount(0);
+    // Reviewing it again starts with its source, and the menu says so.
+    await cellActions(page).click();
+    await expect(page.getByRole("menuitem", { name: /^Link the source again…/ })).toBeVisible();
+    await expect(page.getByRole("menuitem", { name: "Mark reviewed" })).toHaveCount(0);
     // The link names no later reading, so the viewer marks nothing.
     await page.keyboard.press("Escape");
     await page.getByRole("link", { name: "Source p. 1" }).click();

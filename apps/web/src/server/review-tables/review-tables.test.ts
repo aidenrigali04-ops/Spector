@@ -392,10 +392,10 @@ describe("versions and export (slice 3)", () => {
     const lines = csv.replace(/^﻿/, "").trimEnd().split("\r\n");
     expect(lines).toHaveLength(3);
     expect(lines[0]).toBe(
-      '"Document","Document status","Which state\'s law governs? (version 2)","Which state\'s law governs? (version 2): review","Which state\'s law governs? (version 2): source","Purchase price","Purchase price: review","Purchase price: source"',
+      '"Document","Document status","Which state\'s law governs? (version 2)","Which state\'s law governs? (version 2): answered by","Which state\'s law governs? (version 2): review","Which state\'s law governs? (version 2): source","Purchase price","Purchase price: answered by","Purchase price: review","Purchase price: source"',
     );
-    expect(lines[1]).toMatch(/^"Purchase agreement\.pdf","","Delaware","Reviewed by Dana Okafor, [^"]+","Purchase agreement\.pdf, p\. 1(?: \(text version \d+\))?: ""[^"]{6}"" https:\/\/spector\.test\/matters\/[0-9a-f-]+\/records\/[0-9a-f-]+\?p=1&s=0-6&r=\d+#passage",-1200\.5,"Not reviewed",""$/);
-    expect(lines[2]).toMatch(/^"Disclosure schedule\.pdf","Excluded from review: A duplicate of the signed copy \(Dana Okafor, [^"]+\)","New York","Not reviewed","","","",""$/);
+    expect(lines[1]).toMatch(/^"Purchase agreement\.pdf","","Delaware","Dana Okafor, [^"]+","Reviewed by Dana Okafor, [^"]+","Purchase agreement\.pdf, p\. 1(?: \(text version \d+\))?: ""[^"]{6}"" https:\/\/spector\.test\/matters\/[0-9a-f-]+\/records\/[0-9a-f-]+\?p=1&s=0-6&r=\d+#passage",-1200\.5,"[^"]+, [^"]+","Not reviewed",""$/);
+    expect(lines[2]).toMatch(/^"Disclosure schedule\.pdf","Excluded from review: A duplicate of the signed copy \(Dana Okafor, [^"]+\)","New York","[^"]+, [^"]+","Not reviewed","","","","",""$/);
   });
 
   it("exports the same table as an Excel file", async () => {
@@ -436,7 +436,7 @@ describe("versions and export (slice 3)", () => {
     await actions.saveReviewCell(row, q.ok ? q.id : "", "Five years");
     const mine = await exportTable(made.id, "csv");
     expect(mine.status).toBe(200);
-    expect(await mine.text()).toContain('"Lease.pdf","","Five years","Not reviewed",""');
+    expect(await mine.text()).toContain('"Lease.pdf","","Five years","Priya Natarajan, ');
   });
 
   it("refuses a visitor and an unknown format", async () => {

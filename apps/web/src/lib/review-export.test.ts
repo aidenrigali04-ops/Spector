@@ -68,6 +68,19 @@ describe("a cell's review state", () => {
 });
 
 describe("the export's rows", () => {
+  const first = (over: Partial<ReviewTable>) => reviewExportRows(table(over), "https://spector.test", TZ)[1]!.slice(2);
+
+  it("say where an accepted answer began", () => {
+    const began = (answer: string) => first({ cells: [cell({ began: { answer, byName: "Dana Okafor", at: AT } })] })[1];
+    expect(began("Delaware")).toBe("Dana Okafor, Dec 22, 2026, 10:04 AM. Started as Spector's suggestion");
+    expect(began("New York")).toBe("Dana Okafor, Dec 22, 2026, 10:04 AM. Started as Spector's suggestion: New York");
+  });
+
+  it("give an earlier version's answer beside an empty one, never as the answer", () => {
+    const earlier = [{ rowId: "r1", columnId: "q1", answer: "yes", version: 1, answerType: "yes_no" as const, answeredByName: "Dana Okafor" }];
+    expect(first({ questions: [question({ version: 2 })], earlier })).toEqual(["", "Not answered. Version 1 answer: Yes (Dana Okafor)", "", ""]);
+  });
+
   it("say that a source's page was typed by a person", () => {
     const one = (typed: boolean) =>
       reviewExportRows(table({ questions: [question({})], documents: [{ id: "r1", fileId: "f1", name: "Fax.pdf", removed: false, excluded: null }], cells: [cell({ source: { ...source, typed } })] }), "https://spector.test", TZ)[1]!.at(-1);
@@ -104,12 +117,15 @@ describe("the export's rows", () => {
       "Document",
       "Document status",
       "What law governs?",
+      "What law governs?: answered by",
       "What law governs?: review",
       "What law governs?: source",
       "Signed on (version 3)",
+      "Signed on (version 3): answered by",
       "Signed on (version 3): review",
       "Signed on (version 3): source",
       "Price",
+      "Price: answered by",
       "Price: review",
       "Price: source",
     ]);
@@ -117,12 +133,15 @@ describe("the export's rows", () => {
       "Purchase agreement.pdf",
       "",
       "Delaware",
+      "Dana Okafor, Dec 22, 2026, 10:04 AM",
       "Reviewed by Sam Reyes, Dec 22, 2026, 10:04 AM",
       'Purchase agreement.pdf, p. 3 (text version 2): "Delaware" https://spector.test/matters/m1/records/f1?p=3&s=10-18&r=2#passage',
       { date: "2026-03-01" },
+      "Dana Okafor, Dec 22, 2026, 10:04 AM",
       "Not reviewed",
       "",
       1200.5,
+      "Dana Okafor, Dec 22, 2026, 10:04 AM",
       "Not reviewed",
       "",
     ]);
@@ -136,7 +155,10 @@ describe("the export's rows", () => {
       "",
       "",
       "",
+      "",
+      "",
       "123456789012345678",
+      "Dana Okafor, Dec 22, 2026, 10:04 AM",
       "Not reviewed",
       "",
     ]);
@@ -144,7 +166,7 @@ describe("the export's rows", () => {
 
   it("say a changed source is changed, and link it without naming a reading", () => {
     const rows = reviewExportRows(table({ cells: [cell({ source: { ...source, stale: true } })] }), "https://spector.test", TZ);
-    expect(rows[1]![4]).toBe(
+    expect(rows[1]![5]).toBe(
       'Source changed since it was linked. As linked: Purchase agreement.pdf, p. 3: "Delaware" https://spector.test/matters/m1/records/f1?p=3&s=10-18#passage',
     );
   });

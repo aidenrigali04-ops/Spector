@@ -71,7 +71,8 @@ test.describe("a review table filled in by hand", () => {
       // Both records as documents.
       await page.getByRole("button", { name: "Add documents" }).click();
       const add = page.getByRole("dialog", { name: "Add documents" });
-      await add.getByRole("checkbox", { name: "Select all" }).click();
+      // By name: the matter can hold another spec's records too.
+      for (const name of [`${PREFIX} purchase agreement.pdf`, `${PREFIX} disclosure schedule.pdf`]) await add.getByRole("checkbox", { name }).click();
       await add.getByRole("button", { name: "Add 2 documents" }).click();
       await expect(add).toBeHidden();
       const grid = page.getByRole("region", { name: `${TABLE}, scrolls sideways` });

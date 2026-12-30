@@ -103,9 +103,9 @@ export function ReviewTableGrid({
   const loaded = useMemo(() => new Map(table.cells.map((c) => [cellKey(c.rowId, c.columnId), c])), [table.cells]);
   const cellAt = (k: string) => (saved.has(k) ? saved.get(k)! : (loaded.get(k) ?? null));
   const earlier = useMemo(() => new Map(table.earlier.map((e) => [cellKey(e.rowId, e.columnId), e])), [table.earlier]);
-  const answered = table.documents.length * table.questions.length === 0
-    ? 0
-    : table.documents.reduce((n, d) => n + table.questions.filter((q) => cellAt(cellKey(d.id, q.id))).length, 0);
+  // An excluded document's answers stay in the table, but they aren't part of what the table has answered.
+  const excluded = table.documents.filter((d) => d.excluded).length;
+  const answered = table.documents.reduce((n, d) => (d.excluded ? n : n + table.questions.filter((q) => cellAt(cellKey(d.id, q.id))).length), 0);
   const toCheck = (d: ReviewDocument, q: ReviewQuestion) => {
     const s = fill && !d.excluded && !d.removed && !cellAt(cellKey(d.id, q.id)) ? fill.suggestionAt(cellKey(d.id, q.id)) : null;
     return s?.status === "suggested" ? s : null;
@@ -122,7 +122,7 @@ export function ReviewTableGrid({
           <Link href={`/matters/${table.matterId}`} className={`rounded-sm text-ink-2 underline underline-offset-2 ${FOCUS_RING}`}>
             {table.matterLabel}
           </Link>
-          {` · ${table.documents.length} ${table.documents.length === 1 ? "document" : "documents"} · ${table.questions.length} ${
+          {` · ${table.documents.length} ${table.documents.length === 1 ? "document" : "documents"}${excluded ? ` (${excluded} excluded)` : ""} · ${table.questions.length} ${
             table.questions.length === 1 ? "question" : "questions"
           } · ${answered} answered${waiting ? ` · ${waiting} ${waiting === 1 ? "suggestion" : "suggestions"} to check` : ""}`}
         </p>
@@ -381,10 +381,13 @@ function CellView({
           ) : null}
           {source?.stale ? <Badge tone="warn">Source changed</Badge> : null}
           {review ? (
-            <span title={`${review.byName}, ${formatMoment(review.at, timeZone)}${review.reason ? ` · ${review.reason}` : ""}`}>
+            <>
               {/* A review of a passage that no longer reads so is "Review again": never a green "Reviewed" beside it. */}
               <Badge tone={status === "reviewed" ? "ok" : "warn"}>{status ? REVIEW_STATUS_LABELS[status] : null}</Badge>
-            </span>
+              <span className="order-last basis-full break-words text-muted">
+                {`${review.decision === "reviewed" ? "Reviewed" : "Marked"} by ${review.byName}, ${formatMoment(review.at, timeZone)}${review.reason ? ` · ${review.reason}` : ""}`}
+              </span>
+            </>
           ) : null}
           {readOnly ? null : <CellActions question={question} document={document} cell={cell} onChange={onChange} />}
         </div>
@@ -419,6 +422,8 @@ function CellActions({
     });
   };
   const where = `${question.question}, ${document.name}`;
+  // A changed source keeps the cell at "Review again" whatever is decided, so the way on is the source, not a decision.
+  const stale = cell.source?.stale ?? false;
   const act = (run: () => Promise<{ ok: true; cell: ReviewCell } | { ok: false; message: string }>) =>
     start(async () => {
       setError(null);
@@ -435,10 +440,23 @@ function CellActions({
           </IconButton>
         </MenuTrigger>
         <MenuContent align="end">
-          <MenuItem onSelect={openPicker}>{cell.source ? "Change source…" : "Link a source…"}</MenuItem>
+          <MenuItem onSelect={openPicker}>
+            {stale ? (
+              <span className="flex flex-col py-1">
+                Link the source again…
+                <span className="text-xs text-muted">Its text changed. Mark this reviewed after that.</span>
+              </span>
+            ) : cell.source ? (
+              "Change source…"
+            ) : (
+              "Link a source…"
+            )}
+          </MenuItem>
           {cell.source ? <MenuItem onSelect={() => act(() => linkReviewSource(cell.rowId, cell.columnId, null))}>Unlink source</MenuItem> : null}
           <MenuSeparator />
-          <MenuItem onSelect={() => act(() => decideReviewCell(cell.rowId, cell.columnId, "reviewed", cell.seen))}>Mark reviewed</MenuItem>
+          {stale ? null : (
+            <MenuItem onSelect={() => act(() => decideReviewCell(cell.rowId, cell.columnId, "reviewed", cell.seen))}>Mark reviewed</MenuItem>
+          )}
           <MenuItem onSelect={() => act(() => decideReviewCell(cell.rowId, cell.columnId, "needs_review", cell.seen))}>Mark needs review</MenuItem>
         </MenuContent>
       </Menu>
@@ -673,9 +691,8 @@ function CellEditor({
   onSave?: (answer: string) => Promise<{ ok: true; cell: ReviewCell | null } | { ok: false; message: string }>;
   onDone: (cell?: ReviewCell | null) => void;
 }) {
-  // A list has no way to confirm the option it opened on, so only a typed answer starts with the earlier one.
-  const listed = question.answerType === "yes_no" || question.answerType === "choice";
-  const [value, setValue] = useState(listed ? initial : (suggested ?? initial));
+  const opened = suggested ?? initial;
+  const [value, setValue] = useState(opened);
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
   // Enter and then leaving the cell would send the same answer twice; a refusal keeps the editor open.
@@ -734,8 +751,9 @@ function CellEditor({
             onDone();
           }
         }}
-        // Leaving without a change closes it; a change is saving, and closes it when saved (or shows why not).
-        onBlur={() => !sending.current && value === initial && onDone()}
+        // Leaving without a change closes it; a change is saving, and closes it when saved (or shows why not). Going to
+        // the button beside it isn't leaving.
+        onBlur={(e) => !sending.current && value === opened && !e.currentTarget.parentElement?.contains(e.relatedTarget) && onDone()}
         className={cn(fieldClass, "h-8 px-2")}
       >
         <option value="">No answer</option>
@@ -766,6 +784,25 @@ function CellEditor({
   return (
     <div className="flex flex-col gap-1 p-1.5">
       {control}
+      {/* A list saves what is picked, so the option it opened on needs its own way to be confirmed. */}
+      {(type === "yes_no" || type === "choice") && suggested !== null && value === suggested && !pending ? (
+        <Button
+          size="sm"
+          className="self-start"
+          // The list keeps the keyboard while this is pressed: a browser that doesn't focus a pressed button would close the editor first.
+          onMouseDown={(e) => e.preventDefault()}
+          onBlur={(e) => !sending.current && !e.currentTarget.parentElement?.contains(e.relatedTarget) && onDone()}
+          onKeyDown={(e) => {
+            if (e.key === "Escape") {
+              e.preventDefault();
+              onDone();
+            }
+          }}
+          onClick={() => save(suggested, true)}
+        >
+          {`Answer ${formatAnswer(type, suggested)}`}
+        </Button>
+      ) : null}
       {pending ? (
         <span className="flex items-center gap-1 text-xs text-muted" role="status">
           <Spinner /> Saving

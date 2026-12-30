@@ -106,13 +106,16 @@ test.describe("as Dana", () => {
       await expect(cell(page, PARTIES, document)).toBeFocused();
       await expect(cell(page, PARTIES, document)).toContainText(text);
     }
-    // Two from a list.
+    // Two from a list, by keyboard too: its first letter picks the option.
+    await grid.focus();
     for (const [document, value] of [
       [A, "yes"],
       [B, "no"],
     ] as const) {
-      await cell(page, CONTROL, document).click();
-      await page.getByRole("combobox", { name: `${CONTROL}, ${document}` }).selectOption(value);
+      await tabTo(page, cell(page, CONTROL, document), 20);
+      await page.keyboard.press("Enter");
+      await expect(page.getByRole("combobox", { name: `${CONTROL}, ${document}` })).toBeFocused();
+      await page.keyboard.press(value === "yes" ? "y" : "n");
       await saved(page);
       await expect(cell(page, CONTROL, document)).toContainText(value === "yes" ? "Yes" : "No");
     }
@@ -198,7 +201,8 @@ test.describe("as Sam, inside the wall", () => {
     await expect(edit).toBeHidden();
     await expect(page.getByRole("columnheader", { name: new RegExp(`${esc(CONTROL_2)}.*Version 2`) })).toBeVisible();
     await expect(cell(page, CONTROL_2, A)).toContainText("Version 1 answer: Yes (Dana Okafor)");
-    await expect(page.getByText("2 answered")).toBeVisible();
+    // The excluded draft's answer stays on the page, and isn't counted.
+    await expect(page.getByText("2 documents (1 excluded) · 2 questions · 1 answered")).toBeVisible();
     await page.getByRole("button", { name: `Actions for the question: ${CONTROL_2}` }).click();
     await page.getByRole("menuitem", { name: "Earlier versions…" }).click();
     const history = page.getByRole("dialog", { name: "Earlier versions" });
@@ -237,16 +241,16 @@ test.describe("as Dana, after the record is read again", () => {
     const lines = (await res.text()).replace(/^﻿/, "").trimEnd().split("\r\n");
     expect(lines).toHaveLength(3);
     const q2 = `${CONTROL_2} (version 2)`;
-    expect(lines[0]).toBe(`"Document","Document status","${PARTIES}","${PARTIES}: review","${PARTIES}: source","${q2}","${q2}: review","${q2}: source"`);
+    expect(lines[0]).toBe(`"Document","Document status","${PARTIES}","${PARTIES}: answered by","${PARTIES}: review","${PARTIES}: source","${q2}","${q2}: answered by","${q2}: review","${q2}: source"`);
     // The reviewed answer whose source changed: never "Reviewed" in the file either, and the passage as it was linked.
     expect(lines[1]).toMatch(
       new RegExp(
-        `^"${esc(A)}","","${esc(PASSAGE)}","Review again: the source no longer reads as it did when reviewed \\(Dana Okafor, [^"]+\\)","Source changed since it was linked\\. As linked: ${esc(A)}, p\\. 1: ""${esc(PASSAGE)}"" http[^"]+/records/[0-9a-f-]{36}\\?p=1&s=${passageStart}-${passageStart + PASSAGE.length}#passage","","",""$`,
+        `^"${esc(A)}","","${esc(PASSAGE)}","Dana Okafor, [^"]+","Review again: the source no longer reads as it did when reviewed \\(Dana Okafor, [^"]+\\)","Source changed since it was linked\\. As linked: ${esc(A)}, p\\. 1: ""${esc(PASSAGE)}"" http[^"]+/records/[0-9a-f-]{36}\\?p=1&s=${passageStart}-${passageStart + PASSAGE.length}#passage","","Not answered\\. Version 1 answer: Yes \\(Dana Okafor\\)","",""$`,
       ),
     );
     // The excluded draft stays in the file, saying why and who; its answer keeps Sam's decision.
     expect(lines[2]).toMatch(
-      new RegExp(`^"${esc(B)}","Excluded from review: ${esc(REASON)} \\(Sam Reyes, [^"]+\\)","Ridgeway Holdings LLC","Needs review \\(Sam Reyes, [^"]+\\)","","","",""$`),
+      new RegExp(`^"${esc(B)}","Excluded from review: ${esc(REASON)} \\(Sam Reyes, [^"]+\\)","Ridgeway Holdings LLC","Dana Okafor, [^"]+","Needs review \\(Sam Reyes, [^"]+\\)","","","Not answered\\. Version 1 answer: No \\(Dana Okafor\\)","",""$`),
     );
 
     const xlsx = await page.request.get(`/api${tableUrl}/export?format=xlsx`);
