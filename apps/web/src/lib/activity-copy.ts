@@ -28,7 +28,9 @@ export function activityLine(a: ActivityRow): string {
     case "matter_team_added":
       return `${actor} added ${subject} to the team`;
     case "matter_team_removed":
-      return `${actor} removed ${subject} from the team`;
+      return d.joined_again === true
+        ? `${subject} joined the firm again, and isn't on this matter's team until someone adds them`
+        : `${actor} removed ${subject} from the team`;
     case "matter_team_role_changed":
       return d.to === "lead" ? `${actor} made ${subject} a lead` : `${actor} made ${subject} a team member`;
     case "check_filed": {

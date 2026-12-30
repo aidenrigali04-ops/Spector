@@ -18,6 +18,9 @@ describe("activityLine", () => {
     expect(activityLine(row("matter_access_changed", { from: "walled", to: "open" }))).toBe("Dana Okafor changed access from Walled to Open to firm");
     expect(activityLine(row("matter_team_added", { role: "member" }, "Sam Reyes"))).toBe("Dana Okafor added Sam Reyes to the team");
     expect(activityLine(row("matter_team_removed", { role: "member" }, "Sam Reyes"))).toBe("Dana Okafor removed Sam Reyes from the team");
+    expect(activityLine(row("matter_team_removed", { role: "member", joined_again: true }, "Sam Reyes"))).toBe(
+      "Sam Reyes joined the firm again, and isn't on this matter's team until someone adds them",
+    );
     expect(activityLine(row("check_filed", { document_name: "Opposition brief.pdf" }))).toBe("Dana Okafor filed the check “Opposition brief.pdf”");
   });
 
