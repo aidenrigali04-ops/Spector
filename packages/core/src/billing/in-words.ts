@@ -343,9 +343,13 @@ export interface InvoiceWordsFound {
     fee: string | null;
     /** What was typed says it's no charge: money off, money to hold for the client, or an amount that isn't certain. `amount` is then the whole stretch, with what it's for. */
     not?: "off" | "held" | "free" | "unsure" | null;
+    /** The words it was read from, up to the next part. */
+    from?: string;
   }[];
   due: string | null;
   discount: string | null;
+  /** The words the discount was read from, with what it's off. */
+  discountFrom?: string;
   memo: string | null;
   /** What was typed that no part took up, or that an invoice can't do. */
   left: string[];
@@ -361,10 +365,12 @@ export interface InvoiceInWords {
   days: WorkDays | null;
   choices: { what: WorkChoice; words: string; work: { id: string; day: string; who: string | null; words: string }[] }[];
   /** An amount for a cost ("$400 for the filing fee") is an expense, and any other a flat fee. */
-  fees: { id: string | null; kind: "flat_fee" | "expense"; words: string; cents: number }[];
+  fees: { id: string | null; kind: "flat_fee" | "expense"; words: string; cents: number; /** As it was typed. */ from: string }[];
   /** As it's stored. Null for the firm's own. */
   terms: string | null;
   discount: WordsDiscount | null;
+  /** As it was typed. */
+  discountFrom: string | null;
   memo: string | null;
   notes: string[];
 }
@@ -468,7 +474,7 @@ export function invoiceInWords(found: InvoiceWordsFound, { work, billed, given, 
   if (choices.length && given < work.length) notes.push(`Spector read the first ${given} of ${work.length} pieces of work for this. Check the rest.`);
 
   const lines: InvoiceInWords["fees"] = [];
-  for (const { words, amount, fee, not } of found.fees) {
+  for (const { words, amount, fee, not, from } of found.fees) {
     const what = `“${amount ?? words}”`;
     if (not === "held") {
       notes.push(`${what} is money to hold for the client, and not a fee yet, so it isn't on the draft. Ask for it under Retainers.`);
@@ -494,7 +500,7 @@ export function invoiceInWords(found: InvoiceWordsFound, { work, billed, given, 
     if (its && its.priceCents !== cents) notes.push(`Your flat fee “${its.name}” has another price. The draft has the one you typed.`);
     const kind = !its && COSTS.test(line) ? "expense" : "flat_fee";
     notes.push(...alreadyOn(line, cents, kind, { on, work, billed }));
-    lines.push({ id: its?.id ?? null, kind, words: line, cents });
+    lines.push({ id: its?.id ?? null, kind, words: line, cents, from: from ?? words });
   }
 
   const room = LINES - lines.length;
@@ -517,6 +523,7 @@ export function invoiceInWords(found: InvoiceWordsFound, { work, billed, given, 
     fees: lines,
     terms: terms && termsToText(terms),
     discount,
+    discountFrom: discount && (found.discountFrom ?? found.discount),
     memo: found.memo,
     notes,
   };

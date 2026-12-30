@@ -173,7 +173,7 @@ describe("what it comes to", () => {
   const ids = (got: { work: { id: string }[] }) => got.work.map((w) => w.id);
 
   it("takes everything unbilled, and the firm's own terms, when nothing else is said", () => {
-    expect(read({})).toEqual({ work, free: [], stays: 0, days: null, choices: [], fees: [], terms: null, discount: null, memo: null, notes: [] });
+    expect(read({})).toEqual({ work, free: [], stays: 0, days: null, choices: [], fees: [], terms: null, discount: null, discountFrom: null, memo: null, notes: [] });
   });
 
   it("keeps to the days, and says when it can't work them out", () => {
@@ -216,7 +216,7 @@ describe("what it comes to", () => {
   it("bills an amount by the words for it, and one of the firm's flat fees as the firm has it", () => {
     const got = read({ work: "none", fees: [{ words: "the lease review", amount: "$2,000", fee: null }, { words: "lease review", amount: null, fee: "review" }] });
     expect([got.work, got.fees]).toEqual([[], [{ id: null, kind: "flat_fee", words: "Lease review", cents: 200_000 }, { id: "review", kind: "flat_fee", words: "Review of a commercial lease", cents: 250_000 }]]);
-    expect(read({ fees: [{ words: "the filing fee", amount: "$400", fee: null }] }).fees).toEqual([{ id: null, kind: "expense", words: "Filing fee", cents: 40_000 }]);
+    expect(read({ fees: [{ words: "the filing fee", amount: "$400", fee: null, from: "$400 for the filing fee" }] }).fees).toEqual([{ id: null, kind: "expense", words: "Filing fee", cents: 40_000, from: "$400 for the filing fee" }]);
     // The same cost, recorded and typed, isn't billed twice without a word.
     const typed = { words: "the copies", amount: "$45", fee: null };
     expect(read({ fees: [typed] }).notes).toEqual(["An expense of $45.00 is already recorded (“Copies”) and on this draft, so “Copies” may be on it twice."]);
@@ -270,10 +270,12 @@ describe("what it comes to", () => {
   });
 
   it("has the terms, the discount and the note, and says what it can't use", () => {
-    expect(read({ due: "net 15", discount: "10% off", memo: "Thank you" })).toMatchObject({ terms: "net_15", discount: { kind: "percent", basisPoints: 1000 }, memo: "Thank you", notes: [] });
+    expect(read({ due: "net 15", discount: "10% off", memo: "Thank you" })).toMatchObject({ terms: "net_15", discount: { kind: "percent", basisPoints: 1000 }, discountFrom: "10% off", memo: "Thank you", notes: [] });
+    expect(read({ discount: "10% off", discountFrom: "10% off the whole bill" }).discountFrom).toBe("10% off the whole bill");
     expect(read({ due: "net 10", discount: "a little off", left: ["email it Friday", "send"] })).toMatchObject({
       terms: null,
       discount: null,
+      discountFrom: null,
       notes: ["“net 10” isn't among an invoice's terms (on receipt, Net 15, 30, 45 or 60, or a day to come), so your usual terms stay.", "Spector can't read a discount in “a little off”, so there's none on the draft.", "Not used: “email it Friday”.", "This only makes a draft. Nothing is sent from here."],
     });
   });

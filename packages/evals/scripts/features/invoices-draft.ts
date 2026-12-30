@@ -102,6 +102,10 @@ export const INVOICE_REQUESTS: readonly (readonly [id: string, group: Group, typ
   ["inv-a-retainer", "amounts", "Bill Fernwood for November plus a $5,000 retainer", { about: F, days: "for November", fees: [["retainer", "$5,000", null]] }, { on: ["demand"], told: ["money to hold for the client", "Retainers"] }],
   ["inv-a-list-left-out", "amounts", "Bill Fernwood for November but leave out the travel and the $400 filing fee", { about: F, days: "for November", choices: [["leave_out", "the travel", ["travel"]]] }, { on: ["demand"], left: ["$400 filing"] }],
   ["inv-half-a-flat-fee", "amounts", "Bill Fernwood half our flat fee for the demand letter", { about: F, work: "none", fees: [["the demand letter", null, "demand-letter"]] }, { on: [], told: ["can't be sure of the amount in “half our flat fee"] }],
+  // What's said after an amount, in the smallest words, says whether it's a charge.
+  ["inv-on-us", "amounts", "Bill Fernwood for November. The $400 filing fee, that's on us.", { about: F, days: "for November", fees: [["filing fee", "$400", null]] }, { on: ["demand"], told: ["“$400 filing fee, that's on us”"] }],
+  ["inv-keep-it-off", "amounts", "Bill Fernwood for November. The filing fee was $400, so keep it off the bill.", { about: F, days: "for November", fees: [["filing fee", "$400", null]] }, { on: ["demand"], told: ["“filing fee was $400, so keep it off the bill”"] }],
+  ["inv-a-discount-on-the-time", "amounts", "Bill Fernwood for November with 10% off, only the time", { about: F, work: "time", days: "for November", discount: "10% off" }, { on: ["demand"], left: ["10% off"] }],
   // A cost that's recorded is on the bill once, and one that's been billed is said.
   ["inv-a-recorded-cost", "amounts", "Bill Fernwood for the filing fee", { about: F, choices: [["only", "the filing fee", ["filing"]]] }, { on: ["filing"] }, [FILED]],
   ["inv-a-recorded-cost-priced", "amounts", "Bill Fernwood $400 for the filing fee", { about: F, work: "none", fees: [["the filing fee", "$400", null]] }, { on: [], fees: [40_000], told: ["already recorded (“Court filing fee”)"] }, [FILED]],

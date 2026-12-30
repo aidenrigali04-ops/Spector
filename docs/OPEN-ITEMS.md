@@ -1027,15 +1027,15 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 
 ### From M5, Slice 6e (an invoice from words; 2026-12-29)
 
-- It hasn't been run on the real model. The cases are written (`invoices-draft`, 35).
+- It hasn't been run on the real model. The cases are written (`invoices-draft`, 38).
 - One matter an invoice, as invoices are. "Bill Bellhaven for both matters" asks which.
 - It starts a new draft and can't change one that's there. It says when the matter has a draft, with a link.
 - It gives the model the first 120 pieces of unbilled work. On a matter with more, a choice by words ("leave out the travel") is made among those, and it says so. A choice by person or by days is made by code, among all of it.
 - A sales tax, a trust balance or a split between clients isn't taken from the words. What it can't do is said as "Not used".
-- An amount goes on only when every word beside it is one code knows (`certain.ts`), so a good request in unusual words can be refused: "$400 for the hearing downtown", when the model takes only "the hearing", or "leave out the travel, and $400 for the filing", where "add $400 for the filing" is read. The page says which amount was left off, and the person adds it in the editor. The word lists can grow with what lawyers really type.
+- An amount goes on only when the words before it (`certain.ts`) and every clause after it, up to the next part (`after.ts`), are ones code knows, so a good request in unusual words can be refused: "$400 for the hearing downtown", when the model takes only "the hearing", "$400 for the filing. Thanks, Dana", or "leave out the travel, and $400 for the filing", where "add $400 for the filing" is read. The page says which amount was left off and by which words, and the person adds it in the editor. The lists can grow with what lawyers really type.
+- A clause after the last of several amounts is read as being about each of them only when it says so ("both", "all", "them"). "$400 for the filing and $35 for the courier, that's on us" keeps the courier off and bills the filing, and the page shows the words of each.
 - "$500 each for the deposition and the hearing" bills neither and says so. It could be two lines.
 - Money off that isn't a discount on the whole invoice, and a retainer, are said and not made. A credit is given on a sent invoice, and a retainer is asked for under Retainers.
-- "Don't leave out the copies" can still be read as leaving them out. The page shows "Left out" with what it means before anything is made.
 - Whether a cost is on another invoice is looked for among the newest 500 costs and flat fees billed on the matter.
 - An hourly amount typed for work that isn't recorded ("bill 2 hours for the call") isn't made into a time line. Record the time first.
 

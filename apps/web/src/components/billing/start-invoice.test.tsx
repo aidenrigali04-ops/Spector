@@ -27,9 +27,10 @@ const INVOICE: InvoiceInWords = {
   stays: 1,
   days: { from: null, to: "2026-12-15" },
   choices: [{ what: "leave_out", words: "the travel", work: [{ id: "travel", day: "2026-12-04", who: "Sam Reyes", words: "Travel to the deposition" }] }],
-  fees: [{ id: null, kind: "expense", words: "Filing fee", cents: 40_000 }],
+  fees: [{ id: null, kind: "expense", words: "Filing fee", cents: 40_000, from: "$400 for the filing fee" }],
   terms: "net_15",
   discount: { kind: "percent", basisPoints: 1000 },
+  discountFrom: "10% off the whole bill",
   memo: null,
   notes: ["Not used: “cc their accountant”."],
 };
@@ -103,7 +104,7 @@ describe("starting an invoice", () => {
     await enter();
     expect(sent()).toEqual([["/api/billing/invoices/words", { words: "Bill Bellhaven through the 15th", matterId: null }]]);
     const text = document.querySelector("section")!.textContent!;
-    for (const part of ["Bellhaven · Contract dispute", "2 time entries, 2.0 hours, $600.00", "Through Dec 15, 2026", "1 other stays unbilled", "“the travel”", "Dec 4, 2026 · Sam Reyes · Travel to the deposition", "Filing fee, $400.00", "From your words, not from recorded work", "10%", "Net 15", "$1,000.00 before the discount and any tax", "Not used: “cc their accountant”."]) expect(text).toContain(part);
+    for (const part of ["Bellhaven · Contract dispute", "2 time entries, 2.0 hours, $600.00", "Through Dec 15, 2026", "1 other stays unbilled", "“the travel”", "Dec 4, 2026 · Sam Reyes · Travel to the deposition", "Filing fee, $400.00", "From your words: “$400 for the filing fee”", "10%", "From your words: “10% off the whole bill”", "Net 15", "$1,000.00 before the discount and any tax", "Not used: “cc their accountant”."]) expect(text).toContain(part);
     expect(document.querySelector('a[href="/invoices/draft-9/edit"]')).not.toBeNull();
     expect(status()).toBe("Spector has read it. Check it, then create the draft.");
     expect(document.activeElement).toBe(button("Create draft"));

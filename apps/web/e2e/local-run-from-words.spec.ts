@@ -46,6 +46,7 @@ test("Dana says what to bill, checks how it's read, and the draft has it", async
   await expect(reading(page)).toContainText("“the shipping records”");
   await expect(reading(page)).toContainText(LEFT_OUT);
   await expect(reading(page)).toContainText("Net 15");
+  await expect(reading(page)).toContainText("From your words: “10% off”");
   await expect(reading(page)).toContainText("before the discount and any tax");
   await expect(page).toHaveURL(/\/invoices$/);
   await expectAccessible(page);
@@ -104,6 +105,19 @@ test("words that fit two matters ask which, and what isn't an invoice is left", 
   await expect(reading(page).getByRole("button", { name: "Create draft" })).toBeFocused();
   await reading(page).getByRole("button", { name: "Dismiss" }).click();
   await expect(reading(page)).toHaveCount(0);
+
+  // An amount shows the words it was read from, and what follows it counts.
+  const fill = page.getByRole("button", { name: "Fill in with Spector" });
+  await box(page).fill("Bill Bellhaven a flat $2,500 for the lease review, due on receipt");
+  await fill.click();
+  await expect(reading(page)).toContainText("Lease review, $2,500.00");
+  await expect(reading(page)).toContainText("From your words: “a flat $2,500 for the lease review”");
+  await expectAccessible(page);
+  await shot(page, "from-words-amount");
+  await box(page).fill("Bill Bellhaven a flat $2,500 for the lease review. That's on us, thanks");
+  await fill.click();
+  await expect(reading(page)).toContainText("Spector can't be sure of the amount in “$2,500 for the lease review. That's on us”, so it isn't on the draft.");
+  await expect(reading(page)).not.toContainText("$2,500.00");
 
   await box(page).fill("How much does Bellhaven owe on the contract dispute?");
   await page.getByRole("button", { name: "Fill in with Spector" }).click();

@@ -195,6 +195,9 @@ const draftOf = (i: InvoiceInWords) => ({ work: i.work.map((w) => w.id), free: i
 const DAYS = ({ from, to }: NonNullable<InvoiceInWords["days"]>) => (from && from === to ? formatDay(from) : from && to ? `${formatDay(from)} to ${formatDay(to)}` : from ? `From ${formatDay(from)}` : `Through ${formatDay(to!)}`);
 const CHOICE: Record<WorkChoice, string> = { only: "Only", leave_out: "Left out", no_charge: "No charge" };
 
+/** The words an amount was read from, to hold it against. */
+const From = ({ words }: { words: string }) => <span className="block text-ink-2">From your words: “{words}”</span>;
+
 /** What the words come to, before anything is made. */
 function Reading({ read, pending, error, onCreate, onDismiss }: { read: Read; pending: boolean; error: string | null; onCreate: () => void; onDismiss: () => void }) {
   const heading = useId();
@@ -238,10 +241,16 @@ function Reading({ read, pending, error, onCreate, onDismiss }: { read: Read; pe
       f.kind === "expense" ? "Expense" : "Flat fee",
       <>
         {f.words}, {formatMoney(f.cents)}
-        {f.id ? null : <span className="block text-ink-2">From your words, not from recorded work</span>}
+        <From words={f.from} />
       </>,
     ]),
-    ...(invoice.discount ? [["Discount", invoice.discount.kind === "percent" ? `${invoice.discount.basisPoints / 100}%` : formatMoney(invoice.discount.cents)] as [string, React.ReactNode]] : []),
+    ...(invoice.discount ? [[
+            "Discount",
+            <>
+              {invoice.discount.kind === "percent" ? `${invoice.discount.basisPoints / 100}%` : formatMoney(invoice.discount.cents)}
+              {invoice.discountFrom ? <From words={invoice.discountFrom} /> : null}
+            </>,
+          ] as [string, React.ReactNode]] : []),
     ...(terms ? [["Terms", termsLabel(terms)] as [string, React.ReactNode]] : []),
     ...(invoice.memo ? [["Memo", invoice.memo] as [string, React.ReactNode]] : []),
   ];
