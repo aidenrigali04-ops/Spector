@@ -1,5 +1,5 @@
 import { askDocument, docGiven, docsFixtureModel, summarizeDocument } from "@spector/brain";
-import { DOC_ABOUT_MAX, DOC_EARLIER_ANSWER_MAX, DOC_EARLIER_MAX, DOC_EARLIER_UNSURE_MAX, DOC_QUESTION_MAX, DOC_UNSURE_CHARS, passagesOf, selectedRuns, type DocAnswer } from "@spector/core/docs";
+import { DOC_ABOUT_MAX, DOC_EARLIER_ANSWER_MAX, DOC_EARLIER_MAX, DOC_EARLIER_UNSURE_MAX, DOC_QUESTION_MAX, DOC_UNSURE_CHARS, headersNotRead, passagesOf, selectedRuns, type DocAnswer } from "@spector/core/docs";
 import { unstable_rethrow } from "next/navigation";
 import { z } from "zod";
 import { aiFeatureOn } from "@/lib/ai-features";
@@ -107,7 +107,10 @@ export async function POST(request: Request, ctx: RouteContext<"/api/docs/[id]/a
         return ask.kind === "summary" ? summarizeDocument(input, model) : askDocument({ ...input, question: ask.question, earlier: from.earlier, about, records: from.records }, model);
       },
     });
-    return run.ok ? answer({ reading: run.data, revision: doc.revision, notRead: from.notRead }) : answer({ error: run.message }, run.status);
+    if (!run.ok) return answer({ error: run.message }, run.status);
+    // "The document doesn't say" can be a term that stands only in its header or its footer.
+    const headers = run.data.status === "not_in_document" ? headersNotRead(doc.content) : null;
+    return answer({ reading: run.data, revision: doc.revision, notRead: headers ? [...(from.notRead ?? []), headers] : from.notRead });
   } catch (err) {
     unstable_rethrow(err);
     console.error("[spector] Couldn't answer from a document", err);

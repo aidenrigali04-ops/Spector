@@ -79,6 +79,8 @@ export interface HelpMeWriteProps {
   canWrite: boolean;
   /** No button by a blank line now: a header is being edited, or it's a phone. The menu still works. */
   quiet: boolean;
+  /** Asked before a person opens it: false when another of Spector's cards has something in it. Puts away an empty one. */
+  clear?: () => boolean;
   /** Saves what's typed, since Spector reads the last save. What to say when it couldn't be, else null. */
   settle: () => Promise<string | null>;
   onRead: (revision: number) => void;
@@ -102,7 +104,7 @@ interface Ask {
   redo?: { draft: WrittenBlock[]; earlier: string[]; change: string; clause?: string };
 }
 
-export function HelpMeWrite({ editor, docId, url = `/api/docs/${docId}/write`, into = IN_A_DOCUMENT, words = DOCS_WORDS, control, canWrite, quiet, settle, onRead, onGoTo, onReturn }: HelpMeWriteProps) {
+export function HelpMeWrite({ editor, docId, url = `/api/docs/${docId}/write`, into = IN_A_DOCUMENT, words = DOCS_WORDS, control, canWrite, quiet, clear = () => true, settle, onRead, onGoTo, onReturn }: HelpMeWriteProps) {
   const placeGone = `The ${words.what} changed, and the place this was for isn't there any more. Click where it should go, then open ${words.title} again.`;
   const [open, setOpen] = useState(false);
   /** Asking, or reading what came back. */
@@ -203,8 +205,11 @@ export function HelpMeWrite({ editor, docId, url = `/api/docs/${docId}/write`, i
   };
   useImperativeHandle(control, () => ({
     open: (asked) => {
-      start(asked?.at);
-      if (!asked) return;
+      if (!asked) {
+        if (clear()) start();
+        return;
+      }
+      start(asked.at);
       stop();
       setRequest(asked.request);
       setPicks(asked.picks);
@@ -231,7 +236,7 @@ export function HelpMeWrite({ editor, docId, url = `/api/docs/${docId}/write`, i
   };
 
   if (!editor) return null;
-  if (!open) return quiet || !canWrite ? null : <LineButton editor={editor} title={words.title} onOpen={() => start()} />;
+  if (!open) return quiet || !canWrite ? null : <LineButton editor={editor} title={words.title} onOpen={() => clear() && start()} />;
   const asking = !reading || !draft;
   return (
     <SpectorCard

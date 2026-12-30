@@ -82,6 +82,8 @@ export interface SelectionSpectorProps {
   onWrite: ((asked: { request: string; picks: readonly Brought[]; at: number }) => void) | null;
   /** No button now: a header is being edited, or it's a phone. The menus still work. */
   quiet: boolean;
+  /** Asked before a person opens it: false when another of Spector's cards has something in it. Puts away an empty one. */
+  clear?: () => boolean;
   author: SuggestionAuthor;
   /** Saves what's typed, since Spector reads the last save. What to say when it couldn't be, else null. */
   settle: () => Promise<string | null>;
@@ -112,7 +114,7 @@ interface Note {
 /** What it began with: what a draft was made from has changed, so what was asked of the draft can't be. */
 const begun = ({ style, words, picks }: Ask): Ask => ({ style, picks, words: style ? [] : words.slice(0, 1) });
 
-export function SelectionSpector({ editor, docId, url = `/api/docs/${docId}/rewrite`, putIn, acceptLabel, goesIn, what = "document", hint = READS_THE_FILE, control, canRewrite, onAsk, onWrite, quiet, author, settle, onRead, onGoTo, onReturn }: SelectionSpectorProps) {
+export function SelectionSpector({ editor, docId, url = `/api/docs/${docId}/rewrite`, putIn, acceptLabel, goesIn, what = "document", hint = READS_THE_FILE, control, canRewrite, onAsk, onWrite, quiet, clear = () => true, author, settle, onRead, onGoTo, onReturn }: SelectionSpectorProps) {
   /** The open card: the way it rewrites, or null for their own words. `n` counts them. */
   const [card, setCard] = useState<{ style: RewriteStyle | null; found: boolean; n: number } | null>(null);
   const [request, setRequest] = useState("");
@@ -232,7 +234,7 @@ export function SelectionSpector({ editor, docId, url = `/api/docs/${docId}/rewr
     setBusy(false);
   };
   useImperativeHandle(control, () => ({
-    rewrite: (style) => open(style),
+    rewrite: (style) => void (clear() && open(style)),
     change: (asked) => open(null, asked),
     putAway: () => {
       stop();
@@ -265,7 +267,7 @@ export function SelectionSpector({ editor, docId, url = `/api/docs/${docId}/rewr
   };
 
   if (!editor) return null;
-  if (!card) return quiet || (!canRewrite && !onAsk) ? null : <SelectionButton editor={editor} canRewrite={canRewrite} onRewrite={open} onAsk={onAsk} onReturn={onReturn} />;
+  if (!card) return quiet || (!canRewrite && !onAsk) ? null : <SelectionButton editor={editor} canRewrite={canRewrite} onRewrite={(style) => clear() && open(style)} onAsk={onAsk} onReturn={onReturn} />;
   const reading = !asking && draft;
   const stopper = (
     <Button size="sm" onClick={reading || asking ? stop : close}>

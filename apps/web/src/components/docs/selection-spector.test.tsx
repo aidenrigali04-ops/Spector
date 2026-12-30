@@ -450,4 +450,14 @@ describe("a change asked for beside the document", () => {
     expect(control.current!.holds()).toBe(false);
     expect(onReturn).not.toHaveBeenCalled();
   });
+
+  it("stays shut while Help me write has something in it", async () => {
+    const clear = vi.fn(() => false);
+    await show({ clear });
+    await rewrite(null);
+    expect(card()).toBeNull();
+    clear.mockReturnValue(true);
+    await rewrite(null);
+    expect(card()).not.toBeNull();
+  });
 });

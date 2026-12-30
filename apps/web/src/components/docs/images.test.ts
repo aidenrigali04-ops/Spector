@@ -3,8 +3,8 @@ import { Editor } from "@tiptap/core";
 import { NodeSelection } from "@tiptap/pm/state";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { DOC_EXTENSIONS } from "./doc-body";
-import { onlyPicture, selectedImage } from "./extensions/image";
-import { prepareImage, uploadImage, type PreparedImage } from "./image-upload";
+import { ImageUploads, onlyPicture, selectedImage, type ImageHost } from "./extensions/image";
+import { IMAGE_MESSAGES, prepareImage, uploadImage, type PreparedImage } from "./image-upload";
 
 /*
  * Images (Task 19), as the editor and the upload helper see them: only our own images come in through pasted HTML,
@@ -59,6 +59,66 @@ describe("the image node", () => {
     expect(e.commands.setImageAlt("  Corporate\nseal ")).toBe(true);
     expect(imagesIn(e)[0]).toMatchObject({ alt: "Corporate seal" });
     expect(selectedImage(e.state)?.pos).toBe(pos);
+  });
+});
+
+describe("undoing a resize", () => {
+  /** A document whose picture has only just been put in, as when an upload finishes, and is selected. */
+  const justPutIn = () => {
+    vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(600);
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(600);
+    const e = make("<p>Exhibit A.</p>");
+    e.view.dispatch(
+      e.state.tr.insert(11, e.state.schema.nodes.image!.create({ imageId: ID, alt: "", width: 320, height: 160 })),
+    );
+    e.view.dispatch(e.state.tr.setSelection(NodeSelection.create(e.state.doc, 11)));
+    return e;
+  };
+  afterEach(() => vi.restoreAllMocks());
+
+  it("puts the size back and leaves the picture, however soon after it came: from the Size box", () => {
+    const e = justPutIn();
+    expect(e.commands.setImageWidth(96)).toBe(true);
+    expect(imagesIn(e)).toMatchObject([{ width: 96, height: 48 }]);
+    expect(e.commands.undo()).toBe(true);
+    expect(imagesIn(e)).toMatchObject([{ width: 320, height: 160 }]);
+  });
+
+  it("does the same for a corner drag", () => {
+    const e = justPutIn();
+    const corner = e.view.dom.querySelector<HTMLElement>("[data-image-handle][data-corner=se]")!;
+    const pointer = (type: string, clientX: number) =>
+      corner.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, clientX }));
+    pointer("pointerdown", 600);
+    pointer("pointermove", 300);
+    pointer("pointerup", 300);
+    expect(imagesIn(e)).toMatchObject([{ width: 300, height: 150 }]);
+    e.commands.undo();
+    expect(imagesIn(e)).toMatchObject([{ width: 320, height: 160 }]);
+  });
+});
+
+describe("a picture whose place was deleted while it went up", () => {
+  it("is said to have been left out", async () => {
+    vi.stubGlobal("createImageBitmap", async () => ({ width: 200, height: 100, close: () => undefined }));
+    let finish: ((sent: { id: string }) => void) | null = null;
+    const host = {
+      notify: vi.fn(),
+      resolve: async () => null,
+      upload: () => new Promise<{ id: string }>((resolve) => (finish = resolve)),
+    } satisfies ImageHost;
+    editor = new Editor({
+      extensions: [...DOC_EXTENSIONS, ImageUploads.configure({ host })],
+      content: "<p>Exhibit A.</p><p>Signed.</p>",
+    });
+    const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]);
+    editor.commands.insertImageFiles([new File([png], "seal.png", { type: "image/png" })], 5);
+    await vi.waitFor(() => expect(finish).not.toBeNull());
+    editor.view.dispatch(editor.state.tr.delete(0, 12));
+    finish!({ id: ID });
+    await vi.waitFor(() => expect(host.notify).toHaveBeenCalledWith(IMAGE_MESSAGES.gone));
+    expect(imagesIn(editor)).toEqual([]);
+    vi.unstubAllGlobals();
   });
 });
 

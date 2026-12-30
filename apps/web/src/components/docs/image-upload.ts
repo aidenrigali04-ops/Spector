@@ -21,6 +21,7 @@ export const IMAGE_MESSAGES = {
   failed: "The image didn't upload. Try again.",
   place: "An image can't go here.",
   missing: "This document isn't there any more.",
+  gone: "The image wasn't put in: the text it was going into was deleted.",
 } as const;
 
 export type ImageProblem = keyof typeof IMAGE_MESSAGES;

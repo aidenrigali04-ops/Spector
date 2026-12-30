@@ -7,6 +7,7 @@ import {
   headerFooterAttr,
   headerFooterRoom,
   headerFooterSetOf,
+  headersNotRead,
   isEmptyHeaderFooter,
   pageFrame,
   pageWorth,
@@ -101,6 +102,15 @@ describe("a header's content", () => {
       firstFooter: doc(p(t("Draft"))),
     });
     expect(headerFooterSetOf(undefined)).toEqual(NO_HEADERS);
+  });
+
+  it("is named as not read when it has words, and not for a page number alone", () => {
+    const read = (attrs: Record<string, unknown>) => headersNotRead({ type: "doc", attrs, content: [] });
+    expect(read({})).toBeNull();
+    expect(read({ footer: doc(p(number)) })).toBeNull();
+    expect(read({ footer: doc(p(t("Page "), number)) })).toBeNull();
+    expect(read({ header: doc(p(t("Governing law: New York"))) })).toBe("This document's header wasn't read.");
+    expect(read({ header: doc(p(t("Draft"))), firstFooter: doc(p(t("Privileged"))) })).toBe("This document's header and footer weren't read.");
   });
 
   it("names the header or footer each page draws", () => {

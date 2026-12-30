@@ -371,4 +371,20 @@ describe("the button by a blank line", () => {
     await show({ canWrite: false });
     expect(named(HELP_ME_WRITE)).toBeUndefined();
   });
+
+  it("stays shut while Spector's other card has something in it, and opens for what that card hands it", async () => {
+    const clear = vi.fn(() => false);
+    await show({ clear });
+    await act(async () => control.current!.open());
+    expect(card()).toBeNull();
+    clear.mockReturnValue(true);
+    await act(async () => control.current!.open());
+    expect(card()).not.toBeNull();
+    await act(async () => control.current!.putAway());
+    clear.mockReset().mockReturnValue(false);
+    says(wrote("One."));
+    await act(async () => control.current!.open({ request: "A late fee clause", picks: [], at: 22 }));
+    expect(card()).not.toBeNull();
+    expect(clear).not.toHaveBeenCalled();
+  });
 });

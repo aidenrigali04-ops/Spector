@@ -419,6 +419,18 @@ export function DocEditor({
   const [subject, setSubject] = useState<AssistantSubject | null>(null);
   const selectionSpector = useRef<SelectionControl>(null);
   const helpMeWrite = useRef<WriteControl>(null);
+  /** One of Spector's cards in the text at a time: an empty one gives way, and one with something in it stays. */
+  const clearOf = useCallback(
+    (other: { holds: () => boolean; putAway: () => void } | null) => {
+      if (other?.holds()) {
+        notify("There's something open in the document already. Finish with it first.");
+        return false;
+      }
+      other?.putAway();
+      return true;
+    },
+    [notify],
+  );
   const writeFor = useCallback((asked: Parameters<WriteControl["open"]>[0]) => helpMeWrite.current?.open(asked), []);
   const wide = useIsWide();
   // View > Mode (Editing, Suggesting, Viewing), and Tools > Review suggested edits.
@@ -1625,6 +1637,7 @@ export function DocEditor({
           docId={doc.id}
           control={selectionSpector}
           canRewrite={rewrite && writable}
+          clear={() => clearOf(helpMeWrite.current)}
           onAsk={ui.askSelection}
           onWrite={write && writable ? writeFor : null}
           onGoTo={showPassage}
@@ -1641,6 +1654,7 @@ export function DocEditor({
           docId={doc.id}
           control={helpMeWrite}
           canWrite={writable}
+          clear={() => clearOf(selectionSpector.current)}
           quiet={phone || headerEditor !== null}
           settle={settle}
           onRead={catchUp}

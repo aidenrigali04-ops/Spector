@@ -32,7 +32,7 @@ function withLink(p: HandOnProposal, doc: { id: string; title: string }): HandOn
 }
 
 /** `alone`: something was brought in with @, and only the document was read. */
-export function HandOnCards({ work, doc, alone = false, onGoTo }: { work: Extract<HandOn, { status: "handed" }>; doc: { id: string; title: string }; alone?: boolean; onGoTo: (link: PassageLink) => void }) {
+export function HandOnCards({ work, doc, alone = false, onGoTo, onEmpty }: { work: Extract<HandOn, { status: "handed" }>; doc: { id: string; title: string }; alone?: boolean; onGoTo: (link: PassageLink) => void; onEmpty?: () => void }) {
   const [proposals, setProposals] = useState<readonly HandOnProposal[]>(() => work.items.map((it) => withLink(it.proposal, doc)));
   const { items, cant, dropped, full, people } = work;
   const change = (i: number, next: HandOnProposal) => setProposals((all) => all.map((p, k) => (k === i ? next : p)));
@@ -41,6 +41,7 @@ export function HandOnCards({ work, doc, alone = false, onGoTo }: { work: Extrac
     <div className="flex flex-col gap-3">
       {items.length ? (
         <ChangeProposals
+          onEmpty={onEmpty}
           proposals={proposals}
           heading={items.length === 1 ? "Confirm this" : `${items.length} to confirm, one by one`}
           onOpen="new_tab"
