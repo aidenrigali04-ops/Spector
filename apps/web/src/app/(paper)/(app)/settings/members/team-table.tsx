@@ -14,6 +14,8 @@ export interface TeamRow {
   role: string;
   roleLabel: string;
   invited: boolean;
+  /** The invitation can't be taken up any more: sending it again starts a new 7 days. */
+  ended: boolean;
 }
 
 export interface RoleOption {
@@ -114,7 +116,7 @@ export function TeamTable({
                     <Badge tone={m.role === "owner" || m.role === "admin" ? "blue" : "neutral"}>{m.roleLabel}</Badge>
                   )}
                 </TD>
-                <TD>{m.invited ? <Badge tone="warn">Invited</Badge> : <Badge tone="ok">Active</Badge>}</TD>
+                <TD>{m.ended ? <Badge tone="neutral">Invite ended</Badge> : m.invited ? <Badge tone="warn">Invited</Badge> : <Badge tone="ok">Active</Badge>}</TD>
                 {canManage ? (
                   <TD align="right" className="whitespace-nowrap">
                     {mine && m.invited ? (

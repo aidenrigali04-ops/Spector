@@ -68,7 +68,7 @@ const ANSWERED = { yes: "accepted", no: "declined", maybe: "said maybe" } as con
 
 /** Who a notice is from: whoever did it, whoever signed just before or ended the agreement (a client, often), or the client who answered. */
 export function noticeBy(n: Notice): string {
-  return (n.kind === "sign" ? n.agreement?.after : (n.ending?.by ?? n.request?.from ?? n.reply?.from ?? n.inquiry?.from)) ?? n.actorName;
+  return (n.kind === "sign" ? n.agreement?.after : (n.ending?.by ?? n.request?.from ?? n.reply?.from ?? n.inquiry?.from ?? n.invitee)) ?? n.actorName;
 }
 
 /** A notice no one sent, or that doesn't say who did: a deadline's reminder, an agreement that expired, a request that was declined. It reads on its own, with its record under it. */
@@ -201,6 +201,10 @@ function words(n: Notice): string | null {
         : `The retainer in a signed agreement wasn't asked for: ${UNASKED_BECAUSE[n.unasked ?? "other"]}`;
     case "tool_stopped":
       return `Changes from ${n.tool?.name ?? "a connected tool"} have stopped coming in. Connect it again to carry on`;
+    case "invite_joined":
+      return "joined the firm";
+    case "invite_declined":
+      return "declined your invitation to the firm";
     case "agreement_expired":
       return n.count > 1 ? `${n.count} agreements expired before they were finished` : `Expired before it was finished: ${n.ending?.title ?? "an agreement"}`;
     default:

@@ -15,8 +15,10 @@ export interface TeamMember {
   name: string;
   email: string;
   title: string | null;
-  /** Invited and not signed in since (shown only to owners and admins, with the email typed and no name). */
+  /** Invited and not joined yet (shown only to owners and admins, with the email typed and no name). */
   invited: boolean;
+  /** An invitation that can't be taken up any more: over 7 days old, or whoever sent it may no longer give that role. */
+  ended: boolean;
   addedAt: string;
 }
 
@@ -43,8 +45,10 @@ export function teamRefusal(err: unknown): string | null {
 export async function listTeam(db: SpectorDb, actor: Actor): Promise<TeamMember[]> {
   const r = await db.asMember(actor.userId, (q) =>
     q.query<TeamMember>(
-      `select user_id::text as "userId", role::text as role, name, email, title, invited, added_at as "addedAt"
-       from public.firm_team($1::uuid)`,
+      // Read off the row as JSON, so the list still loads on a database without the column yet (20261229000112).
+      `select user_id::text as "userId", role::text as role, name, email, title, invited, added_at as "addedAt",
+              coalesce((to_jsonb(t) ->> 'ended')::boolean, false) as ended
+       from public.firm_team($1::uuid) t`,
       [actor.firmId],
     ),
   );
@@ -113,4 +117,61 @@ export async function findAccount(db: SpectorDb, firmId: string, email: string):
     ),
   );
   return r.rows[0] ?? null;
+}
+
+/** What's still open in a workspace, by kind; the kinds with none are left out. */
+export const OPEN_WORK = ["matters", "dates", "agreements", "invoices", "retainers", "credits", "disputes"] as const;
+export type OpenWork = Partial<Record<(typeof OPEN_WORK)[number], number>>;
+
+/** An invitation to a firm, as the person invited reads it. */
+export interface Invitation {
+  firmId: string;
+  firm: string;
+  role: MemberRole;
+  /** Whoever sent it. */
+  by: string | null;
+  invitedAt: string;
+  ended: boolean;
+  /** Who can send it again. */
+  ask: string | null;
+}
+
+/**
+ * Where the person invited is now: in no firm (null), in a workspace that's theirs alone, with what's open in it, or in
+ * a firm with other people, with who there can take them off its team.
+ */
+export type Standing = null | { in: "own"; firm: string; open: OpenWork } | { in: "firm"; firm: string; onlyOwner: boolean; ask: string[] };
+
+export interface MyInvitations {
+  invitations: Invitation[];
+  now: Standing;
+}
+
+/** The person's own invitations, newest first. */
+export async function myInvitations(db: SpectorDb, userId: string): Promise<MyInvitations> {
+  type Row = { firm_id: string; firm: string; role: MemberRole; by: string | null; invited_at: string; ended: boolean; ask: string | null };
+  type Now = null | { in: "own"; firm: string; open: OpenWork } | { in: "firm"; firm: string; only_owner: boolean; ask: string[] };
+  const r = await db.asMember(userId, (q) => q.query<{ v: { invitations: Row[]; now: Now } }>("select public.my_invitations() as v"));
+  const { invitations, now } = r.rows[0]!.v;
+  return {
+    invitations: invitations.map((i) => ({ firmId: i.firm_id, firm: i.firm, role: i.role, by: i.by, invitedAt: i.invited_at, ended: i.ended, ask: i.ask })),
+    now: now?.in === "firm" ? { in: "firm", firm: now.firm, onlyOwner: now.only_owner, ask: now.ask } : now,
+  };
+}
+
+/** What answering came to. Only the first two changed anything. */
+export type InvitationAnswer = "joined" | "declined" | "gone" | "ended" | "in_a_firm" | "open_work";
+
+export async function answerInvitation(db: SpectorDb, userId: string, firmId: string, joining: boolean): Promise<InvitationAnswer> {
+  const r = await db.asMember(userId, (q) => q.query<{ v: InvitationAnswer }>("select public.answer_invitation($1::uuid, $2) as v", [firmId, joining]));
+  return r.rows[0]!.v;
+}
+
+/** The kinds of link that work without signing in: a portal address (intake and booking too), a pay link, a signing link, or an assistant's (by its secret's SHA-256). */
+export type LinkKind = "address" | "pay" | "sign" | "assistant";
+
+/** The firm a link belongs to while its workspace is set aside, so the page can say so; null for any other link. */
+export async function pausedFirm(db: SpectorDb, kind: LinkKind, key: string): Promise<string | null> {
+  const r = await db.asServer((q) => q.query<{ v: string | null }>("select public.paused_firm($1, $2) as v", [kind, key]));
+  return r.rows[0]?.v ?? null;
 }

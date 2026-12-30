@@ -11,6 +11,7 @@ const { dana, sam } = SEED.people; // The owner and an attorney.
 const firm = SEED.firmId;
 const LEE = "5eed0000-0000-4000-8000-0000000001ee"; // attorney, who leaves and joins again
 const OTHER = "5eed0000-0000-4000-8000-0000000007e1"; // owns another firm
+const THIRD = "5eed0000-0000-4000-8000-0000000007e2"; // and somebody who owns a third
 
 let pg: TestPg;
 let db: SpectorDb;
@@ -46,6 +47,7 @@ beforeAll(async () => {
   await seedTestFirm(pg);
   await createUser(pg, LEE, "lee.park@haleortiz.example");
   await createUser(pg, OTHER, "owner@elsewhere.example");
+  await createUser(pg, THIRD, "owner@third.example");
   await pg.query("update public.profiles set display_name = 'Lee Park' where id = $1", [LEE]);
   await pg.query("insert into public.clients (workspace_id, kind, name, status, created_by) values ($1, 'organization', 'Harbor Mills', 'client', $2)", [firm, dana]);
 }, 120_000);
@@ -127,14 +129,19 @@ describe("matter teams", () => {
 
   it("their places in another firm are left alone", async () => {
     const theirs = await one<string>("insert into public.workspaces (kind, name, created_by) values ('org', 'Elsewhere PLLC', $1) returning id as v", [OTHER]);
-    await join(LEE, theirs);
+    // Nobody joins a second firm any more (20261229000112); whoever was in two before still is.
+    await pg.exec("set session_replication_role = replica");
+    for (const table of ["member_anchors", "workspace_members"]) await pg.query(`insert into public.${table} (workspace_id, user_id) values ($1, $2)`, [theirs, LEE]);
+    await pg.exec("set session_replication_role = origin");
     const c = await one<string>("insert into public.clients (workspace_id, kind, name, status, created_by) values ($1, 'organization', 'Quarry', 'client', $2) returning id as v", [theirs, OTHER]);
     const m = await one<string>("insert into public.matters (workspace_id, client_id, name, access, created_by) values ($1, $2, 'Quarry lease', 'walled', $3) returning id as v", [theirs, c, OTHER]);
     await pg.query("insert into public.matter_team (matter_id, workspace_id, user_id, added_by) values ($1, $2, $3, $4)", [m, theirs, LEE, OTHER]);
     await pg.query("insert into public.access_grants (workspace_id, grantee_id, client_id, granted_by) values ($1, $2, $3, $4)", [theirs, LEE, c, OTHER]);
-    await leaveAndJoin();
+    await leave();
     expect(await opens(m)).toBe(true);
     expect(await count("access_grants", "workspace_id = $1 and revoked_at is null", [theirs])).toBe(1);
+    expect(await join().then(() => "ok", (e: Error) => e.message)).toMatch(/They are in another firm/);
+    await pg.query("delete from public.workspace_members where workspace_id = $1 and user_id = $2", [theirs, LEE]);
   });
 });
 
@@ -234,7 +241,7 @@ describe("what was given to them", () => {
 
   it("a link they made for their assistant is off for good, and one in another firm isn't", async () => {
     const links = new PostgresConnectorLinks(pg);
-    const elsewhere = await one<string>("insert into public.workspaces (kind, name, created_by) values ('org', 'Third Firm', $1) returning id as v", [OTHER]);
+    const elsewhere = await one<string>("insert into public.workspaces (kind, name, created_by) values ('org', 'Third Firm', $1) returning id as v", [THIRD]);
     const link = (firmId: string) => links.issue({ tokenHash: randomUUID().replaceAll("-", "").repeat(2), kind: "member", ownerId: LEE, firmId, expiresAt: null });
     const [here, there] = [await link(firm), await link(elsewhere)];
     await leaveAndJoin();

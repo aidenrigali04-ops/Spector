@@ -94,6 +94,7 @@ async function Team() {
         role: m.role,
         roleLabel: ROLE_LABELS[m.role] ?? m.role,
         invited: m.invited,
+        ended: m.ended,
       }))}
       viewerId={viewer.id}
       viewerIsOwner={viewer.role === "owner"}

@@ -28,8 +28,9 @@ import { TEAM_ACTION_COPY as COPY } from "./team-copy";
  * database keeps the rules (20261210000000: who may, never your own role, a firm keeps an owner) and logs each
  * change; these actions add what needs Supabase Auth: the account and the Invite email, sent with the server's
  * secret key. An invite email carries no link: the person sets a password at /sign-in/password with an emailed code.
- * An invite becomes a membership when the person next signs in, whether their account is new or not, and the screen
- * shows both alike, so nothing here tells an inviter whether an email already has an account.
+ * An invite that made the account becomes a membership at the person's first sign-in; anyone else joins or declines it
+ * themselves (server/invitations.ts). The screen shows both alike, so nothing here tells an inviter whether an email
+ * already has an account.
  */
 
 export type TeamResult = { ok: true; message: string } | { ok: false; error: string; field?: "email" };
@@ -64,7 +65,7 @@ function assignable(role: unknown, viewer: Viewer): role is MemberRole {
 
 /**
  * Invites `email` to the firm as `role`. An email with no account gets Supabase Auth's Invite email (the account is
- * made then); one with an account is invited without a new email (it can't be sent one) and joins at its next sign-in.
+ * made then); one with an account is invited without a new email (it can't be sent one) and finds the invitation when they next open Spector.
  * The answer is the same either way.
  */
 export async function inviteMember(input: { email: string; role: string }): Promise<TeamResult> {

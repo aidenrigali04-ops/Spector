@@ -464,14 +464,15 @@ describe("roles and removal", () => {
   });
 
   it("no foreign key to the roster refuses or cascades a removal into the firm's records", async () => {
-    const left = await pg.query<{ tbl: string }>(
-      "select conrelid::regclass::text as tbl from pg_constraint where contype = 'f' and confrelid = 'public.workspace_members'::regclass order by 1",
-    );
+    const pointing = async (at: string) =>
+      (await pg.query<{ tbl: string }>("select conrelid::regclass::text as tbl from pg_constraint where contype = 'f' and confrelid = $1::regclass order by 1", [at])).rows.map((r) => r.tbl);
+    // Those that go with a membership hang off its anchor, which stays while a workspace is set aside (20261229000112).
+    expect(await pointing("public.workspace_members")).toEqual([]);
     // Only what's the member's own goes with them: their calendar list, calendar settings and working hours, their
     // seats in channels (their messages stay), follows, whether they're active, their status, their settings for
     // Messages, notices and notification choices, their own sections of Messages' sidebar, the threads they follow, and
     // their switch for keeping a tool's clients up to date (what it brought in stays).
-    expect(left.rows.map((r) => r.tbl)).toEqual([
+    expect(await pointing("public.member_anchors")).toEqual([
       "calendar_list",
       "calendar_preferences",
       "calendar_settings",

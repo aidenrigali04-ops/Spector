@@ -27,10 +27,11 @@ import { asViewer, rows } from "@/server/sql";
  * matter. A disputed payment (M5, Slice 4d) is one by the dispute when it opens and one when the bank decides, from no
  * one. A matter's fee budget (Slice 5c) is one at 80% and one when it is all used, from no one. So is a retainer that an
  * agreement was to ask for and couldn't (Agreements, Slice 29), and a connected tool whose changes have stopped coming in.
+ * An answer to an invitation to the firm goes to whoever sent it.
  */
 
 export type OutcomeKind = "agreement_signed" | "agreement_declined" | "agreement_expired";
-export type NoticeKind = "mention" | "assigned" | "team" | "task" | "activity" | "stage" | "deadline" | "deadline_review" | "invite" | "rsvp" | "sign" | "approval" | "conflicts" | "comment" | "request" | "request_answer" | "bar_check" | "client_reply" | "inquiry" | "access_request" | "access_answer" | "release" | "closing_check" | "share" | "cover" | "dispute" | "budget" | "retainer_unasked" | "tool_stopped" | OutcomeKind;
+export type NoticeKind = "mention" | "assigned" | "team" | "task" | "activity" | "stage" | "deadline" | "deadline_review" | "invite" | "rsvp" | "sign" | "approval" | "conflicts" | "comment" | "request" | "request_answer" | "bar_check" | "client_reply" | "inquiry" | "access_request" | "access_answer" | "release" | "closing_check" | "share" | "cover" | "dispute" | "budget" | "retainer_unasked" | "tool_stopped" | "invite_joined" | "invite_declined" | OutcomeKind;
 export type NoticeObject = "client" | "person" | "matter";
 
 /** A notice's group: what marking it and paging past it name, instead of every row it stands for. */
@@ -127,6 +128,8 @@ export interface Notice {
   budget: { mark: 80 | 100 } | null;
   /** Why the client wasn't asked for the retainer set up with their agreement. */
   unasked?: UnaskedWhy;
+  /** Who joined the firm, or declined to: their name, or only the email they were invited by. */
+  invitee?: string;
   /** The connected tool whose changes have stopped coming in. */
   tool?: { id: string; name: string };
   /** When it happened, exactly. */
@@ -279,6 +282,7 @@ function hrefOf(r: Row, waiting?: string, invoice?: string): string {
   if (r.kind === "release" && r.record_id) return `/matters/${r.record_id}/outbox#release-${r.grp}`;
   if (r.kind === "closing_check" && r.record_id) return closingHref(r.record_id);
   if (r.kind === "cover") return "/settings/cover";
+  if (r.kind === "invite_joined" || r.kind === "invite_declined") return "/settings/members?view=roles";
   if (r.kind === "tool_stopped") return toolPath(HOME_PATH, r.detail ?? "all");
   if (r.kind === "retainer_unasked") return r.count === 1 && r.agreement_id ? `/agreements/${r.agreement_id}` : "/invoices/retainers";
   if (r.kind === "dispute") return invoice ? `/invoices/${invoice}` : "/invoices/payments";
@@ -558,6 +562,7 @@ export async function inbox({ unread, after = null, limit = NOTICE_PAGE }: { unr
         : null,
     budget: r.kind === "budget" ? { mark: r.detail === "100" ? 100 : 80 } : null,
     unasked: r.kind === "retainer_unasked" ? ((r.detail as UnaskedWhy | null) ?? "other") : undefined,
+    invitee: r.kind === "invite_joined" || r.kind === "invite_declined" ? (r.detail ?? undefined) : undefined,
     tool: r.kind === "tool_stopped" ? toolOf(r.detail) : undefined,
     at: r.at,
     read: r.read,
