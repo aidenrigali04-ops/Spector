@@ -83,6 +83,8 @@ export const AI_FEATURES = [
   "calendar-prep",
   /** Calendar: What needs preparing in My week, which says what's still open before the hearings and meetings ahead, each from a record. */
   "calendar-week",
+  /** Calendar: the dates in one of a matter's documents, sorted into what moves and what's new, for a person to put in an amended order. */
+  "calendar-dates",
 ] as const;
 export type AiFeature = (typeof AI_FEATURES)[number];
 

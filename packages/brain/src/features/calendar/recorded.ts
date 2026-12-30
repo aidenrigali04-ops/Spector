@@ -2,6 +2,7 @@ import { PREP_PARTS } from "@spector/core";
 import { z } from "zod";
 import { FixtureFeatureModel, readRecording, type RecordedReply } from "../fixture";
 import { RawCalendarCreate } from "./create";
+import type { RawCalendarDates } from "./dates";
 import type { RawCalendarPrep } from "./prep";
 import type { RawCalendarWeek } from "./week";
 
@@ -78,14 +79,36 @@ export function recordedWeeks(recordings: readonly RecordedWeek[]): RecordedRepl
 
 export const loadRecordedWeeks = (): RecordedWeek[] => z.array(RecordedWeek).parse(readRecording("calendar-week"));
 
+/** What a document's dates are for is found by the words beside each, and what's on the calendar by its title. */
+const RecordedDate = z.object({ near: z.string(), written: z.string(), use: z.enum(["deadline", "event", "none"]), title: z.string(), event: z.string().nullable() });
+export type RecordedDate = z.infer<typeof RecordedDate>;
+
+export function recordedDates(recordings: readonly RecordedDate[]): RecordedReply {
+  return (user): RawCalendarDates => {
+    const events = [...user.matchAll(/^<event n="(\d+)" kind="\w+" day="[^"]*">(.*)<\/event>$/gm)].map((m) => ({ n: Number(m[1]), title: plain(unescaped(m[2]!)) }));
+    return {
+      dates: [...user.matchAll(/<date n="(\d+)">([^<]*)<\/date>/g)].map((m) => {
+        const beside = plain(unescaped(user.slice(Math.max(0, m.index - 300), m.index + 200).replace(/<[^>]*>/g, "")));
+        const recorded = recordings.find((r) => plain(r.written) === plain(unescaped(m[2]!)) && beside.includes(plain(r.near)));
+        // One nobody recorded: a day to put on the calendar, for the person to name.
+        return { date: Number(m[1]), use: recorded?.use ?? "deadline", title: recorded?.title ?? "", event: events.find((e) => e.title === plain(recorded?.event ?? ""))?.n ?? 0 };
+      }),
+    };
+  };
+}
+
+export const loadRecordedDates = (): RecordedDate[] => z.array(RecordedDate).parse(readRecording("calendar-dates"));
+
 /** What answers in Calendar on a local copy. Reads the recordings on first use. */
 export function calendarFixtureModel(): FixtureFeatureModel {
   let create: RecordedReply | undefined;
   let prep: RecordedReply | undefined;
   let week: RecordedReply | undefined;
+  let dates: RecordedReply | undefined;
   return new FixtureFeatureModel({
     calendar_create: (user) => (create ??= recordedCreates(loadRecordedCreates()))(user),
     calendar_prep: (user) => (prep ??= recordedPreps(loadRecordedPreps()))(user),
     calendar_week: (user) => (week ??= recordedWeeks(loadRecordedWeeks()))(user),
+    calendar_dates: (user) => (dates ??= recordedDates(loadRecordedDates()))(user),
   });
 }

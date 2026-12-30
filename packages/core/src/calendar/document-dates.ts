@@ -20,7 +20,7 @@ export interface DocumentDay extends WrittenDay {
   pageNo: number;
   /** The date as the page has it. */
   written: string;
-  /** The sentence, or the line, it's in: a place in the page's text. */
+  /** The sentence, or the line, it's in: a place in the page's text, and its words as the page has them. */
   sentence: { start: number; end: number; text: string };
 }
 
@@ -167,7 +167,7 @@ export function documentDates(pages: readonly { pageNo: number; text: string }[]
   return pages.flatMap(({ pageNo, text }) =>
     datesWritten(text, own).map((d) => {
       const s = sentenceAt(text, d.start, d.end);
-      return { ...d, pageNo, written: text.slice(d.start, d.end).replace(/\s+/g, " "), sentence: { ...s, text: text.slice(s.start, s.end).replace(/\s+/g, " ") } };
+      return { ...d, pageNo, written: text.slice(d.start, d.end).replace(/\s+/g, " "), sentence: { ...s, text: text.slice(s.start, s.end) } };
     }),
   );
 }

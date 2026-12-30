@@ -54,6 +54,7 @@ const PURPOSES: Record<string, string> = {
   calendar_create: "Reading an event typed in words",
   calendar_prep: "Preparing for a hearing or a meeting",
   calendar_week: "Finding what a week needs prepared",
+  calendar_dates: "Sorting the dates in a document",
   unspecified: "Other",
 };
 

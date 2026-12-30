@@ -91,8 +91,8 @@ describe("a document's dates", () => {
       "2027-06-01",
     );
     expect(got.map(({ pageNo, written, date, doubt, sentence }) => [pageNo, written, date, doubt, sentence.text])).toEqual([
-      [1, "December 12, 2026", "2026-12-12", null, "Harrow & Lindqvist LLP December 12, 2026"],
-      [3, "January 15", "2027-01-15", "no_year", "Please send the signed authorization by January 15."],
+      [1, "December 12, 2026", "2026-12-12", null, "Harrow & Lindqvist LLP\n\nDecember 12, 2026"],
+      [3, "January 15", "2027-01-15", "no_year", "Please send the signed\nauthorization by January 15."],
     ]);
   });
 

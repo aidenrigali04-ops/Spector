@@ -169,3 +169,7 @@ One line a version. A new version needs a live eval before it is on ([docs/phase
 ## Calendar: what needs preparing this week (`calendar/week.ts`, `CALENDAR_WEEK_PROMPT_VERSION`)
 
 - `2026-12-29.1`: first version. One call on the quick profile's composer, held to 6,000 tokens out, when someone presses What needs preparing in My week: at most six events ahead and the calendar, tasks, offers, waiting items and promises of their clients and matters in, what's still open before each out, two for an event at most. Each item names one of those events and rests on it or on records of its own client and matter. One that rests on anybody else's is left out whole. Figures, days and quotations that aren't in those records are marked. Not run live yet.
+
+## Calendar: the dates in a document (`calendar/dates.ts`, `CALENDAR_DATES_PROMPT_VERSION`)
+
+- `2026-12-29.1`: first version. One call on the quick profile's composer, held to 6,000 tokens out, when someone preparing an amended order picks one of the matter's documents: its pages with the dates marked by number, and what's on the matter's calendar in; what each date is for, a name for the calendar and which event it's the day of out. Code finds the dates, so none is added and none is changed, and a date before today isn't asked about. A name with a date in it, or with a figure or a name that isn't near the date, is dropped and left for the person to write. Up to 40,000 characters a document's pages are given whole, and past that what's around each date. Not run live yet.

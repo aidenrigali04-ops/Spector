@@ -48,6 +48,7 @@ export * from "./invoices/narratives";
 export * from "./invoices/recorded";
 export * from "./invoices/terms";
 export * from "./calendar/create";
+export * from "./calendar/dates";
 export * from "./calendar/prep";
 export * from "./calendar/week";
 export * from "./calendar/recorded";

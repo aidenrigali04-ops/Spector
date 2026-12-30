@@ -119,6 +119,8 @@ export const WORK_PURPOSES = [
   "calendar_prep",
   /** What's still open before the hearings and meetings of someone's week, from the records of each one's own client and matter. */
   "calendar_week",
+  /** What each date in a scheduling order or a letter is for, against what's on its matter's calendar. */
+  "calendar_dates",
   /** A call whose caller named no purpose. */
   "unspecified",
 ] as const;
