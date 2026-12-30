@@ -184,7 +184,7 @@ function oneOfTwo(words: string, before: string, after: string): boolean {
 
 /** The first of a length or a sum: "one year and [six months]", "five dollars and [fifty cents]". */
 const MORE_BEFORE = /(?<!\p{L})(minute|hour|day|week|month|quarter|year|dollar)s?(?:,|,?\s+and)\s+$/iu;
-const TO_LENGTH = /^.*?(?<!\p{L})(?:minute|hour|day|week|month|quarter|year)s?(?!\p{L})/isu;
+const TO_LENGTH = /^[\s\S]*?(?<!\p{L})(?:minute|hour|day|week|month|quarter|year)s?(?!\p{L})/iu;
 /** Whether an answer is only the end of a length, whose larger part it left out. */
 function endsOne(words: string, before: string, after: string): boolean {
   const larger = MORE_BEFORE.exec(before)?.[1]?.toLowerCase();
