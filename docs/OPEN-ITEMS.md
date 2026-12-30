@@ -56,7 +56,6 @@ Built on feat/case-treatment; review fix rounds 1 and 2 done. Spec: `docs/superp
 - The Library of Congress table covers the Supreme Court through 2022-06-24. Its overruling passage is found in code; when that opinion's text can't be read, the line links to the overruling case with no passage.
 - `findNegativeTreatment` stays in `@spector/sources` for `build-datasets.ts`; the check no longer uses it.
 - Chat takes the treatment shortcut only for a short question about a named or cited case's status (it starts like a question or ends with "?", and asks for no work such as a draft, summary or explanation). Everything else goes to the router. The case is resolved only from a full citation or a full name that matches one case (and the year, when given); two or more matches ask which one.
-- Parked minor: the model's quote is checked case-insensitively with no minimum length, so a one-word quote passes, and the shown quote is the model's string rather than the source's own text. Fix: require a clause and show the source's text at the match.
 - Parked minor: the positive control passes at exactly 8 of 10 real cases green, the gate's minimum. 24 later-opinion texts stay unrecorded; one more unrecorded text, or a CourtListener change on re-recording, fails it. Recording the rest (`record:cl`, about 2 runs an hour apart) would add margin.
 - Parked minor: a short question about the client's own case ("Was Johnson v. Acme reversed?") still goes to a CourtListener name search, and a name that matches one case among the top results is taken even if a better-known case was not returned. The answer names the case and citation it resolved.
 - Parked minor: fix round 1's diff mixes formatting-only rewraps (courtlistener.ts, stages.ts, pipeline.ts, tests) with the real changes.
@@ -71,7 +70,7 @@ Built on feat/case-treatment; review fix rounds 1 and 2 done. Spec: `docs/superp
 - The treatment passages in the shared report page (`/checks/<id>/report`) offer nothing: that page has no matter in hand.
 - A selection is limited to the fact sheet's 1,000 characters; a longer one is refused with "Select 1,000 characters or fewer."
 - Parked minor: provenance on insert is still self-asserted through the Data API, except a record's: a fact can't be added with one, and only the linking function, which checks the page, sets it. A member session can insert `source_*` and `source_quote` directly (RLS checks only `approved_by` and the wall), so the server's text check binds only the server action. Who, when and the wall stay server-set. A stricter fix needs a server-only insert path (not a new callable function, because of the PG17 rule).
-- Parked minor: `textInSource` has no minimum length, so a selection of a character or two is "found" in any opinion and kept as a quote; and the title isn't checked against the link ("From X" can sit on a link to case Y). Suggested: about 20 characters or 4 words for a quote.
+- Parked minor: a saved quote's title isn't checked against its link ("From X" can sit on a link to case Y).
 - Parked minor: no per-user limit. Add to client context fetches the opinion text from CourtListener (uncached, in the `api` group) for any cluster id in a valid CourtListener link. A member can spend the shared allowance, and its 429 sets the block the existence checks read. Fix: read only the cache, or use the treatment group, or cap requests per user.
 - Not seen in a browser (owner, 2026-12-07: tests and the gate are enough). Shift and the arrow keys select text only where the browser allows a caret (after a click, or with caret browsing on).
 
@@ -160,7 +159,6 @@ These work on recorded data only. Each needs a real run before anyone relies on 
 - The reviewer estimates all name-check false reds together at 1-2% of real citations. That is an estimate; the test set has no abbreviated-name cases to measure it.
 - Star-page, paragraph and footnote pin cites are not checked.
 - A quote that runs from the text into a footnote is amber.
-- A UTF-16 text file is read as garbage and its citations are missed silently.
 - Hyphenated line breaks in PDFs are not rejoined; a quote across one may not match.
 - Reporter abbreviations before digits or capitals ("Mich. App.", "Wash. 2d") can split a sentence and shorten the proposition.
 - A short standalone quote (under four words of proposition) is not checked.
@@ -179,7 +177,6 @@ These work on recorded data only. Each needs a real run before anyone relies on 
 
 ### Checks that are weaker than they look
 
-- The second reviewer's own supporting quote is not verified in code; only the first reviewer's is.
 - The model is not told when an opinion's text was cut at the length limit.
 - The treatment search reads at most 10 snippets and says nothing when more exist.
 - The overruled table stops at June 2022.

@@ -1,3 +1,4 @@
+import pytest
 from conftest import make_docx_xml, make_text_pdf
 from fastapi.testclient import TestClient
 
@@ -46,6 +47,24 @@ def test_txt_text_extracted():
         "kind": "txt",
         "warnings": [],
     }
+
+
+@pytest.mark.parametrize("encoding", ["utf-16", "utf-16-le", "utf-16-be"])
+def test_utf16_text_is_read_with_or_without_its_mark(encoding):
+    brief = "Brown v. Board of Education, 347 U.S. 483 (1954). “Separate” isn’t equal."
+    r = _upload("brief.txt", brief.encode(encoding), "text/plain")
+    assert r.status_code == 200
+    assert r.json()["text"] == brief
+
+
+def test_windows_text_is_still_read():
+    r = _upload("brief.txt", "Plain “text” brief § 2.".encode("cp1252"), "text/plain")
+    assert r.json()["text"] == "Plain “text” brief § 2."
+
+
+def test_a_file_that_is_not_text_is_refused():
+    r = _upload("brief.txt", b"a\x00\x00\x00\xff\x00\x01\x00\x00", "text/plain")
+    assert r.status_code == 422
 
 
 def test_scanned_pdf_is_422_with_message(scanned_pdf):
