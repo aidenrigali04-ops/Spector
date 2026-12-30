@@ -1,10 +1,10 @@
 import type { CheckResult } from "@spector/core";
-import { courtInfo } from "@spector/sources";
+import { courtInfo, stateOfCourt } from "@spector/sources";
 import type { ResolvedCase } from "../lookup";
 import type { FoundCitation } from "../types";
 import { bluebookCourtKey, courtKey, sameCourt } from "./court";
 import { anchoredNameMatch } from "./name-anchor";
-import { normalizeCaseName } from "./names";
+import { anotherStatesCase, normalizeCaseName } from "./names";
 
 const result = (outcome: CheckResult["outcome"], reason: string): CheckResult => ({
   kind: "metadata",
@@ -62,7 +62,12 @@ export function metadataCheck(c: FoundCitation, rc: ResolvedCase): CheckResult {
     // The text before the citation is read against the source's own name (`anchoredNameMatch`); a citation
     // that carries only a name (no text) is read as "<name>,".
     const same = anchoredNameMatch(c.nameContext ?? `${c.caseName},`, c.extractorName ?? c.caseName, rc.name);
-    if (same === true) matched.push("case name");
+    // "State v. Smith" is any state's: a brief that says which is held to the court's, when that's a state court we know.
+    const written = c.extractorName ?? c.caseName;
+    const otherState =
+      same === true && written !== undefined && rc.federal === false && anotherStatesCase(written, rc.name, stateOfCourt(rc.courtId) ?? rc.courtName);
+    if (otherState) problems.push(`The source's ${rc.name} is from another state's court`);
+    else if (same === true) matched.push("case name");
     else if (same === false) problems.push(`The source names this case ${rc.name}`);
   }
 

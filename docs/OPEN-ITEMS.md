@@ -150,6 +150,7 @@ These work on recorded data only. Each needs a real run before anyone relies on 
 - The fabricated Mata citation to "Hyatt" shows amber, not red, because CourtListener answers "ambiguous".
 - A bare short name with a lead-in the extractor glued on ("Under Miranda", "Compare Chevron") reads red; so does "as in Brown" before a bare name.
 - A short form that drops a party's first word reads red, unless the word dropped is who runs a university ("Univ. of Cal." for its Regents) or the name before "Jr." is used ("Wrigley").
+- "State of New York v. Smith" passes against a source that says only "State v. Smith" when its court is federal or isn't known: only a state court's own state is compared.
 - A correct name followed by a capitalised word before the citation ("Roe v. Wade, the Court held, 410 U.S. 113") is not compared, so the name result is amber rather than green.
 - The reviewer estimates all name-check false reds together at 1-2% of real citations. That is an estimate from before Dec 29, when spaced initials, railroads and a state named in full were fixed; the test set has no abbreviated-name cases to measure it.
 - Star-page, paragraph and footnote pin cites are not checked.

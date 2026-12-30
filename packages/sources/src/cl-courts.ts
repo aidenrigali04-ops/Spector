@@ -66,6 +66,11 @@ export function courtsForState(state: string | null | undefined): string[] | nul
   return hit ? [...hit[0].split(" "), ...hit[1].split(" "), SCOTUS] : null;
 }
 
+/** The state a CourtListener state court sits in ("ohioctapp" is "ohio"). Null for a federal court, or one not listed. */
+export function stateOfCourt(courtId: string): string | null {
+  return Object.keys(STATE_COURTS).find((state) => STATE_COURTS[state]![0].split(" ").includes(courtId)) ?? null;
+}
+
 const keyOf = (state: string | null | undefined) => (state ?? "").trim().toLowerCase().replace(/\s+/g, " ");
 
 /** The state's name as it is written ("New York", "District of Columbia"), or null when it isn't one. */
