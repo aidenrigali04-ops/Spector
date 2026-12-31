@@ -1,6 +1,7 @@
 import "server-only";
 import {
   ALL_DAY,
+  findHandOn,
   proposeAgreementChanges,
   proposeChanges,
   proposeDocumentEdits,
@@ -27,7 +28,7 @@ import {
   zonedTime,
   type ChangeProposal,
 } from "@spector/core";
-import { bodyText, timesInDocument } from "@spector/core/docs";
+import { bodyText, plainPassage, timesInDocument } from "@spector/core/docs";
 import { timesInBody } from "@spector/core/agreements";
 import { runAgreementAction } from "@/server/agreements/run";
 import type { AgreementDetail, AgreementRow } from "@/server/agreements/queries";
@@ -37,6 +38,9 @@ import { clientFacets, listClients, type ClientRow } from "@/server/crm/clients"
 import { getMatterRecord } from "@/server/crm/matter-record";
 import { listMatters, type MatterRow } from "@/server/crm/matters";
 import { getDocumentOn, listRecentDocumentsOn, type EditorDoc } from "@/server/docs/queries";
+import { firmMembers } from "@/server/crm/members";
+import { alreadyOn, cardsFor, type HandOnContext } from "@/server/docs/hand-on";
+import { changeWaits } from "@/lib/change-copy";
 import { asViewer, rows } from "@/server/sql";
 
 /*
@@ -423,6 +427,58 @@ async function proposedMessages(question: string, model: StructuredModel, allowe
   });
 }
 
+/* ───────────────────────── something new: a task, an event, time worked ───────────────────────── */
+
+/**
+ * The words that ask for something new to be made: a task, something on the calendar, time worked. Without them,
+ * or without one client or matter it is for, nothing is looked up. A new agreement and a message have their own cards.
+ */
+const MAKES = /\b(schedul\w*|book\w*|set\s+up|add\w*|creat\w*|make|put|log\w*|record\w*|bill\w*|enter\w*|track\w*|arrang\w*|block\w*|calendar\w*|remind\w*|need\s+(?:a|an)|open\s+(?:a|an))\b/i;
+const NEW_THINGS = /\b(tasks?|to-?dos?|reminders?|follow[\s-]?ups?|meetings?|calls?|events?|hearings?|depositions?|deadlines?|consultations?|appointments?|calendar|time|hours?|hrs?|minutes?|mins?)\b/i;
+const REMIND_ME = /^\s*remind\s+me\s+to\b/i;
+export const asksForNew = (question: string): boolean =>
+  REMIND_ME.test(question) || (MAKES.test(question) && NEW_THINGS.test(question) && !ASKS_ABOUT.test(question) && !asksToMove(question) && !asksToSetField(question));
+
+const NEW_PLAIN = new Set(
+  "schedule book set up add create make put log record bill enter track arrange block calendar remind reminder reminders need open task tasks todo todos follow followup meeting meetings call calls event events hearing hearing deposition depositions deadline deadlines consultation consultations appointment appointments time hour hours hrs minutes mins client clients matter matters new with for about today tomorrow monday tuesday wednesday thursday friday saturday sunday morning afternoon noon next week".split(
+    " ",
+  ),
+);
+
+/** The one client or matter the new thing is for: one matter, or with no matter found, one client. Two that fit name neither. */
+async function filedTo(question: string, allowed: Allowed): Promise<HandOnContext["doc"] | null> {
+  const { clients, matters } = await recordsMeant(question, NEW_PLAIN, allowed);
+  if (matters.size === 1) {
+    const m = [...matters.values()][0]!;
+    return { client: { id: m.clientId, name: m.clientName }, matter: { id: m.id, number: m.number, title: m.name } };
+  }
+  if (matters.size === 0 && clients.size === 1) {
+    const c = [...clients.values()][0]!;
+    return { client: { id: c.id, name: c.name }, matter: null };
+  }
+  return null;
+}
+
+async function proposedNew(question: string, model: StructuredModel, allowed: Allowed, now: Date): Promise<ChangeProposal[]> {
+  if (!asksForNew(question)) return [];
+  const doc = await filedTo(question, allowed);
+  if (!doc) return [];
+  // The finder that hands work on from a document, with the member's own words as all there is to read.
+  const said = `Asked in chat, about ${doc.matter ? `the matter ${doc.matter.title}` : `the client ${doc.client.name}`}. There is no document.`;
+  const found = await findHandOn({ title: "Chat", passages: [plainPassage(0, said)], ask: question, client: doc.client.name, matter: doc.matter?.title ?? null, templates: [] }, model);
+  if (found.status !== "found") return [];
+  const people = await firmMembers();
+  const { items } = await asViewer(async (q, viewer) => {
+    const timeZone = viewer.firm.timezone;
+    return cardsFor(found, { doc, people, templates: [], ...(await alreadyOn(q, viewer.firm.id, doc, zonedParts(now, timeZone).date)), channel: null, now, timeZone, ask: question });
+  });
+  // A card in chat can't be filled in: only what is whole is offered, and only what rests on the member's own words.
+  return items.flatMap((it): ChangeProposal[] => {
+    const p = it.proposal;
+    return (p.kind === "add_task" || p.kind === "add_event" || p.kind === "log_time") && changeWaits(p) === null ? [p] : [];
+  });
+}
+
 /**
  * What the answer is told when the question asks for a change, so it doesn't say Spector can't make one (seen live,
  * 2026-12-28: "Spector does not edit documents", over the card that offered the edit). `offered` is whether a card
@@ -431,7 +487,7 @@ async function proposedMessages(question: string, model: StructuredModel, allowe
  * the careful wording, which promises no card.
  */
 export function changeNote(question: string, offered: boolean | null = null): { name: string; is: string } | null {
-  if (!asksToMove(question) && !asksToEditDocument(question) && !asksToEditAgreement(question) && !asksToSetField(question) && !asksToMessage(question)) return null;
+  if (!asksToMove(question) && !asksToEditDocument(question) && !asksToEditAgreement(question) && !asksToSetField(question) && !asksToMessage(question) && !asksForNew(question)) return null;
   return changeNoteFor(offered);
 }
 
@@ -445,12 +501,13 @@ export async function proposedChanges(question: string, zone: string | null, mod
     console.error(`A chat couldn't propose ${what}`, err instanceof Error ? err.name : "unknown");
     return [];
   };
-  const [moves, agreements, edits, fields, messages] = await Promise.all([
+  const [moves, agreements, edits, fields, messages, made] = await Promise.all([
     proposedMoves(question, zone, model, allowed, now).catch(quiet("a move")),
     proposedAgreementChanges(question, model, allowed).catch(quiet("an agreement change")),
     proposedEdits(question, model, allowed).catch(quiet("a document edit")),
     proposedFieldChanges(question, model, allowed).catch(quiet("a record change")),
     proposedMessages(question, model, allowed).catch(quiet("a message")),
+    proposedNew(question, model, allowed, now).catch(quiet("something new")),
   ]);
-  return [...moves, ...fields, ...messages, ...agreements, ...edits].slice(0, MAX_CHANGE_PROPOSALS);
+  return [...moves, ...fields, ...made, ...messages, ...agreements, ...edits].slice(0, MAX_CHANGE_PROPOSALS);
 }

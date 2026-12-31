@@ -23,10 +23,12 @@ vi.mock("@/server/crm/matter-record", () => ({ getMatterRecord: (...a: unknown[]
 vi.mock("@/server/crm/matters", () => ({ listMatters: (...a: unknown[]) => listMatters(...a) }));
 const sqlRows = vi.fn();
 vi.mock("@/server/sql", () => ({
-  asViewer: (fn: (q: unknown, v: unknown) => unknown) => fn({}, { id: "u1", name: "Dana", firm: { id: "f1" } }),
+  asViewer: (fn: (q: unknown, v: unknown) => unknown) => fn({}, { id: "u1", name: "Dana", firm: { id: "f1", timezone: "America/Los_Angeles" } }),
   rows: (...a: unknown[]) => sqlRows(...a),
+  row: async () => null,
 }));
-const { changeNote, asksToMessage, asksToSetField, asksToEditAgreement, asksToEditDocument, asksToMove, findingWords, moveOf, movableEvents, namingWords, proposedChanges } = await import("./change-proposals");
+vi.mock("@/server/crm/members", () => ({ firmMembers: async () => [{ id: "12121212-1212-4121-8121-121212121212", name: "Dana Whitfield", email: null, role: "owner" }] }));
+const { changeNote, asksForNew, asksToMessage, asksToSetField, asksToEditAgreement, asksToEditDocument, asksToMove, findingWords, moveOf, movableEvents, namingWords, proposedChanges } = await import("./change-proposals");
 type Allowed = import("./change-proposals").Allowed;
 
 const ID = "11111111-1111-4111-8111-111111111111";
@@ -401,6 +403,49 @@ describe("a message for a firm channel, asked for in chat", () => {
     expect(await proposedChanges("tell the Bellhaven team the lease is signed", null, replies({ drafts }, calls), everything, NOW)).toEqual([]);
     listClients.mockResolvedValue({ rows: [client], total: 1, page: 1 });
     expect(await proposedChanges("tell the Bellhaven team the lease is signed", null, replies({ drafts }, calls), everything, NOW)).toEqual([]);
+    expect(calls.n).toBe(0);
+  });
+});
+
+describe("something new asked for in chat", () => {
+  const CLIENT = "44444444-4444-4444-8444-444444444444";
+  const MATTER = "55555555-5555-4555-8555-555555555555";
+  const ME = "12121212-1212-4121-8121-121212121212";
+  const matter = { id: MATTER, number: "1243", name: "Pier lease", clientId: CLIENT, clientName: "Bellhaven Marine" };
+  const one = (rows: unknown[]) => ({ rows, total: rows.length, page: 1 });
+  const finding = (items: unknown[], calls = { n: 0 }): StructuredModel => ({ generate: async () => (calls.n++, { data: { items } }) }) as unknown as StructuredModel;
+  const blank = { passages: [], who: null, when: null, hours: null, event: null, template: null };
+
+  it("is looked for only when a task, an event or time is asked to be made", () => {
+    for (const q of ["Add a task on the Pier lease matter to send the estoppel", "Schedule a call with Bellhaven on Friday at 2 pm", "Log 1.5 hours on the Pier lease matter for drafting", "Remind me to call Bellhaven tomorrow"]) expect(asksForNew(q), q).toBe(true);
+    for (const q of ["What tasks are open on the Pier lease matter?", "Move Thursday's call with Bellhaven to Friday", "Summarize the Pier lease", "Change Bellhaven's phone to 415-555-0199"]) expect(asksForNew(q), q).toBe(false);
+  });
+
+  it("offers a task, a dated event and timed work on the one matter named, and nothing that still needs filling in", async () => {
+    listMatters.mockResolvedValue(one([matter]));
+    const on = { clientId: CLIENT, matterId: MATTER, name: "Pier lease" };
+    const items = [
+      { ...blank, kind: "task", text: "Send the estoppel to the landlord" },
+      { ...blank, kind: "event", text: "Call with Bellhaven", when: "on Friday at 2 pm", event: "meeting" },
+      { ...blank, kind: "time", text: "Drafting the estoppel", hours: "1.5 hours" },
+    ];
+    const q = "On the Pier lease matter: add a task to send the estoppel to the landlord, schedule a call with Bellhaven on Friday at 2 pm, and log 1.5 hours for drafting the estoppel";
+    const got = await proposedChanges(q, null, finding(items), everything, NOW);
+    expect(got).toEqual([
+      { kind: "add_task", title: "Send the estoppel to the landlord", on, assignee: { id: ME, name: "Dana Whitfield" }, day: null, time: null, remind: false, notes: "" },
+      { kind: "add_event", title: "Call with Bellhaven", on, type: "meeting", day: "2027-01-01", time: { from: "14:00", to: "15:00" }, notes: "" },
+      { kind: "log_time", title: "Drafting the estoppel", on, day: "2026-12-28", minutes: 90 },
+    ]);
+    // An event with no day and work with no length can't be confirmed from a chat card: neither is offered.
+    const open = [{ ...blank, kind: "event", text: "Call with Bellhaven", event: "meeting" }, { ...blank, kind: "time", text: "Drafting the estoppel" }];
+    expect(await proposedChanges("On the Pier lease matter, schedule a call with Bellhaven and log time for drafting the estoppel", null, finding(open), everything, NOW)).toEqual([]);
+  });
+
+  it("calls no model when no one client or matter is named", async () => {
+    const calls = { n: 0 };
+    expect(await proposedChanges("Add a task to send the estoppel", null, finding([], calls), everything, NOW)).toEqual([]);
+    listMatters.mockResolvedValue(one([matter, { ...matter, id: CLIENT, name: "Pier sublease" }]));
+    expect(await proposedChanges("Add a task on the Pier matter to send the estoppel", null, finding([], calls), everything, NOW)).toEqual([]);
     expect(calls.n).toBe(0);
   });
 });
