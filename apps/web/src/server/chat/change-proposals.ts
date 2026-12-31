@@ -41,7 +41,7 @@ import { listMatters, type MatterRow } from "@/server/crm/matters";
 import { getDocumentOn, listRecentDocumentsOn, type EditorDoc } from "@/server/docs/queries";
 import { CAN_POST, NAME } from "@/server/messages/names";
 import { firmMembers } from "@/server/crm/members";
-import { alreadyOn, cardsFor, type HandOnContext } from "@/server/docs/hand-on";
+import { alreadyOn, cardsFor, templatesFor, type HandOnContext } from "@/server/docs/hand-on";
 import { changeWaits } from "@/lib/change-copy";
 import { asViewer, rows } from "@/server/sql";
 
@@ -541,11 +541,15 @@ async function proposedMessages(question: string, model: StructuredModel, allowe
 const MAKES = /\b(schedul\w*|book\w*|set\s+up|add\w*|creat\w*|make|put|log\w*|record\w*|bill\w*|enter\w*|track\w*|arrang\w*|block\w*|calendar\w*|remind\w*|need\s+(?:a|an)|open\s+(?:a|an))\b/i;
 const NEW_THINGS = /\b(tasks?|to-?dos?|reminders?|follow[\s-]?ups?|meetings?|calls?|events?|hearings?|depositions?|deadlines?|consultations?|appointments?|calendar|time|hours?|hrs?|minutes?|mins?)\b/i;
 const REMIND_ME = /^\s*remind\s+me\s+to\b/i;
+/** A new agreement asked for: "start an NDA for Bob", "draft a new engagement letter". Never one that is there ("make the NDA mutual"). */
+const NEW_AGREEMENT =
+  /\b(?:start|creat|mak|open|set\s+up|prepar|generat|draft|need|want|send|get)\w*\s+(?:me\s+|us\s+)?(?:a|an|another|a\s+new|new|our)\s+(?:[\w-]+\s+){0,4}?(?:agreements?|ndas?|engagement\s+letters?|retainers?|contracts?)\b/i;
+export const asksForNewAgreement = (question: string): boolean => NEW_AGREEMENT.test(question) && !ASKS_ABOUT.test(question);
 export const asksForNew = (question: string): boolean =>
-  REMIND_ME.test(question) || (MAKES.test(question) && NEW_THINGS.test(question) && !ASKS_ABOUT.test(question) && !asksToMove(question) && !asksToSetField(question) && !(asksToCancel(question) && !NEW_EVENT.test(question)));
+  REMIND_ME.test(question) || asksForNewAgreement(question) || (MAKES.test(question) && NEW_THINGS.test(question) && !ASKS_ABOUT.test(question) && !asksToMove(question) && !asksToSetField(question) && !(asksToCancel(question) && !NEW_EVENT.test(question)));
 
 const NEW_PLAIN = new Set(
-  "schedule book set up add create make put log record bill enter track arrange block calendar remind reminder reminders need open task tasks todo todos follow followup meeting meetings call calls event events hearing hearing deposition depositions deadline deadlines consultation consultations appointment appointments time hour hours hrs minutes mins client clients matter matters new with for about today tomorrow monday tuesday wednesday thursday friday saturday sunday morning afternoon noon next week".split(
+  "start draft prepare generate send get want new another agreement agreements nda ndas engagement letter letters retainer retainers contract contracts template standard schedule book set up add create make put log record bill enter track arrange block calendar remind reminder reminders need open task tasks todo todos follow followup meeting meetings call calls event events hearing hearing deposition depositions deadline deadlines consultation consultations appointment appointments time hour hours hrs minutes mins client clients matter matters new with for about today tomorrow monday tuesday wednesday thursday friday saturday sunday morning afternoon noon next week".split(
     " ",
   ),
 );
@@ -570,17 +574,21 @@ async function proposedNew(question: string, model: StructuredModel, allowed: Al
   if (!doc) return [];
   // The finder that hands work on from a document, with the member's own words as all there is to read.
   const said = `Asked in chat, about ${doc.matter ? `the matter ${doc.matter.title}` : `the client ${doc.client.name}`}. There is no document.`;
-  const found = await findHandOn({ title: "Chat", passages: [plainPassage(0, said)], ask: question, client: doc.client.name, matter: doc.matter?.title ?? null, templates: [] }, model);
+  const { firmId, timeZone, templates } = await asViewer(async (q, viewer) => ({
+    firmId: viewer.firm.id,
+    timeZone: viewer.firm.timezone,
+    // The firm's templates, only when a new agreement is asked for: it then starts from the one that fits, or blank.
+    templates: asksForNewAgreement(question) ? await templatesFor(q, viewer.firm.id, `${question} agreement`) : [],
+  }));
+  const found = await findHandOn({ title: "Chat", passages: [plainPassage(0, said)], ask: question, client: doc.client.name, matter: doc.matter?.title ?? null, templates: templates.map((t) => t.name) }, model);
   if (found.status !== "found") return [];
   const people = await firmMembers();
-  const { items } = await asViewer(async (q, viewer) => {
-    const timeZone = viewer.firm.timezone;
-    return cardsFor(found, { doc, people, templates: [], ...(await alreadyOn(q, viewer.firm.id, doc, zonedParts(now, timeZone).date)), channel: null, now, timeZone, ask: question });
-  });
+  const { items } = await asViewer(async (q) => cardsFor(found, { doc, people, templates, ...(await alreadyOn(q, firmId, doc, zonedParts(now, timeZone).date)), channel: null, now, timeZone, ask: question }));
   // A card in chat can't be filled in: only what is whole is offered, and only what rests on the member's own words.
   return items.flatMap((it): ChangeProposal[] => {
     const p = it.proposal;
-    return (p.kind === "add_task" || p.kind === "add_event" || p.kind === "log_time") && changeWaits(p) === null ? [p] : [];
+    const kind = p.kind === "add_task" || p.kind === "add_event" || p.kind === "log_time" || (p.kind === "start_agreement" && asksForNewAgreement(question));
+    return kind && changeWaits(p) === null ? [p] : [];
   });
 }
 
