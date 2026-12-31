@@ -277,6 +277,18 @@ export async function proposeAgreementChanges(question: string, agreements: read
           continue;
         }
       }
+      // Words inside what one variable fills in (seen live, 2026-12-31: "San Francsco" in a client's address): the
+      // variable changes, with those words replaced in its value. Only when the text shows the words once.
+      const within = Object.entries(a.variables).filter(([, v]) => c.find !== "" && v.split(c.find).length === 2);
+      if (within.length === 1 && c.find !== c.replace && a.text.split(c.find).length === 2) {
+        const [key, was] = within[0]!;
+        const value = was.replace(c.find, () => c.replace);
+        if (value.trim() !== "" && value.length <= 2000) {
+          if (!kept.some((k) => k.action === "set_variable" && k.key === key)) kept.push({ id: a.id, action: "set_variable", key, value });
+          if (kept.length === MAX_MOVES) break;
+          continue;
+        }
+      }
       // Words the text holds, and a change to them: what Confirm can find and replace.
       if (!c.find || c.find === c.replace || c.find.includes("\n") || c.find.length > 2000 || c.replace.length > 4000 || !a.text.includes(c.find)) continue;
       kept.push({ id: a.id, action: "replace_text", find: c.find, replace: c.replace });

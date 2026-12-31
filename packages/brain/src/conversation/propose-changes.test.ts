@@ -116,6 +116,17 @@ describe("the changes to a draft agreement a member asked for", () => {
     ]))).toEqual([]);
   });
 
+  it("changes the variable when the words to replace are inside what one variable fills in", async () => {
+    const one = [{ id: "a1", title: "Engagement letter", text: "Aiden Hale\n12 Main St, San Francsco CA 94115\nWe write from San Jose.", variables: { "Client.Address": "12 Main St, San Francsco CA 94115", "Client.Name": "Aiden Hale" } }];
+    expect(await proposeAgreementChanges("fix the city", one, changing([{ ...blank, id: "a1", action: "replace_text", find: "San Francsco", replace: "San Francisco" }]))).toEqual([
+      { id: "a1", action: "set_variable", key: "Client.Address", value: "12 Main St, San Francisco CA 94115" },
+    ]);
+    // Words two variables hold, which the text then shows twice, name no one place: no variable is changed (the web layer offers words only where the text itself holds them once).
+    const two = [{ ...one[0]!, text: `${one[0]!.text}\n9 Pier Rd, San Francsco`, variables: { ...one[0]!.variables, "Firm.Address": "9 Pier Rd, San Francsco" } }];
+    const got = await proposeAgreementChanges("fix the city", two, changing([{ ...blank, id: "a1", action: "replace_text", find: "San Francsco", replace: "San Francisco" }]));
+    expect(got.some((c) => c.action === "set_variable")).toBe(false);
+  });
+
   it("keeps a rename, a variable the agreement has, and a passage after words that are there", async () => {
     const raw = [
       { ...blank, id: "a1", action: "rename", title: "Engagement letter: Bellhaven" },
