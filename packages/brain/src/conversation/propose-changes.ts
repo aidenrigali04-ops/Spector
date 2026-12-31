@@ -384,6 +384,9 @@ export async function proposeMessageDrafts(question: string, channels: readonly 
 /** The version of the words `changeNoteFor` gives the answer. Change it with the words, and run `evals:change-notes`. */
 export const CHANGE_NOTE_VERSION = "2026-12-28.1";
 
+/** The name the note goes by in the `named` block. `guardRoute` reads it: such a message is never out of scope. */
+export const CHANGE_NOTE_NAME = "Changes in Spector";
+
 /**
  * What an answer is told when the member asked for a change (the `named` block): what Spector can change, that
  * nothing has changed yet, and whether a card to confirm it is under this answer (`true`), is not (`false`), or
@@ -398,5 +401,5 @@ export function changeNoteFor(offered: boolean | null): { name: string; is: stri
       : offered === false
         ? "For this message NO card is shown: Spector did not find the one event, document, draft agreement, record or channel the member means, or the message did not state the new value. Say so plainly, and ask the member to name it more exactly or state the new value. Do not say a card appears, and do not say a change listed above is one Spector cannot make."
         : "Say in a sentence what the change would be, and that a card to confirm it appears below when the item was found.";
-  return { name: "Changes in Spector", is: `${can} ${card}` };
+  return { name: CHANGE_NOTE_NAME, is: `${can} ${card}` };
 }
