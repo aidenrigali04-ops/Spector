@@ -20,6 +20,9 @@ describe("COURTS_ABOVE", () => {
     expect(COURTS_ABOVE.texapp).toEqual(["tex", "texcrimapp", "scotus"]);
     expect(COURTS_ABOVE.texcrimapp).toEqual(["scotus"]);
     expect(COURTS_ABOVE.oklacivapp).toEqual(["okla", "oklacrimapp", "scotus"]);
+    // Kentucky's old Court of Appeals was its highest until 1976; its Supreme Court overrules it now.
+    expect(COURTS_ABOVE.kyctapphigh).toEqual(["ky", "scotus"]);
+    expect(COURTS_ABOVE.kyctapp).toEqual(["ky", "scotus"]);
   });
 
   it("lists every court of every state, never above itself, and leaves the Supreme Court out", () => {
@@ -28,6 +31,7 @@ describe("COURTS_ABOVE", () => {
       expect(above.at(-1)).toBe("scotus");
       expect(above).not.toContain(court);
     }
-    for (const c of courtsForState("Texas")!.filter((c) => c !== "scotus")) expect(COURTS_ABOVE[c]).toBeDefined();
+    for (const state of ["Texas", "New York", "California", "Kentucky", "District of Columbia", "Wyoming"])
+      for (const c of courtsForState(state)!.filter((c) => c !== "scotus")) expect(COURTS_ABOVE[c]).toBeDefined();
   });
 });

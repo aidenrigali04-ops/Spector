@@ -60,8 +60,8 @@ const STATE_COURTS: Readonly<Record<string, readonly [string, string]>> = {
   "wyoming": ["wyo", "ca10 wyd"],
 };
 
-/** A state's second court of last resort: Texas and Oklahoma end criminal appeals apart, Kentucky's old Court of Appeals was its highest until 1976. */
-const ALSO_HIGHEST: ReadonlySet<string> = new Set(["texcrimapp", "oklacrimapp", "kyctapphigh"]);
+/** A state's second court of last resort: Texas and Oklahoma end criminal appeals apart. (Kentucky's old Court of Appeals, its highest until 1976, now answers to its Supreme Court.) */
+const ALSO_HIGHEST: ReadonlySet<string> = new Set(["texcrimapp", "oklacrimapp"]);
 /** Trial courts in the list: the state's appellate courts sit above them, as its highest does. */
 const TRIAL: ReadonlySet<string> = new Set(["calappdeptsuper", "connsuperct", "massdistct", "masssuperct", "mdch", "ncsuperct", "njch", "nyappterm"]);
 
