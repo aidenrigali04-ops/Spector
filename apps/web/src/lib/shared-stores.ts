@@ -178,11 +178,13 @@ export function sourceCacheQueryable(env: Env = process.env): Queryable | null {
 }
 
 /**
- * The case index (CourtListener's bulk files, `case_index_*`) for the checks: in the same database as the source
- * cache, or none. An index that is not loaded answers nothing and every citation goes to the live API as before.
+ * The case index (CourtListener's bulk files, `case_index_*`) for the checks: in the case-law database when
+ * SPECTOR_CASE_TEXT_DATABASE_URL names one (it holds the same names and citations beside the opinions, so the firm
+ * database need not), else in the same database as the source cache, or none. An index that is not loaded, or
+ * cannot be reached, answers nothing and every citation goes to the live API as before.
  */
 export function appCaseIndex(env: Env = process.env): PostgresCaseIndex | null {
-  const q = sourceCacheQueryable(env);
+  const q = caseTextQueryable(env) ?? sourceCacheQueryable(env);
   return q ? new PostgresCaseIndex(q) : null;
 }
 
@@ -202,7 +204,8 @@ function caseTextQueryable(env: Env): Queryable | null {
   if (!url) return null;
   if (caseTextPool?.url !== url) {
     try {
-      const sql = hostedSql(url, { max: 2 });
+      // A cite check looks its citations up side by side while a search may be running.
+      const sql = hostedSql(url, { max: 4 });
       caseTextPool = {
         url,
         q: {

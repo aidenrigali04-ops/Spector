@@ -107,6 +107,9 @@ describe("runCounterFor and sourceCacheFor", () => {
     // falls back to the case index's database, which is none here.
     expect(appCaseText({ NODE_ENV: "development", SPECTOR_CASE_TEXT_DATABASE_URL: "postgres://u:p@127.0.0.1:5999/caselaw" })).not.toBeNull();
     expect(appCaseText({ NODE_ENV: "development", SPECTOR_CASE_TEXT_DATABASE_URL: "not a url" })).toBeNull();
+    // The names and citations are read from the case-law database too when one is named, with or without the firm's.
+    expect(appCaseIndex({ NODE_ENV: "development", SPECTOR_CASE_TEXT_DATABASE_URL: "postgres://u:p@127.0.0.1:5999/caselaw" })).toBeInstanceOf(PostgresCaseIndex);
+    expect(appCaseIndex({ NODE_ENV: "development", SPECTOR_CASE_TEXT_DATABASE_URL: "not a url" })).toBeNull();
   });
 
   it("with the firm database off, the app's run counter is the in-memory one", async () => {
