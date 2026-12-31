@@ -234,6 +234,8 @@ export const ChangeProposal = z.discriminatedUnion("kind", [
     label: z.string().min(1).max(60),
     was: z.string().max(300).nullable(),
     value: z.string().trim().min(1).max(300),
+    // What the card reads when the field holds an id (a person, a stage): the names. Never what is saved.
+    shown: z.object({ was: z.string().max(300).nullable(), value: z.string().min(1).max(300) }).optional(),
   }),
   // Work handed on from a document (Docs, Slice 8). What isn't known yet is null, for the person to choose on the card.
   // `time` is when it's due that day, in the firm's zone; null for the usual time. `remind` is then too.

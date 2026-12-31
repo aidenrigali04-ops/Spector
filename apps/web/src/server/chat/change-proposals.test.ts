@@ -16,7 +16,10 @@ vi.mock("@/server/docs/queries", () => ({
 }));
 const listClients = vi.fn();
 const listMatters = vi.fn();
-vi.mock("@/server/crm/clients", () => ({ listClients: (...a: unknown[]) => listClients(...a) }));
+const clientFacets = vi.fn();
+const getMatterRecord = vi.fn();
+vi.mock("@/server/crm/clients", () => ({ listClients: (...a: unknown[]) => listClients(...a), clientFacets: () => clientFacets() }));
+vi.mock("@/server/crm/matter-record", () => ({ getMatterRecord: (...a: unknown[]) => getMatterRecord(...a) }));
 vi.mock("@/server/crm/matters", () => ({ listMatters: (...a: unknown[]) => listMatters(...a) }));
 const sqlRows = vi.fn();
 vi.mock("@/server/sql", () => ({
@@ -63,6 +66,8 @@ beforeEach(() => {
   sqlRows.mockReset().mockResolvedValue([]);
   listClients.mockReset().mockResolvedValue({ rows: [], total: 0, page: 1 });
   listMatters.mockReset().mockResolvedValue({ rows: [], total: 0, page: 1 });
+  clientFacets.mockReset().mockResolvedValue({ attorneys: [], practices: [] });
+  getMatterRecord.mockReset().mockResolvedValue(null);
 });
 
 describe("a change asked for in chat", () => {
@@ -330,6 +335,36 @@ describe("a change to a client's or a matter's field, asked for in chat", () => 
     expect(got).toEqual([
       { kind: "set_field", object: "matter", recordId: MATTER, title: "Pier lease (Bellhaven Marine)", property: "fee_terms", label: "Fee terms", was: "hourly", value: "contingency" },
     ]);
+  });
+
+  it("is looked for when a name, a lawyer or a matter's stage is asked to change", () => {
+    for (const q of ["Rename the client Bob to Robert Hale", "Move the Pier lease matter to Engagement", "Marcus is taking over the Pier lease matter", "Assign Bellhaven to Dana", "Advance the Pier lease case to Open"]) expect(asksToSetField(q), q).toBe(true);
+    for (const q of ["Which stage is the Pier lease matter in?", "How many matters moved to Open this month?"]) expect(asksToSetField(q), q).toBe(false);
+  });
+
+  it("proposes a lawyer and a stage by id, with the names for the card to read", async () => {
+    const DANA = "66666666-6666-4666-8666-666666666666";
+    const MARCUS = "77777777-7777-4777-8777-777777777777";
+    const CONFLICTS = "88888888-8888-4888-8888-888888888888";
+    const ENGAGEMENT = "99999999-9999-4999-8999-999999999999";
+    const CLOSED = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+    listMatters.mockResolvedValue(one([{ ...matter, leadId: DANA, leadName: "Dana Whitfield" }]));
+    clientFacets.mockResolvedValue({ attorneys: [{ value: DANA, label: "Dana Whitfield" }, { value: MARCUS, label: "Marcus Hale" }], practices: [] });
+    getMatterRecord.mockResolvedValue({
+      matter: { intakeStageId: CONFLICTS, workStageId: null },
+      work: null,
+      intake: { stages: [{ id: CONFLICTS, name: "Conflicts", kind: "active" }, { id: ENGAGEMENT, name: "Engagement", kind: "active" }, { id: CLOSED, name: "Closed", kind: "closed" }] },
+    });
+    const changes = [{ id: MATTER, field: "lead_id", value: "Marcus Hale" }, { id: MATTER, field: "stage", value: "Engagement" }];
+    const model = replies({ changes });
+    const got = await proposedChanges("Marcus is taking over the Pier lease matter, and move it to Engagement", null, model, everything, NOW);
+    const card = { kind: "set_field", object: "matter", recordId: MATTER, title: "Pier lease (Bellhaven Marine)" };
+    expect(got).toEqual([
+      { ...card, property: "lead_id", label: "Lead lawyer", was: DANA, value: MARCUS, shown: { was: "Dana Whitfield", value: "Marcus Hale" } },
+      { ...card, property: "stage", label: "Stage", was: CONFLICTS, value: ENGAGEMENT, shown: { was: "Conflicts", value: "Engagement" } },
+    ]);
+    // Closing has its own page: Closed is never offered, so a card can't ask for it.
+    expect(await proposedChanges("move the Pier lease matter to Closed", null, replies({ changes: [{ id: MATTER, field: "stage", value: "Closed" }] }), everything, NOW)).toEqual([]);
   });
 
   it("calls no model when no client or matter is found", async () => {

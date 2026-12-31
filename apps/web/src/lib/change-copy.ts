@@ -71,6 +71,7 @@ export function changeTitle(p: ChangeProposal): string {
   if (p.kind === "move_event") return `Move ${name || "this event"}`;
   if (p.kind === "edit_document") return `Suggest a change to ${name || "this document"}`;
   if (p.kind === "draft_message") return `Draft a message in the ${name || "firm"} channel`;
+  if (p.kind === "set_field" && p.property === "stage") return `Move ${name || "this matter"} to another stage`;
   if (p.kind === "set_field") return `Change ${p.label.toLowerCase()} of ${name || `this ${p.object}`}`;
   if (p.kind === "add_task") return `Make a task on ${p.on.name}`;
   if (p.kind === "add_event") return `Put a ${p.type} on the calendar for ${p.on.name}`;
@@ -102,7 +103,10 @@ export function changeLines(p: ChangeProposal, timeZone?: string): { label: stri
   if (p.kind === "move_event")
     return [{ label: "From", text: spanLine(p.from, timeZone) }, { label: "To", text: spanLine(p.to, timeZone) }, ...(p.at ? [{ label: "Repeats", text: `${p.repeats ?? "Yes"}. Only this one moves.` }] : [])];
   if (p.kind === "draft_message") return [{ label: "Channel", text: quoted(p.title) }, { label: "Message", text: quoted(p.text, 1200) }];
-  if (p.kind === "set_field") return [{ label: "Now", text: p.was ? quoted(p.was) : "(empty)" }, { label: "New", text: quoted(p.value) }];
+  if (p.kind === "set_field") {
+    const was = p.shown ? p.shown.was : p.was;
+    return [{ label: "Now", text: was ? quoted(was) : "(empty)" }, { label: "New", text: quoted(p.shown?.value ?? p.value) }];
+  }
   if (p.kind === "edit_document") return [{ label: "Now", text: quoted(p.find) }, { label: "Suggested", text: p.replace ? quoted(p.replace) : "(taken out)" }];
   if (p.kind === "add_task") return [{ label: "Task", text: quoted(p.title) }, { label: "For", text: p.assignee.name }, { label: "Due", text: `${onDay(p.day)}${p.day && p.time ? `, ${clockTime(p.time)}` : ""}${p.day && p.remind ? ", with a reminder" : ""}` }];
   if (p.kind === "add_event") return [{ label: "Title", text: quoted(p.title) }, { label: "When", text: onDay(p.day, p.time) }];
