@@ -7,9 +7,9 @@ import { DOC_SCHEMA, newSuggestionId, suggestReplace } from "@spector/core/docs"
 import { createEvent, deleteEvent } from "@/app/(paper)/(app)/calendar/actions";
 import { saveProperty } from "@/app/(paper)/(app)/clients/property-actions";
 import { createTask, deleteTask } from "@/app/(paper)/(app)/clients/task-actions";
-import { moveMatter } from "@/app/(paper)/(app)/matters/actions";
 import { deleteTimeEntry, saveTimeEntry } from "@/app/(paper)/(app)/invoices/time/actions";
 import { runAgreementAction } from "@/server/agreements/run";
+import { MatterMove, moveMatterAsViewer } from "@/server/crm/matter-move";
 import { getDocumentOn } from "@/server/docs/queries";
 import { saveDraft } from "@/server/messages/actions";
 import { saveDocumentText } from "@/server/docs/save";
@@ -72,8 +72,10 @@ export async function confirmAgreementChange(raw: unknown): Promise<ChangeResult
 /** A matter's stage isn't a property: it moves through its pipeline, which checks what the stage needs. */
 const STAGE = "stage";
 async function moveStage(id: string, from: string | null, to: string | null): Promise<ChangeResult> {
-  if (!to) return { ok: false, message: "Couldn't move the matter. Try again." };
-  const moved = await moveMatter({ id, stageId: to, expectedStageId: from });
+  // Not the matter page's own action: that one reads the page again, which would put the stored chat in place of this card and its Undo (seen live, 2026-12-31).
+  const input = MatterMove.safeParse({ id, stageId: to, expectedStageId: from });
+  if (!input.success) return { ok: false, message: "Couldn't move the matter. Try again." };
+  const moved = await moveMatterAsViewer(input.data);
   if (moved.ok) return { ok: true, href: `/matters/${id}` };
   switch (moved.reason) {
     case "view_only":
