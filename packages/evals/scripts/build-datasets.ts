@@ -2148,7 +2148,7 @@ export function buildChangeCases(): Array<Record<string, unknown>> {
     const fits = events.filter((e) => count(e.title, name));
     if (fits.length !== 1 || fits[0] !== target) bad(id, `"${name}" does not pick out one event`);
     if (isoDay(utcDay(to.date)) !== to.date || !/^([01]\d|2[0-3]):[0-5]\d$/.test(to.time)) bad(id, "not a real day and time");
-    if (`${to.date} ${to.time}` === target.starts) bad(id, "the new time is the event's own");
+    if (`${to.date} ${to.time}` === target.starts || (target.starts.endsWith("all day") && (to.time !== "00:00" || target.starts.startsWith(to.date)))) bad(id, "the new time is the event's own, or an all-day event was given a time");
     add(id, "move", method, question, shown(events), { id: target.id, ...to });
   };
   const friday = nextWeekday(today, "Friday");
@@ -2157,6 +2157,11 @@ export function buildChangeCases(): Array<Record<string, unknown>> {
   // Asked without a moving verb (2026-12-30): the day and time are still stated, and one title still matches.
   move("chg-move-instead", "weekday-from-today+one-title-match+no-moving-verb", "Can we do the call with Tim on Friday at 3pm instead", [tim, dana], tim, "Tim", { date: friday, time: "15:00" });
   move("chg-move-needs-to-be", "stated-date+one-title-match+no-moving-verb", "The Bellhaven deposition needs to be January 6 at 10 now", [depo, tim], depo, "Bellhaven", { date: "2027-01-06", time: "10:00" });
+  // An all-day event moves by the day (time 00:00), and a repeating one is shown at its next time (2026-12-30).
+  const retreat = ev("ev-retreat", "Firm retreat", "meeting", "2027-01-07 all day", "2027-01-08 all day", "retreat");
+  const standup = ev("ev-standup", "Litigation team stand-up", "meeting, repeats weekly on monday", "2027-01-04 09:00", "2027-01-04 09:15", "stand-up");
+  move("chg-move-all-day", "stated-date+one-title-match+all-day", "Move the firm retreat to January 14", [retreat, tim], retreat, "retreat", { date: "2027-01-14", time: "00:00" });
+  move("chg-move-one-of-series", "stated-time+one-title-match+repeating", "Push Monday's litigation team stand-up to 10:30", [standup, dana], standup, "stand-up", { date: "2027-01-04", time: "10:30" });
   move("chg-move-named-date", "stated-date+one-title-match", "Push the Bellhaven deposition to January 6 at 10", [depo, tim], depo, "Bellhaven", { date: "2027-01-06", time: "10:00" });
   if (strat.starts.slice(0, 10) !== nextWeekday(today, "Tuesday") || isoDay(new Date(utcDay(today).getTime() + 86_400_000)) !== strat.starts.slice(0, 10)) bad("chg-move-same-day", "the meeting is not tomorrow");
   move("chg-move-same-day", "same-day-new-time+one-title-match", "Reschedule tomorrow's strategy meeting to 4:30 in the afternoon", [strat, dana], strat, "strategy meeting", { date: strat.starts.slice(0, 10), time: "16:30" });
