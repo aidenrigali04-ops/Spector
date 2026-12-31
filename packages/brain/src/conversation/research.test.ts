@@ -355,6 +355,9 @@ describe("cleanQuery", () => {
     expect(cleanQuery("  a\n b  ")).toBe("a b");
     expect(cleanQuery('"duty to mitigate" -landlord non-compete "-x" y- New York')).toBe('"duty to mitigate" landlord non-compete "x" y New York');
     expect(cleanQuery("--- \" \"")).toBe("");
+    expect(cleanQuery('"qualified immunity" leading decisions Supreme Court two-prong test')).toBe('"qualified immunity" two-prong test');
+    expect(cleanQuery("landmark U.S. Supreme Court cases adverse possession Texas Supreme Court")).toBe("adverse possession Texas");
+    expect(cleanQuery('leading questions cross-examination "leading cases"')).toBe('leading questions cross-examination "leading cases"');
     const long = cleanQuery(`${"word ".repeat(58)}"quoted phrase that runs past the end of what a search takes"`);
     expect(long.length).toBeLessThanOrEqual(300);
     expect(long).not.toContain('"');
