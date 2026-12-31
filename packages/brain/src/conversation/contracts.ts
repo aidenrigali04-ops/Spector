@@ -18,6 +18,11 @@ export interface FoundCases {
   limited?: "minute" | "longer";
   queries: string[];
   /**
+   * Where the searches were answered. "own": Spector's own copy of the courts' opinions (the opinion text store), every
+   * one of them. "both": some there and some by CourtListener's live search. Absent: CourtListener's live search.
+   */
+  source?: "own" | "both";
+  /**
    * `passages`: the parts of the opinion nearest the searches' words, when its text could be read. `passagePages`:
    * one entry per passage, the printed page or pages it is on ("512", "512-513") in the case's first citation's
    * reporter, or null where the text read carries no pages.

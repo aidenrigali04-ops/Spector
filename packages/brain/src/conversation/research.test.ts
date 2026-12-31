@@ -666,6 +666,31 @@ describe("finding cases in our own copy of the opinions", () => {
     expect(found?.cases[0]?.passages?.[0]).toContain("no duty to mitigate");
   });
 
+  it("says where the search was answered: the store, CourtListener, or both, and the answer is asked to name it", async () => {
+    const text = "The landlord was under no duty to mitigate damages after the tenant left. ".repeat(3);
+    const liveHit = () => page([hit(1, "Alpha v. Beta", "93 N.Y.2d 508")]);
+    const research = { kind: "research", jurisdiction: null } as const;
+
+    const own = await findCases(QUESTION, NY, searcher(["duty to mitigate lease"]), { ...sources(liveHit), caseText: store([holy], text).caseText });
+    expect(own?.source).toBe("own");
+    const asked = focusRequest(research, own);
+    expect(asked).toContain("Spector searched its own copy of the courts' published opinions for this question");
+    expect(asked).toContain("never as CourtListener alone");
+    expect(asked).not.toContain("Spector searched CourtListener");
+
+    const live = await findCases(QUESTION, NY, searcher(["q words"]), { ...sources(liveHit), caseText: store([]).caseText });
+    expect(live?.source).toBeUndefined();
+    expect(focusRequest(research, live)).toContain("Spector searched CourtListener for this question");
+    expect(focusRequest(research, live)).not.toContain("own copy");
+
+    // The first search is the store's, the second finds nothing there and goes to CourtListener.
+    let n = 0;
+    const mixed = { search: async () => (n++ === 0 ? [holy] : []) as never, read: async () => text };
+    const both = await findCases(QUESTION, NY, searcher(["duty to mitigate lease", "q words"]), { ...sources(liveHit), caseText: mixed });
+    expect(both?.source).toBe("both");
+    expect(focusRequest(research, both)).toContain("Spector searched its own copy of the courts' published opinions and CourtListener for this question");
+  });
+
   it("asks CourtListener when the store finds nothing, cannot answer, or fails", async () => {
     for (const hits of [[], null]) {
       const live = sources(() => page([hit(1, "Alpha v. Beta", "93 N.Y.2d 508")]));
