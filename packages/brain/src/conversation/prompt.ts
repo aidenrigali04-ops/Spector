@@ -274,7 +274,7 @@ const todayBlock = (today: string) => `<today>${today}</today>`;
  */
 export function focusRequest(focus: ChatFocus, found?: FoundCases | null): string {
   if (focus.kind === "research") {
-    return `The member chose Research: go deeper than a quick answer. Give the rule and the authority it comes from, the authority that cuts the other way, what is unsettled, and what to check next.${found ? ` ${found.discovery === "web" && found.status === "found" ? FOUND_ON_WEB : searchedIn(FOUND_REQUEST[found.status], found)}${found.status === "unavailable" && found.limited ? ` ${FOUND_LIMITED[found.limited]}` : ""}` : ""}`;
+    return `The member chose Research: go deeper than a quick answer. Give the rule and the authority it comes from, the authority that cuts the other way, what is unsettled, and what to check next.${found ? ` ${found.discovery === "web" && found.status === "found" ? FOUND_ON_WEB : searchedIn(FOUND_REQUEST[found.status], found)}${found.status === "found" && found.cases.some((c) => c.named) ? ` ${CONFIRMED_REQUEST}` : ""}${found.status === "unavailable" && found.limited ? ` ${FOUND_LIMITED[found.limited]}` : ""}` : ""}`;
   }
   const acting = focus.side ? ` They act for the ${focus.side}.` : "";
   const stage = focus.stage ? ` Where the matter is: ${STRATEGY_STAGE_LABELS[focus.stage].toLowerCase()}.` : "";
@@ -324,6 +324,11 @@ const FOUND_LIMITED: Record<NonNullable<FoundCases["limited"]>, string> = {
     "The reason is that the firm's allowance of CourtListener requests is used up for now, which the citation checks share. Say so in that first line, and that the search will not run again for an hour or more, possibly not until tomorrow; do not say asking again shortly will help.",
 };
 
+/** What the answer is told of the cases the searches did not return and the case index confirmed. */
+const CONFIRMED_REQUEST =
+  "Some found cases carry a confirmed attribute: the searches did not return them. Spector named them as leading decisions on this point and kept only those its case index holds at that citation under that name and year. In the first line give the two counts apart: how many the searches found, and how many leading decisions were confirmed in the case index. Cite them as found cases, with the name and citation exactly as given. What one holds comes from its <passage> text, as for any found case; where it has no passage, only its existence is confirmed, so give its holding as general knowledge and say its opinion was not read.";
+const CONFIRMED_ATTR = ` confirmed="a leading decision Spector named; the case index holds it at this citation under this name and year; not returned by the searches"`;
+
 /** A Research turn's case search, wrapped and escaped: the searches, then one `<found_case>` each; null when none was run or it could not be. */
 function foundBlock(ctx: ConversationContext): string | null {
   const f = ctx.found;
@@ -347,7 +352,7 @@ function foundBlock(ctx: ConversationContext): string | null {
     ...f.queries.map((q) => `<search>${text(q)}</search>`),
     ...f.cases.map(
       (c) =>
-        `<found_case name="${escapeAttr(c.name)}" citation="${escapeAttr(c.citation)}" court="${escapeAttr(c.court)}" decided="${escapeAttr(c.decided)}">${text(c.snippet)}${(c.passages ?? []).map((p, i) => `\n<passage${c.passagePages?.[i] ? ` page="${escapeAttr(c.passagePages[i]!)}"` : ""}>${text(p)}</passage>`).join("")}</found_case>`,
+        `<found_case name="${escapeAttr(c.name)}" citation="${escapeAttr(c.citation)}" court="${escapeAttr(c.court)}" decided="${escapeAttr(c.decided)}"${c.named ? CONFIRMED_ATTR : ""}>${text(c.snippet)}${(c.passages ?? []).map((p, i) => `\n<passage${c.passagePages?.[i] ? ` page="${escapeAttr(c.passagePages[i]!)}"` : ""}>${text(p)}</passage>`).join("")}</found_case>`,
     ),
     "</found_cases>",
   ].join("\n");

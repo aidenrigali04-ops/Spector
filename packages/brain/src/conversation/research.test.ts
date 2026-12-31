@@ -698,6 +698,47 @@ describe("finding cases in our own copy of the opinions", () => {
     expect(focusRequest(research, both)).toContain("Spector searched its own copy of the courts' published opinions and CourtListener for this question");
   });
 
+  it("adds the leading decisions the call named, each only as the case index holds it, and says they were confirmed, not searched", async () => {
+    const text = "The landlord was under no duty to mitigate damages after the tenant left. ".repeat(3);
+    const lead = { clusterId: 900, caseName: "Harlow v. Fitzgerald", dateFiled: "1982-06-24", courtId: "scotus", citations: ["457 U.S. 800", "102 S. Ct. 2727"] };
+    const at: Record<string, object[]> = {
+      "457 U.S. 800": [lead],
+      // The citation is another case's: a slip is dropped, never kept under the name the model gave.
+      "483 U.S. 635": [{ ...lead, clusterId: 901, caseName: "Smith v. Jones", dateFiled: "1987-06-25" }],
+      // One the search already found stays the search's.
+      "87 N.Y.2d 130": [{ ...lead, clusterId: 77, caseName: holy.caseName, dateFiled: holy.dateFiled, citations: holy.citations }],
+    };
+    const caseIndex = { lookup: async (cites: readonly { volume: string; reporter: string; page: string }[]) => cites.map((c) => (at[`${c.volume} ${c.reporter} ${c.page}`] ?? []) as never) };
+    const known = ["Harlow v. Fitzgerald | 457 U.S. 800 | 1982", "Anderson v. Creighton | 483 U.S. 635 | 1987", "Made Up v. Nobody | 999 U.S. 1 | 2001", "Holy Properties v. Kenneth Cole | 87 N.Y.2d 130 | 1995", "not a line"];
+    const model: StructuredModel = { async generate(req) { return { data: req.schema.parse({ queries: ["duty to mitigate lease"], state: "", known }), usage, servedByFallback: false }; } };
+    const src = { ...sources(() => page([])), caseText: store([holy], text).caseText, caseIndex };
+    const found = await findCases(QUESTION, NY, model, src);
+    expect(found?.cases.map((c) => [c.name, c.named ?? false])).toEqual([[holy.caseName, false], ["Harlow v. Fitzgerald", true]]);
+    expect(found?.cases[1]).toMatchObject({ citation: "457 U.S. 800", court: "scotus", decided: "1982-06-24", passages: [expect.stringContaining("no duty to mitigate")] });
+    const research = { kind: "research", jurisdiction: null } as const;
+    expect(focusRequest(research, found)).toContain("how many leading decisions were confirmed in the case index");
+    const turn = generalUserTurn(QUESTION, { ...NY, found: found! }, "2026-12-31");
+    expect(turn.match(/ confirmed="a leading decision Spector named/g)).toHaveLength(1);
+
+    // None named, the index down, or no index: the search's cases alone, and the request's words unchanged.
+    const plain = await findCases(QUESTION, NY, searcher(["duty to mitigate lease"]), src);
+    expect(plain?.cases.map((c) => c.name)).toEqual([holy.caseName]);
+    expect(focusRequest(research, plain)).not.toContain("confirmed in the case index");
+    for (const index of [{ lookup: async () => null }, { lookup: async () => Promise.reject(new Error("down")) }, undefined]) {
+      const { caseIndex: _, ...rest } = src;
+      const left = await findCases(QUESTION, NY, model, index ? { ...rest, caseIndex: index } : rest);
+      expect(left?.cases.map((c) => c.name)).toEqual([holy.caseName]);
+    }
+    // Two records of one case, the text under the second: it is read there.
+    const twice = { lookup: async () => [[lead, { ...lead, clusterId: 902 }]] as never };
+    const second = { search: async () => [holy] as never, read: async (id: number) => (id === 902 ? "Qualified immunity shields officials from the duty to mitigate. ".repeat(3) : "") };
+    const twin = await findCases(QUESTION, NY, { async generate(req) { return { data: req.schema.parse({ queries: ["duty to mitigate lease"], state: "", known: [known[0]!] }), usage, servedByFallback: false }; } }, { ...sources(() => new Response("down", { status: 503 })), caseText: second, caseIndex: twice });
+    expect(twin?.cases[1]).toMatchObject({ name: "Harlow v. Fitzgerald", named: true, passages: [expect.stringContaining("Qualified immunity shields")] });
+    // The searches found nothing: a confirmed leading decision is still a found case.
+    const only = await findCases(QUESTION, NY, model, { ...sources(() => page([])), caseText: store([], text).caseText, caseIndex });
+    expect(only).toMatchObject({ status: "found", cases: [{ name: "Harlow v. Fitzgerald", named: true }, { name: holy.caseName, named: true }] });
+  });
+
   it("asks CourtListener when the store finds nothing, cannot answer, or fails", async () => {
     for (const hits of [[], null]) {
       const live = sources(() => page([hit(1, "Alpha v. Beta", "93 N.Y.2d 508")]));
