@@ -274,8 +274,12 @@ with s as (
   select coalesce((select cites > 0 from public.case_index_text_snapshots), false) as loaded,
          (select snapshot_date::text from public.case_index_text_snapshots) as through
 ),
--- The court of the case asked about: a later opinion of that court, or of the Supreme Court, can overrule it.
-tc as (select max(t.court_id) as court_id from public.case_index_opinions t where t.cluster_id = $1),
+-- The court of the case asked about, and the courts that can overrule it: that court and those above it
+-- ($3 maps a court to them; a court it does not list answers to the Supreme Court alone).
+tc as (
+  select t.court_id, array_append(coalesce((select array_agg(v) from jsonb_array_elements_text($3::jsonb -> t.court_id) v), array['scotus']), t.court_id) as over
+  from (select max(t.court_id) as court_id from public.case_index_opinions t where t.cluster_id = $1) t
+),
 -- The word a later opinion calls the case by (its first party, or the second when the first is a government),
 -- as a pattern: "overrule" or "abrogate" within a sentence of that word. Null when the name gives no such word.
 nm as (
@@ -300,14 +304,15 @@ picked as (
   (select 'cited', row_number() over (order by c.cite_count desc, c.cluster_id), c.cluster_id, c.date_filed, c.court_id
      from citers c where c.signals & 1 = 1 order by 2 limit ${CASE_TEXT_CITERS * 2})
   union all
-  (select 'binding', row_number() over (order by c.date_filed desc nulls last, c.cluster_id), c.cluster_id, c.date_filed, c.court_id
-     from citers c, tc where c.signals & 1 = 1 and (c.court_id = tc.court_id or c.court_id = 'scotus') order by 2 limit ${CASE_TEXT_CITERS * 2})
+  -- The courts above come first: a much-cited trial court case would otherwise list only its own court's latest.
+  (select 'binding', row_number() over (order by (c.court_id = tc.court_id), c.date_filed desc nulls last, c.cluster_id), c.cluster_id, c.date_filed, c.court_id
+     from citers c, tc where c.signals & 1 = 1 and c.court_id = any(tc.over) order by 2 limit ${CASE_TEXT_CITERS * 2})
   union all
   -- Read only for the ${CASE_TEXT_OVERRULING_POOL} most cited opinions of such a court: an overruling is much cited, and each text is read whole.
   (select 'overruling', row_number() over (order by x.said desc, x.date_filed desc nulls last, x.cluster_id), x.cluster_id, x.date_filed, x.court_id
      from (select c.cluster_id, c.date_filed, c.court_id,
                   (select coalesce(sum(regexp_count(o.body, nm.pattern, 1, 'i')), 0) from public.case_index_opinions o where o.cluster_id = c.cluster_id) as said
-           from (select c.* from citers c, tc where c.signals & 1 = 1 and (c.court_id = tc.court_id or c.court_id = 'scotus')
+           from (select c.* from citers c, tc where c.signals & 1 = 1 and c.court_id = any(tc.over)
                  order by c.cite_count desc, c.cluster_id limit ${CASE_TEXT_OVERRULING_POOL}) c, nm
            where nm.pattern is not null offset 0) x
      where x.said > 0 order by 2 limit ${CASE_TEXT_CITERS * 2})
@@ -428,12 +433,12 @@ export class PostgresCaseText {
 
   /**
    * The later cases that cite a case with treatment words: empty lists when none does. `history` also asks for
-   * those with an appeal's words. Null when the store cannot answer (not loaded, no citation map, or the
+   * those with an appeal's words; `above` maps a court to the courts that can overrule it. Null when the store cannot answer (not loaded, no citation map, or the
    * database failed).
    */
-  async citing(clusterId: number, opts: { history: boolean }): Promise<CaseTextCiting | null> {
+  async citing(clusterId: number, opts: { history: boolean; above?: Readonly<Record<string, readonly string[]>> }): Promise<CaseTextCiting | null> {
     try {
-      const { rows } = await this.#q.query<CitingRow>(CASE_TEXT_CITING_SQL, [clusterId, opts.history]);
+      const { rows } = await this.#q.query<CitingRow>(CASE_TEXT_CITING_SQL, [clusterId, opts.history, JSON.stringify(opts.above ?? {})]);
       const first = rows[0];
       if (first?.loaded !== true || !first.through) return null;
       // Twice as many rows as wanted come back: CourtListener holds some cases twice, and each is listed once.

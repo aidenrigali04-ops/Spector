@@ -262,6 +262,22 @@ describe("PostgresCaseText.citing", () => {
     expect((await text.citing(1, { history: false }))!.overruling.map((c) => c.clusterId)).toEqual([4]);
   });
 
+  it("counts the courts above the case's own as courts that can overrule it, when told which they are", async () => {
+    // Case 2 is the Appellate Division's. Case 3 (New Jersey) cites it; here case 4 (New York's highest) does too.
+    await pg.query("insert into public.case_index_cites (cited_opinion_id, citing_opinion_id) values (21, 41)");
+    try {
+      expect((await text.citing(2, { history: false }))!.binding).toEqual([]);
+      const above = { nyappdiv: ["ny", "scotus"] };
+      expect((await text.citing(2, { history: false, above }))!.binding.map((c) => c.clusterId)).toEqual([4]);
+      // A court the list does not name still answers to itself and the Supreme Court.
+      expect((await text.citing(1, { history: false, above }))!.binding.map((c) => c.clusterId)).toEqual([4]);
+      // A court above is listed before the case's own court, whichever is later (a made-up order, to show it).
+      expect((await text.citing(1, { history: false, above: { ny: ["nyappdiv"] } }))!.binding.map((c) => c.clusterId)).toEqual([2, 4]);
+    } finally {
+      await pg.query("delete from public.case_index_cites where cited_opinion_id = 21 and citing_opinion_id = 41");
+    }
+  });
+
   it("lists a case once when CourtListener holds it under two ids", async () => {
     await pg.query("insert into public.case_index_cases (cluster_id, case_name, date_filed, court_id) select 6, case_name, date_filed, court_id from public.case_index_cases where cluster_id = 4");
     await pg.query("insert into public.case_index_opinions (opinion_id, cluster_id, kind, cite_count, court_id, date_filed, body) select 61, 6, kind, 2, court_id, date_filed, body from public.case_index_opinions where opinion_id = 41");

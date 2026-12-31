@@ -31,7 +31,7 @@ export interface CaseText {
    * Nothing filed after `through` is in it, so the caller still asks the live source for what came later.
    * Null when the store cannot answer (not loaded, or no citation map).
    */
-  citing?(clusterId: number, opts: { history: boolean }): Promise<CaseTextCiting | null>;
+  citing?(clusterId: number, opts: { history: boolean; above?: Readonly<Record<string, readonly string[]>> }): Promise<CaseTextCiting | null>;
 }
 
 /** A later case that cites the one asked about. */

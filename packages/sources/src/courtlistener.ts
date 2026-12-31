@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { htmlToText, type OpinionText } from "./cap";
 import { cached } from "./cached";
+import { COURTS_ABOVE } from "./cl-courts";
 import { leadCitation, type CaseTextCiter, type CaseTextCiting } from "./case-text";
 import { fetchJson, type RequestOptions, type SourceDeps } from "./http";
 import { fail, ok, type SourceResult } from "./result";
@@ -847,7 +848,7 @@ export async function findCitingOpinions(
   const a = auth(deps);
   if (!a.ok) return a.failure;
   // Our own citation map first. A case it holds no opinion of (one newer than the snapshot) is asked live.
-  const own = await deps.caseText?.citing?.(clusterId, opts).catch(() => null);
+  const own = await deps.caseText?.citing?.(clusterId, { ...opts, above: COURTS_ABOVE }).catch(() => null);
   if (own && own.opinionIds.length > 0) return citingFromOwn(clusterId, own, deps, a.headers);
   const ids = await opinionIds(clusterId, deps, a.headers, "treatment");
   if (!ids.ok) return ids;

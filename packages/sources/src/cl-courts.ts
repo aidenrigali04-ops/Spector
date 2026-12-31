@@ -60,6 +60,32 @@ const STATE_COURTS: Readonly<Record<string, readonly [string, string]>> = {
   "wyoming": ["wyo", "ca10 wyd"],
 };
 
+/** A state's second court of last resort: Texas and Oklahoma end criminal appeals apart, Kentucky's old Court of Appeals was its highest until 1976. */
+const ALSO_HIGHEST: ReadonlySet<string> = new Set(["texcrimapp", "oklacrimapp", "kyctapphigh"]);
+/** Trial courts in the list: the state's appellate courts sit above them, as its highest does. */
+const TRIAL: ReadonlySet<string> = new Set(["calappdeptsuper", "connsuperct", "massdistct", "masssuperct", "mdch", "ncsuperct", "njch", "nyappterm"]);
+
+/**
+ * Court id to the courts that can overrule it, the Supreme Court last. A court can also overrule itself; that is
+ * not listed. A district court answers to its circuit, a state appellate court to the state's highest, a state
+ * trial court to both. A court not listed here (a bankruptcy or specialty court) answers to the Supreme Court.
+ */
+export const COURTS_ABOVE: Readonly<Record<string, readonly string[]>> = (() => {
+  const above: Record<string, string[]> = {};
+  for (const [state, federal] of Object.values(STATE_COURTS)) {
+    const courts = state.split(" ");
+    const highest = courts.filter((c, i) => i === 0 || ALSO_HIGHEST.has(c));
+    const appellate = courts.filter((c) => !highest.includes(c) && !TRIAL.has(c));
+    for (const c of highest) above[c] = [SCOTUS];
+    for (const c of appellate) above[c] = [...highest, SCOTUS];
+    for (const c of courts) if (TRIAL.has(c)) above[c] = [...appellate, ...highest, SCOTUS];
+    const [circuit, ...districts] = federal.split(" ");
+    above[circuit!] = [SCOTUS];
+    for (const d of districts) above[d] = [circuit!, SCOTUS];
+  }
+  return above;
+})();
+
 /** "State of New York", "new york law", "N.Y." are not read here: the name is the state's full name, any case. */
 export function courtsForState(state: string | null | undefined): string[] | null {
   const hit = STATE_COURTS[keyOf(state)];
