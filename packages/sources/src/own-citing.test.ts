@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { MemoryCache } from "./cache";
 import type { CaseText, CaseTextCiter, CaseTextCiting } from "./case-text";
+import { COURTS_ABOVE } from "./cl-courts";
 import { findCitingOpinions, getClOpinionText } from "./courtlistener";
 import type { SourceDeps } from "./http";
 
@@ -26,6 +27,13 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
 const none = () => json({ count: 0, results: [] });
 
 describe("findCitingOpinions with our own citation map", () => {
+  it("tells the map which courts sit above each court", async () => {
+    const asked: unknown[] = [];
+    const { deps } = setup({ citing: async (_id, opts) => (asked.push(opts), map()) }, none);
+    await findCitingOpinions(1, deps, { history: true });
+    expect(asked).toEqual([{ history: true, above: COURTS_ABOVE }]);
+  });
+
   it("reads the list from the map and asks CourtListener once, for what was filed after the snapshot", async () => {
     const { deps, urls } = setup({ citing: async () => map() }, none);
     const got = await findCitingOpinions(7, deps, { history: true });
