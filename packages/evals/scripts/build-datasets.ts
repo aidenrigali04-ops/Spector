@@ -2241,7 +2241,18 @@ export function buildChangeCases(): Array<Record<string, unknown>> {
     agreement("chg-agr-add-text", "stated-passage-absent-from-agreement", q, { action: "add_text", markupIncludes: words });
   }
   {
-    // The proposer offers three changes (rename, a variable, an added passage); removing existing text is none of them.
+    // Words the text holds once, in one line, and new words it doesn't hold (2026-12-30).
+    const q = 'In the Bellhaven engagement letter, change "in writing" to "on 30 days\' written notice"';
+    if (count(agr.text, "in writing") !== 1 || count(agr.text, "30 days")) bad("chg-agr-replace-words", "the old words are not there once, or the new ones are there already");
+    agreement("chg-agr-replace-words", "stated-replacement-of-words-found-once", q, { action: "replace_text", findIncludes: "in writing", replaceIncludes: ["30 days", "written notice"] });
+  }
+  {
+    const q = "Take the words \"and ask for a retainer of $5,000\" out of the Bellhaven engagement letter";
+    if (count(agr.text, "and ask for a retainer of $5,000") !== 1) bad("chg-agr-remove-words", "the words are not there once");
+    agreement("chg-agr-remove-words", "stated-words-found-once-taken-out", q, { action: "replace_text", findIncludes: "ask for a retainer", replaceIncludes: [] });
+  }
+  {
+    // The proposer offers four changes (rename, a variable, an added passage, words replaced); removing a whole section is none of them.
     const q = "Delete the section on ending the engagement from the Bellhaven engagement letter";
     if (!count(agr.text, "Ending the engagement") || !/^delete\b/i.test(q)) bad("chg-agr-none-unsupported", "not a removal of existing text");
     add("chg-agr-none-unsupported", "agreement", "removal-is-not-an-offered-change", q, { agreements: [agr] }, NONE);

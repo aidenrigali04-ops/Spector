@@ -78,6 +78,7 @@ export function changeTitle(p: ChangeProposal): string {
   if (p.kind === "start_agreement") return `Start an agreement for ${p.on.name}`;
   if (p.change.action === "rename") return `Rename ${name || "this agreement"}`;
   if (p.change.action === "set_variable") return `Change ${p.change.key} in ${name || "this agreement"}`;
+  if (p.change.action === "replace_text") return `${p.change.replace === "" ? "Take words out of" : "Change the words of"} ${name || "this agreement"}`;
   return `Add a passage to ${name || "this agreement"}`;
 }
 
@@ -110,5 +111,6 @@ export function changeLines(p: ChangeProposal, timeZone?: string): { label: stri
   const c = p.change;
   if (c.action === "rename") return [{ label: "Now", text: quoted(p.title) }, { label: "New", text: quoted(c.title) }];
   if (c.action === "set_variable") return [{ label: "Now", text: c.was ? quoted(c.was) : "(empty)" }, { label: "New", text: c.value ? quoted(c.value) : "(empty)" }];
+  if (c.action === "replace_text") return [{ label: "Now", text: quoted(c.find, 600) }, { label: "New", text: c.replace === "" ? "(taken out)" : quoted(c.replace, 600) }];
   return [{ label: "After", text: c.after ? quoted(c.after, 120) : "the end of the agreement" }, { label: "Add", text: quoted(c.markup, 600) }];
 }

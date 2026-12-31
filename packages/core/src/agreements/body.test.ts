@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { checkAgreementBody, findBlock, insertField, insertMarkup, MAX_BODY_BYTES } from "./body";
+import { checkAgreementBody, findBlock, insertField, insertMarkup, MAX_BODY_BYTES, replaceInBody, timesInBody } from "./body";
 import { cleanChoices, DEFAULT_CHOICES, fieldsIn, MAX_CHOICES, newFieldAttrs } from "./fields";
 import { docToMarkup, markupToDoc, type PMDoc } from "./markup";
 
@@ -199,5 +199,25 @@ describe("a dropdown's choices", () => {
     const bare = insertField(base, { kind: "dropdown", role: "client" });
     expect(fieldsIn(bare.doc)[0]!.choices).toEqual(["Option 1", "Option 2"]);
     expect(fieldsIn(insertField(base, { kind: "date", role: "client" }).doc)[0]!.choices).toBeNull();
+  });
+});
+
+describe("replacing words in a body", () => {
+  const body = doc("## Fees\n\n{{Client.Name}} pays **monthly**, within 30 days of each invoice.\n\nEither of us may end this in writing. Notice is given in writing.");
+
+  it("changes the words where one run of text holds them once, and keeps the rest as it was", () => {
+    expect(timesInBody(body, "within 30 days")).toBe(1);
+    const next = replaceInBody(body, "within 30 days", "within 45 days")!;
+    expect(docToMarkup(next)).toBe(docToMarkup(body).replace("within 30 days", "within 45 days"));
+    // Taken out when nothing replaces them.
+    expect(docToMarkup(replaceInBody(body, ", within 30 days of each invoice", "")!)).toContain("pays **monthly**.");
+  });
+
+  it("changes nothing when the words are there twice, aren't there, or run across a variable or a change of formatting", () => {
+    expect(timesInBody(body, "in writing")).toBe(2);
+    expect(replaceInBody(body, "in writing", "by email")).toBeNull();
+    expect(replaceInBody(body, "by post", "by email")).toBeNull();
+    expect(replaceInBody(body, "pays monthly", "pays quarterly")).toBeNull();
+    expect(replaceInBody(body, "", "x")).toBeNull();
   });
 });

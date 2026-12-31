@@ -213,6 +213,8 @@ export const AgreementChange = z.discriminatedUnion("action", [
   z.object({ action: z.literal("rename"), title: z.string().trim().min(1).max(200) }),
   z.object({ action: z.literal("add_text"), markup: z.string().trim().min(1).max(8000), after: z.string().trim().min(1).max(200).nullable() }),
   z.object({ action: z.literal("set_variable"), key: z.string().min(1).max(120), value: z.string().max(2000), was: z.string().max(2000).nullable() }),
+  // Words of the text replaced, or taken out when `replace` is empty.
+  z.object({ action: z.literal("replace_text"), find: z.string().min(1).max(2000), replace: z.string().max(4000) }),
 ]);
 export type AgreementChange = z.infer<typeof AgreementChange>;
 export const ChangeProposal = z.discriminatedUnion("kind", [

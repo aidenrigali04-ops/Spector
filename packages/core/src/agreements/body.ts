@@ -184,6 +184,31 @@ function placeFor(doc: PMDoc, blocks: PMNode[], after: string | undefined): numb
   return fieldsIn({ type: "doc", content: blocks }).some((f) => f.kind === "signature") ? doc.content.length : textEnd(doc);
 }
 
+/** How many times a body's text holds `find`, counting only what one run of text holds whole (a variable or a field splits a run). */
+export function timesInBody(doc: PMDoc, find: string): number {
+  if (find === "") return 0;
+  let times = 0;
+  for (const n of walk(doc)) if (typeof n.text === "string") times += n.text.split(find).length - 1;
+  return times;
+}
+
+/**
+ * A body with `find` replaced by `replace`, where one run of text holds it and it is there once. Its formatting
+ * stays: only that run's words change. Null when the words aren't there once in one run.
+ */
+export function replaceInBody(doc: PMDoc, find: string, replace: string): PMDoc | null {
+  if (timesInBody(doc, find) !== 1) return null;
+  const swap = (nodes: PMNode[]): PMNode[] =>
+    nodes.flatMap((n): PMNode[] => {
+      if (typeof n.text === "string" && n.text.includes(find)) {
+        const text = n.text.replace(find, () => replace);
+        return text === "" ? [] : [{ ...n, text }];
+      }
+      return n.content ? [{ ...n, content: swap(n.content) }] : [n];
+    });
+  return { type: "doc", content: swap(doc.content) };
+}
+
 /** Markup (as templates are written) added to a body, where `placeFor` puts it. */
 export function insertMarkup(doc: PMDoc, markup: string, after?: string): { doc: PMDoc; found: boolean } {
   const blocks = markupToDoc(markup).content;
