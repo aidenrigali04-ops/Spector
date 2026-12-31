@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { userText } from "../providers/types";
 import { FIXED_ROLES } from "../profiles";
 import { BrainError } from "../providers/types";
+import { changeNoteFor } from "./propose-changes";
 import { routeMessage } from "./route";
 import { context, matterContext, recordingModel } from "./test-support";
 
@@ -69,5 +70,13 @@ describe("routeMessage", () => {
     const { model } = recordingModel(() => ({ intent: "case_law_question", missing: "jurisdiction" }));
     const out = await routeMessage("How long to sue for fraud?", context({ jurisdiction: "New York" }), model);
     expect(out.missing).toBeNull();
+  });
+
+  it("never refuses a change Spector makes on a card as out of scope", async () => {
+    const refused = () => recordingModel(() => ({ intent: "out_of_scope", missing: null, recall: null })).model;
+    const asked = context({ named: [changeNoteFor(true)] });
+    expect((await routeMessage("Move Thursday's call with Marcus Hale to Friday at 2 pm", asked, refused())).intent).toBe("general");
+    // Without the note the router's refusal stands.
+    expect((await routeMessage("Move Thursday's call with Marcus Hale to Friday at 2 pm", context(), refused())).intent).toBe("out_of_scope");
   });
 });

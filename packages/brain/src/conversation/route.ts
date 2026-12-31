@@ -5,6 +5,7 @@ import { FIXED_ROLES } from "../profiles";
 import { BrainError, type StructuredModel } from "../providers/types";
 import type { ConversationContext } from "./contracts";
 import { ROUTE_PLAYBOOK, routeUserTurn } from "./prompt";
+import { CHANGE_NOTE_NAME } from "./propose-changes";
 import { asksForWork, namesJurisdiction, pastedMaterial, recallAbout, refersBack, refersToDocument } from "./route-guards";
 import { writesText } from "./writing";
 
@@ -91,6 +92,10 @@ export function guardRoute(decision: RouteDecision, text: string, ctx: Conversat
   // whatever documents came with it, not answered in points and never with "Which document?".
   const writing = writesText(text, ctx);
   let intent = decision.intent === "general" && hasDocuments && !writing ? "document_question" : decision.intent;
+  // A change Spector makes on a card is never out of scope: the web layer found that the message asks for one and
+  // says so in <named> (`changeNoteFor`). Seen live, 2026-12-30: "Move Thursday's call with Marcus Hale to Friday
+  // at 2 pm" was refused. It is answered on the general path, whose own model still declines what is harmful.
+  if (intent === "out_of_scope" && ctx.named?.some((n) => n.name === CHANGE_NOTE_NAME)) intent = "general";
   if (writing && (intent === "document_question" || intent === "case_law_question")) intent = "general";
   if (!hasDocuments && intent === "document_question" && nothingToRead && (pasted || earlier)) intent = "general";
   if (!hasDocuments && intent === "document_question" && nothingToRead && !refersToDocument(text)) intent = "general";
