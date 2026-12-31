@@ -245,6 +245,12 @@ otp_expiry = 3600
 subject = "Your Spector sign-in code"
 content_path = "./supabase/templates/sign-in-code.html"
 
+# A new person's first code (sign-up) is sent with this template, not magic_link: without it the hosted project
+# sends Supabase's own "Confirm Your Signup" email, which carries a link and no code.
+[auth.email.template.confirmation]
+subject = "Your Spector sign-up code"
+content_path = "./supabase/templates/confirm-sign-up.html"
+
 [auth.email.template.invite]
 subject = "You're invited to Spector"
 content_path = "./supabase/templates/invite.html"
