@@ -40,6 +40,16 @@ function normalizeUsCite(cite: string): string | null {
   return m ? `${m[1]} U.S. ${m[2]}` : null;
 }
 
+
+/**
+ * Decisions whose table entry names a later case than the one lawyers name for it, by the overruled decision's
+ * U.S. citation. The table's entry stays the finding (ruling R12: labels follow the table); this is shown
+ * beside it, never instead of it. Plessy: the table lists Bob Jones (1983), which only describes what Brown did.
+ */
+const SEE_ALSO: Record<string, string> = {
+  "163 U.S. 537": "Brown v. Board of Education, 347 U.S. 483 (1954)",
+};
+
 function inPart(entry: TableEntry): boolean {
   return /\bin part\b/i.test(entry.overruled.note ?? "");
 }
@@ -52,7 +62,7 @@ function inPart(entry: TableEntry): boolean {
  */
 export function overruledBy(
   usCite: string,
-): { overruledBy: string; name: string; cite: string; year: number; inPart: boolean } | null {
+): { overruledBy: string; name: string; cite: string; year: number; inPart: boolean; seeAlso?: string } | null {
   const key = normalizeUsCite(usCite);
   const matches = key ? byCite.get(key) : undefined;
   if (!matches?.length) return null;
@@ -66,5 +76,6 @@ export function overruledBy(
     cite,
     year,
     inPart: inPart(best),
+    ...(SEE_ALSO[best.overruled.usCite] ? { seeAlso: SEE_ALSO[best.overruled.usCite] } : {}),
   };
 }

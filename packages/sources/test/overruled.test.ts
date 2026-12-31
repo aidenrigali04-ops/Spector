@@ -2,6 +2,12 @@ import { describe, expect, it } from "vitest";
 import { OVERRULED_CURRENT_THROUGH, OVERRULED_RETRIEVED_ON, overruledBy } from "../src/index";
 
 describe("overruledBy", () => {
+  it("adds Brown beside the table's entry for Plessy, and nothing for a decision the table names as lawyers do", () => {
+    expect(overruledBy("163 U.S. 537")?.seeAlso).toBe("Brown v. Board of Education, 347 U.S. 483 (1954)");
+    expect(overruledBy("163 U.S. 537")?.overruledBy).toContain("Bob Jones");
+    expect(overruledBy("478 U.S. 186")).not.toHaveProperty("seeAlso");
+  });
+
   it("names the decision the Library of Congress table lists as overruling Plessy", () => {
     // The table lists Bob Jones University v. United States (1983), not Brown: see its methodology note on Plessy.
     expect(overruledBy("163 U.S. 537")).toMatchObject({
