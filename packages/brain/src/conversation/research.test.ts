@@ -214,6 +214,12 @@ describe("reading the found opinions", () => {
       expect(p.startsWith("… ")).toBe(true);
     }
     expect(passagesOf("Nothing on point here.", ['"duty to mitigate"'])).toEqual([]);
+    // A passage cut from inside a dissent says so; one from the court's opinion before it does not.
+    const split = `The court holds there is a duty to mitigate. ${"Filler words go on. ".repeat(120)}\n\n[Dissenting opinion, not the opinion of the court]\n\n${"I would hold otherwise. ".repeat(80)}There is no duty to mitigate at all.`;
+    const cut = passagesOf(split, ['"duty to mitigate"']);
+    expect(cut).toHaveLength(2);
+    expect(cut[0]).toMatch(/^The court holds/);
+    expect(cut[1]).toMatch(/^\[Dissenting opinion, not the opinion of the court\] … /);
     expect(passagesOf("A short opinion on the duty to mitigate.", ['"duty to mitigate"'])).toEqual(["A short opinion on the duty to mitigate."]);
   });
 

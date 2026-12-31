@@ -433,7 +433,9 @@ export class PostgresCaseText {
       const { rows } = await this.#q.query<{ loaded: boolean; kind: string | null; body: string | null }>(CASE_TEXT_READ_SQL, [clusterId]);
       if (rows[0]?.loaded !== true) return null;
       const held = rows.flatMap((r) => (r.body?.trim() ? [{ kind: r.kind ?? "", body: r.body.trim() }] : []));
-      const apart = held.some((r) => COURT_OPINION_KINDS.has(r.kind));
+      // Only when the opinions apart hold most of what the combined text does: a stub lead would lose the only full text.
+      const size = (keep: (kind: string) => boolean) => held.reduce((n, r) => n + (keep(r.kind) ? r.body.length : 0), 0);
+      const apart = held.some((r) => COURT_OPINION_KINDS.has(r.kind)) && size((k) => k !== "010combined") >= 0.5 * size((k) => k === "010combined");
       return held
         .filter((r) => !(apart && r.kind === "010combined"))
         .map((r) => (SEPARATE_OPINION_LABELS[r.kind] ? `[${SEPARATE_OPINION_LABELS[r.kind]}]\n\n${r.body}` : r.body))

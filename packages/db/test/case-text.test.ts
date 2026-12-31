@@ -139,6 +139,10 @@ describe("PostgresCaseText", () => {
     await pg.query("insert into public.case_index_opinions (opinion_id, cluster_id, kind, cite_count, court_id, date_filed, body) values (13, 1, '010combined', 900, 'ny', '1995-12-20', 'COMBINED The court holds. I dissent.')");
     try {
       expect(await text.read(1)).not.toContain("COMBINED");
+      // A combined text far longer than the opinions held apart is kept: they are stubs, and it is the only full text.
+      await pg.query("update public.case_index_opinions set body = repeat('COMBINED at length. ', 400) where opinion_id = 13");
+      expect(await text.read(1)).toContain("COMBINED at length.");
+      await pg.query("update public.case_index_opinions set body = 'COMBINED The court holds. I dissent.' where opinion_id = 13");
       // Alone, a combined text is the case's text.
       await pg.query("update public.case_index_opinions set kind = '030concurrence' where opinion_id = 11");
       expect(await text.read(1)).toMatch(/^COMBINED The court holds\. I dissent\.\n\n\[Concurring opinion, not the opinion of the court\]/);
