@@ -98,7 +98,8 @@ export const CASE_TEXT_LONG = 4;
 export const CASE_TEXT_COMMON = 0.5;
 /**
  * The share of a search's weight an opinion must hold to count when it misses a term (each term weighs more
- * the fewer opinions hold it). A search of fewer than CASE_TEXT_WEIGHED terms asks for all of them.
+ * the fewer opinions hold it). Only a long search that still asks for CASE_TEXT_WEIGHED terms or more is weighed
+ * so: a shorter one asks for every term, as typed.
  */
 export const CASE_TEXT_COVER = 0.6;
 export const CASE_TEXT_WEIGHED = 3;
@@ -133,11 +134,13 @@ terms as materialized (
 ),
 weighed as materialized (
   select d.ord, d.phrased, d.words, d.weight, d.kept,
-    -- What no opinion may miss: each quoted phrase asked for (a term of art, marked as one), or with none the
-    -- weightiest term. Without it a long landlord's search was answered with takings cases (2026-12-30).
-    d.kept and (d.phrase or (not bool_or(d.kept and d.phrase) over () and d.ord = first_value(d.ord) over (order by d.kept desc, d.weight desc, d.ord))) as must
-  from (select c.*, ln(1 / greatest(c.share, 0.01)) + 0.1 as weight, c.phrased::text like '%<%' as phrase,
-          (count(*) over () < ${CASE_TEXT_LONG} or c.share <= ${CASE_TEXT_COMMON} or count(*) filter (where c.share <= ${CASE_TEXT_COMMON}) over () = 0) as kept
+    -- What no opinion may miss: each quoted phrase (a term of art, marked as one, and asked for however common
+    -- its words; a hyphen or apostrophe also joins words, so the query must hold a quote), or with none the
+    -- weightiest term, the rarer of two that weigh the same. Without it a long landlord's search was answered with takings cases (2026-12-30).
+    d.kept and (d.phrase or (not bool_or(d.kept and d.phrase) over () and d.ord = first_value(d.ord) over (order by d.kept desc, d.weight desc, d.held, d.ord))) as must
+  from (select c.*, ln(1 / greatest(c.share, 0.01)) + 0.1 as weight, (c.phrased::text like '%<%' and $1 like '%"%') as phrase,
+          (count(*) over () < ${CASE_TEXT_LONG} or c.share <= ${CASE_TEXT_COMMON} or (c.phrased::text like '%<%' and $1 like '%"%')
+             or count(*) filter (where c.share <= ${CASE_TEXT_COMMON}) over () = 0) as kept
         -- A term's share: the opinions holding it, over those holding "court" (98% of the much-cited ones, measured
         -- 2026-12-30), which stands for all of them: the words index can count a word's opinions, not every opinion.
         from (select t.*, t.held / greatest(max(t.held) over (), (select count(*) from public.case_index_opinions o
@@ -172,6 +175,7 @@ q as (
          else regexp_replace(w.phrased::text, '<[0-9-]+>', '&', 'g')::tsquery end as words,
     (select count(*) from weighed k where k.kept) as kept,
     (select count(*) from weighed k where k.must) as must,
+    (select count(*) from weighed) as terms,
     (select sum(k.weight) from weighed k where k.kept) as weight
   from w
 ),
@@ -189,9 +193,9 @@ most as materialized (
              select o.opinion_id, o.cite_count from public.case_index_opinions o
              where o.cite_count >= ${WEIGH} and ${WORDS} @@ k.words and ($2::text[] is null or o.court_id = any($2::text[]))
              offset 0) o
-           where k.kept and (select count(*) from weighed where kept) >= ${CASE_TEXT_WEIGHED}
+           where k.kept and (select count(*) from weighed where kept) >= ${CASE_TEXT_WEIGHED} and (select count(*) from weighed) >= ${CASE_TEXT_LONG}
            group by o.opinion_id, o.cite_count) m
-  where m.held >= ${CASE_TEXT_COVER} * q.weight and m.must = q.must
+  where m.held >= ${CASE_TEXT_COVER} * q.weight - 1e-9 and m.must = q.must
   order by m.held / q.weight * ln(m.cite_count + 2) desc, m.opinion_id desc
   limit ${CASE_TEXT_POOL}
 ),
@@ -223,12 +227,13 @@ scored as (
   -- Each candidate's words are listed once (offset 0 keeps Postgres from writing the expression in twice).
   cross join lateral (select ${WORDS} as words offset 0) v
   -- Weighed terms: the ones the opinion holds as written, when they carry enough of the weight; the closeness of
-  -- those, times the square of their share. Any other query: as written, whole.
+  -- those, times the square of their share and the part of the terms held (the closeness of fewer terms
+  -- reads higher, and an opinion repeating one rare word outranked one holding them all). Any other query: as written, whole.
   cross join lateral (
     select case when q.kept > 0 then
-             (select ts_rank_cd(v.words, string_agg(k.phrased::text, ' & ' order by k.ord)::tsquery, 1) * power(sum(k.weight) / q.weight, 2)
+             (select ts_rank_cd(v.words, string_agg(k.phrased::text, ' & ' order by k.ord)::tsquery, 1) * power(sum(k.weight) / q.weight, 2) * count(*) / q.kept
                 from weighed k where k.kept and v.words @@ k.phrased
-              having sum(k.weight) >= (case when q.kept >= ${CASE_TEXT_WEIGHED} then ${CASE_TEXT_COVER} else 1 end) * q.weight - 1e-9
+              having sum(k.weight) >= (case when q.kept >= ${CASE_TEXT_WEIGHED} and q.terms >= ${CASE_TEXT_LONG} then ${CASE_TEXT_COVER} else 1 end) * q.weight - 1e-9
                  and count(*) filter (where k.must) = q.must)
            when v.words @@ q.phrased then ts_rank_cd(v.words, q.phrased, 1) end as rank
     offset 0) r

@@ -215,8 +215,11 @@ describe("a long search", () => {
   });
 
   it("holds every opinion to a quoted phrase, however many other words it has", async () => {
-    const hits = (await text.search({ query: '"qualified immunity" officials court leading' }))!;
-    expect(hits.map((h) => h.clusterId).sort()).toEqual([906, 907]);
+    // Case 906 holds the phrase and misses "leading"; case 908 holds the other words and not the phrase.
+    expect((await text.search({ query: '"qualified immunity" officials court leading' }))!.map((h) => h.clusterId).sort()).toEqual([906, 907]);
+    // Case 909 holds all four words, the phrase's two apart.
+    expect((await text.search({ query: '"qualified immunity" officials court leading statute' }))!.map((h) => h.clusterId)).not.toContain(909);
+    expect((await text.search({ query: "qualified immunity officials court leading statute" }))!.map((h) => h.clusterId)).toContain(909);
   });
 
   it("asks a search of two words for both", async () => {
