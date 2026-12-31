@@ -460,7 +460,7 @@ async function tableResult(
   const finding: TreatmentFinding = {
     label: "negative",
     signal: "overruled",
-    line: overruledByLine(entry.overruledBy, entry.inPart),
+    line: overruledByLine(entry.overruledBy, entry.inPart, entry.seeAlso),
     caseName: entry.name,
     citation: entry.cite.startsWith("No.") ? "" : entry.cite,
     year: String(entry.year),

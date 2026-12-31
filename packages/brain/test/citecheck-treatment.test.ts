@@ -175,7 +175,7 @@ describe("treatmentCheck: the Library of Congress table", () => {
     expect(result).toMatchObject({
       outcome: "warn",
       reason: expect.stringMatching(
-        /^Overruled by Bob Jones University v\. United States, 461 U\.S\. 574 \(1983\)$/,
+        /^Overruled by Bob Jones University v\. United States, 461 U\.S\. 574 \(1983\); see also Brown v\. Board of Education, 347 U\.S\. 483 \(1954\)$/,
       ),
     });
     const t = result.treatment!;
