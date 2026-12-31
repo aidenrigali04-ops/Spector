@@ -355,8 +355,12 @@ describe("cleanQuery", () => {
     expect(cleanQuery("  a\n b  ")).toBe("a b");
     expect(cleanQuery('"duty to mitigate" -landlord non-compete "-x" y- New York')).toBe('"duty to mitigate" landlord non-compete "x" y New York');
     expect(cleanQuery("--- \" \"")).toBe("");
-    expect(cleanQuery('"qualified immunity" leading decisions Supreme Court two-prong test')).toBe('"qualified immunity" two-prong test');
-    expect(cleanQuery("landmark U.S. Supreme Court cases adverse possession Texas Supreme Court")).toBe("adverse possession Texas");
+    expect(cleanQuery('"qualified immunity" leading decisions Supreme Court two-prong test')).toBe('"qualified immunity" Supreme Court two-prong test');
+    expect(cleanQuery("landmark U.S. Supreme Court cases adverse possession Texas Supreme Court")).toBe("adverse possession Texas Supreme Court");
+    expect(cleanQuery("Supreme Court's decisions qualified immunity United States Supreme Court")).toBe("qualified immunity");
+    expect(cleanQuery("leading Supreme Court case law spoliation")).toBe("spoliation");
+    expect(cleanQuery("Illinois Supreme Court Rule 213 expert disclosure")).toBe("Illinois Supreme Court Rule 213 expert disclosure");
+    expect(cleanQuery("LLC operating agreement major decisions consent")).toBe("LLC operating agreement major decisions consent");
     expect(cleanQuery('leading questions cross-examination "leading cases"')).toBe('leading questions cross-examination "leading cases"');
     const long = cleanQuery(`${"word ".repeat(58)}"quoted phrase that runs past the end of what a search takes"`);
     expect(long.length).toBeLessThanOrEqual(300);

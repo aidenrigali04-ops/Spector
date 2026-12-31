@@ -63,12 +63,19 @@ const text = (s: string) => escapeText(s, WRAPPED_TAGS);
  * would exclude that word. "" when no word is left.
  */
 /**
- * Words about the cases, not in them ("leading decisions", "landmark Supreme Court cases", "Supreme Court"): no
- * opinion calls itself a leading decision, and a search holding them found opinions that merely use the words
- * (production, 2026-12-31: "leading decisions Supreme Court two-prong test" put two circuit cases ahead of Pearson
- * v. Callahan). Taken out outside double quotes; "leading" alone stays ("leading questions").
+ * Words about the cases, not in them ("leading decisions", "landmark Supreme Court cases", "U.S. Supreme Court",
+ * "Supreme Court's decisions"): no opinion calls itself a leading decision, and a search holding them found opinions
+ * that merely use the words (production, 2026-12-31: "leading decisions Supreme Court two-prong test" put two circuit
+ * cases ahead of Pearson v. Callahan). Taken out outside double quotes. "Supreme Court" alone stays (a state's
+ * "Supreme Court Rule 213", New York's trial court), and so do "leading" alone and "major decisions" (a contract term).
  */
-const ABOUT_CASES = /\b(?:(?:leading|landmark|seminal|foundational|key|major)\s+(?:(?:u\.?s\.?\s+)?supreme\s+court\s+)?(?:cases?|decisions?|authorit(?:y|ies)|precedents?|opinions?)|(?:u\.?s\.?\s+)?supreme\s+court(?:\s+(?:cases?|decisions?|precedents?|opinions?))?)\b/giu;
+const SUPREME = String.raw`supreme\s+court(?:'s)?`;
+const US = String.raw`(?:u\.?s\.?|united\s+states)\s+`;
+const CASES = String.raw`(?:case\s*law|cases?|decisions?|authorit(?:y|ies)|precedents?|opinions?)`;
+const ABOUT_CASES = new RegExp(
+  String.raw`\b(?:(?:leading|landmark|seminal|foundational)\s+(?:(?:${US})?${SUPREME}\s+)?${CASES}|(?:${US})?${SUPREME}\s+${CASES}|${US}${SUPREME})(?![\p{L}\p{N}])`,
+  "giu",
+);
 
 export function cleanQuery(raw: string): string {
   let cleaned = raw
