@@ -28,6 +28,7 @@ import {
   type ChangeProposal,
 } from "@spector/core";
 import { bodyText, timesInDocument } from "@spector/core/docs";
+import { timesInBody } from "@spector/core/agreements";
 import { runAgreementAction } from "@/server/agreements/run";
 import type { AgreementDetail, AgreementRow } from "@/server/agreements/queries";
 import { calendarPreferences } from "@/server/calendar/preferences";
@@ -235,15 +236,17 @@ async function proposedAgreementChanges(question: string, model: StructuredModel
   const drafts: ChangeableAgreement[] = found.map((a) => ({ id: a.id, title: a.title, text: a.body_text.slice(0, TEXT_MAX), variables: variablesOf(a) }));
   const byId = new Map(found.map((a) => [a.id, a]));
   const changes = await proposeAgreementChanges(question, drafts, model);
-  return changes.map((c): ChangeProposal => {
+  return changes.flatMap((c): ChangeProposal[] => {
     const a = byId.get(c.id)!;
+    // Words to replace: only where one run of the text holds them once, which is what Confirm can change.
+    if (c.action === "replace_text") return timesInBody(a.content, c.find) === 1 ? [{ kind: "change_agreement", agreementId: a.id, title: a.title.slice(0, 300), change: { action: "replace_text", find: c.find, replace: c.replace } }] : [];
     const change =
       c.action === "rename"
         ? { action: "rename" as const, title: c.title }
         : c.action === "set_variable"
           ? { action: "set_variable" as const, key: c.key, value: c.value, was: a.variables[c.key]?.trim() ? a.variables[c.key]! : null }
           : { action: "add_text" as const, markup: c.markup, after: c.after };
-    return { kind: "change_agreement", agreementId: a.id, title: a.title.slice(0, 300), change };
+    return [{ kind: "change_agreement", agreementId: a.id, title: a.title.slice(0, 300), change }];
   });
 }
 

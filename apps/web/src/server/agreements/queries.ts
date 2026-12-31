@@ -12,6 +12,8 @@ import {
   hasWords,
   insertField,
   insertMarkup,
+  replaceInBody,
+  timesInBody,
   isAgreementStatus,
   markupToDoc,
   missingVariables,
@@ -895,6 +897,17 @@ export async function addAgreementTextOn(q: Queryable, reader: AgreementReader, 
   const next = insertMarkup(a.content, markup, after);
   if (!next.found) throw new AgreementInvalid(`No paragraph or heading says “${after}”.`);
   return writeBody(q, reader, agreementId, next.doc, a.variables);
+}
+
+/** Words of the text replaced where one run holds them once, or taken out. */
+export async function replaceAgreementTextOn(q: Queryable, reader: AgreementReader, agreementId: string, find: string, replace: string) {
+  const a = await draftBodyFor(q, reader, agreementId);
+  const next = replaceInBody(a.content, find, replace);
+  if (!next) {
+    const times = timesInBody(a.content, find);
+    throw new AgreementInvalid(times > 1 ? `The text says “${find.slice(0, 120)}” ${times} times. Use more of the sentence, so it's there once.` : `No sentence of the text says “${find.slice(0, 120)}”. Words a variable fills in are changed in the variable.`);
+  }
+  return writeBody(q, reader, agreementId, next, a.variables);
 }
 
 /** The one section someone named, or why there isn't one. */

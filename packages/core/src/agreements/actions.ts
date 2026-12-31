@@ -243,6 +243,14 @@ export const AGREEMENT_ACTIONS = {
       after: z.string().trim().min(1).max(200).optional(),
     }),
   },
+  replace_agreement_text: {
+    title: "Replace words",
+    description:
+      "Replace words in a draft's text: `find` is copied exactly from one sentence of the text and must be there only once; `replace` takes its place, and empty takes the words out. Formatting stays. Words that a variable or a signer's field fills in can't be found: change the variable.",
+    effect: "write",
+    approval: "none",
+    input: z.object({ agreement_id: id, find: z.string().min(1).max(2000), replace: z.string().max(4000) }),
+  },
   move_agreement_section: {
     title: "Move a section",
     description:

@@ -58,7 +58,9 @@ export async function confirmAgreementChange(raw: unknown): Promise<ChangeResult
       ? await runAgreementAction("rename_agreement", { agreement_id: agreementId, title: change.title }, "chat")
       : change.action === "set_variable"
         ? await runAgreementAction("set_agreement_variables", { agreement_id: agreementId, values: { [change.key]: change.value } }, "chat")
-        : await runAgreementAction("add_agreement_text", { agreement_id: agreementId, markup: change.markup, ...(change.after ? { after: change.after } : {}) }, "chat");
+        : change.action === "replace_text"
+          ? await runAgreementAction("replace_agreement_text", { agreement_id: agreementId, find: change.find, replace: change.replace }, "chat")
+          : await runAgreementAction("add_agreement_text", { agreement_id: agreementId, markup: change.markup, ...(change.after ? { after: change.after } : {}) }, "chat");
   return result.ok ? { ok: true, href: `/agreements/${agreementId}` } : { ok: false, message: result.message };
 }
 

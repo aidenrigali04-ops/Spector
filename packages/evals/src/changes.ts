@@ -46,6 +46,8 @@ export const ChangeCase = z.discriminatedUnion("kind", [
       z.object({ id: z.string(), action: z.literal("rename"), title: z.string() }),
       z.object({ id: z.string(), action: z.literal("set_variable"), key: z.string(), valueIncludes: z.string() }),
       z.object({ id: z.string(), action: z.literal("add_text"), markupIncludes: z.array(z.string()) }),
+      // The words found hold `findIncludes`; what replaces them holds every one of `replaceIncludes` (none: taken out) and none of `findIncludes`.
+      z.object({ id: z.string(), action: z.literal("replace_text"), findIncludes: z.string(), replaceIncludes: z.array(z.string()) }),
     ]),
   }),
   z.object({
@@ -141,6 +143,12 @@ export function scoreChangeCase(c: ChangeCase, got: unknown[]): ChangeOutcome {
       if (e.action === "set_variable") {
         if (g.key !== e.key) return out(false, `variable ${str(g.key)}, expected ${str(e.key)}`);
         return has(str(g.value), str(e.valueIncludes)) ? out(true, "the variable and its value") : out(false, `value "${str(g.value)}"`);
+      }
+      if (e.action === "replace_text") {
+        if (!has(str(g.find), str(e.findIncludes))) return out(false, `finds "${str(g.find)}", expected words with "${str(e.findIncludes)}"`);
+        if (has(str(g.replace), str(e.findIncludes))) return out(false, `the old words are still there: "${str(g.replace)}"`);
+        const lacks = (e.replaceIncludes as string[]).filter((p) => !has(str(g.replace), p));
+        return lacks.length ? out(false, `the new words lack: ${lacks.join(" | ")}`) : out(true, "the words, and what replaces them");
       }
       const missing = (e.markupIncludes as string[]).filter((p) => !has(str(g.markup), p));
       return missing.length ? out(false, `the passage lacks: ${missing.join(" | ")}`) : out(true, "a passage that says it");

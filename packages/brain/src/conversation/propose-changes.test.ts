@@ -90,8 +90,31 @@ describe("the words of a document a member asked to change", () => {
 describe("the changes to a draft agreement a member asked for", () => {
 
   const drafts = [{ id: "a1", title: "Engagement letter", text: "## Fees\nThe retainer is {{Fee.Retainer}}.", variables: { "Fee.Retainer": "$5,000", "Client.Name": "" } }];
-  const blank = { title: "", key: "", value: "", markup: "", after: "" };
+  const blank = { title: "", key: "", value: "", markup: "", after: "", find: "", replace: "" };
   const changing = (changes: unknown[]): StructuredModel => ({ generate: async () => ({ data: { changes } }) }) as unknown as StructuredModel;
+
+  it("replaces words the text holds, changes the variable when the words are its value, and takes an empty id as the one draft given", async () => {
+    const one = [{ id: "a1", title: "Engagement letter", text: "The retainer is $5,000. Either of us may end this in writing.", variables: { "Fee.Retainer": "5,000" } }];
+    const got = await proposeAgreementChanges("change it", one, changing([
+      { ...blank, id: "a1", action: "replace_text", find: "in writing", replace: "on 30 days' notice" },
+      { ...blank, id: "a1", action: "replace_text", find: "retainer is $5,000", replace: "retainer is $7,500" },
+      { ...blank, id: "", action: "rename", title: "Engagement letter 2027" },
+    ]));
+    expect(got).toEqual([
+      { id: "a1", action: "replace_text", find: "in writing", replace: "on 30 days' notice" },
+      { id: "a1", action: "set_variable", key: "Fee.Retainer", value: "7,500" },
+      { id: "a1", action: "rename", title: "Engagement letter 2027" },
+    ]);
+    // A label of the model's own is taken as the one draft given when the drafts go by record ids, and never otherwise.
+    const real = [{ ...one[0]!, id: "0b37aa87-fb9c-4b43-aa05-1d4a754fe5b0" }];
+    expect(await proposeAgreementChanges("rename it", real, changing([{ ...blank, id: "chg-1", action: "rename", title: "Engagement letter 2027" }]))).toEqual([{ id: real[0]!.id, action: "rename", title: "Engagement letter 2027" }]);
+    expect(await proposeAgreementChanges("rename it", one, changing([{ ...blank, id: "chg-1", action: "rename", title: "Engagement letter 2027" }]))).toEqual([]);
+    // Words that aren't there, words unchanged and words across two lines are dropped.
+    expect(await proposeAgreementChanges("change it", one, changing([
+      { ...blank, id: "a1", action: "replace_text", find: "by email", replace: "by post" },
+      { ...blank, id: "a1", action: "replace_text", find: "in writing", replace: "in writing" },
+    ]))).toEqual([]);
+  });
 
   it("keeps a rename, a variable the agreement has, and a passage after words that are there", async () => {
     const raw = [
