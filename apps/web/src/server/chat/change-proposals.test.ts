@@ -69,6 +69,21 @@ describe("a change asked for in chat", () => {
   it("knows a question that asks for a move from one that does not", () => {
     for (const q of ["reschedule my meeting with tim", "Move the Bellhaven call to Friday", "push lunch to 2", "can we postpone the deposition prep", "change the time of my call"]) expect(asksToMove(q)).toBe(true);
     for (const q of ["what is on my calendar", "summarize the removal statute", "who is Tim Reyes?"]) expect(asksToMove(q)).toBe(false);
+    // Asked without a moving verb (owner, 2026-12-30: every way of asking has to reach a card).
+    for (const q of [
+      "Can we do the Tim call Friday instead",
+      "Make my 3 pm with Bellhaven 4 pm",
+      "Change my call with Marcus Hale to Friday at 2 pm",
+      "Switch the Hale deposition prep to Monday at 10",
+      "The Hale call needs to be Friday at 2 now",
+      "Put the Bellhaven meeting on Jan 4 at 9:30",
+      "Hale call -> Friday 2pm",
+      "Start the Ridgeway closing an hour later",
+      "Pull forward the mediation to tomorrow morning",
+    ])
+      expect(asksToMove(q), q).toBe(true);
+    // A question about the calendar, and a new event, are not a move.
+    for (const q of ["When is my call with Hale on Friday?", "Do I have a meeting on Friday?", "What meetings do I have tomorrow?", "Schedule a call with Hale Friday at 2 pm", "Set up a meeting with Bellhaven on Monday at 10", "Make a note that Friday is a holiday"]) expect(asksToMove(q), q).toBe(false);
   });
 
   it("looks events up by the words that could name one", () => {
@@ -155,6 +170,9 @@ describe("a change to a document's words, asked for in chat", () => {
     expect(asksToEditDocument("what does the Bellhaven letter say")).toBe(false);
     expect(asksToEditAgreement("rename the Ridgeway NDA")).toBe(true);
     expect(asksToEditAgreement("change the Bellhaven letter")).toBe(false);
+    for (const q of ['Swap "thirty days" for "sixty days" in the Pier memo', 'In the Pier file, change "thirty days" to "sixty days"', "Reword the second paragraph of the Bellhaven proposal", "Cut the last sentence from the Ridgeway affidavit", "The Bellhaven notice should say 45 days", "Take out the arbitration paragraph in the Pier lease"]) expect(asksToEditDocument(q), q).toBe(true);
+    for (const q of ["Retitle the Ridgeway MSA to Master services agreement 2027", "Put the fee at $450 in Bellhaven's retention letter of engagement", "Call the Bellhaven lease Pier 9 lease"]) expect(asksToEditAgreement(q), q).toBe(true);
+    for (const q of ["Summarize the Pier lease", "Who signed the Ridgeway NDA?"]) expect(asksToEditDocument(q), q).toBe(false);
     expect(namingWords("change 30 days to 45 days in the Bellhaven letter")).toContain("bellhaven");
     expect(namingWords("change the Bellhaven letter")).not.toContain("letter");
   });
@@ -267,6 +285,8 @@ describe("a change to a client's or a matter's field, asked for in chat", () => 
     expect(asksToSetField("change Bellhaven's phone to 415-555-0199")).toBe(true);
     expect(asksToSetField("what is Bellhaven's phone number")).toBe(false);
     expect(asksToSetField("change the Bellhaven letter")).toBe(false);
+    for (const q of ["Bellhaven's new email is ops@bellhaven.example", "Add 415-555-0199 as Bellhaven's phone", "Mark Bellhaven as a former client", "Bellhaven is now a lead", "Put the Pier lease matter on a flat fee", "The venue for the Pier lease matter should be New York", "Bellhaven moved its office to 12 Main St, Oakland"]) expect(asksToSetField(q), q).toBe(true);
+    for (const q of ["Who is the lead on Bellhaven?", "Summarize Bellhaven's fee history", "What's Bellhaven's new address?", "List the new leads and their phone numbers"]) expect(asksToSetField(q), q).toBe(false);
   });
 
   it("proposes the field with what it holds now, for a record found by the question's words, never by the new value", async () => {
@@ -310,6 +330,7 @@ describe("a message for a firm channel, asked for in chat", () => {
     expect(asksToMessage("post in the Bellhaven channel that the lease is signed")).toBe(true);
     expect(asksToMessage("message Bellhaven that the lease is signed")).toBe(false);
     expect(asksToMessage("what did the team say about Bellhaven")).toBe(false);
+    for (const q of ["Give the Bellhaven team a heads up that the lease is signed", "Draft a note to the Pier lease team: hearing moved to January 12", "Flag for the Ridgeway group that closing is delayed", "Inform everyone on Bellhaven that the deposit arrived", "Loop in the partners on Bellhaven: the lease is signed", "Share with the Bellhaven team that the deposit arrived"]) expect(asksToMessage(q), q).toBe(true);
   });
 
   it("proposes the draft for the channel of a client found by the question's words, and saves nothing", async () => {

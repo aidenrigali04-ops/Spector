@@ -71,6 +71,14 @@ describe("the words of a document a member asked to change", () => {
     expect(await proposeDocumentEdits("make the retainer 7,500", docs, editing(raw))).toEqual([{ id: "d1", find: "$5,000", replace: "$7,500" }]);
   });
 
+  it("keeps an edit whose id is none given, when one document alone holds its words", async () => {
+    const two = [...docs, { id: "d2", title: "NDA", text: "Each party keeps the other's information confidential for $5,000 in damages or more." }];
+    // Seen live, 2026-12-30: the right words came back under the id "e1".
+    expect(await proposeDocumentEdits("bill fees quarterly", two, editing([{ id: "e1", find: "billed monthly", replace: "billed quarterly" }]))).toEqual([{ id: "d1", find: "billed monthly", replace: "billed quarterly" }]);
+    // Words two documents hold pick out neither.
+    expect(await proposeDocumentEdits("make it 7,500", two, editing([{ id: "e1", find: "$5,000", replace: "$7,500" }]))).toEqual([]);
+  });
+
   it("makes no call with no document, and keeps a document's text inside its tag", async () => {
     const never = { generate: async () => Promise.reject(new Error("called")) } as unknown as StructuredModel;
     expect(await proposeDocumentEdits("change it", [], never)).toEqual([]);
