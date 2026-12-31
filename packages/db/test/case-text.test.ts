@@ -134,7 +134,18 @@ describe("PostgresCaseText", () => {
   });
 
   it("reads a case lead opinion first, and an empty text for a case it does not hold", async () => {
-    expect(await text.read(1)).toBe(`${MITIGATE}\n\nI dissent. The tenant should prevail.`);
+    expect(await text.read(1)).toBe(`${MITIGATE}\n\n[Dissenting opinion, not the opinion of the court]\n\nI dissent. The tenant should prevail.`);
+    // CourtListener holds some cases as one combined text and as their opinions apart: the combined one is left out.
+    await pg.query("insert into public.case_index_opinions (opinion_id, cluster_id, kind, cite_count, court_id, date_filed, body) values (13, 1, '010combined', 900, 'ny', '1995-12-20', 'COMBINED The court holds. I dissent.')");
+    try {
+      expect(await text.read(1)).not.toContain("COMBINED");
+      // Alone, a combined text is the case's text.
+      await pg.query("update public.case_index_opinions set kind = '030concurrence' where opinion_id = 11");
+      expect(await text.read(1)).toMatch(/^COMBINED The court holds\. I dissent\.\n\n\[Concurring opinion, not the opinion of the court\]/);
+    } finally {
+      await pg.query("update public.case_index_opinions set kind = '020lead' where opinion_id = 11");
+      await pg.query("delete from public.case_index_opinions where opinion_id = 13");
+    }
     expect(await text.read(777)).toBe("");
     expect(await text.snapshot()).toMatchObject({ snapshotDate: "2026-09-30", opinions: 6 });
   });
