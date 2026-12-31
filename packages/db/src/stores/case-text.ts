@@ -330,9 +330,19 @@ select s.loaded, s.through, p.how, p.cluster_id::text as cluster_id, coalesce(k.
 from s left join picked p on s.loaded left join public.case_index_cases k on k.cluster_id = p.cluster_id
 order by p.how, p.rn`;
 
+/** The kinds that hold the court's own opinion, apart from any other. */
+const COURT_OPINION_KINDS: ReadonlySet<string> = new Set(["015unamimous", "020lead", "025plurality"]);
+/** The line put above an opinion that is not the court's, so a reader never takes it for the holding. */
+const SEPARATE_OPINION_LABELS: Readonly<Record<string, string>> = {
+  "030concurrence": "Concurring opinion, not the opinion of the court",
+  "035concurrenceinpart": "Opinion concurring in part or dissenting in part, not the opinion of the court",
+  "040dissent": "Dissenting opinion, not the opinion of the court",
+  "100trialcourt": "Opinion of the court below, not of this court",
+};
+
 /** A case's opinions, lead first (the kinds sort that way), then in CourtListener's order. */
 export const CASE_TEXT_READ_SQL = `
-select s.loaded, o.body
+select s.loaded, o.kind, o.body
 from (select exists (select 1 from public.case_index_text_snapshots) as loaded) s
 left join public.case_index_opinions o on s.loaded and o.cluster_id = $1
 order by o.kind, o.opinion_id`;
@@ -418,14 +428,23 @@ export class PostgresCaseText {
   }
 
   /**
-   * The text of a case, its opinions joined lead first: "" when the store holds none for it (the snapshot is a
+   * The text of a case, its opinions joined lead first, each separate opinion under a line that says what it is.
+   * CourtListener holds many cases twice over, as one combined text and as its opinions apart; the combined text
+   * is left out then, since it runs the dissents on after the court's opinion with nothing to tell them apart. "" when the store holds none for it (the snapshot is a
    * quarter old at most, so the live source may still have it). Null when the store cannot answer at all.
    */
   async read(clusterId: number): Promise<string | null> {
     try {
-      const { rows } = await this.#q.query<{ loaded: boolean; body: string | null }>(CASE_TEXT_READ_SQL, [clusterId]);
+      const { rows } = await this.#q.query<{ loaded: boolean; kind: string | null; body: string | null }>(CASE_TEXT_READ_SQL, [clusterId]);
       if (rows[0]?.loaded !== true) return null;
-      return rows.flatMap((r) => (r.body ? [r.body.trim()] : [])).join("\n\n");
+      const held = rows.flatMap((r) => (r.body?.trim() ? [{ kind: r.kind ?? "", body: r.body.trim() }] : []));
+      // Only when the opinions apart hold most of what the combined text does: a stub lead would lose the only full text.
+      const size = (keep: (kind: string) => boolean) => held.reduce((n, r) => n + (keep(r.kind) ? r.body.length : 0), 0);
+      const apart = held.some((r) => COURT_OPINION_KINDS.has(r.kind)) && size((k) => k !== "010combined") >= 0.5 * size((k) => k === "010combined");
+      return held
+        .filter((r) => !(apart && r.kind === "010combined"))
+        .map((r) => (SEPARATE_OPINION_LABELS[r.kind] ? `[${SEPARATE_OPINION_LABELS[r.kind]}]\n\n${r.body}` : r.body))
+        .join("\n\n");
     } catch {
       return null;
     }

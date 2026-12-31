@@ -120,6 +120,10 @@ export function searchTerms(queries: string[]): string[] {
   return [...new Set(terms.filter((t) => t !== ""))];
 }
 
+/** The line our own copy of a case puts above a concurrence, a dissent or the opinion of the court below. */
+const OPINION_LABEL = /\[[^[\]]{10,90}, not (?:the opinion of the court|of this court)\]/g;
+const OPINION_LABEL_START = /^\[[^[\]]{10,90}, not (?:the opinion of the court|of this court)\] /;
+
 /**
  * The parts of an opinion nearest the searches' words: at most RESEARCH_PASSAGES stretches of RESEARCH_PASSAGE_CHARS,
  * each the stretch holding the most different terms (a phrase counts double), cut at whole words, in the opinion's
@@ -127,6 +131,8 @@ export function searchTerms(queries: string[]): string[] {
  */
 export function passagesOf(opinion: string, queries: string[]): string[] {
   const body = opinion.replace(/\s+/g, " ").trim();
+  // Our own copy puts a line above each opinion that is not the court's. A passage cut from inside one carries it.
+  const labels = [...body.matchAll(OPINION_LABEL)].map((m) => ({ at: m.index, text: m[0] }));
   const lower = body.toLowerCase();
   const hits: { at: number; term: number; weight: number }[] = [];
   searchTerms(queries).forEach((term, i) => {
@@ -166,7 +172,8 @@ export function passagesOf(opinion: string, queries: string[]): string[] {
       const from = start === 0 ? 0 : space !== -1 && space - start < 60 ? space + 1 : start;
       const back = end >= body.length ? body.length : body.lastIndexOf(" ", end);
       const to = back > from && end - back < 60 ? back : end;
-      return `${from > 0 ? "… " : ""}${body.slice(from, to)}${to < body.length ? " …" : ""}`;
+      const label = labels.findLast((l) => l.at < from)?.text;
+      return `${label ? `${label} ` : ""}${from > 0 ? "… " : ""}${body.slice(from, to)}${to < body.length ? " …" : ""}`;
     });
 }
 
@@ -180,7 +187,7 @@ const PROBE_CHARS = 48;
  */
 export function pagesOfPassage(passage: string, pages: readonly OpinionPage[] | null): string | null {
   if (!pages || pages.length === 0) return null;
-  const core = passage.replace(/^… /, "").replace(/ …$/, "");
+  const core = passage.replace(OPINION_LABEL_START, "").replace(/^… /, "").replace(/ …$/, "");
   const texts = pages.map((p) => oneSpace(p.text));
   const pageOf = (probe: string): number | null => {
     const words = probe.trim();

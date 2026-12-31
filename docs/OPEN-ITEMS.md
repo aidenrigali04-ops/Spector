@@ -1787,6 +1787,7 @@ Built: `case_index_*` tables, the loader (`pnpm --filter @spector/db case-index`
 ### From Calendar's AI, Create in words (2026-12-29)
 
 - It hasn't been run on the real model. The cases are written (`calendar-create`, 25).
+- **The treatment check's passages from a later opinion do not say when they come from its dissent** (found in review of the read fix, 2026-12-31): our own copy now labels each separate opinion, and Research passages carry the label, but `scanForTreatment` (`packages/brain/src/citecheck/checks/treatment.ts`) cuts its passages without it.
 - A seven without AM or PM is taken as the evening, as everywhere times are typed, and it says so. An eight is the morning, and that isn't said: the preview shows it.
 - "Next week" from a Sunday, and a Sunday "next week", take no day: people count them both ways.
 - "Tonight" and "the evening" begin at four. "Friday evening at 3" has no hour taken from it.
