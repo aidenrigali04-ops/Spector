@@ -408,6 +408,8 @@ export async function findCases(
   const cases: ClFoundCase[] = [];
   const seen = new Set<number>();
   let answered = 0;
+  /** How many of the answered searches our own copy of the opinions answered. */
+  let fromOwn = 0;
   let asked = 0;
   let limited: "minute" | "longer" | null = null;
   const search = async (query: string, within: readonly string[] | null): Promise<boolean> => {
@@ -417,6 +419,7 @@ export async function findCases(
     const held = (own ?? []).flatMap((h) => foundFromText(h) ?? []);
     if (held.length > 0) {
       answered += 1;
+      fromOwn += 1;
       for (const c of held) {
         if (seen.has(c.clusterId)) continue;
         seen.add(c.clusterId);
@@ -509,7 +512,9 @@ export async function findCases(
     ...(read[i]!.pages.some((p) => p !== null) ? { passagePages: read[i]!.pages } : {}),
   }));
   if (discovery) return { status: "found", queries: [], cases: found, discovery };
-  return { status: found.length > 0 ? "found" : "none", queries, cases: found, ...(within ? { within } : {}) };
+  // What is said of the source is what answered: the answer doesn't name CourtListener for a search our own copy ran.
+  const source = fromOwn === 0 ? null : fromOwn === answered ? ("own" as const) : ("both" as const);
+  return { status: found.length > 0 ? "found" : "none", queries, cases: found, ...(source ? { source } : {}), ...(within ? { within } : {}) };
 }
 
 /** A reporter citation as it is compared: letters and digits only, lower case ("104 A.D.3d 513" and "104 AD3d 513" are one). */
