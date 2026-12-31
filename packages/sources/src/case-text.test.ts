@@ -2,6 +2,11 @@ import { describe, expect, it } from "vitest";
 import { foundFromText, leadCitation } from "./case-text";
 
 describe("leadCitation", () => {
+  it("leads with the United States Reports, past a subject reporter and a database number the store lists first", () => {
+    expect(leadCitation(["2 Fed. R. Serv. 3d 221", "86 L. Ed. 2d 411", "105 S. Ct. 2806", "472 U.S. 511", "1985 U.S. LEXIS 113", "53 U.S.L.W. 4798"])).toBe("472 U.S. 511");
+    expect(leadCitation(["2 Fed. R. Serv. 3d 221", "1985 U.S. LEXIS 113", "765 F.2d 1090"])).toBe("765 F.2d 1090");
+  });
+
   it("leads with the official reporter, not a reprint", () => {
     expect(leadCitation(["661 N.E.2d 694", "637 N.Y.S.2d 964", "87 N.Y.2d 130"])).toBe("87 N.Y.2d 130");
     expect(leadCitation(["74 S. Ct. 686", "98 L. Ed. 873", "347 U.S. 483"])).toBe("347 U.S. 483");

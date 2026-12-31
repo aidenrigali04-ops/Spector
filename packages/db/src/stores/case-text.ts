@@ -87,6 +87,25 @@ export const CASE_TEXT_STEMS_SQL = `case when w.phrased::text like '%!%' or w.ph
                     where length(regexp_replace(l, 'i$', '')) >= 3) end`;
 
 /**
+ * The least citations an opinion has in each tier the search asks in turn; 0 is every opinion. Each tier above 0
+ * has a words index of its own (`case_index_opinions_words_<n>_idx`, with this number in its condition).
+ */
+export const CASE_TEXT_TIERS = [500, 50, 0] as const;
+
+/** True when no tier before this one held a full pool. */
+const fullBefore = (earlier: readonly number[]): string =>
+  earlier.length === 0 ? "true" : earlier.map((min) => `(select count(*) from pool${min}) < ${CASE_TEXT_POOL}`).join(" and ");
+
+/** One tier's pool: read only when the tiers before it fell short. The condition is written as the index has it. */
+const poolOf = (min: number, earlier: readonly number[]): string => `
+  select o.opinion_id, o.cite_count
+  from public.case_index_opinions o, q, s
+  where s.loaded and numnode(q.words) > 0 and ${fullBefore(earlier)}${min > 0 ? ` and o.cite_count >= ${min}` : ""} and ${WORDS} @@ q.words
+    and ($2::text[] is null or o.court_id = any($2::text[]))
+  order by o.cite_count desc, o.opinion_id desc
+  limit ${CASE_TEXT_POOL}`;
+
+/**
  * A search in two steps, so no step reads more text than it must.
  *
  * `hits`: every opinion holding all of the query's words, straight from the words index (phrases are loosened
@@ -107,14 +126,13 @@ q as (
          ${CASE_TEXT_STEMS_SQL} as stems
   from (select websearch_to_tsquery('english', $1) as phrased) w
 ),
--- The most cited opinions holding every word: small rows only, no text read.
-pool as materialized (
-  select o.opinion_id, o.cite_count
-  from public.case_index_opinions o, q, s
-  where s.loaded and numnode(q.words) > 0 and ${WORDS} @@ q.words
-    and ($2::text[] is null or o.court_id = any($2::text[]))
-  order by o.cite_count desc, o.opinion_id desc
-  limit ${CASE_TEXT_POOL}
+-- The most cited opinions holding every word: small rows only, no text read. Asked of the much-cited opinions
+-- first, each tier through its own small words index: when a tier holds a full pool, those are the most cited of
+-- all, and the tiers below are never read. Without this every match was weighed to find them: 29,000 rows and
+-- 3 of 4.6 seconds for four ordinary words, and past two minutes for "summary judgment" (2026-12-30).
+${CASE_TEXT_TIERS.map((min, i) => `pool${min} as materialized (${poolOf(min, CASE_TEXT_TIERS.slice(0, i))}),`).join("\n")}
+pool as (
+${CASE_TEXT_TIERS.map((min, i) => `  select * from pool${min} where ${fullBefore(CASE_TEXT_TIERS.slice(0, i))}${i < CASE_TEXT_TIERS.length - 1 ? ` and (select count(*) from pool${min}) >= ${CASE_TEXT_POOL}` : ""}`).join("\n  union all\n")}
 ),
 -- Of those, the ones whose opening is most about the query: how often its scarcest word stem appears in the
 -- first ${CASE_TEXT_HEAD} characters, damped by length, times the citation weight. Citation count alone returned
