@@ -380,3 +380,23 @@ export async function proposeMessageDrafts(question: string, channels: readonly 
   }
   return [];
 }
+
+/** The version of the words `changeNoteFor` gives the answer. Change it with the words, and run `evals:change-notes`. */
+export const CHANGE_NOTE_VERSION = "2026-12-28.1";
+
+/**
+ * What an answer is told when the member asked for a change (the `named` block): what Spector can change, that
+ * nothing has changed yet, and whether a card to confirm it is under this answer (`true`), is not (`false`), or
+ * isn't known yet (`null`). The web layer decides when a message asks for a change (`changeNote`).
+ */
+export function changeNoteFor(offered: boolean | null): { name: string; is: string } {
+  const can =
+    "Spector can move a calendar event, suggest an edit to a firm document (as a tracked suggestion), change a draft agreement, change a client's email, phone, address, website, industry or status, or a matter's jurisdiction or fee terms, and write a message to the firm's own channel for a client or matter (saved as the member's unsent draft; these channels are never read by the client). It never does so by itself: the member confirms each change on a card under the answer. Do not say Spector cannot make such a change, and do not tell the member to make it by hand. Nothing has been changed, moved, saved or drafted yet, so never say that it has: say what would change, in the future or conditional (\"the card would move\", \"a draft would be saved once you confirm\").";
+  const card =
+    offered === true
+      ? "For this message a card IS shown under this answer, offering the change. Say in a sentence what the change would be and that the card below is there to confirm it. Do not say the card may, might or should appear, or that it depends on anything being found: it is there."
+      : offered === false
+        ? "For this message NO card is shown: Spector did not find the one event, document, draft agreement, record or channel the member means, or the message did not state the new value. Say so plainly, and ask the member to name it more exactly or state the new value. Do not say a card appears, and do not say a change listed above is one Spector cannot make."
+        : "Say in a sentence what the change would be, and that a card to confirm it appears below when the item was found.";
+  return { name: "Changes in Spector", is: `${can} ${card}` };
+}
