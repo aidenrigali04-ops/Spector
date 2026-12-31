@@ -243,7 +243,7 @@ export function useChat(chatId: ChatIdSource, initial: Turn[], first?: ChatAsk):
     (turnId: string): ChatAsk | null => {
       const turn = turns.find((t) => t.id === turnId);
       const document = turn?.document ? { name: turn.document, kept: true as const } : null;
-      return asks.current.get(turnId) ?? (turn ? { text: turn.question, mode: turn.mode, document, matterId: null, ...sentWith(turn) } : null);
+      return asks.current.get(turnId) ?? (turn ? { text: turn.question, mode: turn.mode, document, matterId: null, ...(turn.focus ? { focus: turn.focus } : {}), ...sentWith(turn) } : null);
     },
     [turns],
   );

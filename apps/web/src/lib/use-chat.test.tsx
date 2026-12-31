@@ -311,6 +311,21 @@ describe("a question from before a reload", () => {
     await act(async () => void chat.retry("u1"));
     expect(sent).toEqual([{ text: "Summarise Lease amendment", mode: "quick", retry: true, chips, reads }]);
   });
+
+  it("is asked again as Research when it was sent as Research, from a stored question", async () => {
+    const focus = { kind: "research", jurisdiction: null } as const;
+    const [stored] = turnsFromMessages([{ id: "u1", role: "user", content: { text: "Research whether a lease ends", slash: null, mode: "thorough", document: null, focus } }]);
+    expect(turnsFromMessages([{ id: "u2", role: "user", content: { text: "Q?", slash: null, mode: "quick", document: null, focus: { kind: "other" } } }])[0]!.focus).toBeUndefined();
+    const sent: unknown[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (_url: string, init: RequestInit) => {
+      sent.push(JSON.parse(init.body as string));
+      return new Response(new ReadableStream());
+    }));
+    root = createRoot(document.createElement("div"));
+    act(() => root!.render(<Harness turns={[{ ...stored!, error: "It didn't finish." }]} />));
+    await act(async () => void chat.retry("u1"));
+    expect(sent).toEqual([{ text: "Research whether a lease ends", mode: "thorough", retry: true, focus }]);
+  });
 });
 
 describe("removeChatDocument", () => {

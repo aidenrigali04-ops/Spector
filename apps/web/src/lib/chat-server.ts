@@ -744,6 +744,9 @@ export async function* runTurn(opts: {
       slash: turn.slash,
       mode: turn.mode,
       document: turn.document ? { name: turn.document.name, sha256: sha256(turn.document.text) } : null,
+      // Research or Strategy: kept so trying again after a reload runs the question the same way (2026-12-31: a
+      // retried Research question was answered with no case search).
+      ...(turn.focus ? { focus: turn.focus } : {}),
       // The names and the documents it read, by id: never a document's text.
       ...sentWith(turn),
     });

@@ -234,6 +234,15 @@ describe("POST /api/chats/<id>/messages (recorded replies, Dana signed in)", () 
     expect(of(got, "answer")[0]!.answer).toMatchObject({ bottomLine: OUT_OF_SCOPE_COPY });
   });
 
+  it("stores a question's Research setting with it, so trying again after a reload asks the same way", async () => {
+    const id = await newChat();
+    const focus = { kind: "research", jurisdiction: null } as const;
+    await events(await send(id, { text: "What is the capital of Australia?", mode: "quick", focus }));
+    const stored = await getConversation(db, dana, id);
+    expect(stored!.messages[0]!.content).toMatchObject({ text: "What is the capital of Australia?", focus });
+    expect(turnsFromMessages(stored!.messages)[0]!.focus).toEqual(focus);
+  });
+
   it("streams a general answer as text, stores it labelled, and reloads it", async () => {
     const id = await newChat();
     const { events: got } = await events(await send(id, { text: "What is the capital of Australia?", mode: "quick" }));
