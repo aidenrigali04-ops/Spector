@@ -34,7 +34,7 @@ import { confirmAgreementChange, confirmDocumentEdit, confirmFieldChange, confir
 import type { ChangeProposal } from "@spector/core";
 import { Check } from "lucide-react";
 import Link from "next/link";
-import { Fragment, useId, useRef, useState, type ReactNode } from "react";
+import { Fragment, useId, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 
 type ItemState =
   | { state: "open" }
@@ -67,6 +67,22 @@ async function apply(p: ChangeProposal, back: boolean, made?: Made): Promise<Out
   return p.kind === "edit_document" ? confirmDocumentEdit(p) : confirmAgreementChange(p);
 }
 
+/*
+ * Cards and where each got to, kept for this visit under the answer they came with. Confirming a card can make the
+ * page read itself again, and a chat begun on the home page then becomes its stored self, which holds no cards (seen
+ * live, 2026-12-31: the first Confirm of three hid the other two, and its Undo). They are found again from here.
+ * Nothing is kept past a reload.
+ */
+const kept = new Map<string, { proposals: readonly ChangeProposal[]; items: ItemState[] }>();
+const watchers = new Set<() => void>();
+const watch = (fn: () => void) => (watchers.add(fn), () => void watchers.delete(fn));
+
+/** The cards kept for an answer, where a stored chat has none of its own; `gone` when there are none. */
+export function KeptChangeProposals({ id, gone }: { id: string; gone: ReactNode }) {
+  const entry = useSyncExternalStore(watch, () => kept.get(id), () => undefined);
+  return entry ? <ChangeProposals proposals={entry.proposals} keep={id} /> : gone;
+}
+
 /**
  * Changes Spector proposes under a chat answer (chat actions, slice 2): what it would change, as it is and as it
  * would be, with Confirm and Dismiss. Nothing changes until a person presses Confirm. A move goes through the
@@ -82,8 +98,11 @@ export function ChangeProposals({
   fields,
   under,
   onOpen,
+  keep,
 }: {
   proposals: readonly ChangeProposal[];
+  /** The answer they came with: where each card got to is kept under it, for the page reading itself again. */
+  keep?: string;
   heading?: string;
   /** What of a card can still be changed, drawn in place of its lines until it's confirmed. */
   fields?: (p: ChangeProposal, i: number, disabled: boolean) => ReactNode;
@@ -91,7 +110,14 @@ export function ChangeProposals({
   /** A link to what was made opens beside the page: what's on it stays. */
   onOpen?: "new_tab";
 }) {
-  const [items, setItems] = useState<ItemState[]>(() => proposals.map(() => ({ state: "open" })));
+  const [own, setOwn] = useState<ItemState[]>(() => proposals.map(() => ({ state: "open" })));
+  const held = useSyncExternalStore(watch, () => (keep ? kept.get(keep)?.items : undefined), () => undefined);
+  const items = held ?? own;
+  const setItems = (next: (all: ItemState[]) => ItemState[]) => {
+    if (!keep) return setOwn(next);
+    kept.set(keep, { proposals, items: next(kept.get(keep)?.items ?? own) });
+    for (const fn of watchers) fn();
+  };
   const [announcement, setAnnouncement] = useState("");
   /** Set at once on the first click, before React has re-rendered the button off. */
   const inFlight = useRef(new Set<number>());

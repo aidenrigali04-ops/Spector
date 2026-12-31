@@ -15,7 +15,7 @@ import { useAgreementStarter } from "@/components/agreements/start-agreement";
 import { AddToClient } from "./add-to-client";
 import { AnswerFeedback } from "./answer-feedback";
 import { CHANGE_CARD_GONE_COPY } from "@/lib/change-copy";
-import { ChangeProposals } from "./change-proposals";
+import { ChangeProposals, KeptChangeProposals } from "./change-proposals";
 import { FactProposals } from "./fact-proposals";
 import { NextPrompts } from "./next-prompts";
 import {
@@ -536,9 +536,9 @@ export function ChatTurn({
         <FactProposals matterId={matterId} proposals={turn.factProposals} />
       ) : null}
       {turn.changeProposals?.length ? (
-        <ChangeProposals proposals={turn.changeProposals} />
+        <ChangeProposals proposals={turn.changeProposals} keep={("messageId" in reply && reply.messageId) || undefined} />
       ) : turn.changeOffered ? (
-        <p className="text-xs text-muted">{CHANGE_CARD_GONE_COPY}</p>
+        <KeptChangeProposals id={"messageId" in reply ? reply.messageId : ""} gone={<p className="text-xs text-muted">{CHANGE_CARD_GONE_COPY}</p>} />
       ) : null}
       {turn.error ? (
         <div role="alert" className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">

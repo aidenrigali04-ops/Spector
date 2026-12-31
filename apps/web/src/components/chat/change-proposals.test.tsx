@@ -19,7 +19,7 @@ vi.mock("@/server/chat/change-actions", () => ({
   confirmDocumentEdit: (...a: unknown[]) => confirmDocumentEdit(...a),
   confirmAgreementChange: (...a: unknown[]) => confirmAgreementChange(...a),
 }));
-const { ChangeProposals } = await import("./change-proposals");
+const { ChangeProposals, KeptChangeProposals } = await import("./change-proposals");
 const { applyChatEvent } = await import("@/lib/chat-turns");
 const { parseChatLine } = await import("@/lib/chat-stream-client");
 
@@ -257,5 +257,29 @@ describe("a card for something new", () => {
     render(<ChangeProposals proposals={[task]} />);
     await press("Confirm");
     expect(document.querySelector("[role=alert]")!.textContent).toBe("Spector couldn't tell whether that was made. Look there before you try again.");
+  });
+});
+
+describe("cards after the page reads itself again", () => {
+  it("are found again under their answer, each where it got to, with the rest still to confirm", async () => {
+    moveEvent.mockResolvedValue({ ok: true });
+    const two = [proposal, { ...proposal, eventId: "22222222-2222-4222-8222-222222222222", title: "Call with Dana Whitfield" }];
+    render(<ChangeProposals proposals={two} keep="answer-1" />);
+    await press("Confirm");
+    expect(says("Moved.")).toBe(true);
+    // The chat becomes its stored self: the live cards are unmounted, and the stored answer has none of its own.
+    act(() => root?.unmount());
+    document.body.innerHTML = "";
+    render(<KeptChangeProposals id="answer-1" gone={<p>gone</p>} />);
+    expect(says("gone")).toBe(false);
+    expect(says("Moved.")).toBe(true);
+    expect(button("Undo")).toBeTruthy();
+    expect(says("Call with Dana Whitfield")).toBe(true);
+    expect(button("Confirm")).toBeTruthy();
+    // An answer nothing was kept for says its cards are gone, as after a reload.
+    act(() => root?.unmount());
+    document.body.innerHTML = "";
+    render(<KeptChangeProposals id="answer-2" gone={<p>gone</p>} />);
+    expect(says("gone")).toBe(true);
   });
 });
