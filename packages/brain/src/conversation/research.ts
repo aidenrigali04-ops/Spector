@@ -9,7 +9,7 @@ import type { ConversationContext, FoundCases } from "./contracts";
 import { WRAPPED_TAGS } from "./prompt";
 
 /** Bump on any change to RESEARCH_SEARCH_PLAYBOOK or its turn, and add a line to VERSIONS.md. */
-export const RESEARCH_SEARCH_PROMPT_VERSION = "2026-12-31.2";
+export const RESEARCH_SEARCH_PROMPT_VERSION = "2026-12-31.3";
 
 /** The most searches one Research turn runs: CourtListener's free tier allows 5 requests a minute, shared with the checks. */
 export const RESEARCH_MAX_QUERIES = 2;
@@ -21,7 +21,7 @@ export const RESEARCH_MAX_CASES = 8;
  * words can miss the decision every later one cites (production, 2026-12-31: three runs on qualified immunity, none
  * found Harlow v. Fitzgerald).
  */
-export const RESEARCH_NAMED_CASES = 6;
+export const RESEARCH_NAMED_CASES = 10;
 const RESEARCH_SEARCH_MAX_TOKENS = 1_000;
 /**
  * How many found cases have their opinion read for passages: one CourtListener request each, which the answer's
@@ -347,7 +347,7 @@ export function sameCaseName(web: string, indexed: string): boolean {
  */
 const twins = new WeakMap<ClFoundCase, number[]>();
 
-async function confirmedInIndex(candidates: readonly WebCandidate[], index: NonNullable<SourceDeps["caseIndex"]>): Promise<ClFoundCase[] | null> {
+async function confirmedInIndex(candidates: readonly WebCandidate[], index: NonNullable<SourceDeps["caseIndex"]>, shortName = false): Promise<ClFoundCase[] | null> {
   const held = await index.lookup(candidates.map(({ volume, reporter, page }) => ({ volume, reporter, page }))).catch(() => null);
   if (!held) return null;
   const cases: ClFoundCase[] = [];
@@ -365,7 +365,11 @@ async function confirmedInIndex(candidates: readonly WebCandidate[], index: NonN
     const cited = citeKey(`${c.volume}${c.reporter}${c.page}`);
     const kept: ClFoundCase = {
       clusterId: k.clusterId,
-      caseName: k.caseName,
+      // The index can hold a case under its full caption ("Donald Saucier v. Elliot M. Katz and in Defense of
+      // Animals"); the citation check then reads that as another name than the source's "Saucier v. Katz"
+      // (production, 2026-12-31). Both names were just matched as one case, so a leading decision the call named is
+      // given under the shorter one; a case found on the web keeps the index's.
+      caseName: shortName && c.name.length < k.caseName.length ? c.name : k.caseName,
       citation: k.citations.find((x) => citeKey(x) === cited) ?? k.citations[0] ?? `${c.volume} ${c.reporter} ${c.page}`,
       citations: k.citations,
       courtId: k.courtId,
@@ -516,7 +520,7 @@ export async function findCases(
   const searched = cases.slice(0, RESEARCH_MAX_CASES);
   // The leading decisions the call named, each only as the case index holds it; one the searches already found stays theirs.
   const index = sources.caseIndex;
-  const confirmed = !discovery && index && known.length > 0 && !signal?.aborted ? ((await soon(confirmedInIndex(known, index).catch(() => null), signal)) ?? []) : [];
+  const confirmed = !discovery && index && known.length > 0 && !signal?.aborted ? ((await soon(confirmedInIndex(known, index, true).catch(() => null), signal)) ?? []) : [];
   const have = new Set(searched.flatMap((c) => [String(c.clusterId), ...[c.citation, ...(c.citations ?? [])].map(citeKey)]));
   const named = confirmed.filter((c) => !have.has(String(c.clusterId)) && ![c.citation, ...(c.citations ?? [])].some((x) => have.has(citeKey(x))));
   const kept = [...searched, ...named];

@@ -11,7 +11,7 @@ import { generalAnswerLabel, SEARCH_MISSED_MARK, type GeneralAnswer } from "@spe
 import type { FoundCitationRaw } from "../citecheck/types";
 import { quoteSources } from "./general";
 import { readFileSync } from "node:fs";
-import { cleanQuery, findCases, markUnfound, pagesOfPassage, passagesOf, sameCaseName, searchTerms, webCandidates } from "./research";
+import { RESEARCH_NAMED_CASES, cleanQuery, findCases, markUnfound, pagesOfPassage, passagesOf, sameCaseName, searchTerms, webCandidates } from "./research";
 import { context } from "./test-support";
 
 /** Research: the case search runs before the answer, and the answer is asked to cite only what it found. */
@@ -720,6 +720,12 @@ describe("finding cases in our own copy of the opinions", () => {
     const turn = generalUserTurn(QUESTION, { ...NY, found: found! }, "2026-12-31");
     expect(turn.match(/ confirmed="a leading decision Spector named/g)).toHaveLength(1);
 
+    // The index's full caption is the same case: it is given under the shorter name the line gave, and up to ten are named.
+    const caption = { lookup: async (cites: readonly unknown[]) => cites.map((_, i) => (i === 0 ? [{ ...lead, caseName: "Harlow and Butterfield v. A. Ernest Fitzgerald" }] : []) as never) };
+    const long = await findCases(QUESTION, NY, model, { ...src, caseIndex: caption });
+    expect(long?.cases[1]).toMatchObject({ name: "Harlow v. Fitzgerald", named: true });
+    expect(RESEARCH_NAMED_CASES).toBe(10);
+
     // None named, the index down, or no index: the search's cases alone, and the request's words unchanged.
     const plain = await findCases(QUESTION, NY, searcher(["duty to mitigate lease"]), src);
     expect(plain?.cases.map((c) => c.name)).toEqual([holy.caseName]);
@@ -736,7 +742,7 @@ describe("finding cases in our own copy of the opinions", () => {
     expect(twin?.cases[1]).toMatchObject({ name: "Harlow v. Fitzgerald", named: true, passages: [expect.stringContaining("Qualified immunity shields")] });
     // The searches found nothing: a confirmed leading decision is still a found case.
     const only = await findCases(QUESTION, NY, model, { ...sources(() => page([])), caseText: store([], text).caseText, caseIndex });
-    expect(only).toMatchObject({ status: "found", cases: [{ name: "Harlow v. Fitzgerald", named: true }, { name: holy.caseName, named: true }] });
+    expect(only).toMatchObject({ status: "found", cases: [{ name: "Harlow v. Fitzgerald", named: true }, { name: "Holy Properties v. Kenneth Cole", named: true }] });
   });
 
   it("asks CourtListener when the store finds nothing, cannot answer, or fails", async () => {
