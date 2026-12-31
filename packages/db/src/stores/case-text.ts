@@ -81,16 +81,28 @@ export interface CaseTextCiting {
 /** The most cases in each of a citing answer's lists. */
 export const CASE_TEXT_CITERS = 12;
 
-/** The word stems counted in each opening, from `w.phrased` (the query as a tsquery) and `$1` (the query as typed). */
-export const CASE_TEXT_STEMS_SQL = `case when w.phrased::text like '%!%' or w.phrased::text like '%|%' then null
-              else (select array_agg(regexp_replace(l, 'i$', '')) from unnest(tsvector_to_array(to_tsvector('english', $1))) l
-                    where length(regexp_replace(l, 'i$', '')) >= 3) end`;
-
 /**
  * The least citations an opinion has in each tier the search asks in turn; 0 is every opinion. Each tier above 0
  * has a words index of its own (`case_index_opinions_words_<n>_idx`, with this number in its condition).
  */
 export const CASE_TEXT_TIERS = [500, 50, 0] as const;
+/** The tier a search's terms are weighed in: how many of its opinions hold a term says how common the term is. */
+const WEIGH = CASE_TEXT_TIERS[0];
+/**
+ * A search of this many terms or more stops asking for the ones more than CASE_TEXT_COMMON of the much-cited
+ * opinions hold. The searches are written as five to ten words, and asking for every one lost the leading cases:
+ * Harlow v. Fitzgerald does not say "leading" (36% of those opinions do), and "court", "law", "clearly" and
+ * "established" are in 71% to 98% of them and tell nothing apart (measured 2026-12-30).
+ */
+export const CASE_TEXT_LONG = 4;
+export const CASE_TEXT_COMMON = 0.5;
+/**
+ * The share of a search's weight an opinion must hold to count when it misses a term (each term weighs more
+ * the fewer opinions hold it). Only a long search that still asks for CASE_TEXT_WEIGHED terms or more is weighed
+ * so: a shorter one asks for every term, as typed.
+ */
+export const CASE_TEXT_COVER = 0.6;
+export const CASE_TEXT_WEIGHED = 3;
 
 /** True when no tier before this one held a full pool. */
 const fullBefore = (earlier: readonly number[]): string =>
@@ -106,53 +118,126 @@ const poolOf = (min: number, earlier: readonly number[]): string => `
   limit ${CASE_TEXT_POOL}`;
 
 /**
- * A search in two steps, so no step reads more text than it must.
+ * The search's terms, each weighed: `terms` (a word, or a quoted phrase, of a query that rules nothing out and
+ * offers no either-or), `weighed` (its weight, from the share of much-cited opinions holding it, whether the
+ * search asks for it, and whether an opinion must hold it) and `stems` (the word stems counted in each opening: a stem ending in "i" stands for a
+ * word ending in "y" (duti, duty), so the "i" is dropped to match both). `$1` is the query as typed.
+ */
+export const CASE_TEXT_TERMS_SQL = `
+s as (select exists (select 1 from public.case_index_text_snapshots) as loaded),
+w as (select websearch_to_tsquery('english', $1) as phrased),
+terms as materialized (
+  select min(t.ord) as ord, t.part::tsquery as phrased, regexp_replace(t.part, '<[0-9-]+>', '&', 'g')::tsquery as words
+  from w, s, regexp_split_to_table(w.phrased::text, ' & ') with ordinality t(part, ord)
+  where s.loaded and numnode(w.phrased) > 0 and w.phrased::text !~ '[!|()]'
+  group by t.part
+),
+weighed as materialized (
+  select d.ord, d.phrased, d.words, d.weight, d.kept,
+    -- What no opinion may miss: each quoted phrase (a term of art, marked as one, and asked for however common
+    -- its words; a hyphen or apostrophe also joins words, so the query must hold a quote), or with none the
+    -- weightiest term, the rarer of two that weigh the same. Without it a long landlord's search was answered with takings cases (2026-12-30).
+    d.kept and (d.phrase or (not bool_or(d.kept and d.phrase) over () and d.ord = first_value(d.ord) over (order by d.kept desc, d.weight desc, d.held, d.ord))) as must
+  from (select c.*, ln(1 / greatest(c.share, 0.01)) + 0.1 as weight, (c.phrased::text like '%<%' and $1 like '%"%') as phrase,
+          (count(*) over () < ${CASE_TEXT_LONG} or c.share <= ${CASE_TEXT_COMMON} or (c.phrased::text like '%<%' and $1 like '%"%')
+             or count(*) filter (where c.share <= ${CASE_TEXT_COMMON}) over () = 0) as kept
+        -- A term's share: the opinions holding it, over those holding "court" (98% of the much-cited ones, measured
+        -- 2026-12-30), which stands for all of them: the words index can count a word's opinions, not every opinion.
+        from (select t.*, t.held / greatest(max(t.held) over (), (select count(*) from public.case_index_opinions o
+                                                               where o.cite_count >= ${WEIGH} and ${WORDS} @@ 'court'::tsquery), 1)::float as share
+              from (select t.*, (select count(*) from public.case_index_opinions o where o.cite_count >= ${WEIGH} and ${WORDS} @@ t.words) as held
+                    from terms t offset 0) t) c) d
+),
+stems as materialized (
+  select regexp_replace(m[1], 'i$', '') as st, max(k.weight) as weight
+  from weighed k, regexp_matches(k.words::text, '''([^'']+)''', 'g') m
+  where k.kept and length(regexp_replace(m[1], 'i$', '')) >= 3
+  group by 1
+)`;
+
+/**
+ * A search in steps, so no step reads more text than it must.
  *
- * `hits`: every opinion holding all of the query's words, straight from the words index (phrases are loosened
- * to their words here, because a phrase would make Postgres re-read each match's text; a query that leaves
- * words out is used as written, since loosening a phrase it leaves out would drop matches), keeping the
- * CASE_TEXT_CANDIDATES most cited. `scored`: only those are read, checked against the query as written
- * (phrases included) and scored by how closely the words sit, weighted by how often the case is cited.
+ * The pool: the most cited opinions holding every term the search asks for, straight from the words indexes
+ * (phrases are loosened to their words here, because a phrase would make Postgres re-read each match's text; a
+ * query that leaves words out is used as written, since loosening a phrase it leaves out would drop matches),
+ * joined by the much-cited opinions that hold most of the terms by weight. `hits`: the CASE_TEXT_CANDIDATES of
+ * those whose opening is most about the terms. `scored`: only those are read, checked against each term as
+ * written (phrases included) and scored by how closely the terms sit, weighted by how often the case is cited.
  * A case with no citation in the case index cannot be cited and is left out.
  */
 export const CASE_TEXT_SEARCH_SQL = `
-with s as (select exists (select 1 from public.case_index_text_snapshots) as loaded),
+with ${CASE_TEXT_TERMS_SQL.trim()},
 q as (
-  select w.phrased, case when numnode(w.phrased) = 0 or w.phrased::text like '%!%' then w.phrased
-                         else regexp_replace(w.phrased::text, '<[0-9-]+>', '&', 'g')::tsquery end as words,
-         -- The query's word stems, for the count below; none when a word is ruled out (its stem would count for it)
-         -- or the query is an either-or (an opinion holding one side would count as holding nothing). A stem ending
-         -- in "i" stands for a word ending in "y" (duti, duty), so the "i" is dropped to match both.
-         ${CASE_TEXT_STEMS_SQL} as stems
-  from (select websearch_to_tsquery('english', $1) as phrased) w
+  select w.phrased,
+    case when exists (select 1 from weighed) then (select string_agg(k.words::text, ' & ' order by k.ord)::tsquery from weighed k where k.kept)
+         when numnode(w.phrased) = 0 or w.phrased::text like '%!%' then w.phrased
+         else regexp_replace(w.phrased::text, '<[0-9-]+>', '&', 'g')::tsquery end as words,
+    (select count(*) from weighed k where k.kept) as kept,
+    (select count(*) from weighed k where k.must) as must,
+    (select count(*) from weighed) as terms,
+    (select sum(k.weight) from weighed k where k.kept) as weight
+  from w
 ),
--- The most cited opinions holding every word: small rows only, no text read. Asked of the much-cited opinions
--- first, each tier through its own small words index: when a tier holds a full pool, those are the most cited of
--- all, and the tiers below are never read. Without this every match was weighed to find them: 29,000 rows and
--- 3 of 4.6 seconds for four ordinary words, and past two minutes for "summary judgment" (2026-12-30).
+-- The most cited opinions holding every term asked for: small rows only, no text read. Asked of the much-cited
+-- opinions first, each tier through its own small words index: when a tier holds a full pool, those are the most
+-- cited of all, and the tiers below are never read. Without this every match was weighed to find them: 29,000
+-- rows and 3 of 4.6 seconds for four ordinary words, and past two minutes for "summary judgment" (2026-12-30).
 ${CASE_TEXT_TIERS.map((min, i) => `pool${min} as materialized (${poolOf(min, CASE_TEXT_TIERS.slice(0, i))}),`).join("\n")}
-pool as (
-${CASE_TEXT_TIERS.map((min, i) => `  select * from pool${min} where ${fullBefore(CASE_TEXT_TIERS.slice(0, i))}${i < CASE_TEXT_TIERS.length - 1 ? ` and (select count(*) from pool${min}) >= ${CASE_TEXT_POOL}` : ""}`).join("\n  union all\n")}
+-- The much-cited opinions holding most of the terms by weight, best first by that share times the citation
+-- weight: a leading case that misses one ordinary word of a long search is still weighed.
+most as materialized (
+  select m.opinion_id, m.cite_count
+  from q, (select o.opinion_id, o.cite_count, sum(k.weight) as held, count(*) filter (where k.must) as must
+           from weighed k cross join lateral (
+             select o.opinion_id, o.cite_count from public.case_index_opinions o
+             where o.cite_count >= ${WEIGH} and ${WORDS} @@ k.words and ($2::text[] is null or o.court_id = any($2::text[]))
+             offset 0) o
+           where k.kept and (select count(*) from weighed where kept) >= ${CASE_TEXT_WEIGHED} and (select count(*) from weighed) >= ${CASE_TEXT_LONG}
+           group by o.opinion_id, o.cite_count) m
+  where m.held >= ${CASE_TEXT_COVER} * q.weight - 1e-9 and m.must = q.must
+  order by m.held / q.weight * ln(m.cite_count + 2) desc, m.opinion_id desc
+  limit ${CASE_TEXT_POOL}
 ),
--- Of those, the ones whose opening is most about the query: how often its scarcest word stem appears in the
--- first ${CASE_TEXT_HEAD} characters, damped by length, times the citation weight. Citation count alone returned
--- famous opinions that merely hold the words (measured on every Supreme Court opinion, 2026-12-28).
+pool as (
+${CASE_TEXT_TIERS.map((min, i) => `  select * from pool${min} where ${fullBefore(CASE_TEXT_TIERS.slice(0, i))}${i < CASE_TEXT_TIERS.length - 1 ? ` and (select count(*) from pool${min}) >= ${CASE_TEXT_POOL}` : ""}`).join("\n  union\n")}
+  union
+  select * from most
+),
+-- Of those, the ones whose opening is most about the search: how often each term's stem appears in the first
+-- ${CASE_TEXT_HEAD} characters (a weighted mean of the counts' logarithms, so a missing stem costs by its weight and
+-- an ordinary word seen once does not sink an opinion full of the rest), damped by length, times the citation
+-- weight. Citation count alone returned famous opinions that merely hold the words (measured on every Supreme
+-- Court opinion, 2026-12-28).
 hits as materialized (
   select p.opinion_id
-  from pool p join public.case_index_opinions o on o.opinion_id = p.opinion_id cross join q
+  from pool p join public.case_index_opinions o on o.opinion_id = p.opinion_id
   cross join lateral (select lower(left(o.body, ${CASE_TEXT_HEAD})) as head offset 0) b
-  order by coalesce((select min((length(b.head) - length(replace(b.head, st, ''))) / length(st))::float from unnest(q.stems) st), 1)
-             / sqrt(length(b.head) + 2000.0) * ln(p.cite_count + 2) desc, p.cite_count desc, p.opinion_id desc
+  cross join lateral (
+    select coalesce(exp(sum(st.weight * ln(1 + (length(b.head) - length(replace(b.head, st.st, ''))) / length(st.st))) / sum(st.weight)) - 1, 1) as about
+    from stems st offset 0) g
+  order by g.about / sqrt(length(b.head) + 2000.0) * ln(p.cite_count + 2) desc, p.cite_count desc, p.opinion_id desc
   limit ${CASE_TEXT_CANDIDATES}
 ),
 scored as (
   select distinct on (o.cluster_id) o.cluster_id, o.opinion_id, o.cite_count, o.court_id, o.date_filed,
-    ts_rank_cd(v.words, q.phrased, 1) * ln(o.cite_count + 2) as score
+    r.rank * ln(o.cite_count + 2) as score
   from hits h join public.case_index_opinions o on o.opinion_id = h.opinion_id
   cross join q
   -- Each candidate's words are listed once (offset 0 keeps Postgres from writing the expression in twice).
   cross join lateral (select ${WORDS} as words offset 0) v
-  where v.words @@ q.phrased
+  -- Weighed terms: the ones the opinion holds as written, when they carry enough of the weight; the closeness of
+  -- those, times the square of their share and the part of the terms held (the closeness of fewer terms
+  -- reads higher, and an opinion repeating one rare word outranked one holding them all). Any other query: as written, whole.
+  cross join lateral (
+    select case when q.kept > 0 then
+             (select ts_rank_cd(v.words, string_agg(k.phrased::text, ' & ' order by k.ord)::tsquery, 1) * power(sum(k.weight) / q.weight, 2) * count(*) / q.kept
+                from weighed k where k.kept and v.words @@ k.phrased
+              having sum(k.weight) >= (case when q.kept >= ${CASE_TEXT_WEIGHED} and q.terms >= ${CASE_TEXT_LONG} then ${CASE_TEXT_COVER} else 1 end) * q.weight - 1e-9
+                 and count(*) filter (where k.must) = q.must)
+           when v.words @@ q.phrased then ts_rank_cd(v.words, q.phrased, 1) end as rank
+    offset 0) r
+  where r.rank is not null
   order by o.cluster_id, score desc, o.opinion_id
 ),
 top as (
