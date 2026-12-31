@@ -95,7 +95,8 @@ function snap(text: string, at: number, dir: -1 | 1): number {
 
 /**
  * The passages around each mention of the cited case that carry a signal. Windows of PASSAGE_RADIUS on each
- * side of a mention are merged where they overlap; a window with no signal is dropped. At most `max`.
+ * side of a mention are merged where they overlap; a window with no signal is dropped. At most `max`: when
+ * there are more, the strongest (`passageWeight`), still in the order they appear.
  */
 export function scanForTreatment(text: string, refs: CitedCaseRefs, max = Number.POSITIVE_INFINITY): FlaggedPassage[] {
   const windows: { start: number; end: number }[] = [];
@@ -112,9 +113,28 @@ export function scanForTreatment(text: string, refs: CitedCaseRefs, max = Number
     const signals = treatmentSignals(passage);
     if (signals.length === 0) continue;
     flagged.push({ text: passage, start: w.start, end: w.end, signals });
-    if (flagged.length >= max) break;
   }
-  return flagged;
+  if (flagged.length <= max) return flagged;
+  // More than can be read: the strongest, in the order they appear. The first passages of an overruling opinion
+  // are its question presented ("whether Chevron should be overruled"), and its holding comes pages later.
+  const kept = new Set(
+    flagged
+      .map((f, i) => ({ i, weight: passageWeight(f) }))
+      .sort((x, y) => y.weight - x.weight || x.i - y.i)
+      .slice(0, max)
+      .map((x) => x.i),
+  );
+  return flagged.filter((_, i) => kept.has(i));
+}
+
+/** A court doing it, in its own voice: "is overruled", "we overrule", "is no longer good law". */
+const DECISIVE =
+  /\b(?:is|are|was|were|hereby|now|expressly|explicitly)\s+(?:\w+\s+)?(?:overruled|abrogated|repudiated|disapproved)\b|\bwe\s+(?:\w+\s+)?(?:overrule|abrogate|repudiate|disapprove)\b|\bno longer (?:good|valid|binding) (?:law|precedent)\b/i;
+
+/** How much a flagged passage is worth reading: a court doing it, then any negative word, then a caution. */
+function passageWeight(f: FlaggedPassage): number {
+  if (DECISIVE.test(f.text)) return 2;
+  return f.signals.some((s) => s.tier === "negative") ? 1 : 0;
 }
 
 const PARTY_WORDS = new Set([
