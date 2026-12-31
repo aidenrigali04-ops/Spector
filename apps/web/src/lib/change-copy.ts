@@ -70,7 +70,7 @@ export function changeTitle(p: ChangeProposal): string {
   const name = p.title.trim();
   if (p.kind === "move_event") return `Move ${name || "this event"}`;
   if (p.kind === "edit_document") return `Suggest a change to ${name || "this document"}`;
-  if (p.kind === "draft_message") return `Draft a message in the ${name || "firm"} channel`;
+  if (p.kind === "draft_message") return p.to ? `Draft a direct message to ${name || "a colleague"}` : `Draft a message in the ${name || "firm"} channel`;
   if (p.kind === "set_field" && p.property === "stage") return `Move ${name || "this matter"} to another stage`;
   if (p.kind === "set_field") return `Change ${p.label.toLowerCase()} of ${name || `this ${p.object}`}`;
   if (p.kind === "add_task") return `Make a task on ${p.on.name}`;
@@ -102,7 +102,7 @@ export function changeWaits(p: ChangeProposal): string | null {
 export function changeLines(p: ChangeProposal, timeZone?: string): { label: string; text: string }[] {
   if (p.kind === "move_event")
     return [{ label: "From", text: spanLine(p.from, timeZone) }, { label: "To", text: spanLine(p.to, timeZone) }, ...(p.at ? [{ label: "Repeats", text: `${p.repeats ?? "Yes"}. Only this one moves.` }] : [])];
-  if (p.kind === "draft_message") return [{ label: "Channel", text: quoted(p.title) }, { label: "Message", text: quoted(p.text, 1200) }];
+  if (p.kind === "draft_message") return [{ label: p.to ? "To" : "Channel", text: quoted(p.title) }, { label: "Message", text: quoted(p.text, 1200) }];
   if (p.kind === "set_field") {
     const was = p.shown ? p.shown.was : p.was;
     return [{ label: "Now", text: was ? quoted(was) : "(empty)" }, { label: "New", text: quoted(p.shown?.value ?? p.value) }];

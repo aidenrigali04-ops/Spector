@@ -16,6 +16,8 @@ vi.mock("@/server/sql", () => ({
 }));
 const saveDraft = vi.fn();
 vi.mock("@/server/messages/actions", () => ({ saveDraft: (...a: unknown[]) => saveDraft(...a) }));
+const openDirect = vi.fn(async (_people: string[]): Promise<{ ok: true; data: string } | { ok: false; error: string }> => ({ ok: true, data: "66666666-6666-4666-8666-666666666666" }));
+vi.mock("@/server/messages/people-actions", () => ({ openDirect: (...a: [string[]]) => openDirect(...a) }));
 vi.mock("@/server/viewer", () => ({ getViewer: async () => ({ id: "u1", name: "Dana Ortiz", firm: { timezone: "America/New_York" } }) }));
 const saveProperty = vi.fn();
 vi.mock("@/app/(paper)/(app)/clients/property-actions", () => ({ saveProperty: (...a: unknown[]) => saveProperty(...a) }));
@@ -150,6 +152,17 @@ describe("confirming a message draft from chat", () => {
     expect(draft).toBe("The lease is signed.");
     expect(await confirmMessageDraft(message, true)).toEqual({ ok: true, href: `/messages/${CHANNEL}` });
     expect(draft).toBeNull();
+  });
+
+  it("opens the direct message with the colleague on the yes, and saves the draft there", async () => {
+    const direct = { kind: "draft_message", channelId: null, to: "77777777-7777-4777-8777-777777777777", title: "Marcus Hale", text: "The draft is ready." };
+    expect(await confirmMessageDraft(direct)).toEqual({ ok: true, href: `/messages/${CHANNEL}` });
+    expect(openDirect).toHaveBeenLastCalledWith([direct.to]);
+    expect(draft).toBe("The draft is ready.");
+    expect(await confirmMessageDraft(direct, true)).toEqual({ ok: true, href: `/messages/${CHANNEL}` });
+    expect(draft).toBeNull();
+    openDirect.mockResolvedValueOnce({ ok: false, error: "no" });
+    expect(await confirmMessageDraft(direct)).toMatchObject({ ok: false });
   });
 
   it("never replaces a draft the member already has there, and never removes one they have edited", async () => {

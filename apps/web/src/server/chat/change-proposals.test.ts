@@ -385,17 +385,41 @@ describe("a message for a firm channel, asked for in chat", () => {
   it("is looked for only when a message to the firm's own people is asked for", () => {
     expect(asksToMessage("tell the Bellhaven team the lease is signed")).toBe(true);
     expect(asksToMessage("post in the Bellhaven channel that the lease is signed")).toBe(true);
-    expect(asksToMessage("message Bellhaven that the lease is signed")).toBe(false);
+    expect(asksToMessage("message Bellhaven that the lease is signed")).toBe(true);
+    for (const q of ["Tell Marcus the draft is ready", "ping dana: the hearing moved", "Post in #general that the office is closed Friday", "DM Marcus that I'm running late", "Let Dana know the lease is signed"]) expect(asksToMessage(q), q).toBe(true);
+    for (const q of ["Tell me about the Bellhaven lease", "Remind me to call Bob", "Let me know what changed", "What did Marcus post yesterday?"]) expect(asksToMessage(q), q).toBe(false);
     expect(asksToMessage("what did the team say about Bellhaven")).toBe(false);
     for (const q of ["Give the Bellhaven team a heads up that the lease is signed", "Draft a note to the Pier lease team: hearing moved to January 12", "Flag for the Ridgeway group that closing is delayed", "Inform everyone on Bellhaven that the deposit arrived", "Loop in the partners on Bellhaven: the lease is signed", "Share with the Bellhaven team that the deposit arrived"]) expect(asksToMessage(q), q).toBe(true);
   });
 
   it("proposes the draft for the channel of a client found by the question's words, and saves nothing", async () => {
     listClients.mockResolvedValue({ rows: [client], total: 1, page: 1 });
-    sqlRows.mockResolvedValue([{ id: CHANNEL, client_id: CLIENT, matter_id: null }]);
+    sqlRows.mockImplementation(async (_q: unknown, sql: unknown) => (/^select id, client_id, matter_id/.test(String(sql)) ? [{ id: CHANNEL, client_id: CLIENT, matter_id: null }] : []));
     const got = await proposedChanges("tell the Bellhaven team the lease is signed", null, replies({ drafts }), everything, NOW);
     expect(got).toEqual([{ kind: "draft_message", channelId: CHANNEL, title: "Bellhaven Marine", text: "The lease is signed." }]);
-    expect(String(sqlRows.mock.calls[0]![1])).toMatch(/^select id, client_id, matter_id from public\.channels/);
+    expect(sqlRows.mock.calls.some((c) => /^select id, client_id, matter_id from public\.channels/.test(String(c[1])))).toBe(true);
+  });
+
+  it("proposes a direct message to the one colleague named, and a draft in a firm channel named", async () => {
+    const MARCUS = "77777777-7777-4777-8777-777777777777";
+    const GENERAL = "88888888-8888-4888-8888-888888888888";
+    listClients.mockResolvedValue({ rows: [], total: 0, page: 1 });
+    sqlRows.mockImplementation(async (_q: unknown, sql: unknown, params: unknown) =>
+      /from public\.workspace_members/.test(String(sql))
+        ? [{ id: MARCUS, name: "Marcus Hale" }, { id: "99999999-9999-4999-8999-999999999999", name: "Priya Shah" }]
+        : /c\.name = any/.test(String(sql)) && (params as unknown[][])[1]!.includes("general")
+          ? [{ id: GENERAL, name: "general" }]
+          : [],
+    );
+    const model = (id: string) => replies({ drafts: [{ id, text: "The draft is ready." }] });
+    expect(await proposedChanges("Tell Marcus the draft is ready", null, model(MARCUS), everything, NOW)).toEqual([
+      { kind: "draft_message", channelId: null, to: MARCUS, title: "Marcus Hale", text: "The draft is ready." },
+    ]);
+    expect(await proposedChanges("Post in #general that the draft is ready", null, model(GENERAL), everything, NOW)).toEqual([
+      { kind: "draft_message", channelId: GENERAL, title: "#general", text: "The draft is ready." },
+    ]);
+    // Nobody named: nothing is asked of the model.
+    expect(await proposedChanges("Tell Jordan the draft is ready", null, model(MARCUS), everything, NOW)).toEqual([]);
   });
 
   it("calls no model when no client or matter is found, or when it has no channel the member can read", async () => {

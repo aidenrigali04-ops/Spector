@@ -223,7 +223,14 @@ export const ChangeProposal = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("edit_document"), documentId: z.string().uuid(), title: z.string().max(300), find: z.string().min(1).max(2000), replace: z.string().max(4000) }),
   z.object({ kind: z.literal("change_agreement"), agreementId: z.string().uuid(), title: z.string().max(300), change: AgreementChange }),
   // A message written for a firm channel, saved as the member's unsent draft there: never posted.
-  z.object({ kind: z.literal("draft_message"), channelId: z.string().uuid(), title: z.string().max(300), text: z.string().trim().min(1).max(4000) }),
+  z.object({
+    kind: z.literal("draft_message"),
+    // Null for a direct message, which is opened with `to` (a colleague) when the card is confirmed.
+    channelId: z.string().uuid().nullable(),
+    to: z.string().uuid().optional(),
+    title: z.string().max(300),
+    text: z.string().trim().min(1).max(4000),
+  }),
   // One field of a client or a matter: what it holds now (null when empty) and what it would hold.
   z.object({
     kind: z.literal("set_field"),
