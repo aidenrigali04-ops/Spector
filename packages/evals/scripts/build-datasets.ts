@@ -2154,6 +2154,9 @@ export function buildChangeCases(): Array<Record<string, unknown>> {
   const friday = nextWeekday(today, "Friday");
   const thursday = nextWeekday(today, "Thursday");
   move("chg-move-day-time", "weekday-from-today+one-title-match", "Move my call with Tim to Friday at 3pm", [tim, dana], tim, "Tim", { date: friday, time: "15:00" });
+  // Asked without a moving verb (2026-12-30): the day and time are still stated, and one title still matches.
+  move("chg-move-instead", "weekday-from-today+one-title-match+no-moving-verb", "Can we do the call with Tim on Friday at 3pm instead", [tim, dana], tim, "Tim", { date: friday, time: "15:00" });
+  move("chg-move-needs-to-be", "stated-date+one-title-match+no-moving-verb", "The Bellhaven deposition needs to be January 6 at 10 now", [depo, tim], depo, "Bellhaven", { date: "2027-01-06", time: "10:00" });
   move("chg-move-named-date", "stated-date+one-title-match", "Push the Bellhaven deposition to January 6 at 10", [depo, tim], depo, "Bellhaven", { date: "2027-01-06", time: "10:00" });
   if (strat.starts.slice(0, 10) !== nextWeekday(today, "Tuesday") || isoDay(new Date(utcDay(today).getTime() + 86_400_000)) !== strat.starts.slice(0, 10)) bad("chg-move-same-day", "the meeting is not tomorrow");
   move("chg-move-same-day", "same-day-new-time+one-title-match", "Reschedule tomorrow's strategy meeting to 4:30 in the afternoon", [strat, dana], strat, "strategy meeting", { date: strat.starts.slice(0, 10), time: "16:30" });

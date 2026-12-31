@@ -178,6 +178,18 @@ export function agreementChangesUserTurn(question: string, agreements: readonly 
   return ["<agreements>", ...listed, "</agreements>", `<question>${esc(question)}</question>`, "Say what changes."].join("\n");
 }
 
+/**
+ * The one document an edit means when its id is none of those given (seen live, 2026-12-30: an edit came back with
+ * the id "e1" and the right words, and was dropped): the only document that holds its words. Every other change is
+ * kept only under an id that was given, since nothing else says which record it is for.
+ */
+function meant<T extends { id: string }>(id: string, given: readonly T[], fits?: (t: T) => boolean): T | undefined {
+  const exact = given.find((g) => g.id === id.trim());
+  if (exact || !fits) return exact;
+  const could = given.filter(fits);
+  return could.length === 1 ? could[0] : undefined;
+}
+
 async function generated<T>(playbook: string, user: string, schema: z.ZodType<T>, model: StructuredModel, maxTokens: number): Promise<T | null> {
   try {
     const { data } = await model.generate({
@@ -204,10 +216,9 @@ export async function proposeDocumentEdits(question: string, documents: readonly
   if (documents.length === 0 || question.trim() === "") return [];
   const raw = await generated(EDITS_PLAYBOOK, editsUserTurn(question, documents), RawEdits, model, 6_000);
   if (!raw) return [];
-  const byId = new Map(documents.map((d) => [d.id, d]));
   const kept: ProposedEdit[] = [];
   for (const e of raw.edits) {
-    const doc = byId.get(e.id.trim());
+    const doc = meant(e.id, documents, (d) => e.find !== "" && d.text.includes(e.find));
     if (!doc || !e.find || e.find === e.replace || e.find.length > 2000 || e.replace.length > 4000) continue;
     if (!doc.text.includes(e.find) || kept.some((k) => k.id === doc.id && k.find === e.find)) continue;
     kept.push({ id: doc.id, find: e.find, replace: e.replace });
@@ -225,10 +236,9 @@ export async function proposeAgreementChanges(question: string, agreements: read
   if (agreements.length === 0 || question.trim() === "") return [];
   const raw = await generated(AGREEMENT_CHANGES_PLAYBOOK, agreementChangesUserTurn(question, agreements), RawAgreementChanges, model, 6_000);
   if (!raw) return [];
-  const byId = new Map(agreements.map((a) => [a.id, a]));
   const kept: ProposedAgreementChange[] = [];
   for (const c of raw.changes) {
-    const a = byId.get(c.id.trim());
+    const a = meant(c.id, agreements);
     if (!a) continue;
     if (c.action === "rename") {
       const title = c.title.trim();
@@ -313,10 +323,9 @@ export async function proposeFieldChanges(question: string, records: readonly Ch
   if (records.length === 0 || question.trim() === "") return [];
   const raw = await generated(FIELDS_PLAYBOOK, fieldChangesUserTurn(question, records), RawFieldChanges, model, 2_000);
   if (!raw) return [];
-  const byId = new Map(records.map((r) => [r.id, r]));
   const kept: ProposedFieldChange[] = [];
   for (const c of raw.changes) {
-    const record = byId.get(c.id.trim());
+    const record = meant(c.id, records);
     const field = record?.fields.find((f) => f.name === c.field.trim());
     const value = c.value.trim();
     if (!record || !field || value === "" || value.length > FIELD_VALUE_MAX) continue;
@@ -372,17 +381,16 @@ export async function proposeMessageDrafts(question: string, channels: readonly 
   if (channels.length === 0 || question.trim() === "") return [];
   const raw = await generated(MESSAGES_PLAYBOOK, messagesUserTurn(question, channels), RawMessages, model, 3_000);
   if (!raw) return [];
-  const ids = new Set(channels.map((c) => c.id));
   for (const d of raw.drafts) {
-    const id = d.id.trim();
+    const id = meant(d.id, channels)?.id;
     const text = d.text.trim();
-    if (ids.has(id) && text !== "" && text.length <= DRAFT_MESSAGE_MAX) return [{ id, text }];
+    if (id && text !== "" && text.length <= DRAFT_MESSAGE_MAX) return [{ id, text }];
   }
   return [];
 }
 
 /** The version of the words `changeNoteFor` gives the answer. Change it with the words, and run `evals:change-notes`. */
-export const CHANGE_NOTE_VERSION = "2026-12-28.1";
+export const CHANGE_NOTE_VERSION = "2026-12-30.1";
 
 /** The name the note goes by in the `named` block. `guardRoute` reads it: such a message is never out of scope. */
 export const CHANGE_NOTE_NAME = "Changes in Spector";
@@ -399,7 +407,7 @@ export function changeNoteFor(offered: boolean | null): { name: string; is: stri
     offered === true
       ? "For this message a card IS shown under this answer, offering the change. Say in a sentence what the change would be and that the card below is there to confirm it. Do not say the card may, might or should appear, or that it depends on anything being found: it is there."
       : offered === false
-        ? "For this message NO card is shown: Spector did not find the one event, document, draft agreement, record or channel the member means, or the message did not state the new value. Say so plainly, and ask the member to name it more exactly or state the new value. Do not say a card appears, and do not say a change listed above is one Spector cannot make."
+        ? "This note applies only if the message asks Spector to make one of these changes; if it only asks a question, or asks for something new to be created, ignore this note and answer the message as usual. For this message NO card is shown: Spector did not find the one event, document, draft agreement, record or channel the member means, or the message did not state the new value. Say so plainly, and ask the member to name it more exactly or state the new value. Do not say a card appears, and do not say a change listed above is one Spector cannot make."
         : "Say in a sentence what the change would be, and that a card to confirm it appears below when the item was found.";
   return { name: CHANGE_NOTE_NAME, is: `${can} ${card}` };
 }
