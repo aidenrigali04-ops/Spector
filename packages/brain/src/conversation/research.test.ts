@@ -678,6 +678,20 @@ describe("finding cases in our own copy of the opinions", () => {
     expect((await findCases(QUESTION, NY, searcher(["q words"]), { ...live, caseText: broken }))?.cases.map((c) => c.name)).toEqual(["Alpha v. Beta"]);
   });
 
+  it("waits longer for a search of the store than for a read: one that takes six seconds is still used", async () => {
+    vi.useFakeTimers();
+    try {
+      const own = store([holy], "The landlord was under no duty to mitigate damages after the tenant left. ".repeat(3));
+      const slow = { ...own.caseText, search: (q: never) => new Promise((r) => setTimeout(() => r(own.caseText.search(q)), 6000)) };
+      const live = sources(() => page([hit(1, "Alpha v. Beta", "93 N.Y.2d 508")]));
+      const turn = findCases(QUESTION, NY, searcher(["duty to mitigate lease"], "New York"), { ...live, caseText: slow as never });
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect((await turn)?.cases.map((c) => c.name)).toEqual([holy.caseName]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("stops waiting for a store that does not answer, and asks CourtListener", async () => {
     vi.useFakeTimers();
     try {

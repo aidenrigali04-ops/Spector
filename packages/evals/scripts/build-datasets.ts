@@ -37,6 +37,10 @@
  * material: the name in the question picks out one record, the old words are in the text once, the new value is
  * stated and differs, a weekday's date is worked out from the case's "today".
  *
+ * Change note cases (`change-notes.seed.jsonl`) are built by `buildChangeNoteCases()` with no network:
+ * `-- --change-notes` writes only that file. A case states whether a card is shown; the words asked of the answer
+ * follow from that.
+ *
  * Network discipline (controller rulings):
  * - CAP static data has no limit; requests are serial anyway.
  * - CourtListener: at most 40 requests per build (hard stop), at least 13 s apart, and citation lookups
@@ -2311,6 +2315,36 @@ export function buildChangeCases(): Array<Record<string, unknown>> {
   return out;
 }
 
+// The chat change note (`change-notes.seed.jsonl`): the same invented firm. A case is a message that asks for one of
+// the five changes, and whether a card is under its answer. What the answer must say follows from that flag alone.
+const CHANGE_NOTES_SOURCE =
+  "Constructed for the chat change note (2026-12-30): an invented firm; the message asks for one change, and the case states whether a card is shown, from which the words the answer must use follow.";
+
+export function buildChangeNoteCases(): Array<Record<string, unknown>> {
+  const asks: Array<[kind: string, slug: string, question: string]> = [
+    ["move", "move", "Move Thursday's call with Marcus Hale to Friday at 2 pm"],
+    ["edit", "edit", "In the Pier lease memo, change \"thirty days\" to \"sixty days\""],
+    ["agreement", "agr", "Rename the draft engagement letter for Bellhaven Marine to \"Engagement letter 2027\""],
+    ["field", "field", "Change the industry for the client Bellhaven Marine Supply to Marine services"],
+    ["message", "msg", "Tell the Bellhaven team the lease is signed and the deposit arrived"],
+  ];
+  const out: Array<Record<string, unknown>> = [];
+  for (const offered of [true, false])
+    for (const [kind, slug, question] of asks)
+      out.push({ id: `note-${slug}-${offered ? "card" : "no-card"}`, kind, labelBasis: "constructed", source: CHANGE_NOTES_SOURCE, reviewed: true, reviewer: "construction-verified:card-flag-sets-the-words", question, offered });
+  const ids = new Set(out.map((c) => c.id));
+  // Every kind is asked once with a card and once without, so neither wording is tested on one kind of change only.
+  if (ids.size !== out.length || out.length !== asks.length * 2) throw new Error("change notes: bad construction: a case is repeated or missing");
+  return out;
+}
+
+/** Writes `change-notes.seed.jsonl` (no network). */
+export function writeChangeNotesSet(): void {
+  const cases = buildChangeNoteCases();
+  write(`${DATASETS}change-notes.seed.jsonl`, cases.map((c) => JSON.stringify(c)).join("\n") + "\n");
+  console.log(`Change note: ${cases.length} constructed cases written.`);
+}
+
 /** Writes `changes.seed.jsonl` (no network). */
 export function writeChangesSet(): void {
   const cases = buildChangeCases();
@@ -2373,11 +2407,13 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   else if (args.includes("--treatment")) writeTreatmentSet();
   else if (args.includes("--records")) writeRecordPagesSet();
   else if (args.includes("--changes")) writeChangesSet();
+  else if (args.includes("--change-notes")) writeChangeNotesSet();
   else if (args.includes("--features")) writeFeatureSets();
   else {
     await main();
     writeConversationSeed();
     writeChangesSet();
+    writeChangeNotesSet();
     writeFeatureSets();
   }
 }

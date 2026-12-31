@@ -55,9 +55,9 @@ const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
 const sentenceCase = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const yearPart = (year: string) => (year ? ` (${year})` : "");
 
-/** "Overruled by Lawrence v. Texas, 539 U.S. 558 (2003)": a table entry already carries its year. */
-export function overruledByLine(overruledBy: string, inPart: boolean): string {
-  return `${inPart ? "Overruled in part by" : "Overruled by"} ${overruledBy}`;
+/** "Overruled by Lawrence v. Texas, 539 U.S. 558 (2003)": a table entry already carries its year. `seeAlso` adds the case lawyers name for it, where the table names another. */
+export function overruledByLine(overruledBy: string, inPart: boolean, seeAlso?: string): string {
+  return `${inPart ? "Overruled in part by" : "Overruled by"} ${overruledBy}${seeAlso ? `; see also ${seeAlso}` : ""}`;
 }
 
 /**
