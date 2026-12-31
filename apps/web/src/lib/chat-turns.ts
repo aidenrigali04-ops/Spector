@@ -1,4 +1,4 @@
-import { ChatAnswer, isGeneralAnswer, RecallSource, RunMode, type RecordScope, type AnswerField, type ChangeProposal, type ChatEvent, type CheckResult, type CitationView, type FactProposal, type QuoteResult } from "@spector/core";
+import { ChatAnswer, ChatFocus, isGeneralAnswer, RecallSource, RunMode, type RecordScope, type AnswerField, type ChangeProposal, type ChatEvent, type CheckResult, type CitationView, type FactProposal, type QuoteResult } from "@spector/core";
 import { parseChatLine, STREAM_ERROR_COPY } from "./chat-stream-client";
 import { sentWith, type SentWith } from "./smart/sent";
 
@@ -57,6 +57,8 @@ export interface Turn extends SentWith {
   reply: Reply;
   /** Set when the turn failed: shown under what arrived, with a way to try again. */
   error: string | null;
+  /** Research or Strategy, when the question was sent as one. Stored with the question, so trying again after a reload runs it the same way. */
+  focus?: ChatFocus;
   /** Facts Spector proposes under the answer, in a matter chat ("Add to the fact sheet?"). Never stored. */
   factProposals?: FactProposal[];
   /** Changes Spector proposes under the answer, each for the member to confirm. Never stored. */
@@ -75,8 +77,9 @@ export interface Turn extends SentWith {
 
 export const sourceKey = (item: "why" | "missing", index: number) => `${item}:${index}`;
 
-export function newTurn(id: string, q: { text: string; mode: RunMode; document: string | null; chips?: unknown; reads?: unknown; writes?: unknown }): Turn {
-  return { id, question: q.text, mode: q.mode, document: q.document, reply: { kind: "none" }, error: null, ...sentWith(q) };
+export function newTurn(id: string, q: { text: string; mode: RunMode; document: string | null; chips?: unknown; reads?: unknown; writes?: unknown; focus?: unknown }): Turn {
+  const focus = ChatFocus.safeParse(q.focus);
+  return { id, question: q.text, mode: q.mode, document: q.document, reply: { kind: "none" }, error: null, ...(focus.success ? { focus: focus.data } : {}), ...sentWith(q) };
 }
 
 /** Citation ids are per answer; the Sources tab lists every answer's, so each is prefixed with its answer's id. */
@@ -179,7 +182,7 @@ export function applyChatEvent(turn: Turn, e: ChatEvent): Turn {
 
 /** A stored message as the chat page passes it (`@spector/db`'s `MessageRow`, minus the time). */
 export type StoredMessage =
-  | { id: string; role: "user"; content: { text: string; slash: string | null; mode: string; document: { name: string; sha256?: string } | null; chips?: unknown; reads?: unknown; writes?: unknown } }
+  | { id: string; role: "user"; content: { text: string; slash: string | null; mode: string; document: { name: string; sha256?: string } | null; chips?: unknown; reads?: unknown; writes?: unknown; focus?: unknown } }
   | {
       id: string;
       role: "assistant";
