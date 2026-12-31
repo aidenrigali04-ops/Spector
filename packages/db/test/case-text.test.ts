@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from "vitest";
-import { CASE_TEXT_SEARCH_SQL, CASE_TEXT_STEMS_SQL, PostgresCaseText, serverQueryable, type Queryable } from "../src";
+import { CASE_TEXT_POOL, CASE_TEXT_SEARCH_SQL, CASE_TEXT_STEMS_SQL, PostgresCaseText, serverQueryable, type Queryable } from "../src";
 import { BEGIN_CITES_SQL, CITES_STAGE, FINISH_CITES_SQL, finishTextSql, MERGE_SLICE_SQL, RESTART_TEXT_SQL, sliceDoneSql, STAGE, STAGE_SQL } from "../scripts/case-text-lib";
 import { asAnon, asUser, createTestDb, createUser, type TestPg, testSpectorDb } from "./harness";
 
@@ -164,6 +164,22 @@ describe("PostgresCaseText", () => {
         if (e !== ROLLBACK) throw e;
       });
     expect(plan).toContain("case_index_opinions_words_idx");
+    // And asks the much-cited opinions first. Each tier has a small index of its own, with the search's own
+    // condition (on a table this small the planner may still pick the main index; the real one is measured).
+    expect(plan).toContain("cite_count >= 500");
+    expect(plan).toContain("cite_count >= 50)");
+    const tiers = await pg.query<{ indexdef: string }>("select indexdef from pg_indexes where indexname like 'case_index_opinions_words_%0_idx' order by indexname");
+    expect(tiers.rows.map((r) => /WHERE \((.*)\)$/.exec(r.indexdef)?.[1])).toEqual(["cite_count >= 500", "cite_count >= 50"]);
+  });
+
+  it("takes its pool from the much-cited tier alone when that tier fills it, and the answer is the same", async () => {
+    // A pool of one: the tier of 500 or more holds two matches (cases 1 and 4), so it fills, and no tier below is asked.
+    const one = CASE_TEXT_SEARCH_SQL.replaceAll(`limit ${CASE_TEXT_POOL}`, "limit 1").replaceAll(`< ${CASE_TEXT_POOL}`, "< 1").replaceAll(`>= ${CASE_TEXT_POOL}`, ">= 1");
+    const { rows } = await pg.query<{ cluster_id: string | null }>(one, ["duty mitigate", null, 6]);
+    // The most cited match of all is case 4's opinion, which the case index holds no citation for; case 1 is next.
+    expect(rows.map((r) => r.cluster_id).filter(Boolean).length).toBeLessThanOrEqual(1);
+    const all = await text.search({ query: "duty mitigate", limit: 6 });
+    expect(all?.map((h) => h.clusterId)).toEqual(expect.arrayContaining([1, 3, 2]));
   });
 });
 

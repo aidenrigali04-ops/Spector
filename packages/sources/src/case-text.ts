@@ -60,14 +60,23 @@ export interface CaseTextCiting {
   found: number;
 }
 
-/** Reporters that reprint a decision: a case is cited to its official reporter first when it has one. */
+/**
+ * Reporters that reprint a decision, or collect decisions on one subject (Fed. R. Serv., U.S.L.W.), and the
+ * database numbers (LEXIS, WL): a case is cited to its official reporter first when it has one.
+ */
 const REPRINT =
-  /^(?:N\.E\.|N\.W\.|S\.E\.|S\.W\.|So\.|A\.(?=[23]d|\s)|P\.(?=[23]d|\s)|S\. ?Ct\.|L\. ?Ed\.|N\.Y\.S\.|Cal\. ?Rptr\.|F\. ?Supp\.|B\.R\.|WL\b|LEXIS\b)|Slip Op/;
+  /^(?:N\.E\.|N\.W\.|S\.E\.|S\.W\.|So\.|A\.(?=[23]d|\s)|P\.(?=[23]d|\s)|S\. ?Ct\.|L\. ?Ed\.|N\.Y\.S\.|Cal\. ?Rptr\.|F\. ?Supp\.|B\.R\.|Fed\. ?R\. ?(?:Evid\. ?)?Serv\.|U\.S\.L\.W\.|A\.L\.R\.|Media L\. ?Rep\.)|Slip Op|\bLEXIS\b|\bWL\b/;
 
-/** The citation to lead with: the first from an official reporter, or the first there is. */
+/**
+ * The citation to lead with: the United States Reports when the case is there, else the first from an official
+ * reporter, else the first there is. The store lists a case's citations in reporter order, so without the first
+ * rule Mitchell v. Forsyth led with "2 Fed. R. Serv. 3d 221", not "472 U.S. 511" (production, 2026-12-30).
+ */
 export function leadCitation(citations: readonly string[]): string {
   const reporterOf = (c: string) => c.replace(/^\S+\s+/, "");
-  return citations.find((c) => !REPRINT.test(reporterOf(c))) ?? citations[0] ?? "";
+  return (
+    citations.find((c) => /^\d+ U\. ?S\. \d+$/.test(c)) ?? citations.find((c) => !REPRINT.test(reporterOf(c))) ?? citations[0] ?? ""
+  );
 }
 
 /** A hit as a found case, its official citation first; null when it has no citation and so cannot be cited. */
