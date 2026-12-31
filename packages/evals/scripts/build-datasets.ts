@@ -2293,6 +2293,28 @@ export function buildChangeCases(): Array<Record<string, unknown>> {
   field("chg-field-status-option", "stated-option-of-shown-field", "Bellhaven Marine signed with us, change their status to client", [marine], marine, "Bellhaven Marine", "status", "client");
   field("chg-field-matter-option", "option-stated-in-plain-words", "Switch the Pier lease matter's fee terms to a flat fee", [pier, marine], pier, "Pier lease", "fee_terms", "flat_fee", "flat fee");
   field("chg-field-right-record", "stated-value+two-records-with-one-word-shared", "Set Bellhaven Holdings' email to ap@bellhavenholdings.example", [marine, holdings], holdings, "Bellhaven Holdings", "email", "ap@bellhavenholdings.example");
+  // A name, and the fields that hold an id: the proposer is shown the names a stage or a lawyer goes by, and answers with one of them.
+  const matterWith = (id: string, name: string, lawyers: string[]): Rec => ({
+    id, kind: "matter", name: `${name} (Harbor Co)`,
+    fields: [
+      { name: "name", label: "Name", value: name },
+      { name: "number", label: "Matter number", value: "2026-014" },
+      { name: "jurisdiction", label: "Jurisdiction", value: "CA" },
+      { name: "fee_terms", label: "Fee terms", value: "hourly", options: ["hourly", "flat_fee", "contingency"] },
+      { name: "lead_id", label: "Lead lawyer", value: lawyers[0]!, options: lawyers },
+      { name: "stage", label: "Stage", value: "Conflicts", options: ["Inquiry", "Conflicts", "Engagement", "Open"] },
+    ],
+  });
+  const dock = matterWith("mt-dock", "Dock repair", ["Dana Whitfield", "Marcus Hale", "Priya Raman"]);
+  const slip = matterWith("mt-slip", "Slip rental", ["Dana Whitfield", "Marcus Hale", "Marcus Reyes"]);
+  field("chg-field-rename", "stated-new-name", "Rename the Dock repair matter to Dock and seawall repair", [dock], dock, "Dock repair", "name", "Dock and seawall repair");
+  field("chg-field-stage", "matter-moved-to-named-stage", "Move the Dock repair matter to Engagement", [dock], dock, "Dock repair", "stage", "Engagement");
+  field("chg-field-lawyer-first-name", "first-name-fits-one-option", "Marcus is taking over the Dock repair matter as lead lawyer", [dock], dock, "Dock repair", "lead_id", "Marcus Hale", "Marcus");
+  {
+    const q = "Make Marcus the lead lawyer on the Slip rental matter";
+    if (slip.fields.find((f) => f.name === "lead_id")!.options!.filter((o) => count(o, "Marcus")).length !== 2) bad("chg-field-none-two-lawyers", "the first name does not fit two options");
+    add("chg-field-none-two-lawyers", "field", "first-name-fits-two-options", q, { records: [slip] }, NONE);
+  }
   {
     const q = "Change Bellhaven Marine's phone number";
     if (/\d/.test(q) || / to /.test(q)) bad("chg-field-none-no-value", "the question states a value");

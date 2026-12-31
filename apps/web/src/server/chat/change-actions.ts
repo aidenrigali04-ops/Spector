@@ -2,11 +2,12 @@
 
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import { addDays, ChangeProposal, zonedTime } from "@spector/core";
+import { addDays, ChangeProposal, REQUIRED_MESSAGE, zonedTime } from "@spector/core";
 import { DOC_SCHEMA, newSuggestionId, suggestReplace } from "@spector/core/docs";
 import { createEvent, deleteEvent } from "@/app/(paper)/(app)/calendar/actions";
 import { saveProperty } from "@/app/(paper)/(app)/clients/property-actions";
 import { createTask, deleteTask } from "@/app/(paper)/(app)/clients/task-actions";
+import { moveMatter } from "@/app/(paper)/(app)/matters/actions";
 import { deleteTimeEntry, saveTimeEntry } from "@/app/(paper)/(app)/invoices/time/actions";
 import { runAgreementAction } from "@/server/agreements/run";
 import { getDocumentOn } from "@/server/docs/queries";
@@ -68,10 +69,34 @@ export async function confirmAgreementChange(raw: unknown): Promise<ChangeResult
  * Sets the field of the client or the matter, as the member, through the record's own save: it goes through only
  * while the field still holds what the card showed. `back` puts back what it held, on the same terms.
  */
+/** A matter's stage isn't a property: it moves through its pipeline, which checks what the stage needs. */
+const STAGE = "stage";
+async function moveStage(id: string, from: string | null, to: string | null): Promise<ChangeResult> {
+  if (!to) return { ok: false, message: "Couldn't move the matter. Try again." };
+  const moved = await moveMatter({ id, stageId: to, expectedStageId: from });
+  if (moved.ok) return { ok: true, href: `/matters/${id}` };
+  switch (moved.reason) {
+    case "view_only":
+      return { ok: false, message: "This matter is shared with you to view, so you can't move it." };
+    case "closing":
+    case "reopening":
+      return { ok: false, message: "A matter closes and opens again on its own page. Open the matter to do that." };
+    case "changed":
+      return { ok: false, message: `The matter was moved${moved.by ? ` by ${moved.by}` : ""} since Spector read it. Open the matter to see it.` };
+    case "not_ready":
+      return { ok: false, message: `It can't open yet: it waits for ${moved.blockers.map((b) => (b === "conflicts" ? "cleared conflicts" : "a signed engagement")).join(" and ")}.` };
+    case "required":
+      return { ok: false, message: `That stage needs more first. ${moved.missing.map((m) => REQUIRED_MESSAGE[m]).join(" ")} Open the matter to fill it in.` };
+    default:
+      return { ok: false, message: "Couldn't move the matter. Try again." };
+  }
+}
+
 export async function confirmFieldChange(raw: unknown, back = false): Promise<ChangeResult> {
   const parsed = ChangeProposal.safeParse(raw);
   if (!parsed.success || parsed.data.kind !== "set_field") return { ok: false, message: "Couldn't change the record. Try again." };
   const p = parsed.data;
+  if (p.object === "matter" && p.property === STAGE) return moveStage(p.recordId, back ? p.value : p.was, back ? p.was : p.value);
   const saved = await saveProperty({ object: p.object, id: p.recordId, property: p.property, expected: back ? p.value : p.was, value: back ? p.was : p.value });
   if (saved.ok) return { ok: true, href: `/${p.object === "client" ? "clients" : "matters"}/${p.recordId}` };
   if (saved.reason === "changed") return { ok: false, message: `${p.label} was changed${saved.by ? ` by ${saved.by}` : ""} since Spector read it. Open the record to see it.` };

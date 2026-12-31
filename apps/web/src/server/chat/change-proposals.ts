@@ -33,7 +33,8 @@ import { runAgreementAction } from "@/server/agreements/run";
 import type { AgreementDetail, AgreementRow } from "@/server/agreements/queries";
 import { calendarPreferences } from "@/server/calendar/preferences";
 import { searchEvents, type FoundEvent } from "@/server/calendar/search";
-import { listClients, type ClientRow } from "@/server/crm/clients";
+import { clientFacets, listClients, type ClientRow } from "@/server/crm/clients";
+import { getMatterRecord } from "@/server/crm/matter-record";
 import { listMatters, type MatterRow } from "@/server/crm/matters";
 import { getDocumentOn, listRecentDocumentsOn, type EditorDoc } from "@/server/docs/queries";
 import { asViewer, rows } from "@/server/sql";
@@ -253,28 +254,50 @@ async function proposedAgreementChanges(question: string, model: StructuredModel
 /* ───────────────────────── a field of a client or a matter (slice 3) ───────────────────────── */
 
 /** The words that ask for a record's field to change, and the fields chat can change. Without both, nothing is looked up. */
-const SETS = /\b(chang\w*|updat\w*|set|correct\w*|fix\w*|make|mark|switch\w*|replac\w*)\b/i;
+const SETS = /\b(chang\w*|updat\w*|set|correct\w*|fix\w*|make|mark|switch\w*|replac\w*|renam\w*|assign\w*|reassign\w*|hand\w*\s+over)\b/i;
 /** Ways of stating a new value that a question about the record can also use ("what's Bellhaven's new address?"): they count only outside a question. */
-const STATES = /\b(add\w*|enter\w*|record\w*|put|use|sav\w*|mov(?:e|ed|ing)|new|is\s+now|are\s+now|should\s+be|needs?\s+to\s+be|has\s+(?:a\s+new|changed)|became|becomes)\b/i;
-const FIELD_WORDS = /\b(phone|cell|mobile|tel|telephone|e-?mail|address|office|website|web\s+site|site|url|domain|industry|sector|status|lead|prospect|former|jurisdiction|venue|fee\s+terms?|billing\s+terms?|fee\s+arrangement|fees?|hourly|flat\s+fee|contingency|retainer|pro\s+bono)\b/i;
-export const asksToSetField = (question: string): boolean => FIELD_WORDS.test(question) && (SETS.test(question) || (STATES.test(question) && !ASKS_ABOUT.test(question)));
+const STATES = /\b(add\w*|enter\w*|record\w*|put|use|sav\w*|mov(?:e|ed|es|ing)|advanc\w*|new|is\s+now|are\s+now|should\s+be|needs?\s+to\s+be|has\s+(?:a\s+new|changed)|became|becomes|takes?\s+over|taking\s+over)\b/i;
+const FIELD_WORDS =
+  /\b(phone|cell|mobile|tel|telephone|e-?mail|address|office|website|web\s+site|site|url|domain|industry|sector|status|lead|prospect|former|jurisdiction|venue|fee\s+terms?|billing\s+terms?|fee\s+arrangement|fees?|hourly|flat\s+fee|contingency|retainer|pro\s+bono|names?|renam\w*|called|number|practice\s+area|source|referr\w+|stage|intake|pipeline|lawyer|attorney|responsible|assign\w*|reassign\w*|takes?\s+over|taking\s+over)\b/i;
+/** "Move the Hale matter to Discovery" names no field: a matter that moves is its stage. */
+const STAGE_WORDS = /\b(stage|intake|pipeline|matters?|cases?)\b/i;
+const MOVES_ON = /\b(mov(?:e|ed|es|ing)|advanc\w*)\b/i;
+const asksToMoveStage = (question: string): boolean => MOVES_ON.test(question) && STAGE_WORDS.test(question) && !ASKS_ABOUT.test(question);
+export const asksToSetField = (question: string): boolean =>
+  (FIELD_WORDS.test(question) && (SETS.test(question) || (STATES.test(question) && !ASKS_ABOUT.test(question)))) || asksToMoveStage(question);
 
 /** Words that name a field or a value, not a record. */
 const FIELD_PLAIN = new Set(
-  "phone number cell mobile tel telephone email e-mail address office website web site url domain industry sector status jurisdiction venue fee fees terms billing arrangement client clients matter matters record records new old lead prospect former hourly flat contingency retainer bono pro mark switch correct their its enter record put use list save now became becomes".split(" "),
+  "phone number cell mobile tel telephone email e-mail address office website web site url domain industry sector status jurisdiction venue fee fees terms billing arrangement client clients matter matters record records new old lead prospect former hourly flat contingency retainer bono pro mark switch correct their its enter record put use list save now became becomes name names named rename renamed called call practice area source referral referred stage intake pipeline lawyer attorney responsible assign assigned reassign reassigned takes take taking over hand advance advanced case cases".split(
+    " ",
+  ),
 );
 const RECORDS_MAX = 3;
 
-/** The fields chat can change, with what a record holds in each: plain text and two short lists, nothing that names the record or moves a matter. */
+/** A value the record keeps as an id (a person, a stage), with the name a person knows it by. */
+interface Choice {
+  value: string;
+  label: string;
+}
+/** A field as the proposer reads it, and, when it holds an id, the id it holds now and the ids it could hold. */
+type OfferedField = ChangeableRecord["fields"][number] & { id?: string | null; choices?: readonly Choice[] };
+type OfferedRecord = Omit<ChangeableRecord, "fields"> & { fields: OfferedField[] };
+
+/** The plain fields chat can change, with what a record holds in each. A matter's practice area isn't one: it picks the matter's work stages, which Undo couldn't put back. */
 const CLIENT_FIELDS: readonly { name: string; label: string; of: (r: ClientRow) => string | null; options?: readonly string[] }[] = [
+  { name: "name", label: "Name", of: (r) => r.name },
   { name: "email", label: "Email", of: (r) => r.email },
   { name: "phone", label: "Phone", of: (r) => r.phone },
   { name: "address", label: "Address", of: (r) => r.address },
   { name: "domain", label: "Website", of: (r) => r.domain },
   { name: "industry", label: "Industry", of: (r) => r.industry },
+  { name: "practice_area", label: "Practice area", of: (r) => r.practiceArea },
+  { name: "source", label: "Source", of: (r) => r.source },
   { name: "status", label: "Status", of: (r) => r.status, options: CLIENT_STATUSES },
 ];
 const MATTER_FIELDS: readonly { name: string; label: string; of: (r: MatterRow) => string | null; options?: readonly string[] }[] = [
+  { name: "name", label: "Name", of: (r) => r.name },
+  { name: "number", label: "Matter number", of: (r) => r.number },
   { name: "jurisdiction", label: "Jurisdiction", of: (r) => r.jurisdiction },
   { name: "fee_terms", label: "Fee terms", of: (r) => r.feeTerms, options: FEE_TERMS.map((f) => f.value) },
 ];
@@ -292,13 +315,41 @@ async function recordsMeant(question: string, plain: ReadonlySet<string>, allowe
   return { clients, matters };
 }
 
+/** A field that holds an id: the names it could take, each once (two people of one name can't be told apart by it). */
+const chosen = (name: string, label: string, id: string | null, shown: string | null, all: readonly Choice[]): OfferedField => {
+  const choices = all.filter((c) => all.filter((o) => o.label === c.label).length === 1);
+  return { name, label, value: choices.find((c) => c.value === id)?.label ?? shown, options: choices.map((c) => c.label), id, choices };
+};
+
+/** The stages a matter can be moved to from chat: those of the pipeline it is in. Closing has its own page, so Closed isn't one. */
+async function stageField(matterId: string): Promise<OfferedField[]> {
+  const record = await getMatterRecord(matterId);
+  if (!record) return [];
+  const inWork = record.work !== null && record.matter.workStageId !== null;
+  const pipeline = inWork ? record.work! : record.intake;
+  const now = inWork ? record.matter.workStageId : record.matter.intakeStageId;
+  const stages = pipeline.stages.filter((s) => s.kind !== "closed" || s.id === now).map((s) => ({ value: s.id, label: s.name }));
+  return [chosen("stage", "Stage", now, null, stages)];
+}
+
 /** The clients and matters the question could mean, as the member sees them, with the fields chat can change. */
-export async function changeableRecords(question: string, allowed: Allowed): Promise<ChangeableRecord[]> {
+export async function changeableRecords(question: string, allowed: Allowed): Promise<OfferedRecord[]> {
   const { clients, matters } = await recordsMeant(question, FIELD_PLAIN, allowed);
-  const field = <R,>(r: R) => (f: { name: string; label: string; of: (r: R) => string | null; options?: readonly string[] }) => ({ name: f.name, label: f.label, value: f.of(r), ...(f.options ? { options: f.options } : {}) });
+  if (clients.size + matters.size === 0) return [];
+  const field = <R,>(r: R) => (f: { name: string; label: string; of: (r: R) => string | null; options?: readonly string[] }): OfferedField => ({ name: f.name, label: f.label, value: f.of(r), ...(f.options ? { options: f.options } : {}) });
+  // The firm's lawyers, as the records' own pickers offer them.
+  const lawyers: Choice[] = (await clientFacets()).attorneys;
+  const stages = new Map(await Promise.all([...matters.keys()].map(async (id) => [id, await stageField(id)] as const)));
   return [
-    ...[...clients.values()].map((r): ChangeableRecord => ({ id: r.id, kind: "client", name: r.name, fields: CLIENT_FIELDS.map(field(r)) })),
-    ...[...matters.values()].map((r): ChangeableRecord => ({ id: r.id, kind: "matter", name: `${r.name} (${r.clientName})`, fields: MATTER_FIELDS.map(field(r)) })),
+    ...[...clients.values()].map((r): OfferedRecord => ({ id: r.id, kind: "client", name: r.name, fields: [...CLIENT_FIELDS.map(field(r)), chosen("responsible_id", "Responsible lawyer", r.responsibleId, r.responsibleName, lawyers)] })),
+    ...[...matters.values()].map(
+      (r): OfferedRecord => ({
+        id: r.id,
+        kind: "matter",
+        name: `${r.name} (${r.clientName})`,
+        fields: [...MATTER_FIELDS.map(field(r)), chosen("lead_id", "Lead lawyer", r.leadId, r.leadName, lawyers), ...(stages.get(r.id) ?? [])],
+      }),
+    ),
   ];
 }
 
@@ -311,10 +362,18 @@ async function proposedFieldChanges(question: string, model: StructuredModel, al
   return changes.flatMap((c): ChangeProposal[] => {
     const record = byId.get(c.id)!;
     const field = record.fields.find((f) => f.name === c.field)!;
+    const card = { kind: "set_field" as const, object: record.kind, recordId: record.id, title: record.name.slice(0, 300), property: field.name, label: field.label };
+    if (field.choices) {
+      // A person or a stage, by the one name that is theirs: the id is what is saved, the names are what the card reads.
+      const picked = field.choices.filter((o) => o.label === c.value);
+      if (picked.length !== 1 || picked[0]!.value === field.id) return [];
+      if (field.name !== "stage" && !checkProperty(record.kind, field.name, picked[0]!.value).ok) return [];
+      return [{ ...card, was: field.id ?? null, value: picked[0]!.value, shown: { was: field.value?.slice(0, 300) ?? null, value: picked[0]!.label.slice(0, 300) } }];
+    }
     // The record's own rule for the field: an email that is no email is never offered.
     const checked = checkProperty(record.kind, field.name, c.value);
     if (!checked.ok || typeof checked.value !== "string" || checked.value === (field.value ?? "")) return [];
-    return [{ kind: "set_field", object: record.kind, recordId: record.id, title: record.name.slice(0, 300), property: field.name, label: field.label, was: field.value, value: checked.value }];
+    return [{ ...card, was: field.value, value: checked.value }];
   });
 }
 
