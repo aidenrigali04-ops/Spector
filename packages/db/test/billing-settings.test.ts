@@ -284,8 +284,9 @@ describe("how to pay", () => {
     await finalize(dana, inv);
     const paid = await linkTo("invoice_pay_link_register", inv);
     expect((await server<{ p: object }>("select public.pay_page($1) as p", [paid])).p).toMatchObject({ payment_instructions: "Wire to operating" });
+    // The day to pay by must be today or later: a fixed date failed every run from the day after it (2026-12-31).
     const asked = (
-      await run<{ id: string }>(dana, "select id::text from public.retainer_ask($1, $2, $3::jsonb)", [dispute, key(), JSON.stringify({ amount_cents: 500_00, due_on: "2026-12-30", recipients: [] })])
+      await run<{ id: string }>(dana, "select id::text from public.retainer_ask($1, $2, $3::jsonb)", [dispute, key(), JSON.stringify({ amount_cents: 500_00, due_on: new Date(Date.now() + 7 * 86_400_000).toISOString().slice(0, 10), recipients: [] })])
     ).rows[0]!.id;
     const token = await linkTo("retainer_pay_link_register", asked);
     expect((await server<{ p: object }>("select public.retainer_page($1) as p", [token])).p).toMatchObject({ payment_instructions: "Wire to trust" });

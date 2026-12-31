@@ -215,11 +215,15 @@ export function slicesOf(size: number, step: number, overlap: number): { from: n
 
 export const STAGE = "case_index_opinions_stage";
 export const WORDS_INDEX = "case_index_opinions_words_idx";
+/** The small words indexes over much-cited opinions, by the least citations each holds (`CASE_TEXT_TIERS`). */
+export const TIER_INDEXES = [500, 50].map((min) => ({ min, name: `case_index_opinions_words_${min}_idx` }));
+const DROP_TIERS = TIER_INDEXES.map((t) => `drop index if exists public.${t.name}`).join(";\n");
 
 /** Whenever a load runs: nothing reads a store that is being loaded, and the words index is built once at the end. */
 export const BEGIN_TEXT_SQL = `
 delete from public.case_index_text_snapshots;
-drop index if exists public.${WORDS_INDEX}`;
+drop index if exists public.${WORDS_INDEX};
+${DROP_TIERS}`;
 
 /** A fresh start: every opinion and the record of slices go (the citation map is replaced by "cites"). */
 export const RESTART_TEXT_SQL = `truncate public.case_index_opinions, public.case_index_text_slices`;
@@ -259,6 +263,7 @@ export const CITES_STAGE = "case_index_cites_stage";
 export const BEGIN_CITES_SQL = `
 delete from public.case_index_text_snapshots;
 drop index if exists public.${WORDS_INDEX};
+${DROP_TIERS};
 truncate public.case_index_cites;
 drop table if exists ${CITES_STAGE};
 create temp table ${CITES_STAGE} (cited_opinion_id bigint, citing_opinion_id bigint)`;
@@ -288,6 +293,7 @@ export const finishTextSql = (date: string) => {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error("The snapshot date must be YYYY-MM-DD.");
   return `
 create index if not exists ${WORDS_INDEX} on public.case_index_opinions using gin (to_tsvector('english', left(body, 500000)));
+${TIER_INDEXES.map((t) => `create index if not exists ${t.name} on public.case_index_opinions using gin (to_tsvector('english', left(body, 500000))) where cite_count >= ${t.min};`).join("\n")}
 analyze public.case_index_opinions;
 delete from public.case_index_text_snapshots;
 insert into public.case_index_text_snapshots (snapshot_date, opinions, cites)
