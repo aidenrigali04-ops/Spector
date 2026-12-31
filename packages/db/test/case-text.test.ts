@@ -1,5 +1,5 @@
-import { beforeAll, describe, expect, it } from "vitest";
-import { CASE_TEXT_POOL, CASE_TEXT_SEARCH_SQL, CASE_TEXT_STEMS_SQL, PostgresCaseText, serverQueryable, type Queryable } from "../src";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { CASE_TEXT_POOL, CASE_TEXT_SEARCH_SQL, CASE_TEXT_TERMS_SQL, PostgresCaseText, serverQueryable, type Queryable } from "../src";
 import { BEGIN_CITES_SQL, CITES_STAGE, FINISH_CITES_SQL, finishTextSql, MERGE_SLICE_SQL, RESTART_TEXT_SQL, sliceDoneSql, STAGE, STAGE_SQL } from "../scripts/case-text-lib";
 import { asAnon, asUser, createTestDb, createUser, type TestPg, testSpectorDb } from "./harness";
 
@@ -120,7 +120,7 @@ describe("PostgresCaseText", () => {
 
   it("counts a word ending in y by a stem its text holds, and counts nothing for an either-or or a ruled-out word", async () => {
     const stems = async (query: string) =>
-      (await pg.query<{ stems: string[] | null }>(`select ${CASE_TEXT_STEMS_SQL} as stems from (select websearch_to_tsquery('english', $1) as phrased) w`, [query])).rows[0]?.stems;
+      (await pg.query<{ stems: string[] | null }>(`with ${CASE_TEXT_TERMS_SQL} select array_agg(st) as stems from stems`, [query])).rows[0]?.stems;
     // Postgres stems "duty" and "duties" to "duti", which neither word holds; "dut" is in both.
     expect((await stems("duty of care"))?.sort()).toEqual(["care", "dut"]);
     expect("the duties owed".includes("dut") && "a duty".includes("dut")).toBe(true);
@@ -180,6 +180,50 @@ describe("PostgresCaseText", () => {
     expect(rows.map((r) => r.cluster_id).filter(Boolean).length).toBeLessThanOrEqual(1);
     const all = await text.search({ query: "duty mitigate", limit: 6 });
     expect(all?.map((h) => h.clusterId)).toEqual(expect.arrayContaining([1, 3, 2]));
+  });
+});
+
+describe("a long search", () => {
+  // Eight much-cited opinions, all saying "court". Case 906 leads on qualified immunity and never says "leading".
+  beforeAll(async () => {
+    await pg.query(`insert into public.case_index_cases (cluster_id, case_name, date_filed, court_id) values
+      (906, 'Leader v. Official', '1982-06-24', 'scotus'), (907, 'Follower v. Official', '2012-01-01', 'ca9'),
+      (908, 'Officials v. Leading', '2001-01-01', 'ca2'), (909, 'Apart v. Together', '2003-01-01', 'ca2')`);
+    await pg.query(`insert into public.case_index_citations (reporter_key, volume, page, cluster_id, reporter) values
+      ('us', '457', '800', 906, 'U.S.'), ('f3d', '693', '896', 907, 'F.3d'), ('f3d', '250', '1', 908, 'F.3d'), ('f3d', '330', '1', 909, 'F.3d')`);
+    await pg.query(`insert into public.case_index_opinions (opinion_id, cluster_id, kind, cite_count, court_id, date_filed, body) values
+      (9061, 906, '010combined', 20000, 'scotus', '1982-06-24', 'The court holds that officials have qualified immunity. Qualified immunity shields officials from suit.'),
+      (9071, 907, '010combined', 600, 'ca9', '2012-01-01', 'The court applies the leading rule: officials have qualified immunity.'),
+      (9081, 908, '010combined', 700, 'ca2', '2001-01-01', 'The court heard the leading officials on a tax.'),
+      (9082, 909, '010combined', 800, 'ca2', '2003-01-01', 'The court said the immunity of leading officials was qualified by statute.'),
+      (9083, 983, '010combined', 500, 'ca2', null, 'The court affirms.'), (9084, 984, '010combined', 500, 'ca2', null, 'The court reverses.'),
+      (9085, 985, '010combined', 500, 'ca2', null, 'The court remands.'), (9086, 986, '010combined', 500, 'ca2', null, 'The court dismisses.')`);
+  });
+
+  afterAll(async () => {
+    await pg.query("delete from public.case_index_opinions where opinion_id >= 9000");
+    await pg.query("delete from public.case_index_citations where cluster_id >= 900");
+    await pg.query("delete from public.case_index_cases where cluster_id >= 900");
+  });
+
+  it("stops asking for the words most opinions hold, and weighs an opinion that misses one of the rest", async () => {
+    // "court" is in every much-cited opinion and is not asked for. Case 906 misses "leading" alone and is still found.
+    const hits = (await text.search({ query: "qualified immunity officials court leading" }))!;
+    expect(hits.map((h) => h.clusterId)).toEqual(expect.arrayContaining([906, 907, 909]));
+    // Case 908 holds two of the words but not the weightiest, which no opinion may miss.
+    expect(hits.map((h) => h.clusterId)).not.toContain(908);
+  });
+
+  it("holds every opinion to a quoted phrase, however many other words it has", async () => {
+    // Case 906 holds the phrase and misses "leading"; case 908 holds the other words and not the phrase.
+    expect((await text.search({ query: '"qualified immunity" officials court leading' }))!.map((h) => h.clusterId).sort()).toEqual([906, 907]);
+    // Case 909 holds all four words, the phrase's two apart.
+    expect((await text.search({ query: '"qualified immunity" officials court leading statute' }))!.map((h) => h.clusterId)).not.toContain(909);
+    expect((await text.search({ query: "qualified immunity officials court leading statute" }))!.map((h) => h.clusterId)).toContain(909);
+  });
+
+  it("asks a search of two words for both", async () => {
+    expect((await text.search({ query: "immunity leading" }))!.map((h) => h.clusterId).sort()).toEqual([907, 909]);
   });
 });
 

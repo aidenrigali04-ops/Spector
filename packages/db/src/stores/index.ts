@@ -41,7 +41,7 @@ export {
   CASE_TEXT_POOL,
   CASE_TEXT_READ_SQL,
   CASE_TEXT_SEARCH_SQL,
-  CASE_TEXT_STEMS_SQL,
+  CASE_TEXT_TERMS_SQL,
   PostgresCaseText,
   type CaseTextCiter,
   type CaseTextCiting,
