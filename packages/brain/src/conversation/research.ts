@@ -181,11 +181,18 @@ async function freeOpinion(c: ClFoundCase, sources: SourceDeps): Promise<{ text:
   return parallel.ok ? { text: parallel.value.text.slice(parallel.value.opinionFrom ?? 0), pages: null } : null;
 }
 
-/** How long our own opinion text is waited for, a search or a read, before the live source is asked instead. */
+/** How long a read of our own opinion text is waited for before the live source is asked instead. */
 const OWN_TEXT_MS = 4000;
+/**
+ * How long a search of it is waited for. Longer than a read: on production a first search took about 3.5
+ * seconds plus the connection, missed the 4 seconds, and Research answered from the live source's order, which
+ * found no Supreme Court case for "qualified immunity" where the store's first six were all leading ones
+ * (2026-12-30). The store stops its own statement at 10 seconds.
+ */
+const OWN_SEARCH_MS = 9000;
 
 /** What the store answered, or null once it has taken too long or the turn is stopped. */
-function soon<T>(work: Promise<T> | undefined, signal: AbortSignal | undefined): Promise<T | null> {
+function soon<T>(work: Promise<T> | undefined, signal: AbortSignal | undefined, ms = OWN_TEXT_MS): Promise<T | null> {
   if (!work || signal?.aborted) return Promise.resolve(null);
   return new Promise((resolve) => {
     const done = (v: T | null) => {
@@ -194,7 +201,7 @@ function soon<T>(work: Promise<T> | undefined, signal: AbortSignal | undefined):
       resolve(v);
     };
     const stop = () => done(null);
-    const timer = setTimeout(stop, OWN_TEXT_MS);
+    const timer = setTimeout(stop, ms);
     signal?.addEventListener("abort", stop, { once: true });
     work.then(done, stop);
   });
@@ -406,7 +413,7 @@ export async function findCases(
   const search = async (query: string, within: readonly string[] | null): Promise<boolean> => {
     // Our own copy of the opinions first: a search it answers costs CourtListener no request. One it finds
     // nothing for still goes to the live search, which reads newer cases and matches more loosely.
-    const own = await soon(sources.caseText?.search({ query, ...(within ? { courts: within } : {}), limit: MAX_RESEARCH_RESULTS }), signal);
+    const own = await soon(sources.caseText?.search({ query, ...(within ? { courts: within } : {}), limit: MAX_RESEARCH_RESULTS }), signal, OWN_SEARCH_MS);
     const held = (own ?? []).flatMap((h) => foundFromText(h) ?? []);
     if (held.length > 0) {
       answered += 1;
