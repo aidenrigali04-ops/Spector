@@ -205,6 +205,9 @@ const Title = z.string().trim().min(1).max(300);
 const Day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const Clock = z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/);
 /** The client it's for, and the matter when it's on one. `name` is the matter's, or the client's without one. */
+/** An all-day event's days, the end not included. */
+const DaySpan = z.object({ startDate: Day, endDate: Day });
+const When = z.union([Span, DaySpan]);
 const FiledTo = z.object({ clientId: z.string().uuid(), matterId: z.string().uuid().nullable(), name: z.string().max(300) });
 export const AgreementChange = z.discriminatedUnion("action", [
   z.object({ action: z.literal("rename"), title: z.string().trim().min(1).max(200) }),
@@ -213,7 +216,8 @@ export const AgreementChange = z.discriminatedUnion("action", [
 ]);
 export type AgreementChange = z.infer<typeof AgreementChange>;
 export const ChangeProposal = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("move_event"), eventId: z.string().uuid(), title: z.string().max(300), from: Span, to: Span }),
+  // `at` and `repeats`: one time of a repeating event (its key in the series, and "Weekly on Tuesday"); only that one moves.
+  z.object({ kind: z.literal("move_event"), eventId: z.string().uuid(), title: z.string().max(300), from: When, to: When, at: z.string().max(24).optional(), repeats: z.string().max(200).optional() }),
   z.object({ kind: z.literal("edit_document"), documentId: z.string().uuid(), title: z.string().max(300), find: z.string().min(1).max(2000), replace: z.string().max(4000) }),
   z.object({ kind: z.literal("change_agreement"), agreementId: z.string().uuid(), title: z.string().max(300), change: AgreementChange }),
   // A message written for a firm channel, saved as the member's unsent draft there: never posted.

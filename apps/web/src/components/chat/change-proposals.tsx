@@ -57,7 +57,8 @@ const cardName = (p: ChangeProposal) => (isNew(p) && p.title ? `${changeTitle(p)
 async function apply(p: ChangeProposal, back: boolean, made?: Made): Promise<Outcome> {
   if (isNew(p)) return back ? undoNew(p.kind, made ?? { id: "", as: "" }) : confirmNew(p);
   if (p.kind === "move_event") {
-    const r = await moveEvent(p.eventId, back ? p.from : p.to);
+    // One time of a repeating event: only that one moves, and moves back.
+    const r = await moveEvent(p.eventId, back ? p.from : p.to, p.at ? { scope: "this", at: p.at } : undefined);
     return r.ok ? { ok: true } : { ok: false, message: r.message };
   }
   if (p.kind === "set_field") return confirmFieldChange(p, back);

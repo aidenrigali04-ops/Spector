@@ -1,5 +1,6 @@
 import "server-only";
 import {
+  ALL_DAY,
   proposeAgreementChanges,
   proposeChanges,
   proposeDocumentEdits,
@@ -79,16 +80,21 @@ export function findingWords(question: string): string[] {
     .slice(0, WORDS_MAX);
 }
 
-/** An event chat may propose to move: timed, one of a kind, and not a deadline (a deadline's date is confirmed on the calendar). */
-const movable = (e: FoundEvent): e is FoundEvent & { startsAt: string; endsAt: string } =>
-  !e.allDay && e.startsAt !== null && e.endsAt !== null && e.kind !== "deadline" && e.seriesId === null && e.repeats === null && e.review === null;
+/**
+ * An event chat may propose to move: timed or all day, and not a deadline (a deadline's date is confirmed on the
+ * calendar). A repeating event is found at its next time, and only that one moves (owner, 2026-12-30).
+ */
+const movable = (e: FoundEvent): boolean =>
+  e.kind !== "deadline" && e.review === null && (e.allDay ? e.startDate !== null && e.endDate !== null : e.startsAt !== null && e.endsAt !== null) && ((e.seriesId === null && e.repeats === null) || e.occurrence !== null);
 
 const clock = (iso: string, zone: string) => {
   const p = zonedParts(new Date(iso), zone);
   return `${p.date} ${p.time}`;
 };
 
-type Found = FoundEvent & { startsAt: string; endsAt: string };
+type Found = FoundEvent;
+const DAY_MS = 86_400_000;
+const addDays = (date: string, days: number) => new Date(Date.parse(`${date}T00:00:00Z`) + days * DAY_MS).toISOString().slice(0, 10);
 
 /** The coming events the question could mean: those its words find first, then the member's own. */
 export async function movableEvents(question: string): Promise<{ event: Found; found: string }[]> {
@@ -103,13 +109,20 @@ export async function movableEvents(question: string): Promise<{ event: Found; f
 
 /** A proposed move as instants, or null when it is no change or ends before it starts. */
 export function moveOf(event: Found, move: { date: string; time: string; endTime: string | null }, zone: string): Extract<ChangeProposal, { kind: "move_event" }> | null {
+  const one = event.occurrence !== null && (event.seriesId !== null || event.repeats !== null) ? { at: event.occurrence, ...(event.repeats ? { repeats: event.repeats.slice(0, 200) } : {}) } : {};
+  if (event.allDay) {
+    if (event.startDate === null || event.endDate === null || move.date === event.startDate) return null;
+    const days = Math.max(1, Math.round((Date.parse(`${event.endDate}T00:00:00Z`) - Date.parse(`${event.startDate}T00:00:00Z`)) / DAY_MS));
+    return { kind: "move_event", eventId: event.id, title: event.title.slice(0, 300), from: { startDate: event.startDate, endDate: event.endDate }, to: { startDate: move.date, endDate: addDays(move.date, days) }, ...one };
+  }
+  if (event.startsAt === null || event.endsAt === null) return null;
   const startsAt = zonedTime(move.date, move.time, zone);
   const length = Date.parse(event.endsAt) - Date.parse(event.startsAt);
   const endsAt = move.endTime ? zonedTime(move.date, move.endTime, zone) : new Date(Date.parse(startsAt) + length).toISOString();
   const from = { startsAt: new Date(event.startsAt).toISOString(), endsAt: new Date(event.endsAt).toISOString() };
   if (Number.isNaN(Date.parse(startsAt)) || Number.isNaN(Date.parse(endsAt)) || Date.parse(endsAt) <= Date.parse(startsAt)) return null;
   if (startsAt === from.startsAt && endsAt === from.endsAt) return null;
-  return { kind: "move_event", eventId: event.id, title: event.title.slice(0, 300), from, to: { startsAt, endsAt } };
+  return { kind: "move_event", eventId: event.id, title: event.title.slice(0, 300), from, to: { startsAt, endsAt }, ...one };
 }
 
 /** The moves to confirm under an answer. None unless the question asks for one and an event could be meant. */
@@ -127,9 +140,9 @@ async function proposedMoves(question: string, zone: string | null, model: Struc
   const events: MovableEvent[] = found.map(({ event, found: how }) => ({
     id: event.id,
     title: event.title,
-    kind: event.kind.replaceAll("_", " "),
-    starts: clock(event.startsAt, timeZone),
-    ends: clock(event.endsAt, timeZone),
+    kind: `${event.kind.replaceAll("_", " ")}${event.repeats ? `, repeats ${event.repeats.toLowerCase()}` : ""}`,
+    starts: event.allDay ? `${event.startDate} ${ALL_DAY}` : clock(event.startsAt!, timeZone),
+    ends: event.allDay ? `${event.endDate} ${ALL_DAY}` : clock(event.endsAt!, timeZone),
     found: how,
   }));
   const today = new Intl.DateTimeFormat("en-US", { weekday: "long", timeZone }).format(now);

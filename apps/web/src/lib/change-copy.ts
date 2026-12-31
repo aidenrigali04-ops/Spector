@@ -19,7 +19,14 @@ const DAY: Intl.DateTimeFormatOptions = { weekday: "short", month: "short", day:
 const TIME: Intl.DateTimeFormatOptions = { hour: "numeric", minute: "2-digit" };
 
 /** "Tue, Dec 29, 2026, 2:00 PM to 2:30 PM EST", on the reader's clock (or `timeZone`), naming the zone. */
-export function spanLine(span: { startsAt: string; endsAt: string }, timeZone?: string): string {
+export function spanLine(span: { startsAt: string; endsAt: string } | { startDate: string; endDate: string }, timeZone?: string): string {
+  if ("startDate" in span) {
+    // An all-day event: its days as the calendar holds them, the end not included.
+    const day = new Intl.DateTimeFormat("en-US", { ...DAY, timeZone: "UTC" });
+    const first = new Date(`${span.startDate}T00:00:00Z`);
+    const last = new Date(Date.parse(`${span.endDate}T00:00:00Z`) - 86_400_000);
+    return last.getTime() <= first.getTime() ? `${day.format(first)}, all day` : `${day.format(first)} to ${day.format(last)}, all day`;
+  }
   const zone = timeZone ? { timeZone } : {};
   const start = new Date(span.startsAt);
   const end = new Date(span.endsAt);
@@ -91,7 +98,8 @@ export function changeWaits(p: ChangeProposal): string | null {
 
 /** What a card changes, as labelled lines: its before and after, or what's new. */
 export function changeLines(p: ChangeProposal, timeZone?: string): { label: string; text: string }[] {
-  if (p.kind === "move_event") return [{ label: "From", text: spanLine(p.from, timeZone) }, { label: "To", text: spanLine(p.to, timeZone) }];
+  if (p.kind === "move_event")
+    return [{ label: "From", text: spanLine(p.from, timeZone) }, { label: "To", text: spanLine(p.to, timeZone) }, ...(p.at ? [{ label: "Repeats", text: `${p.repeats ?? "Yes"}. Only this one moves.` }] : [])];
   if (p.kind === "draft_message") return [{ label: "Channel", text: quoted(p.title) }, { label: "Message", text: quoted(p.text, 1200) }];
   if (p.kind === "set_field") return [{ label: "Now", text: p.was ? quoted(p.was) : "(empty)" }, { label: "New", text: quoted(p.value) }];
   if (p.kind === "edit_document") return [{ label: "Now", text: quoted(p.find) }, { label: "Suggested", text: p.replace ? quoted(p.replace) : "(taken out)" }];

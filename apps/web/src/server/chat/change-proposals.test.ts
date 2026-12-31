@@ -91,7 +91,7 @@ describe("a change asked for in chat", () => {
     expect(findingWords("move the Bellhaven lunch to next week")).toEqual(["bellhaven", "lunch"]);
   });
 
-  it("offers only a timed, one-off event that is not a deadline, the ones its words find first", async () => {
+  it("offers no deadline, and nothing whose times or place in its series are unknown, the ones its words find first", async () => {
     searchEvents.mockImplementation(async (s: { q: string; calendar: string | null }) =>
       s.q === "tim"
         ? found([event(), event({ id: "2", kind: "deadline" }), event({ id: "3", allDay: true, startsAt: null, endsAt: null }), event({ id: "4", seriesId: "s" }), event({ id: "5", repeats: "Weekly" })])
@@ -111,9 +111,29 @@ describe("a change asked for in chat", () => {
       from: { startsAt: "2026-12-29T19:00:00.000Z", endsAt: "2026-12-29T19:30:00.000Z" },
       to: { startsAt: "2027-01-01T20:00:00.000Z", endsAt: "2027-01-01T20:30:00.000Z" },
     });
-    expect(moveOf(e, { date: "2027-01-01", time: "15:00", endTime: "16:15" }, "America/New_York")?.to.endsAt).toBe("2027-01-01T21:15:00.000Z");
+    expect(moveOf(e, { date: "2027-01-01", time: "15:00", endTime: "16:15" }, "America/New_York")?.to).toMatchObject({ endsAt: "2027-01-01T21:15:00.000Z" });
     // The same time as now is no change.
     expect(moveOf(e, { date: "2026-12-29", time: "14:00", endTime: null }, "America/New_York")).toBeNull();
+  });
+
+  it("moves an all-day event by the day, keeping how many days it runs", () => {
+    const e = event({ allDay: true, startsAt: null, endsAt: null, startDate: "2027-01-07", endDate: "2027-01-09" }) as Parameters<typeof moveOf>[0];
+    expect(moveOf(e, { date: "2027-01-14", time: "00:00", endTime: null }, "America/New_York")).toEqual({
+      kind: "move_event",
+      eventId: ID,
+      title: "Call with Tim Reyes",
+      from: { startDate: "2027-01-07", endDate: "2027-01-09" },
+      to: { startDate: "2027-01-14", endDate: "2027-01-16" },
+    });
+    expect(moveOf(e, { date: "2027-01-07", time: "00:00", endTime: null }, "America/New_York")).toBeNull();
+  });
+
+  it("moves one time of a repeating event, and says which", async () => {
+    const weekly = event({ seriesId: ID, repeats: "Weekly on Tuesday", occurrence: "2026-12-29T19:00:00.000Z" });
+    expect(moveOf(weekly as Parameters<typeof moveOf>[0], { date: "2026-12-29", time: "16:00", endTime: null }, "America/New_York")).toMatchObject({ at: "2026-12-29T19:00:00.000Z", repeats: "Weekly on Tuesday", to: { startsAt: "2026-12-29T21:00:00.000Z" } });
+    // It is offered to the model at its next time, as one that repeats; an all-day one by its days.
+    searchEvents.mockResolvedValue(found([weekly, event({ id: "7", allDay: true, startsAt: null, endsAt: null, startDate: "2027-01-07", endDate: "2027-01-08" })]));
+    expect((await movableEvents("move the call")).map((g) => g.event.id)).toEqual([ID, "7"]);
   });
 
   it("proposes the move the model names, of an event that was found", async () => {
