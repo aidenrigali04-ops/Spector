@@ -27,7 +27,12 @@ export interface FoundCases {
    * one entry per passage, the printed page or pages it is on ("512", "512-513") in the case's first citation's
    * reporter, or null where the text read carries no pages.
    */
-  cases: { name: string; citation: string; citations?: string[]; court: string; decided: string; snippet: string; url: string; passages?: string[]; passagePages?: (string | null)[] }[];
+  /**
+   * `named`: the searches did not return this case. The search-writing call named it as a leading decision, and the
+   * case index holds it at that citation under that name and year; its opinion was read like the others' where a
+   * passage is given.
+   */
+  cases: { name: string; citation: string; citations?: string[]; court: string; decided: string; snippet: string; url: string; named?: true; passages?: string[]; passagePages?: (string | null)[] }[];
   /**
    * The searches were run in one state's appellate courts and the federal courts there. `widened`: they found too
    * little, so the first search was run again over every court. Absent: every court was searched.
