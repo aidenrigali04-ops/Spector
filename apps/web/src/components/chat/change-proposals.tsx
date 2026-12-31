@@ -64,7 +64,7 @@ async function apply(p: ChangeProposal, back: boolean, made?: Made): Promise<Out
   }
   if (p.kind === "set_field") return confirmFieldChange(p, back);
   if (p.kind === "draft_message") return confirmMessageDraft(p, back);
-  return p.kind === "edit_document" ? confirmDocumentEdit(p) : confirmAgreementChange(p);
+  return p.kind === "edit_document" ? confirmDocumentEdit(p) : confirmAgreementChange(p, back);
 }
 
 /*
@@ -126,9 +126,15 @@ export function ChangeProposals({
   const set = (i: number, next: ItemState) => setItems((all) => all.map((s, j) => (j === i ? next : s)));
   const doneCopy = (p: ChangeProposal) =>
     p.kind === "move_event" ? CHANGE_DONE_COPY : isNew(p) ? MADE_COPY[p.kind].done : p.kind === "edit_document" ? SUGGESTED_COPY : p.kind === "set_field" ? FIELD_CHANGED_COPY : p.kind === "draft_message" ? DRAFT_SAVED_COPY : AGREEMENT_CHANGED_COPY;
-  const undoneCopy = (p: ChangeProposal) => (isNew(p) ? MADE_COPY[p.kind].undone : p.kind === "set_field" ? FIELD_UNDONE_COPY : p.kind === "draft_message" ? DRAFT_REMOVED_COPY : CHANGE_UNDONE_COPY);
+  const undoneCopy = (p: ChangeProposal) => (isNew(p) ? MADE_COPY[p.kind].undone : p.kind === "set_field" ? FIELD_UNDONE_COPY : p.kind === "draft_message" ? DRAFT_REMOVED_COPY : p.kind === "change_agreement" ? FIELD_UNDONE_COPY : CHANGE_UNDONE_COPY);
   /** What Undo can take back: a move and a field, each through the same action with the old value. */
-  const undoable = (p: ChangeProposal) => isNew(p) || p.kind === "move_event" || p.kind === "set_field" || p.kind === "draft_message";
+  const undoable = (p: ChangeProposal) =>
+    isNew(p) ||
+    p.kind === "move_event" ||
+    p.kind === "set_field" ||
+    p.kind === "draft_message" ||
+    // An agreement: its title, a variable, or words replaced by other words. A passage added, or words taken out, isn't taken back from here.
+    (p.kind === "change_agreement" && (p.change.action === "rename" || p.change.action === "set_variable" || (p.change.action === "replace_text" && p.change.replace.trim() !== "")));
   const openCopy = (p: ChangeProposal) =>
     isNew(p) ? MADE_COPY[p.kind].open : p.kind === "edit_document" ? OPEN_DOCUMENT_COPY : p.kind === "draft_message" ? OPEN_CHANNEL_COPY : p.kind === "set_field" ? (p.object === "client" ? OPEN_CLIENT_COPY : OPEN_MATTER_COPY) : OPEN_AGREEMENT_COPY;
 

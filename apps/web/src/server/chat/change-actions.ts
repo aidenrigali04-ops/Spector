@@ -50,18 +50,29 @@ export async function confirmDocumentEdit(raw: unknown): Promise<ChangeResult> {
 }
 
 /** Makes the change to the draft agreement, as the member. */
-export async function confirmAgreementChange(raw: unknown): Promise<ChangeResult> {
+export async function confirmAgreementChange(raw: unknown, back = false): Promise<ChangeResult> {
   const parsed = ChangeProposal.safeParse(raw);
   if (!parsed.success || parsed.data.kind !== "change_agreement") return { ok: false, message: "Couldn't change the agreement. Try again." };
-  const { agreementId, change } = parsed.data;
-  const result =
-    change.action === "rename"
-      ? await runAgreementAction("rename_agreement", { agreement_id: agreementId, title: change.title }, "chat")
-      : change.action === "set_variable"
-        ? await runAgreementAction("set_agreement_variables", { agreement_id: agreementId, values: { [change.key]: change.value } }, "chat")
-        : change.action === "replace_text"
-          ? await runAgreementAction("replace_agreement_text", { agreement_id: agreementId, find: change.find, replace: change.replace }, "chat")
-          : await runAgreementAction("add_agreement_text", { agreement_id: agreementId, markup: change.markup, ...(change.after ? { after: change.after } : {}) }, "chat");
+  const { agreementId, change, title } = parsed.data;
+  const run = (name: Parameters<typeof runAgreementAction>[0], input: Record<string, unknown>) => runAgreementAction(name, { agreement_id: agreementId, ...input }, "chat");
+  let result: Awaited<ReturnType<typeof run>>;
+  if (back) {
+    // Taken back through the same actions: the title it had, the value it held (only while it still reads as the card
+    // set it), the words it said (only while the new words are there once). A passage added, or words taken out, isn't.
+    if (change.action === "rename") result = await run("rename_agreement", { title });
+    else if (change.action === "set_variable") result = await run("set_agreement_variables", { values: { [change.key]: change.was ?? "" }, expected: { [change.key]: change.value } });
+    else if (change.action === "replace_text" && change.replace.trim() !== "") result = await run("replace_agreement_text", { find: change.replace, replace: change.find });
+    else return { ok: false, message: "That can't be taken back from here. Open the agreement to change it." };
+  } else {
+    result =
+      change.action === "rename"
+        ? await run("rename_agreement", { title: change.title })
+        : change.action === "set_variable"
+          ? await run("set_agreement_variables", { values: { [change.key]: change.value } })
+          : change.action === "replace_text"
+            ? await run("replace_agreement_text", { find: change.find, replace: change.replace })
+            : await run("add_agreement_text", { markup: change.markup, ...(change.after ? { after: change.after } : {}) });
+  }
   return result.ok ? { ok: true, href: `/agreements/${agreementId}` } : { ok: false, message: result.message };
 }
 

@@ -140,6 +140,25 @@ describe("confirming a field change from chat", () => {
   });
 });
 
+describe("taking an agreement change back from chat", () => {
+  const AGR = "55555555-5555-4555-8555-555555555555";
+  const base = { kind: "change_agreement", agreementId: AGR, title: "NDA" };
+
+  it("puts back the title, the value (only while it still reads as set) and the words; never a passage added or words taken out", async () => {
+    runAgreementAction.mockResolvedValue({ ok: true, data: {} });
+    await confirmAgreementChange({ ...base, change: { action: "rename", title: "Mutual NDA" } }, true);
+    expect(runAgreementAction).toHaveBeenLastCalledWith("rename_agreement", { agreement_id: AGR, title: "NDA" }, "chat");
+    await confirmAgreementChange({ ...base, change: { action: "set_variable", key: "client_name", value: "Ridgeway Holdings", was: null } }, true);
+    expect(runAgreementAction).toHaveBeenLastCalledWith("set_agreement_variables", { agreement_id: AGR, values: { client_name: "" }, expected: { client_name: "Ridgeway Holdings" } }, "chat");
+    await confirmAgreementChange({ ...base, change: { action: "replace_text", find: "on time", replace: "within 30 days" } }, true);
+    expect(runAgreementAction).toHaveBeenLastCalledWith("replace_agreement_text", { agreement_id: AGR, find: "within 30 days", replace: "on time" }, "chat");
+    runAgreementAction.mockClear();
+    expect(await confirmAgreementChange({ ...base, change: { action: "replace_text", find: "on time", replace: "" } }, true)).toMatchObject({ ok: false });
+    expect(await confirmAgreementChange({ ...base, change: { action: "add_text", markup: "Notices go by email.", after: null } }, true)).toMatchObject({ ok: false });
+    expect(runAgreementAction).not.toHaveBeenCalled();
+  });
+});
+
 describe("confirming a message draft from chat", () => {
   const CHANNEL = "66666666-6666-4666-8666-666666666666";
   const message = { kind: "draft_message", channelId: CHANNEL, title: "Bellhaven Marine", text: "The lease is signed." };

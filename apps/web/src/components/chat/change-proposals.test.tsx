@@ -92,9 +92,15 @@ describe("a document edit and an agreement change to confirm", () => {
 
     confirmAgreementChange.mockResolvedValueOnce({ ok: true, href: `/agreements/${fill.agreementId}` });
     await press("Confirm");
-    expect(confirmAgreementChange).toHaveBeenLastCalledWith(fill);
+    expect(confirmAgreementChange).toHaveBeenLastCalledWith(fill, false);
     expect(says("Changed.")).toBe(true);
     expect(document.querySelector(`a[href="/agreements/${fill.agreementId}"]`)).not.toBeNull();
+
+    // The value is taken back through the same action.
+    confirmAgreementChange.mockResolvedValueOnce({ ok: true, href: `/agreements/${fill.agreementId}` });
+    await press("Undo");
+    expect(confirmAgreementChange).toHaveBeenLastCalledWith(fill, true);
+    expect(says("Changed back.")).toBe(true);
   });
 
   it("carries the new kinds through the stream", () => {
