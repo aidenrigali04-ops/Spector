@@ -51,12 +51,23 @@ import { asViewer, rows } from "@/server/sql";
 export type Allowed = <T>(found: readonly T[], of: (record: T) => { id: string; says: string }) => Promise<T[]>;
 
 /** The words that ask for an event to move. Without one, nothing is looked up and no model is called. */
-const MOVES = /\b(reschedul\w*|mov(?:e|es|ed|ing)|push(?:ed|ing)?|postpon\w*|shift\w*|delay\w*|bump\w*|bring\s+forward|change\s+the\s+(?:time|date|day))\b/i;
-export const asksToMove = (question: string): boolean => MOVES.test(question);
+const MOVES = /\b(reschedul\w*|mov(?:e|es|ed|ing)|push(?:ed|ing)?|postpon\w*|shift\w*|delay\w*|bump\w*|bring\s+forward|pull\s+(?:forward|up|in)|slide|swap\w*|change\s+the\s+(?:time|date|day))\b/i;
+/**
+ * A move asked for without one of those verbs ("can we do the Tim call Friday instead", "make my 3 pm with Bellhaven
+ * 4 pm"; owner, 2026-12-30: every way of asking has to reach a card): something on a calendar, a day or a time, and
+ * a word that changes it. A question about the calendar, and a request for a new event, are neither.
+ */
+const EVENT_WORDS = /\b(calls?|meetings?|appointments?|appts?|events?|depositions?|depos?|hearings?|consult\w*|sessions?|conferences?|mediations?|arbitrations?|interviews?|lunch\w*|dinners?|coffees?|check-?ins?|stand-?ups?|sync|catch-?ups?|closings?|signings?|walk-?throughs?|prep|intake)\b|\b\d{1,2}(?::\d{2})?\s*(?:a\.?m\.?|p\.?m\.?)(?=\s+(?:with|on|for)\b)/i;
+const WHEN_WORDS = /\b(?:mon|tues?|wed(?:nes)?|thu(?:rs)?|fri|sat(?:ur)?|sun)(?:day)?s?\b|\b(?:today|tomorrow|tonight|next\s+week|noon|midday|midnight|morning|afternoon|evening)\b|\b\d{1,2}(?::\d{2})?\s*(?:a\.?m\.?|p\.?m\.?)(?!\w)|\b\d{1,2}:\d{2}\b|\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+\d{1,2}\b|\b\d{1,2}\/\d{1,2}\b|\b(?:an?|one|two|three|half\s+an|\d+)\s+(?:hours?|days?|weeks?|minutes?)\s+(?:later|earlier|sooner)\b|\b(?:earlier|later|sooner)\b/i;
+const RETIMES = /\b(instead|chang\w*|make|switch\w*|set|put|do|hold|have|needs?\s+to\s+(?:be|happen|start)|should\s+(?:be|start)|has\s+to\s+be|must\s+be|can(?:'|’)?t\s+(?:do|make)|cannot\s+(?:do|make)|start\w*|begin\w*)\b|→|->/i;
+const ASKS_ABOUT = /^\s*(?:when|what|what(?:'|’)?s|who|whom|where|which|why|how|do\s+i|do\s+we|does|did|is|are|am|have\s+i|have\s+we|has|show|list|tell\s+me|remind\s+me)\b/i;
+const NEW_EVENT = /\b(set\s+up|schedul\w*|book\w*|creat\w*|add\w*|new|arrang\w*|block\w*)\b/i;
+export const asksToMove = (question: string): boolean =>
+  MOVES.test(question) || (EVENT_WORDS.test(question) && WHEN_WORDS.test(question) && RETIMES.test(question) && !ASKS_ABOUT.test(question) && !NEW_EVENT.test(question.replace(/\breschedul\w*/gi, "")));
 
 /** Words that find nothing worth finding. */
 const PLAIN = new Set(
-  "the and for with from that this these those what when where can could would should will please reschedule rescheduled move moved moving push pushed postpone shift delay bump bring forward change time date day meeting call event appointment calendar next week today tomorrow monday tuesday wednesday thursday friday saturday sunday morning afternoon evening noon until back later earlier our his her their your mine".split(" "),
+  "the and for with from that this these those what when where can could would should will please reschedule rescheduled move moved moving push pushed postpone shift delay bump bring forward change time date day meeting call event appointment calendar next week today tomorrow monday tuesday wednesday thursday friday saturday sunday morning afternoon evening noon until back later earlier our his her their your mine instead make switch swap slide pull put hold have has need needs must start starts begin now not cannot does did are was were its also just then than them into onto".split(" "),
 );
 const WORDS_MAX = 4;
 const EVENTS_MAX = 30;
@@ -130,15 +141,17 @@ async function proposedMoves(question: string, zone: string | null, model: Struc
 /* ───────────────────────── words in a document, and a draft agreement ───────────────────────── */
 
 /** The words that ask for a text to be changed, and the kinds of text. Without both, nothing is looked up. */
-const EDITS = /\b(chang\w*|edit\w*|updat\w*|revis\w*|rewrit\w*|rewrote|replac\w*|fix\w*|correct\w*|amend\w*|add\w*|insert\w*|remov\w*|delet\w*|strik\w*|renam\w*|set|make|fill\w*|shorten\w*|tighten\w*)\b/i;
-const AGREEMENT_WORDS = /\b(agreements?|contracts?|engagement|retainers?|nda|ndas|waivers?|consents?|addend\w+)\b/i;
-const DOCUMENT_WORDS = /\b(docs?|documents?|letters?|memos?|memorand\w+|briefs?|motions?|drafts?|complaints?|notices?|pleadings?)\b/i;
+const EDITS = /\b(chang\w*|edit\w*|updat\w*|revis\w*|rewrit\w*|rewrote|reword\w*|rephras\w*|replac\w*|swap\w*|switch\w*|substitut\w*|fix\w*|correct\w*|amend\w*|add\w*|append\w*|insert\w*|put|remov\w*|delet\w*|strik\w*|cut|drop|take\s+out|renam\w*|retitl\w*|call|set|make|fill\w*|shorten\w*|tighten\w*|soften\w*|strengthen\w*|should\s+(?:say|read|be)|needs?\s+to\s+(?:say|read|be))\b/i;
+const AGREEMENT_WORDS = /\b(agreements?|contracts?|engagement|retainers?|retention|nda|ndas|msa|msas|sow|sows|leases?|waivers?|consents?|releases?|addend\w+|amendments?)\b/i;
+const DOCUMENT_WORDS = /\b(docs?|documents?|letters?|memos?|memorand\w+|briefs?|motions?|drafts?|complaints?|notices?|pleadings?|petitions?|affidavits?|declarations?|stipulations?|subpoenas?|statements?|reports?|proposals?|outlines?|checklists?|polic(?:y|ies)|templates?|wills?|deeds?|leases?)\b/i;
+/** Old words and new ones, both in quotation marks: ‘change "thirty days" to "sixty days"’ names a text's words, whatever the text is called. */
+const QUOTED_SWAP = /["“][^"”]{1,400}["”]\s*(?:to|with|for|into|by|→|->)\s*["“]/;
 export const asksToEditAgreement = (question: string): boolean => EDITS.test(question) && AGREEMENT_WORDS.test(question);
-export const asksToEditDocument = (question: string): boolean => EDITS.test(question) && (DOCUMENT_WORDS.test(question) || AGREEMENT_WORDS.test(question));
+export const asksToEditDocument = (question: string): boolean => EDITS.test(question) && (DOCUMENT_WORDS.test(question) || AGREEMENT_WORDS.test(question) || QUOTED_SWAP.test(question));
 
 /** Words that name a kind of text or ask for a change, not a text. */
 const EDIT_PLAIN = new Set(
-  "change changes changed edit edits update updates revise rewrite replace fix correct amend add adds insert remove delete strike rename set make fill shorten tighten doc docs document documents letter letters memo memos brief briefs motion motions draft drafts agreement agreements contract contracts clause clauses section sections paragraph paragraphs sentence sentences word words text title say says read reads instead into from with for the and that this our his her their your mine please can could would should will".split(" "),
+  "change changes changed edit edits update updates revise rewrite reword rephrase replace swap switch substitute fix correct amend add adds append insert put remove delete strike cut drop take out rename retitle call set make fill shorten tighten soften strengthen should need needs lease leases petition affidavit declaration stipulation subpoena statement report proposal outline checklist policy template will deed msa sow release amendment doc docs document documents letter letters memo memos brief briefs motion motions draft drafts agreement agreements contract contracts clause clauses section sections paragraph paragraphs sentence sentences word words text title say says read reads instead into from with for the and that this our his her their your mine please can could would should will".split(" "),
 );
 const TEXTS_MAX = 3;
 const TEXT_MAX = 24_000;
@@ -225,12 +238,14 @@ async function proposedAgreementChanges(question: string, model: StructuredModel
 
 /** The words that ask for a record's field to change, and the fields chat can change. Without both, nothing is looked up. */
 const SETS = /\b(chang\w*|updat\w*|set|correct\w*|fix\w*|make|mark|switch\w*|replac\w*)\b/i;
-const FIELD_WORDS = /\b(phone|e-?mail|address|website|domain|industry|status|jurisdiction|fee\s+terms?|billing\s+terms?)\b/i;
-export const asksToSetField = (question: string): boolean => SETS.test(question) && FIELD_WORDS.test(question);
+/** Ways of stating a new value that a question about the record can also use ("what's Bellhaven's new address?"): they count only outside a question. */
+const STATES = /\b(add\w*|enter\w*|record\w*|put|use|sav\w*|mov(?:e|ed|ing)|new|is\s+now|are\s+now|should\s+be|needs?\s+to\s+be|has\s+(?:a\s+new|changed)|became|becomes)\b/i;
+const FIELD_WORDS = /\b(phone|cell|mobile|tel|telephone|e-?mail|address|office|website|web\s+site|site|url|domain|industry|sector|status|lead|prospect|former|jurisdiction|venue|fee\s+terms?|billing\s+terms?|fee\s+arrangement|fees?|hourly|flat\s+fee|contingency|retainer|pro\s+bono)\b/i;
+export const asksToSetField = (question: string): boolean => FIELD_WORDS.test(question) && (SETS.test(question) || (STATES.test(question) && !ASKS_ABOUT.test(question)));
 
 /** Words that name a field or a value, not a record. */
 const FIELD_PLAIN = new Set(
-  "phone number email e-mail address website domain industry status jurisdiction fee fees terms billing client clients matter matters record records new old lead former hourly flat contingency mark switch correct their its".split(" "),
+  "phone number cell mobile tel telephone email e-mail address office website web site url domain industry sector status jurisdiction venue fee fees terms billing arrangement client clients matter matters record records new old lead prospect former hourly flat contingency retainer bono pro mark switch correct their its enter record put use list save now became becomes".split(" "),
 );
 const RECORDS_MAX = 3;
 
@@ -294,12 +309,12 @@ async function proposedFieldChanges(question: string, model: StructuredModel, al
  * the firm's own: a client's and a matter's channel is read by the firm, never by the client. Without both, nothing
  * is looked up.
  */
-const MESSAGES = /\b(messag\w*|post\w*|tell|notify|ping|remind|let\b.{0,24}\bknow|write\s+to|updat\w+\s+the\s+team)\b/i;
-const FIRM_WORDS = /\b(team|channel|firm|colleagues?|everyone|associates?|paralegals?|staff)\b/i;
+const MESSAGES = /\b(messag\w*|post\w*|tell|notify|notif\w+|ping|remind|inform|announc\w*|flag\w*|shar\w+|let\b.{0,24}\bknow|write\s+to|updat\w+\s+the\s+team|heads[\s-]?up|loop\w*\s+in|draft\w*\s+(?:a\s+|an\s+)?(?:note|update|message)|(?:send|leave|drop)\w*\s+(?:a\s+|an\s+)?(?:note|update|line))\b/i;
+const FIRM_WORDS = /\b(team|channel|firm|colleagues?|everyone|everybody|associates?|paralegals?|partners?|staff|group|internal\w*)\b/i;
 export const asksToMessage = (question: string): boolean => MESSAGES.test(question) && FIRM_WORDS.test(question);
 
 const MESSAGE_PLAIN = new Set(
-  "message messages post tell notify ping remind know write team channel firm colleague colleagues everyone associate associates paralegal paralegals staff client clients matter matters about saying says draft".split(" "),
+  "message messages post tell notify ping remind inform announce flag share know write team channel firm colleague colleagues everyone everybody associate associates paralegal paralegals partner partners staff group internal internally client clients matter matters about saying says draft note update line heads loop send leave drop".split(" "),
 );
 
 /** The channels the firm keeps for the clients and matters the question could mean, as the member may read them. */
