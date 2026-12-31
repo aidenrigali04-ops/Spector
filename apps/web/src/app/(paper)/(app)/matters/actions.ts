@@ -9,6 +9,7 @@ import type { Queryable } from "@spector/db";
 import type { PartyRole } from "@/server/crm/conflicts";
 import { personWithEmail } from "@/server/crm/people";
 import { Where } from "@/server/crm/query";
+import { MatterMove, moveMatterAsViewer } from "@/server/crm/matter-move";
 import { viewOnlyWords } from "@/server/crm/view-only";
 import { asViewer, call, row, rows, tryAsViewer } from "@/server/sql";
 import { saveProperty, type SaveResult } from "../clients/property-actions";
@@ -34,36 +35,7 @@ export type MoveResult =
   /** The stage needs these first, in the order the record lists them. */
   | { ok: false; reason: "required"; missing: RequirableProperty[] };
 
-const Move = z.object({ id: z.uuid(), stageId: z.uuid(), expectedStageId: z.uuid().nullable() });
-
-type MoveAnswer =
-  | { moved: true }
-  | { moved: false; reason: "missing" | "stale" | "closing" | "reopening" }
-  | { moved: false; reason: "changed"; stage: { id: string; name: string } | null; by: string | null; at: string | null }
-  | { moved: false; reason: "not_ready"; blockers: ("conflicts" | "engagement")[] }
-  | { moved: false; reason: "required"; missing: RequirableProperty[] };
-
-async function move(input: z.infer<typeof Move>): Promise<MoveResult> {
-  const { data: answer, error } = await tryAsViewer((q) =>
-    call<MoveAnswer>(q, "public.move_matter(target => $1, to_stage => $2, expected_stage => $3)", [input.id, input.stageId, input.expectedStageId ?? null]),
-  );
-  if (error) {
-    if (viewOnlyWords(error)) return { ok: false, reason: "view_only" };
-    console.error("[spector] Could not move a matter", error);
-    return { ok: false, reason: "failed" };
-  }
-  if (answer.moved) return { ok: true };
-  switch (answer.reason) {
-    case "changed":
-      return { ok: false, reason: "changed", stage: answer.stage, by: answer.by, at: answer.at };
-    case "not_ready":
-      return { ok: false, reason: "not_ready", blockers: answer.blockers };
-    case "required":
-      return { ok: false, reason: "required", missing: answer.missing };
-    default:
-      return { ok: false, reason: answer.reason };
-  }
-}
+const Move = MatterMove;
 
 /**
  * Moves a matter into a stage, from the stage the person saw it in. A move, or a refusal because the
@@ -72,7 +44,7 @@ async function move(input: z.infer<typeof Move>): Promise<MoveResult> {
 export async function moveMatter(input: { id: string; stageId: string; expectedStageId: string | null }): Promise<MoveResult> {
   const parsed = Move.safeParse(input);
   if (!parsed.success) return { ok: false, reason: "stale" };
-  const result = await move(parsed.data);
+  const result = await moveMatterAsViewer(parsed.data);
   if (result.ok || result.reason === "changed" || result.reason === "stale" || result.reason === "not_ready") refresh();
   return result;
 }
@@ -163,7 +135,7 @@ export async function fillAndMove(input: { id: string; stageId: string; expected
     return answer({ ok: false, reason: result.reason });
   }
 
-  const moved = await move(parsed.data);
+  const moved = await moveMatterAsViewer(parsed.data);
   if (saved || moved.ok || moved.reason === "changed" || moved.reason === "stale" || moved.reason === "not_ready") refresh();
   return answer(moved);
 }
