@@ -105,6 +105,12 @@ CASE_TEXT_LOAD_CONFIRMED=yes pnpm --filter @spector/db case-text load --dir <wor
 #    words index and the snapshot row first, so the store answers nothing until step 5 has run again.
 CASE_TEXT_LOAD_CONFIRMED=yes pnpm --filter @spector/db case-text cites
 
+# 4b. Counts the map leaves out. CourtListener links a citation only when one case sits at it, so a Supreme Court
+#     case whose United States Reports page a second record shares is barely counted (Saucier v. Katz: 14). This
+#     counts those citations in the text of the opinions cited 50 times or more and raises the case's count. It
+#     only raises, takes about seven minutes, and can be run again; run it after every `cites`.
+CASE_TEXT_LOAD_CONFIRMED=yes pnpm --filter @spector/db case-text shared-cites
+
 # 5. The words index and the snapshot row. Until this ends the store answers nothing.
 CASE_TEXT_LOAD_CONFIRMED=yes pnpm --filter @spector/db case-text finish
 

@@ -284,6 +284,71 @@ from (select t.cluster_id, count(distinct m.citing_opinion_id)::int as n
 where o.cluster_id = c.cluster_id and o.cite_count <> c.n`;
 
 /**
+ * Citations to a United States Reports page that two cases hold. CourtListener's citation matcher links a
+ * citation only when one case sits at it, so a case that shares its page with a second record has almost no rows
+ * in the map (2026-12-31: Saucier v. Katz, 533 U.S. 194, counted 14 citing opinions; 1,602 of the opinions cited
+ * 50 times or more cite it), and a search that weighs by citations never finds it. This counts those citations in
+ * the text of the much-cited opinions and gives the count to the Supreme Court case at the page with the most
+ * text, when that is an opinion's worth (`text` characters): a page of orders ("cert. denied, 428 U.S. 910") is
+ * cited for many cases, and none of them is given the page's count (the first run, without this, raised an order
+ * to 279). An opinion's citation of its own page is not counted. The count is a floor: opinions cited less than
+ * `citers` times are not read. Run `SHARED_CITES_RESET_SQL` first, as the command does: a raised case becomes a
+ * much-cited opinion itself, so a second run on top of the first would read a few more citers than the first did.
+ */
+export const SHARED_CITES_RESET_SQL = `
+with shared as materialized (
+  select x.volume, x.page from public.case_index_citations x
+   where x.reporter_key = 'us' group by 1, 2 having count(distinct x.cluster_id) > 1
+),
+held as materialized (
+  select distinct x.cluster_id from public.case_index_citations x join shared using (volume, page) where x.reporter_key = 'us'
+),
+mapped as (
+  select h.cluster_id,
+         (select count(distinct m.citing_opinion_id)::int from public.case_index_cites m
+            join public.case_index_opinions t on t.opinion_id = m.cited_opinion_id where t.cluster_id = h.cluster_id) as n
+    from held h
+)
+update public.case_index_opinions o set cite_count = m.n
+  from mapped m where o.cluster_id = m.cluster_id and o.cite_count <> m.n`;
+export const sharedCitesSql = (o: { citers: number; min: number; text: number } = { citers: 50, min: 50, text: 5000 }) => {
+  if (![o.citers, o.min, o.text].every((n) => Number.isInteger(n) && n >= 0) || o.min < 1) throw new Error("sharedCitesSql takes whole numbers.");
+  return `
+with shared as materialized (
+  select x.volume, x.page from public.case_index_citations x
+   where x.reporter_key = 'us' group by 1, 2 having count(distinct x.cluster_id) > 1
+),
+said as (
+  select distinct o.cluster_id, r[1] as volume, r[2] as page
+    from public.case_index_opinions o
+   cross join lateral regexp_matches(left(o.body, 500000), '(\\d{1,3}) U\\. ?S\\. (\\d{1,4})', 'g') r
+   where o.cite_count >= ${o.citers}
+),
+counted as (
+  select s.volume, s.page, count(*)::int as n from said s join shared using (volume, page)
+   where not exists (select 1 from public.case_index_citations z
+                      where z.reporter_key = 'us' and z.volume = s.volume and z.page = s.page and z.cluster_id = s.cluster_id)
+   group by 1, 2 having count(*) >= ${o.min}
+),
+picked as (
+  select distinct on (c.volume, c.page) c.n, x.cluster_id
+    from counted c
+    join public.case_index_citations x on x.reporter_key = 'us' and x.volume = c.volume and x.page = c.page
+   cross join lateral (select coalesce(sum(length(t.body)), 0) as len, max(t.court_id) as court_id
+                         from public.case_index_opinions t where t.cluster_id = x.cluster_id) t
+   where t.court_id = 'scotus' and t.len >= ${Math.max(o.text, 1)}
+     -- A page whose citations the map already gives to one of its records needs nothing (Ashcroft v. al-Kidd:
+     -- one record counted 1,756, and raising the other listed the case twice).
+     and not exists (select 1 from public.case_index_citations y join public.case_index_opinions u on u.cluster_id = y.cluster_id
+                      where y.reporter_key = 'us' and y.volume = c.volume and y.page = c.page and u.cite_count >= c.n)
+   order by c.volume, c.page, t.len desc, x.cluster_id
+)
+update public.case_index_opinions o set cite_count = p.n
+  -- A case printed at two shared pages takes the larger count.
+  from (select cluster_id, max(n) as n from picked group by 1) p where o.cluster_id = p.cluster_id and o.cite_count < p.n`;
+};
+
+/**
  * After the last slice and the citation map: the words index, fresh statistics, and the row that lets the store
  * answer. The row counts the citation map only when every slice of the file is loaded and the map is too;
  * otherwise it counts zero and the store does not answer for citing opinions (a trial load, or a load that

@@ -24,6 +24,10 @@
  * cites: after load, reads the citation map (0.5 GB packed, 78 million rows) straight from CourtListener, replaces
  * the map, and counts how often each case is cited.
  *
+ * shared-cites: after cites, raises the count of a Supreme Court case whose United States Reports page a second
+ * record shares (CourtListener's map leaves those citations out), from the text of the much-cited opinions. About
+ * ten minutes. It starts from the map's own counts each time, so running it again gives the same counts.
+ *
  * finish: builds the words index and writes the snapshot row; until then the store answers nothing. Unless every
  * slice and the citation map are loaded, the store then answers searches and reads only, never which opinions
  * cite a case (a trial with --max-slices ends this way).
@@ -37,7 +41,7 @@ import { fileURLToPath } from "node:url";
 import { hostedSql } from "../src/hosted";
 import { databaseTarget, sameDatabase } from "../src/connection-url";
 import { createInterface } from "node:readline";
-import { BEGIN_CITES_SQL, BEGIN_TEXT_SQL, citeCopyLine, CITES_STAGE, COMPLETE_SQL, FINISH_CITES_SQL, finishTextSql, MERGE_SLICE_SQL, opinionCopyLine, OpinionRows, RESTART_TEXT_SQL, sliceDoneSql, slicesOf, STAGE, STAGE_COLUMNS, STAGE_SQL } from "./case-text-lib";
+import { BEGIN_CITES_SQL, BEGIN_TEXT_SQL, citeCopyLine, CITES_STAGE, COMPLETE_SQL, FINISH_CITES_SQL, finishTextSql, MERGE_SLICE_SQL, opinionCopyLine, OpinionRows, RESTART_TEXT_SQL, sliceDoneSql, slicesOf, STAGE, STAGE_COLUMNS, STAGE_SQL, SHARED_CITES_RESET_SQL, sharedCitesSql } from "./case-text-lib";
 
 const BULK = "https://com-courtlistener-storage.s3-us-west-2.amazonaws.com/bulk-data";
 const DEFAULT_DATE = "2026-09-30";
@@ -341,7 +345,21 @@ async function main(): Promise<void> {
     }
     return;
   }
-  throw new Error("Usage: case-text status|schema|load|cites|finish (see the top of scripts/case-text.ts).");
+  if (command === "shared-cites") {
+    confirmed();
+    const sql = connect();
+    try {
+      await sql.unsafe("set statement_timeout = 0");
+      // From the map's own counts each time, so a second run reads the same citers as the first.
+      await sql.unsafe(SHARED_CITES_RESET_SQL);
+      const done = await sql.unsafe(sharedCitesSql());
+      console.log(`Citation counts raised for ${done.count} opinions whose United States Reports page two cases share.`);
+    } finally {
+      await sql.end({ timeout: 5 });
+    }
+    return;
+  }
+  throw new Error("Usage: case-text status|schema|load|cites|shared-cites|finish (see the top of scripts/case-text.ts).");
 }
 
 main().catch((err: unknown) => {

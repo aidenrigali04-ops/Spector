@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { CASE_TEXT_POOL, CASE_TEXT_SEARCH_SQL, CASE_TEXT_TERMS_SQL, PostgresCaseText, serverQueryable, type Queryable } from "../src";
-import { BEGIN_CITES_SQL, CITES_STAGE, FINISH_CITES_SQL, finishTextSql, MERGE_SLICE_SQL, RESTART_TEXT_SQL, sliceDoneSql, STAGE, STAGE_SQL } from "../scripts/case-text-lib";
+import { BEGIN_CITES_SQL, CITES_STAGE, FINISH_CITES_SQL, finishTextSql, MERGE_SLICE_SQL, SHARED_CITES_RESET_SQL, sharedCitesSql, RESTART_TEXT_SQL, sliceDoneSql, STAGE, STAGE_SQL } from "../scripts/case-text-lib";
 import { asAnon, asUser, createTestDb, createUser, type TestPg, testSpectorDb } from "./harness";
 
 /** Opinion text beside the case index (migration 20261229000100): public case law, the server's alone. */
@@ -364,6 +364,69 @@ describe("the loader's statements", () => {
     );
     // Case 1 (opinions 11 and 12) is cited by opinions 21 and 31; case 2 (opinion 21) by 31; case 5 by none.
     expect(counts.rows.map((r) => Number(r.cite_count))).toEqual([2, 2, 1, 1]);
+  });
+
+  it("raises the count of a Supreme Court case whose reports page a second record shares", async () => {
+    // Two records at 533 U.S. 194 (the long one is the opinion), one case alone at 555 U.S. 223, and a state case
+    // sharing 1 U.S. 1 with a short Supreme Court order.
+    await pg.query(`insert into public.case_index_cases (cluster_id, case_name, date_filed, court_id) values
+      (9201, 'Saucier v. Katz', '2001-06-18', 'scotus'), (9202, 'Donald Saucier v. Elliot Katz', '2001-06-11', 'scotus'),
+      (9203, 'Pearson v. Callahan', '2009-01-21', 'scotus'), (9204, 'Order', '1790-01-01', 'scotus'), (9205, 'State v. Doe', '1790-01-01', 'pa'),
+      (9206, 'Ashcroft v. al-Kidd', '2011-05-31', 'scotus'), (9207, 'Ashcroft v. al-Kidd', '2011-05-31', 'scotus'),
+      (9208, 'Once v. Cited', '1990-01-01', 'scotus'), (9209, 'Once v. Cited', '1990-01-01', 'scotus'),
+      (9211, 'A v. B', '2010-01-01', 'ca9'), (9212, 'C v. D', '2011-01-01', 'ca9'), (9213, 'E v. F', '2012-01-01', 'ca9')`);
+    await pg.query(`insert into public.case_index_citations (reporter_key, reporter, volume, page, cluster_id) values
+      ('us', 'U.S.', '533', '194', 9201), ('us', 'U.S.', '533', '194', 9202), ('us', 'U.S.', '555', '223', 9203),
+      ('us', 'U.S.', '1', '1', 9204), ('us', 'U.S.', '1', '1', 9205), ('us', 'U.S.', '563', '731', 9206), ('us', 'U.S.', '563', '731', 9207),
+      ('us', 'U.S.', '2', '2', 9208), ('us', 'U.S.', '2', '2', 9209), ('us', 'U.S.', '3', '3', 9201), ('us', 'U.S.', '3', '3', 9202)`);
+    await pg.query(`insert into public.case_index_opinions (opinion_id, cluster_id, kind, cite_count, court_id, date_filed, signals, body) values
+      (92011, 9201, '020lead', 6, 'scotus', '2001-06-18', 0, 'SAUCIER v. KATZ, 533 U.S. 194. The opinion of the Court, at length, on the order of the two questions.'),
+      (92012, 9201, '030concurrence', 1, 'scotus', '2001-06-18', 0, 'I concur.'),
+      (92021, 9202, '010combined', 0, 'scotus', '2001-06-11', 0, 'A second record of the case, long enough to count as an opinion.'),
+      (92081, 9208, '010combined', 0, 'scotus', '1990-01-01', 0, 'An opinion of some length that only one much-cited opinion cites.'),
+      (92091, 9209, '010combined', 0, 'scotus', '1990-01-01', 0, 'Its second record.'),
+      (92031, 9203, '010combined', 0, 'scotus', '2009-01-21', 0, 'One case alone at its page.'),
+      (92041, 9204, '010combined', 0, 'scotus', '1790-01-01', 0, 'Denied.'),
+      (92051, 9205, '010combined', 0, 'pa', '1790-01-01', 0, 'A state case in the same volume, with far more text than the order.'),
+      (92061, 9206, '010combined', 7, 'scotus', '2011-05-31', 0, 'The record the map already counts.'),
+      (92071, 9207, '010combined', 0, 'scotus', '2011-05-31', 0, 'A second record of the same case, with more text than the one the map counts.'),
+      (92111, 9211, '010combined', 9, 'ca9', '2010-01-01', 0, 'See Saucier v. Katz, 533 U.S. 194, 201 (2001); Pearson v. Callahan, 555 U.S. 223 (2009); 1 U.S. 1; 563 U.S. 731; 2 U.S. 2; 3 U.S. 3.'),
+      (92121, 9212, '010combined', 9, 'ca9', '2011-01-01', 0, 'Saucier, 533 U. S. 194, and again 533 U.S. 194; 1 U.S. 1; 563 U.S. 731.'),
+      (92131, 9213, '010combined', 2, 'ca9', '2012-01-01', 0, 'Too little cited to be read: 533 U.S. 194.')`);
+    try {
+      await pg.exec(sharedCitesSql({ citers: 5, min: 2, text: 40 }));
+      const counts = await pg.query<{ opinion_id: number; cite_count: number }>(
+        "select opinion_id, cite_count from public.case_index_opinions where cluster_id between 9201 and 9209 order by opinion_id",
+      );
+      // Before any reset the long record's lead opinion is set to 6 here, more than the page's two citers, so the
+      // page reads as one the map already counts and nothing is raised. Nor does anything else change: the case
+      // alone at its page, the page whose Supreme Court record is an order too short to be what its citers mean,
+      // the page the map counts for one of its two records, and the page cited once only.
+      const want = [[92011, 6], [92012, 1], [92021, 0], [92031, 0], [92041, 0], [92051, 0], [92061, 7], [92071, 0], [92081, 0], [92091, 0]];
+      expect(counts.rows.map((r) => [Number(r.opinion_id), Number(r.cite_count)])).toEqual(want);
+      // As the command runs it, from the map's own counts: the map holds seven citing opinions for the al-Kidd
+      // record and none for the rest. The record with the most text then takes its page's count: the two citing
+      // cases, each once (its own header is not read: it is no longer much cited, and would not count if it
+      // were). It is also printed at 3 U.S. 3, cited once: the larger count stands. A second run is the same.
+      await pg.query("insert into public.case_index_cites (cited_opinion_id, citing_opinion_id) select 92061, g from generate_series(990001, 990007) g");
+      const rerun = async () => {
+        await pg.exec(SHARED_CITES_RESET_SQL);
+        await pg.exec(sharedCitesSql({ citers: 5, min: 2, text: 40 }));
+        const got = await pg.query<{ opinion_id: number; cite_count: number }>(
+          "select opinion_id, cite_count from public.case_index_opinions where cluster_id between 9201 and 9209 order by opinion_id",
+        );
+        return got.rows.map((r) => [Number(r.opinion_id), Number(r.cite_count)]);
+      };
+      const fromMap = [[92011, 2], [92012, 2], ...want.slice(2)];
+      expect(await rerun()).toEqual(fromMap);
+      expect(await rerun()).toEqual(fromMap);
+      expect(() => sharedCitesSql({ citers: 1.5, min: 2, text: 40 })).toThrow();
+    } finally {
+      await pg.query("delete from public.case_index_cites where cited_opinion_id = 92061");
+      await pg.query("delete from public.case_index_opinions where cluster_id between 9201 and 9213");
+      await pg.query("delete from public.case_index_citations where cluster_id between 9201 and 9213");
+      await pg.query("delete from public.case_index_cases where cluster_id between 9201 and 9213");
+    }
   });
 
   it("lets the store answer which opinions cite a case only when every slice of the file is loaded", async () => {
