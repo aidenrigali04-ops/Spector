@@ -359,9 +359,12 @@ describe("finalizing", () => {
     await pg.query("update public.billing_settings set starting_number = 412, number_prefix = 'OF' where workspace_id = $1", [otherFirm]);
     const client = (await pg.query<{ id: string }>("insert into public.clients (workspace_id, name, kind, created_by) values ($1, 'Client of the other firm', 'organization', $2) returning id::text as id", [otherFirm, outsider])).rows[0]!.id;
     const matter = (await pg.query<{ id: string }>("insert into public.matters (workspace_id, client_id, name, created_by) values ($1, $2, 'A matter', $3) returning id::text as id", [otherFirm, client, outsider])).rows[0]!.id;
+    // The other firm keeps the real clock, so its numbers carry the real year.
     const a = await finalize(outsider, (await ready(outsider, matter)).id, key(20));
     const b = await finalize(outsider, (await ready(outsider, matter)).id, key(21));
-    expect([a.number, b.number]).toEqual(["OF-2026-0412", "OF-2026-0413"]);
+    const year = a.number.slice(3, 7);
+    expect(year).toMatch(/^\d{4}$/);
+    expect([a.number, b.number]).toEqual([`OF-${year}-0412`, `OF-${year}-0413`]);
     // Neither firm reads the other's invoices.
     expect((await run(dana, "select 1 from public.invoices where id = $1", [a.id])).rows).toHaveLength(0);
     expect(await codeOf(run(dana, "select public.invoice_void($1, 'x')", [a.id]))).toBe("23503");
