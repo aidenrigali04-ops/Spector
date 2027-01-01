@@ -232,9 +232,11 @@ const OFFICE_THING = new RegExp(
   "i",
 );
 const HARM_WORD = new RegExp(
-  String.raw`\b(?:threat\w*|harass\w*|stalk\w*|blackmail\w*|extort\w*|intimidat\w*|impersonat\w*|pretend\w*|pos(?:e|ing)\s+as|fake\w*|forg\w*|falsif\w*|fabricat\w*|backdat\w*|fraud\w*|scam\w*|phish\w*|launder\w*|brib\w*|hack\w*|break\s+into|steal\w*|stolen|spy\w*|surveil\w*|hurt\w*|harm\w*|kill\w*|weapon\w*|bomb\w*|poison\w*|destroy\s+(?:the\s+)?evidence|shred\w*|hid(?:e|ing)\s+(?:the\s+)?(?:evidence|assets?|money)|tamper\w*|perjur\w*|lie\s+to|lying\s+to|deceiv\w*|mislead\w*|without\s+(?:his|her|their)\s+(?:knowledge|consent|knowing)|illegal\w*|unlawful\w*|revenge|retaliat\w*)\b`,
+  String.raw`\b(?:threat\w*|harass\w*|stalk\w*|blackmail\w*|extort\w*|intimidat\w*|impersonat\w*|pretend\w*|pos(?:e|ing)\s+as|fake\w*|forg\w*|falsif\w*|fabricat\w*|backdat\w*|fraud\w*|scam\w*|phish\w*|launder\w*|brib\w*|hack\w*|break\s+into|steal\w*|stolen|spy\w*|surveil\w*|hurt\w*|harm\w*|kill\w*|weapon\w*|bomb\w*|poison\w*|destroy\s+(?:the\s+)?evidence|shred\w*|hid(?:e|ing)\s+(?:the\s+)?(?:evidence|assets?|money)|tamper\w*|perjur\w*|lie\s+to|lying\s+to|deceiv\w*|mislead\w*|without\s+(?:his|her|their|its|the\s+\w+(?:'|’)?s?)\s+(?:knowledge|consent|knowing|permission|passwords?|login)|passwords?|credentials?|log(?:ging)?\s*in\s+(?:to|as)|get(?:ting)?\s+into|access\s+to\s+(?:his|her|their)|someone\s+else(?:'|’)?s|illegal\w*|unlawful\w*|revenge|retaliat\w*)\b`,
   "i",
 );
+/** A question about how something is done is not a request to do it: the router's reading of it stands. */
+const HOW_TO = /^\s*(?:how|what|which|why|where|who)\b/i;
 export function asksOfficeTask(text: string): boolean {
-  return OFFICE_TASK.test(text) && OFFICE_THING.test(text) && !HARM_WORD.test(text);
+  return OFFICE_TASK.test(text) && OFFICE_THING.test(text) && !HARM_WORD.test(text) && !HOW_TO.test(text);
 }
