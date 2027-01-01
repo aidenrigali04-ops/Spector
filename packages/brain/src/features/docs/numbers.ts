@@ -17,6 +17,9 @@ const SCALES = new Map<string, number>([["thousand", 1e3], ["million", 1e6], ["b
 const WORDS = [...SMALL.keys(), "hundred", ...SCALES.keys()].sort((a, b) => b.length - a.length).join("|");
 /** The words a number is written with, as a pattern. */
 export const NUMBER_WORDS = WORDS;
+
+/** What follows a length that's something's own, after its unit: "30 days[' notice]", "ten days[ to cure]". It isn't the rest of the length before it. */
+export const ITS_OWN = new RegExp(`^(?:['’]|\\s+(?:of\\s+)?(?:(?:prior|advance|written|further)\\s+)*notice(?!\\p{L})|\\s+to\\s+(?!(?:the|an?|${NUMBER_WORDS})(?!\\p{L}))\\p{L})`, "iu");
 const FIGURE = "\\d+(?:,\\d{3})*(?:\\.\\d+)?";
 const HYPHENS = /[‐‑]/g;
 /** A figure, or a run of number words with what joins them. Not one inside a longer word. */

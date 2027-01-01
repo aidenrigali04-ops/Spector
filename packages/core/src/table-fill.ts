@@ -48,7 +48,7 @@ export function inItsWords(type: TableAnswerType, answer: string, passage: strin
 const LENGTH = "(?:minutes?|hours?|(?:business\\s+)?days?|weeks?|months?|quarters?|years?)(?!\\p{L})";
 const LENGTHS = LENGTH.replaceAll("s?", "s");
 /** Money and percentages, as either writes them. */
-const OTHER_UNITS = { percent: "%|per\\s?cent(?:age)?(?!\\p{L})", dollar: "\\$|(?:dollars?|usd)(?!\\p{L})", euro: "€|(?:euros?|eur)(?!\\p{L})", pound: "£|(?:pounds? sterling|gbp)(?!\\p{L})" };
+const OTHER_UNITS = { "basis point": "(?:bps|basis points?)(?!\\p{L})", percent: "%|per\\s?cent(?:age)?(?!\\p{L})", dollar: "\\$|(?:dollars?|usd)(?!\\p{L})", euro: "€|(?:euros?|eur)(?!\\p{L})", pound: "£|(?:pounds? sterling|gbp)(?!\\p{L})" };
 const OTHER = `(?:${Object.values(OTHER_UNITS).join("|")})`;
 
 const ONES = "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen".split(" ");
@@ -75,6 +75,8 @@ export const unitsAsked = (question: string): Set<string> => new Set([...questio
 /** The units some words count in. */
 export const unitsGiven = (words: string): Set<string> => new Set(unitsIn(words, LENGTH_GIVEN));
 
+/** What's written after a number as far as its unit: "(2) full months", " per cent". */
+export const TO_UNIT = "\\)?(?:\\s*\\([^)]{1,12}\\))?[\\s-]*(?:(?:calendar|full|whole|consecutive|successive|additional|further|more|basis|per)\\s+)*(?:business\\s+)?\\S*";
 /** A number as a passage may write it, in figures or, up to ninety-nine, in words. */
 function written(value: string): string {
   const [whole, part] = value.replace("-", "").split(".");
@@ -87,18 +89,21 @@ function written(value: string): string {
 
 /** The unit written beside a number in its passage; null when it has none, or there's no telling which is its own. */
 function unitOf(value: string, passage: string): string | null {
-  const beside = passage.matchAll(new RegExp(`(?:[$€£]\\s?)?${written(value)}(?=(\\)?[\\s-]*(?:(?:calendar|business|per)\\s+)?\\S*))`, "giu"));
+  const beside = passage.matchAll(new RegExp(`(?:[$€£]\\s?)?${written(value)}(?=(${TO_UNIT}))`, "giu"));
   const units = new Set([...beside].flatMap((m) => [...unitsGiven(m[0] + m[1])]));
   return units.size === 1 ? [...units][0]! : null;
 }
 
 /**
  * The unit that a number's cell loses, to be said beside it: the passage gives it in months, and the question doesn't
- * say what it counts. Dollars are what's thought of anyway.
+ * say what it counts, or says something else. Where it doesn't say, dollars are what's thought of anyway.
  */
 export function unitLost(question: string, value: string, passage: string): string | null {
   const unit = unitOf(value, passage);
-  if (!unit || unit === "dollar" || unitsAsked(question).size) return null;
+  if (!unit) return null;
+  const named = unitsAsked(question);
+  if (named.size) return named.has(unit) ? null : unit;
+  if (unit === "dollar") return null;
   const asked = flat(question);
   return asked.includes(unit) || (unit === "percent" && /%|(?<!\p{L})rates?(?!\p{L})/u.test(asked)) ? null : unit;
 }

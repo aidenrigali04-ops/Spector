@@ -77,6 +77,7 @@ describe("the unit of a number", () => {
   it.each([
     ["5%", "percent"],
     ["six per cent", "percent"],
+    ["50 bps", "basis point"],
     ["$14,200 per month", "dollar"],
     ["€500", "euro"],
     ["thirty (30) days", "day"],
@@ -89,6 +90,10 @@ describe("the unit of a number", () => {
     expect(unitLost("How long is the notice?", "30", "On thirty (30) days’ notice, or sixty (60) months later")).toBe("day");
     expect(unitLost("What is the late fee?", "5", "A late payment bears a fee of 5% of what is due after 10 days.")).toBe("percent");
     expect(unitLost("What is the price?", "1250", "The price is €1,250.")).toBe("euro");
+    expect(unitLost("How long is the notice?", "2", "on two (2) full months' notice")).toBe("month");
+    // The question names another.
+    expect(unitLost("How many days are there to cure?", "10", "within ten (10) business days")).toBe("business day");
+    expect(unitLost("What is the fee, in dollars?", "5", "a fee of 5 per cent")).toBe("percent");
     // It's said by the question, or it's dollars.
     expect(unitLost("How many days of notice?", "30", "thirty (30) days")).toBeNull();
     expect(unitLost("What is the interest rate?", "6", "at 6% a year")).toBeNull();
