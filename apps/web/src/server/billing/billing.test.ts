@@ -254,7 +254,7 @@ describe("what a person does", () => {
 
   it("finalizing takes the next number once, stores the PDF once, and the stored file never changes", async () => {
     as("dana");
-    const before = (await list({ sort: "number_desc" })).rows.map((r) => r.number!);
+    const before = (await list({ sort: "number_desc" })).rows.flatMap((r) => (r.number ? [r.number] : []));
     as("sam");
     const made = ok(await actions.createInvoiceDraft(dispute));
     ok(await actions.saveInvoiceDraft(made.id, 1, input()));

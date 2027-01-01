@@ -362,7 +362,7 @@ describe("finalizing", () => {
     // The other firm keeps the real clock, so its numbers carry the real year.
     const a = await finalize(outsider, (await ready(outsider, matter)).id, key(20));
     const b = await finalize(outsider, (await ready(outsider, matter)).id, key(21));
-    const year = a.number.slice(3, 7);
+    const year = a.number!.slice(3, 7);
     expect(year).toMatch(/^\d{4}$/);
     expect([a.number, b.number]).toEqual([`OF-${year}-0412`, `OF-${year}-0413`]);
     // Neither firm reads the other's invoices.
