@@ -1,9 +1,13 @@
 "use client";
 
-import { moveEvent } from "@/app/(paper)/(app)/calendar/actions";
+import { deleteEvent, moveEvent, undoEventChange, type EventUndo } from "@/app/(paper)/(app)/calendar/actions";
 import { Button } from "@/components/ui";
 import {
   AGREEMENT_CHANGED_COPY,
+  CANCEL_FAILED_COPY,
+  CANCEL_NOTE,
+  CANCEL_UNDONE_COPY,
+  CANCELLED_COPY,
   CHANGE_DONE_COPY,
   CHANGE_FAILED_COPY,
   CHANGE_NOTE,
@@ -39,12 +43,12 @@ import { Fragment, useId, useRef, useState, useSyncExternalStore, type ReactNode
 type ItemState =
   | { state: "open" }
   | { state: "working" }
-  | { state: "done"; href?: string; made?: Made }
+  | { state: "done"; href?: string; made?: Made; undo?: EventUndo }
   | { state: "undone" }
-  | { state: "failed"; error: string; undoing?: boolean; href?: string; made?: Made }
+  | { state: "failed"; error: string; undoing?: boolean; href?: string; made?: Made; undo?: EventUndo }
   | { state: "dismissed" };
 
-type Outcome = { ok: true; href?: string; made?: Made } | { ok: false; message: string };
+type Outcome = { ok: true; href?: string; made?: Made; undo?: EventUndo } | { ok: false; message: string };
 
 type NewKind = keyof typeof MADE_COPY;
 /** A card for something new, and not a change to what's there. */
@@ -54,8 +58,17 @@ const isNew = (p: ChangeProposal): p is Extract<ChangeProposal, { kind: NewKind 
 const cardName = (p: ChangeProposal) => (isNew(p) && p.title ? `${changeTitle(p)}, ${p.title}` : changeTitle(p));
 
 /** Makes the change (or, for a move, takes it back) through its section's own action. `made`: what it had made. */
-async function apply(p: ChangeProposal, back: boolean, made?: Made): Promise<Outcome> {
+async function apply(p: ChangeProposal, back: boolean, made?: Made, undo?: EventUndo): Promise<Outcome> {
   if (isNew(p)) return back ? undoNew(p.kind, made ?? { id: "", as: "" }) : confirmNew(p);
+  if (p.kind === "cancel_event") {
+    // Through the calendar's own delete: the event waits in its trash. One time of a repeating event: only that one.
+    if (back) {
+      const r = await undoEventChange(undo ?? { restore: p.eventId });
+      return r.ok ? { ok: true } : { ok: false, message: r.message };
+    }
+    const r = await (p.at ? deleteEvent(p.eventId, undefined, { scope: "this", at: p.at }) : deleteEvent(p.eventId));
+    return r.ok ? { ok: true, undo: r.undo ?? { restore: p.eventId } } : { ok: false, message: r.message };
+  }
   if (p.kind === "move_event") {
     // One time of a repeating event: only that one moves, and moves back.
     const to = back ? p.from : p.to;
@@ -125,12 +138,13 @@ export function ChangeProposals({
 
   const set = (i: number, next: ItemState) => setItems((all) => all.map((s, j) => (j === i ? next : s)));
   const doneCopy = (p: ChangeProposal) =>
-    p.kind === "move_event" ? CHANGE_DONE_COPY : isNew(p) ? MADE_COPY[p.kind].done : p.kind === "edit_document" ? SUGGESTED_COPY : p.kind === "set_field" ? FIELD_CHANGED_COPY : p.kind === "draft_message" ? DRAFT_SAVED_COPY : AGREEMENT_CHANGED_COPY;
-  const undoneCopy = (p: ChangeProposal) => (isNew(p) ? MADE_COPY[p.kind].undone : p.kind === "set_field" ? FIELD_UNDONE_COPY : p.kind === "draft_message" ? DRAFT_REMOVED_COPY : p.kind === "change_agreement" ? FIELD_UNDONE_COPY : CHANGE_UNDONE_COPY);
+    p.kind === "move_event" ? CHANGE_DONE_COPY : p.kind === "cancel_event" ? CANCELLED_COPY : isNew(p) ? MADE_COPY[p.kind].done : p.kind === "edit_document" ? SUGGESTED_COPY : p.kind === "set_field" ? FIELD_CHANGED_COPY : p.kind === "draft_message" ? DRAFT_SAVED_COPY : AGREEMENT_CHANGED_COPY;
+  const undoneCopy = (p: ChangeProposal) => (isNew(p) ? MADE_COPY[p.kind].undone : p.kind === "set_field" ? FIELD_UNDONE_COPY : p.kind === "draft_message" ? DRAFT_REMOVED_COPY : p.kind === "change_agreement" ? FIELD_UNDONE_COPY : p.kind === "cancel_event" ? CANCEL_UNDONE_COPY : CHANGE_UNDONE_COPY);
   /** What Undo can take back: a move and a field, each through the same action with the old value. */
   const undoable = (p: ChangeProposal) =>
     isNew(p) ||
     p.kind === "move_event" ||
+    p.kind === "cancel_event" ||
     p.kind === "set_field" ||
     p.kind === "draft_message" ||
     // An agreement: its title, a variable, or words replaced by other words. A passage added, or words taken out, isn't taken back from here.
@@ -146,21 +160,21 @@ export function ChangeProposals({
     // The button pressed goes, or is off, while it's made: the keyboard stays on its card.
     cards.current.get(i)?.focus({ preventScroll: true });
     const was = items[i];
-    const { href, made } = was?.state === "done" || was?.state === "failed" ? was : {};
+    const { href, made, undo } = was?.state === "done" || was?.state === "failed" ? was : ({} as { href?: string; made?: Made; undo?: EventUndo });
     inFlight.current.add(i);
     set(i, { state: "working" });
     let result: Outcome;
     try {
-      result = await apply(proposal, back, made);
+      result = await apply(proposal, back, made, undo);
     } catch {
-      result = { ok: false, message: isNew(proposal) ? MADE_FAILED_COPY : CHANGE_FAILED_COPY };
+      result = { ok: false, message: isNew(proposal) ? MADE_FAILED_COPY : proposal.kind === "cancel_event" ? CANCEL_FAILED_COPY : CHANGE_FAILED_COPY };
     }
     inFlight.current.delete(i);
     if (result.ok) {
-      set(i, back ? { state: "undone" } : { state: "done", href: result.href, made: result.made });
+      set(i, back ? { state: "undone" } : { state: "done", href: result.href, made: result.made, undo: result.undo });
       setAnnouncement(back ? undoneCopy(proposal) : doneCopy(proposal));
     } else {
-      set(i, { state: "failed", error: result.message, undoing: back, href, made });
+      set(i, { state: "failed", error: result.message, undoing: back, href, made, undo });
     }
   }
 
@@ -187,7 +201,7 @@ export function ChangeProposals({
               const settled = s.state === "done" || s.state === "undone";
               const waits = changeWaits(p);
               /** What a line says no longer holds: what a change took the place of, or what was taken back. */
-              const struck = (n: number) => (s.state === "undone" ? n > 0 || isNew(p) : s.state === "done" && n === 0 && (p.kind === "move_event" || p.kind === "set_field"));
+              const struck = (n: number) => (s.state === "undone" ? n > 0 || isNew(p) : s.state === "done" && n === 0 && (p.kind === "move_event" || p.kind === "cancel_event" || p.kind === "set_field"));
               return (
                 <li
                   key={i}
@@ -240,7 +254,7 @@ export function ChangeProposals({
                           <Button variant="ghost" size="sm" disabled={busy} aria-label={`${DISMISS_CHANGE_COPY}: ${cardName(p)}`} onClick={() => dismiss(i)}>
                             {DISMISS_CHANGE_COPY}
                           </Button>
-                          <span id={`${headingId}-${i}`} className="text-xs text-muted">{waits ?? (p.kind === "edit_document" ? EDIT_NOTE : p.kind === "draft_message" ? DRAFT_NOTE : CHANGE_NOTE)}</span>
+                          <span id={`${headingId}-${i}`} className="text-xs text-muted">{waits ?? (p.kind === "edit_document" ? EDIT_NOTE : p.kind === "draft_message" ? DRAFT_NOTE : p.kind === "cancel_event" ? CANCEL_NOTE : CHANGE_NOTE)}</span>
                         </>
                       )}
                     </div>

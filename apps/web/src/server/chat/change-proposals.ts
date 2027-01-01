@@ -3,6 +3,7 @@ import {
   ALL_DAY,
   findHandOn,
   proposeAgreementChanges,
+  proposeCancellations,
   proposeChanges,
   proposeDocumentEdits,
   changeNoteFor,
@@ -73,6 +74,21 @@ const NEW_EVENT = /\b(set\s+up|schedul\w*|book\w*|creat\w*|add\w*|new|arrang\w*|
 export const asksToMove = (question: string): boolean =>
   MOVES.test(question) || (EVENT_WORDS.test(question) && WHEN_WORDS.test(question) && RETIMES.test(question) && !ASKS_ABOUT.test(question) && !NEW_EVENT.test(question.replace(/\breschedul\w*/gi, "")));
 
+/**
+ * The words that ask for an event to be cancelled, however it is put (owner, 2026-12-31: "cancel a meeting for me"
+ * was answered as a request Spector can't help with). With a word for something on a calendar, and not a question
+ * about one ("is the Tim call cancelled?"), the events are looked up.
+ */
+const CANCELS =
+  /\b(cancel\w*|call(?:ed|ing)?\s+off|scrap\w*|scratch\w*|delet\w*|remov\w*|drop(?:ped|ping)?|clear\w*|kill\w*|axe[ds]?|nix\w*|ditch\w*|get\s+rid\s+of|off\s+(?:of\s+)?(?:my|the|our)\s+(?:calendar|schedule|diary)|(?:not|no\s+longer)\s+(?:happening|needed|going\s+ahead|taking\s+place)|(?:isn|aren|won|doesn|don)(?:'|’)?t\s+(?:happening|needed|happen|be\s+happening|be\s+needed|need(?:ed)?|going\s+ahead|go\s+ahead)|do\s+not\s+need|no\s+longer\s+need|won(?:'|’)?t\s+(?:be\s+able\s+to\s+)?(?:make|attend))\b/i;
+const CALENDAR_WORDS = /\b(calendar|schedule|diary)\b/i;
+/** A request put as a question ("is it possible to cancel…", "are you able to…") is still a request. */
+const POLITE = /^\s*(?:is\s+it\s+possible|is\s+there\s+(?:a|any)\s+way|are\s+you\s+able|do\s+you\s+mind|would\s+you\s+mind)\b/i;
+export const asksToCancel = (question: string): boolean =>
+  CANCELS.test(question) && (EVENT_WORDS.test(question) || CALENDAR_WORDS.test(question)) && (!ASKS_ABOUT.test(question) || POLITE.test(question));
+/** Words that ask for a cancellation, and so name no event. */
+const CANCEL_PLAIN = new Set("cancel cancels cancelled canceled cancelling canceling cancellation off scrap scratch delete deleted remove removed drop dropped clear kill nix ditch rid take taken longer happening needed need ahead possible able mind everything all both schedule diary attend make".split(" "));
+
 /** Words that find nothing worth finding. */
 const PLAIN = new Set(
   "the and for with from that this these those what when where can could would should will please reschedule rescheduled move moved moving push pushed postpone shift delay bump bring forward change time date day meeting call event appointment calendar next week today tomorrow monday tuesday wednesday thursday friday saturday sunday morning afternoon evening noon until back later earlier our his her their your mine instead make switch swap slide pull put hold have has need needs must start starts begin now not cannot does did are was were its also just then than them into onto".split(" "),
@@ -83,7 +99,7 @@ const EVENTS_MAX = 30;
 /** The words of a question that could name an event: "tim", "bellhaven". */
 export function findingWords(question: string): string[] {
   return searchWords(question)
-    .filter((w) => w.length >= 3 && !PLAIN.has(w) && !/^\d/.test(w))
+    .filter((w) => w.length >= 3 && !PLAIN.has(w) && !/^\d/.test(w) && !(CANCEL_PLAIN.has(w) && asksToCancel(question)))
     .slice(0, WORDS_MAX);
 }
 
@@ -130,6 +146,49 @@ export function moveOf(event: Found, move: { date: string; time: string; endTime
   if (Number.isNaN(Date.parse(startsAt)) || Number.isNaN(Date.parse(endsAt)) || Date.parse(endsAt) <= Date.parse(startsAt)) return null;
   if (startsAt === from.startsAt && endsAt === from.endsAt) return null;
   return { kind: "move_event", eventId: event.id, title: event.title.slice(0, 300), from, to: { startsAt, endsAt }, ...one };
+}
+
+/** The events as a proposer reads them, on the clock the member's calendar shows, and that clock's now. */
+async function asRead(found: readonly { event: Found; found: string }[], zone: string | null, now: Date): Promise<{ events: MovableEvent[]; timeZone: string; nowText: string }> {
+  const own = await calendarPreferences().then(
+    (p) => p.timeZone,
+    () => null,
+  );
+  const timeZone = own ?? zone ?? "UTC";
+  const events: MovableEvent[] = found.map(({ event, found: how }) => ({
+    id: event.id,
+    title: event.title,
+    kind: `${event.kind.replaceAll("_", " ")}${event.repeats ? `, repeats ${event.repeats.toLowerCase()}` : ""}`,
+    starts: event.allDay ? `${event.startDate} ${ALL_DAY}` : clock(event.startsAt!, timeZone),
+    ends: event.allDay ? `${event.endDate} ${ALL_DAY}` : clock(event.endsAt!, timeZone),
+    found: how,
+  }));
+  const today = new Intl.DateTimeFormat("en-US", { weekday: "long", timeZone }).format(now);
+  return { events, timeZone, nowText: `${clock(now.toISOString(), timeZone)}, ${today}` };
+}
+
+/** An event to cancel, as its card holds it: where it is on the calendar now. */
+export function cancelOf(event: Found): Extract<ChangeProposal, { kind: "cancel_event" }> | null {
+  const one = event.occurrence !== null && (event.seriesId !== null || event.repeats !== null) ? { at: event.occurrence, ...(event.repeats ? { repeats: event.repeats.slice(0, 200) } : {}) } : {};
+  const when = event.allDay
+    ? event.startDate !== null && event.endDate !== null
+      ? { startDate: event.startDate, endDate: event.endDate }
+      : null
+    : event.startsAt !== null && event.endsAt !== null
+      ? { startsAt: new Date(event.startsAt).toISOString(), endsAt: new Date(event.endsAt).toISOString() }
+      : null;
+  return when ? { kind: "cancel_event", eventId: event.id, title: event.title.slice(0, 300), when, ...one } : null;
+}
+
+/** The cancellations to confirm under an answer. None unless the question asks for one and an event could be meant. */
+async function proposedCancels(question: string, zone: string | null, model: StructuredModel, allowed: Allowed, now: Date): Promise<ChangeProposal[]> {
+  if (!asksToCancel(question)) return [];
+  const found = await allowed(await movableEvents(question), ({ event }) => ({ id: event.id, says: event.title }));
+  if (found.length === 0) return [];
+  const { events, nowText } = await asRead(found, zone, now);
+  const ids = await proposeCancellations(question, events, nowText, model);
+  const byId = new Map(found.map((f) => [f.event.id, f.event]));
+  return ids.flatMap((id) => cancelOf(byId.get(id)!) ?? []);
 }
 
 /** The moves to confirm under an answer. None unless the question asks for one and an event could be meant. */
@@ -483,7 +542,7 @@ const MAKES = /\b(schedul\w*|book\w*|set\s+up|add\w*|creat\w*|make|put|log\w*|re
 const NEW_THINGS = /\b(tasks?|to-?dos?|reminders?|follow[\s-]?ups?|meetings?|calls?|events?|hearings?|depositions?|deadlines?|consultations?|appointments?|calendar|time|hours?|hrs?|minutes?|mins?)\b/i;
 const REMIND_ME = /^\s*remind\s+me\s+to\b/i;
 export const asksForNew = (question: string): boolean =>
-  REMIND_ME.test(question) || (MAKES.test(question) && NEW_THINGS.test(question) && !ASKS_ABOUT.test(question) && !asksToMove(question) && !asksToSetField(question));
+  REMIND_ME.test(question) || (MAKES.test(question) && NEW_THINGS.test(question) && !ASKS_ABOUT.test(question) && !asksToMove(question) && !asksToSetField(question) && !(asksToCancel(question) && !NEW_EVENT.test(question)));
 
 const NEW_PLAIN = new Set(
   "schedule book set up add create make put log record bill enter track arrange block calendar remind reminder reminders need open task tasks todo todos follow followup meeting meetings call calls event events hearing hearing deposition depositions deadline deadlines consultation consultations appointment appointments time hour hours hrs minutes mins client clients matter matters new with for about today tomorrow monday tuesday wednesday thursday friday saturday sunday morning afternoon noon next week".split(
@@ -533,7 +592,7 @@ async function proposedNew(question: string, model: StructuredModel, allowed: Al
  * the careful wording, which promises no card.
  */
 export function changeNote(question: string, offered: boolean | null = null): { name: string; is: string } | null {
-  if (!asksToMove(question) && !asksToEditDocument(question) && !asksToEditAgreement(question) && !asksToSetField(question) && !asksToMessage(question) && !asksForNew(question)) return null;
+  if (!asksToMove(question) && !asksToCancel(question) && !asksToEditDocument(question) && !asksToEditAgreement(question) && !asksToSetField(question) && !asksToMessage(question) && !asksForNew(question)) return null;
   return changeNoteFor(offered);
 }
 
@@ -547,13 +606,17 @@ export async function proposedChanges(question: string, zone: string | null, mod
     console.error(`A chat couldn't propose ${what}`, err instanceof Error ? err.name : "unknown");
     return [];
   };
-  const [moves, agreements, edits, fields, messages, made] = await Promise.all([
+  const [moves, cancels, agreements, edits, fields, messages, made] = await Promise.all([
     proposedMoves(question, zone, model, allowed, now).catch(quiet("a move")),
+    proposedCancels(question, zone, model, allowed, now).catch(quiet("a cancellation")),
     proposedAgreementChanges(question, model, allowed).catch(quiet("an agreement change")),
     proposedEdits(question, model, allowed).catch(quiet("a document edit")),
     proposedFieldChanges(question, model, allowed).catch(quiet("a record change")),
     proposedMessages(question, model, allowed).catch(quiet("a message")),
     proposedNew(question, model, allowed, now).catch(quiet("something new")),
   ]);
-  return [...moves, ...fields, ...made, ...messages, ...agreements, ...edits].slice(0, MAX_CHANGE_PROPOSALS);
+  // "Cancel and reschedule for Friday" is one move: an event offered at another time isn't also offered cancelled.
+  const moved = new Set(moves.flatMap((m) => (m.kind === "move_event" ? [m.eventId] : [])));
+  const gone = cancels.filter((c) => c.kind !== "cancel_event" || !moved.has(c.eventId));
+  return [...moves, ...gone, ...fields, ...made, ...messages, ...agreements, ...edits].slice(0, MAX_CHANGE_PROPOSALS);
 }

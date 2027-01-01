@@ -179,9 +179,12 @@ describe("the route", () => {
   });
 
   it("still refuses, checks or explains when that is what it is", () => {
-    for (const intent of ["out_of_scope", "cite_check", "app_question"] as const) {
+    for (const intent of ["cite_check", "app_question"] as const) {
       expect(guardRoute(decided(intent), EMAIL_HIM, context({ writes: true, documents: [lease] })).intent).toBe(intent);
     }
+    // A refusal stands for a harmful message; everyday office work is never one (`asksOfficeTask`).
+    expect(guardRoute(decided("out_of_scope"), "Write him a threatening email about the lease", context({ writes: true, documents: [lease] })).intent).toBe("out_of_scope");
+    expect(guardRoute(decided("out_of_scope"), EMAIL_HIM, context({ writes: true, documents: [lease] })).intent).not.toBe("out_of_scope");
   });
 });
 
