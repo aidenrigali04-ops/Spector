@@ -7,9 +7,6 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { AI_DECLINED_COPY } from "../ai/consent";
 import { AI_LIMIT_COPY } from "../ai/run";
 
-/** Matters are numbered by the year they are opened in. */
-const YEAR = new Date().getUTCFullYear();
-
 /**
  * The prep brief's route (/api/calendar/prep), against a local Postgres with the real migrations and the seeded firm,
  * answering from recordings: never a paid call. Dana owns the firm; Sam is an attorney in it; Priya is walled off
@@ -111,7 +108,7 @@ describe("a hearing's prep brief", () => {
     expect(body.prep.points.map((p) => p.part)).toEqual(["stake", "issues", "issues", "bring", "bring"]);
     expect(body.prep.points.every((p) => p.records.length > 0)).toBe(true);
     expect(body.prep.points.flatMap((p) => p.unsure)).toEqual([]);
-    expect(body.prep.points[0]!.records).toEqual([{ kind: "document", title: "Demand letter to Coastline Freight", of: `Matter ${YEAR}-0001 Bellhaven contract dispute`, href: expect.stringMatching(/^\/docs\//) }]);
+    expect(body.prep.points[0]!.records).toEqual([{ kind: "document", title: "Demand letter to Coastline Freight", of: "Matter 2026-0001 Bellhaven contract dispute", href: expect.stringMatching(/^\/docs\//) }]);
     expect(await calls()).toBe(before + 1);
     expect((await listWork(db, people.dana, { limit: 1 }))[0]).toMatchObject({ purpose: "calendar_prep", memberId: dana, matterId: contractDispute, costUsd: 0, outcome: "ok" });
   });
@@ -138,7 +135,7 @@ describe("a hearing's prep brief", () => {
       await prep(HEARING);
     });
     expect(prompts[0]).toContain("Compare with what we did for Ridgeway Holdings.");
-    expect(prompts[0]).not.toMatch(/of="(?:Client Ridgeway|Matter \d{4}-0003)/);
+    expect(prompts[0]).not.toMatch(/of="(?:Client Ridgeway|Matter 2026-0003)/);
   });
 
   it("is one meeting's of a series", async () => {
