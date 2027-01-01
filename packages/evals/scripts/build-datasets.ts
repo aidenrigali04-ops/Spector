@@ -2343,6 +2343,18 @@ export function buildChangeCases(): Array<Record<string, unknown>> {
   message("chg-msg-matter-channel", "members-words-to-one-matter-channel", "Post in the Pier lease channel that the hearing moved to January 12", [chPier, chRidge], chPier, ["hearing", "January 12"]);
   message("chg-msg-no-invention", "no-date-given-so-none-may-appear", "Let the Ridgeway team know the closing is delayed", [chBell, chRidge], chRidge, ["closing", "delayed"], "\\d|january|february|monday|tuesday|wednesday|thursday|friday|next week");
   {
+    // A colleague named as the one to tell, beside a client's channel the message only speaks about.
+    const chDana = { id: "dm-dana", about: "direct message to colleague Dana Whitfield" };
+    const chMarcus = { id: "dm-marcus", about: "direct message to colleague Marcus Hale" };
+    const chGeneral = { id: "ch-general", about: "firm channel #general" };
+    const q = "Tell Dana the Bellhaven lease is signed";
+    if (!/^tell dana\b/i.test(q) || count(q, "Marcus") || /\b(team|channel)\b/i.test(q)) bad("chg-msg-colleague", "the question does not name the one colleague to tell");
+    add("chg-msg-colleague", "message", "members-words-to-the-one-colleague-named", q, { channels: [channelsOf([chBell]).channels[0], chDana, chMarcus] }, { id: chDana.id, includes: ["lease", "signed"] });
+    const g = "Post in #general that the office is closed on Friday";
+    if (!count(g, "#general") || count(g, "Bellhaven")) bad("chg-msg-named-channel", "the question does not name the one channel");
+    add("chg-msg-named-channel", "message", "members-words-to-the-firm-channel-named", g, { channels: [channelsOf([chBell]).channels[0], chGeneral, chDana] }, { id: chGeneral.id, includes: ["office", "closed", "Friday"] });
+  }
+  {
     // A channel is the firm's own; a message addressed to the client is not one for it.
     const q = "Message the client at Bellhaven Marine that we need their signature on the lease";
     if (/\b(team|channel)\b/i.test(q) || !/\bthe client\b/i.test(q)) bad("chg-msg-none-to-client", "not addressed to the client");

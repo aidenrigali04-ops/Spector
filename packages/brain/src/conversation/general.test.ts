@@ -83,6 +83,14 @@ describe("holdQuotes: every quotation style, held to the member's own words", ()
   });
 });
 
+describe("holdQuotes: capitals", () => {
+  it("finds the member's words quoted back with a capital, and still marks words they never wrote", () => {
+    const mine = "add a task to review the rent schedule for the lease";
+    expect(holdQuotes('A task: "Review the rent schedule for the lease" would be added.', [mine]).text).not.toContain("[quote not checked]");
+    expect(holdQuotes('A task: "Review the rent roll for the lease" would be added.', [mine]).text).toContain("[quote not checked]");
+  });
+});
+
 describe("quoteSources", () => {
   it("is the member's message, notes and earlier messages; never a document or Spector's own answers", () => {
     const ctx = context({

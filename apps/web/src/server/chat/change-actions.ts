@@ -12,6 +12,7 @@ import { runAgreementAction } from "@/server/agreements/run";
 import { MatterMove, moveMatterAsViewer } from "@/server/crm/matter-move";
 import { getDocumentOn } from "@/server/docs/queries";
 import { saveDraft } from "@/server/messages/actions";
+import { openDirect } from "@/server/messages/people-actions";
 import { saveDocumentText } from "@/server/docs/save";
 import { asViewer, rows } from "@/server/sql";
 import { getViewer } from "@/server/viewer";
@@ -120,18 +121,21 @@ export async function confirmMessageDraft(raw: unknown, back = false): Promise<C
   const parsed = ChangeProposal.safeParse(raw);
   if (!parsed.success || parsed.data.kind !== "draft_message") return { ok: false, message: "Couldn't save the draft. Try again." };
   const p = parsed.data;
-  const href = `/messages/${p.channelId}`;
-  const now = await draftIn(p.channelId);
+  // A direct message is opened here, on the member's yes: the same one every time for the same colleague.
+  const opened = p.channelId ?? (p.to ? await openDirect([p.to]).then((r) => (r.ok ? r.data : null)) : null);
+  if (!opened) return { ok: false, message: "Couldn't open that conversation. Open Messages and write it there." };
+  const href = `/messages/${opened}`;
+  const now = await draftIn(opened);
   if (back) {
     if (now === null) return { ok: true, href };
     if (now !== p.text) return { ok: false, message: "The draft was edited since. Open the channel to change or remove it." };
-    await saveDraft(p.channelId, { text: "", mentions: [] });
-    return (await draftIn(p.channelId)) === null ? { ok: true, href } : { ok: false, message: "Couldn't remove the draft. Open the channel to remove it." };
+    await saveDraft(opened, { text: "", mentions: [] });
+    return (await draftIn(opened)) === null ? { ok: true, href } : { ok: false, message: "Couldn't remove the draft. Open the channel to remove it." };
   }
   if (now !== null && now !== p.text) return { ok: false, message: "You already have an unsent draft in that channel. Send or clear it first." };
-  await saveDraft(p.channelId, { text: p.text, mentions: [] });
+  await saveDraft(opened, { text: p.text, mentions: [] });
   // The save says nothing when it is refused: the draft is read back.
-  return (await draftIn(p.channelId)) === p.text ? { ok: true, href } : { ok: false, message: "Couldn't save the draft. That channel may not be open to you." };
+  return (await draftIn(opened)) === p.text ? { ok: true, href } : { ok: false, message: "Couldn't save the draft. That channel may not be open to you." };
 }
 
 /** A task's due time when only its day is chosen, on the firm's clocks, as everywhere tasks are made. */

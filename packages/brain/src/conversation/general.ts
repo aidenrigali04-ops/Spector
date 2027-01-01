@@ -167,10 +167,15 @@ const pieces = (quote: string) =>
     .map((p) => p.replace(/^[\s.,;:!?]+|[\s.,;:!?]+$/g, ""))
     .filter(Boolean);
 
-/** Whether one source holds every piece, in order. */
-const holds = (source: string, parts: readonly string[]) => {
+/**
+ * Whether one source holds every piece, in order. Capitals aren't compared: the member's "review the rent schedule",
+ * quoted back as "Review the rent schedule", is still their words (seen live, 2026-12-31, marked as not checked).
+ */
+const holds = (held: string, quoted: readonly string[]) => {
+  const source = held.toLowerCase();
   let at = 0;
-  for (const part of parts) {
+  for (const piece of quoted) {
+    const part = piece.toLowerCase();
     const i = source.indexOf(part, at);
     if (i === -1) return false;
     at = i + part.length;

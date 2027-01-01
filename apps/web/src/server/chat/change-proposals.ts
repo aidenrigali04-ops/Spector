@@ -38,6 +38,7 @@ import { clientFacets, listClients, type ClientRow } from "@/server/crm/clients"
 import { getMatterRecord } from "@/server/crm/matter-record";
 import { listMatters, type MatterRow } from "@/server/crm/matters";
 import { getDocumentOn, listRecentDocumentsOn, type EditorDoc } from "@/server/docs/queries";
+import { CAN_POST, NAME } from "@/server/messages/names";
 import { firmMembers } from "@/server/crm/members";
 import { alreadyOn, cardsFor, type HandOnContext } from "@/server/docs/hand-on";
 import { changeWaits } from "@/lib/change-copy";
@@ -388,18 +389,58 @@ async function proposedFieldChanges(question: string, model: StructuredModel, al
  * the firm's own: a client's and a matter's channel is read by the firm, never by the client. Without both, nothing
  * is looked up.
  */
-const MESSAGES = /\b(messag\w*|post\w*|tell|notify|notif\w+|ping|remind|inform|announc\w*|flag\w*|shar\w+|let\b.{0,24}\bknow|write\s+to|updat\w+\s+the\s+team|heads[\s-]?up|loop\w*\s+in|draft\w*\s+(?:a\s+|an\s+)?(?:note|update|message)|(?:send|leave|drop)\w*\s+(?:a\s+|an\s+)?(?:note|update|line))\b/i;
+const MESSAGES = /\b(messag\w*|dm|post\w*|tell|notify|notif\w+|ping|remind|inform|announc\w*|flag\w*|shar\w+|let\b.{0,24}\bknow|write\s+to|updat\w+\s+the\s+team|heads[\s-]?up|loop\w*\s+in|draft\w*\s+(?:a\s+|an\s+)?(?:note|update|message)|(?:send|leave|drop)\w*\s+(?:a\s+|an\s+)?(?:note|update|line))\b/i;
 const FIRM_WORDS = /\b(team|channel|firm|colleagues?|everyone|everybody|associates?|paralegals?|partners?|staff|group|internal\w*)\b/i;
-export const asksToMessage = (question: string): boolean => MESSAGES.test(question) && FIRM_WORDS.test(question);
+/** A channel by its name, or a direct message. */
+const NAMED_PLACE = /#[a-z0-9_]|\b(dm|direct\s+message)\b/i;
+/** A telling word straight before somebody ("tell Dana", "ping marcus"), never before the member ("tell me"). */
+const TELLS_SOMEONE = /\b(?:messag\w*|dm|ping|tell|notify|remind|inform|write\s+to|let|loop\s+in)\s+@?(?!(?:me|us|him|her|them|the|a|an|my|our|your|you|it|this|that|about|in|to|on|if|when|spector)\b)[a-z][\w'-]*/i;
+export const asksToMessage = (question: string): boolean => MESSAGES.test(question) && (FIRM_WORDS.test(question) || NAMED_PLACE.test(question) || TELLS_SOMEONE.test(question));
 
 const MESSAGE_PLAIN = new Set(
   "message messages post tell notify ping remind inform announce flag share know write team channel firm colleague colleagues everyone everybody associate associates paralegal paralegals partner partners staff group internal internally client clients matter matters about saying says draft note update line heads loop send leave drop".split(" "),
 );
 
-/** The channels the firm keeps for the clients and matters the question could mean, as the member may read them. */
-export async function messageChannels(question: string, allowed: Allowed): Promise<(MessageChannel & { name: string })[]> {
-  const { clients, matters } = await recordsMeant(question, MESSAGE_PLAIN, allowed);
-  if (clients.size + matters.size === 0) return [];
+/** Somewhere a message could go. `to` is the colleague, when it is a direct message (opened once the card is confirmed). */
+export type MessagePlace = MessageChannel & { name: string; to?: string };
+const PLACES_MAX = 8;
+
+/**
+ * The firm's named channels and the colleagues the question names: a channel by its name, a colleague by their whole
+ * name or by a first name nobody else in the firm has. Read as the member: a channel they can't post in isn't one.
+ */
+async function placesNamed(question: string): Promise<MessagePlace[]> {
+  const said = question.toLowerCase();
+  const words = new Set(said.match(/[a-z0-9_][a-z0-9_'-]*/g) ?? []);
+  if (words.size === 0) return [];
+  const { channels, people } = await asViewer(async (q, viewer) => ({
+    channels: await rows<{ id: string; name: string }>(
+      q,
+      `select c.id, c.name from public.channels c
+       where c.workspace_id = $1 and c.archived_at is null and c.kind in ('general', 'open', 'private') and c.name = any($2::text[]) and ${CAN_POST}
+       order by c.name limit ${PLACES_MAX}`,
+      [viewer.firm.id, [...words]],
+    ),
+    people: await rows<{ id: string; name: string }>(
+      q,
+      `select wm.user_id as id, ${NAME} as name from public.workspace_members wm left join public.profiles p on p.id = wm.user_id
+       where wm.workspace_id = $1 and wm.user_id <> $2 order by 2`,
+      [viewer.firm.id, viewer.id],
+    ),
+  }));
+  const first = (name: string) => name.toLowerCase().split(/\s+/)[0] ?? "";
+  const whole = (name: string) => new RegExp(`(^|[^a-z0-9])${name.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}($|[^a-z0-9])`).test(said);
+  const named = people.filter((p) => whole(p.name) || (words.has(first(p.name)) && people.filter((o) => first(o.name) === first(p.name)).length === 1));
+  return [
+    ...channels.map((c): MessagePlace => ({ id: c.id, name: `#${c.name}`, about: `firm channel #${c.name}` })),
+    ...named.slice(0, PLACES_MAX).map((p): MessagePlace => ({ id: p.id, name: p.name, about: `direct message to colleague ${p.name}`, to: p.id })),
+  ];
+}
+
+/** Where the message could go, as the member may read them: the channels the firm keeps for the clients and matters the question could mean, its named channels, and its people. */
+export async function messageChannels(question: string, allowed: Allowed): Promise<MessagePlace[]> {
+  const [{ clients, matters }, places] = await Promise.all([recordsMeant(question, MESSAGE_PLAIN, allowed), placesNamed(question)]);
+  if (clients.size + matters.size === 0) return places;
   const found = await asViewer((q, viewer) =>
     rows<{ id: string; client_id: string | null; matter_id: string | null }>(
       q,
@@ -408,12 +449,15 @@ export async function messageChannels(question: string, allowed: Allowed): Promi
       [viewer.firm.id, [...clients.keys()], [...matters.keys()]],
     ),
   );
-  return found.flatMap((c) => {
-    const client = c.client_id ? clients.get(c.client_id) : undefined;
-    const matter = c.matter_id ? matters.get(c.matter_id) : undefined;
-    if (matter) return [{ id: c.id, name: matter.name, about: `matter ${matter.name} (${matter.clientName})` }];
-    return client ? [{ id: c.id, name: client.name, about: `client ${client.name}` }] : [];
-  });
+  return [
+    ...found.flatMap((c): MessagePlace[] => {
+      const client = c.client_id ? clients.get(c.client_id) : undefined;
+      const matter = c.matter_id ? matters.get(c.matter_id) : undefined;
+      if (matter) return [{ id: c.id, name: matter.name, about: `matter ${matter.name} (${matter.clientName})` }];
+      return client ? [{ id: c.id, name: client.name, about: `client ${client.name}` }] : [];
+    }),
+    ...places,
+  ];
 }
 
 async function proposedMessages(question: string, model: StructuredModel, allowed: Allowed): Promise<ChangeProposal[]> {
@@ -422,8 +466,10 @@ async function proposedMessages(question: string, model: StructuredModel, allowe
   if (channels.length === 0) return [];
   const drafts = await proposeMessageDrafts(question, channels, model);
   return drafts.flatMap((d): ChangeProposal[] => {
-    const channel = channels.find((c) => c.id === d.id);
-    return channel ? [{ kind: "draft_message", channelId: channel.id, title: channel.name.slice(0, 300), text: d.text }] : [];
+    const place = channels.find((c) => c.id === d.id);
+    if (!place) return [];
+    const card = { kind: "draft_message" as const, title: place.name.slice(0, 300), text: d.text };
+    return [place.to ? { ...card, channelId: null, to: place.to } : { ...card, channelId: place.id }];
   });
 }
 
