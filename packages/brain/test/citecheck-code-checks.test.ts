@@ -411,6 +411,21 @@ describe("metadataCheck", () => {
       expect(withName("Rosenblum", "In re the Estate of Rosenblum")).toEqual(PASS_ALL);
     });
 
+    it("a state named in full is held to the state of the court, when the source says only State", () => {
+      const from = (courtId: string, courtName: string, federal: boolean | null, brief = "State of New York v. Smith") =>
+        metadataCheck(cite({ caseName: brief, year: undefined, court: undefined }), { ...BROWN, name: "State v. Smith", courtId, courtName, federal });
+      const other = { outcome: "fail", reason: "The source's State v. Smith is from another state's court" };
+      // CourtListener gives the court's id, the Caselaw Access Project its name.
+      expect(from("ohioctapp", "ohioctapp", false)).toMatchObject(other);
+      expect(from("", "Ohio Supreme Court", false)).toMatchObject(other);
+      expect(from("ny", "ny", false)).toMatchObject({ outcome: "pass" });
+      expect(from("", "New York Court of Appeals", false)).toMatchObject({ outcome: "pass" });
+      // A federal court, or one we don't know, can't say whose case it is.
+      expect(from("scotus", "Supreme Court of the United States", true)).toMatchObject({ outcome: "pass" });
+      expect(from("", "", null)).toMatchObject({ outcome: "pass" });
+      expect(from("ohioctapp", "ohioctapp", false, "State v. Smith")).toMatchObject({ outcome: "pass" });
+    });
+
     it("a personal name's surname is an anchor, but an entity's last word is not", () => {
       expect(withName("Smith v. Jones", "Will Smith v. Jones")).toEqual(PASS_ALL);
       // "Armour, Inc." is two words and a generic one: an entity, so its first word is the anchor.

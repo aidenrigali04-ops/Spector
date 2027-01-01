@@ -2,6 +2,7 @@
 export {
   ABBREVIATIONS,
   abbreviates,
+  anotherStatesCase,
   caseNamesMatch,
   comparable,
   fold,
