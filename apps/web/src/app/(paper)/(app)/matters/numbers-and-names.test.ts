@@ -52,12 +52,13 @@ afterAll(async () => {
 beforeEach(() => {
   signedIn = dana;
   timezone = "UTC";
-  // The next number goes by today's year, and the seed's matters are 2026's whatever year this runs in.
-  vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-06-15T12:00:00Z") });
 });
 afterEach(() => void vi.useRealTimers());
 
 describe("the number for a client's next matter", () => {
+  // The next number goes by today's year, and the seed's matters are 2026's whatever year this runs in.
+  beforeEach(() => void vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-06-15T12:00:00Z") }));
+
   it("is one nobody has taken, where the firm numbers across its clients", async () => {
     const taken = (await q<{ number: string }>("select number from public.matters where workspace_id = $1", [SEED.firmId])).map((m) => m.number);
     expect(taken).toHaveLength(3);
