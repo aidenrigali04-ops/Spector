@@ -34,7 +34,7 @@ const QUESTIONS: PageQuestion[] = [
   },
   {
     q: "Can it read everything in my firm?",
-    a: "No, and that’s deliberate. It reads as the person asking, so a matter they can’t open stays out of the answer. It also can’t read your calendar, invoices or email yet.",
+    a: "No, and that’s deliberate. It reads as the person asking, so a matter they can’t open stays out of the answer. Name a client or a matter and it reads their dates, tasks, agreements and notes too. It can’t read your invoices, your messages or your email yet.",
   },
   {
     q: "Can someone without a lawyer use it for legal advice?",
@@ -109,11 +109,12 @@ const ANSWERS: [string, string][] = [
   ["What does this lease say about late rent?", "From the file you attach"],
   ["When did the client first mention the fall?", "From the matter’s records, with the page"],
   ["What did Jordan tell us about storage?", "From your notes on the client"],
+  ["What’s coming up on the Ellis matter?", "From that matter’s calendar and tasks"],
   ["Is there a case that says silence isn’t consent?", "From case law, with each case looked up"],
   ["Explain indemnity to a client in two sentences.", "A general answer, and it says so"],
 ];
 const NOT_YET: [string, string][] = [
-  ["What’s due this week?", "Your calendar shows it. Chat can’t read it yet."],
+  ["What’s due this week?", "Your calendar shows it. Chat reads the dates of a client or matter you name, but not your whole week yet."],
   ["Who hasn’t paid us?", "Invoices shows it. Chat can’t read those yet."],
   ["Find the lease in my email.", "Connections to other apps are still to come."],
   ["Is this statute still in force?", "It checks cases. Statutes and rules aren’t checked yet."],

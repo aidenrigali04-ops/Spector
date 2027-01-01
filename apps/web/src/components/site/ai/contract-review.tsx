@@ -30,7 +30,7 @@ const QUESTIONS: PageQuestion[] = [
   },
   {
     q: "Will it redline the contract for me?",
-    a: "No. Spector tells you what it would change and where. The edits are yours: in Docs you turn on suggesting, make the change, and the other person accepts it or turns it down.",
+    a: "Not the whole contract. Spector tells you what it would change and where. In Docs, select a passage and ask for a rewrite, and it goes in as a suggestion for someone to accept or turn down.",
   },
   {
     q: "Does it work inside Microsoft Word?",

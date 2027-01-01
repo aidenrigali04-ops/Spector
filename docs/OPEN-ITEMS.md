@@ -1271,8 +1271,8 @@ Comments:
 - Online payment (Stripe's keys): `law-firm-credit-card-processing`, `engagement-letter-automation`, and the first question on `/product/invoices`.
 - Email (`SPECTOR_SMTP_URL`): the same question on `/product/invoices`, the lines that say to send the PDF yourself (`law-firm-billing-guidelines`, `ledes-billing`, `retainer-invoice`), and the lines that say the firm sends the signing link itself (`docusign-for-lawyers`, `legal-client-onboarding`, `offer-letter`, `independent-contractor-agreement`).
 - Trust accounting: `best-legal-ai`, `law-firm-billing-software`, `law-practice-management-software`, `clio-alternatives`, `mycase-alternatives`, `iolta-accounting`, `trust-account-reconciliation`, `evergreen-retainer`, `attorney-retainer-fee`, `virtual-law-firm`, `retainer-invoice`.
-- Client sign-in: `client-portal-for-law-firms`. Live calendar sync: `google-workspace-for-lawyers`, `microsoft-365-vs-google-workspace-for-lawyers`.
-- AI drafting or AI edits in Docs: `/features/ai-contract-drafting`, `spellbook-ai-pricing`. Chat that reads the calendar or invoices: `/features/ai-legal-assistant`.
+- The client portal, once it has a message thread, bills, a second step at sign-in or email: `client-portal-for-law-firms`, "Where Spector stands". Live calendar sync: `google-workspace-for-lawyers`, `microsoft-365-vs-google-workspace-for-lawyers`.
+- Chat that reads a member's whole week, or invoices, messages or email: `/features/ai-legal-assistant` (the "Not yet" list and "Can it read everything in my firm?"). It says chat reads the dates of a client or matter you name.
 - Single sign-on, SOC 2, retention rules: `/ai-for-law-firms`, and "Not yet" in `components/site/ai/shell.tsx`.
 
 **Smaller things left:**
@@ -1280,7 +1280,6 @@ Comments:
 - Prices on 32 pages were checked on December 23, 2026. Nothing rechecks them, or the links to sources.
 - Clio's price page refuses automated visits, so its prices and plans come from a November 2026 review by Solo Practice University. A person should open <https://www.clio.com/pricing/> and confirm them. `grep -rln "coop/clio-manage" apps/web/content/library` lists the pages.
 - The blog page holds all 180 cards, so a search engine reads every one. Search and Subject narrow them in the browser. Without JavaScript, a link to a subject opens the whole list.
-- A number typed into the billable hours calculator in the first moment, before the page has woken up, is lost.
 
 ### From S, Slice 23 (what comes out, and when; 2026-12-23)
 
@@ -1324,7 +1323,7 @@ Comments:
 ### From S, Slice 27 (the sample firm's chat; 2026-12-24)
 
 - **Retake the pictures when the chat box, an answer or a sample document changes its look:** `node scripts/build-library-shots.mjs <site> [name…]` in `apps/web` takes the article library's five and Pricing's two (`try-ask`, `try-ask-m`). Their captions say what the screen shows, so read those too.
-- **Recorded answers go stale by themselves.** When the real chat learns to read something more (the calendar, invoices), or its writing changes, the sample's 51 answers don't. `data/answers.ts` and `data/texts.ts` are read again then.
+- **Recorded answers go stale by themselves.** Since Dec 28 the real chat also reads the dates, tasks, agreements and notes of a client or matter it's asked about, and the sample's 51 answers are from before that. `data/answers.ts` and `data/texts.ts` need reading again, and after each later change of that kind.
 - **A button on the workspace's own pages, pressed before the page works, still does nothing.** Only Send in the chat box keeps it. The public pages, sign-in, onboarding, `/try` and a firm's intake, signing and payment pages have `KeepsEarly` (S28, `components/shell/keeps-early.tsx`), and it can go around a workspace page too, inside the `<Suspense>` that holds it.
 - **The client portal's pages don't have it.** Their forms are sent without the page's scripts, words and all, so nothing typed is lost. Only Show password and the switch between signing in and joining do nothing when pressed early.
 
