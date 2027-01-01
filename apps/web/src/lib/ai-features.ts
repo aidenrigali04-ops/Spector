@@ -83,6 +83,8 @@ export const AI_FEATURES = [
   "calendar-create",
   /** Calendar: the prep brief of a hearing or a meeting, on its card: what's at stake, what's open and what to bring, each from a record. */
   "calendar-prep",
+  /** Calendar: What needs preparing in My week, which says what's still open before the hearings and meetings ahead, each from a record. */
+  "calendar-week",
 ] as const;
 export type AiFeature = (typeof AI_FEATURES)[number];
 

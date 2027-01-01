@@ -26,4 +26,9 @@ export interface AiRecord extends RecordLink {
    * event to come, an invoice (it may have been paid since it was issued). For the server's own checks, never in a link.
    */
   at?: string;
+  /**
+   * Whose it is, by id: a matter's, or a client's own with no matter. For a feature that reads several clients at once and
+   * holds each thing said to one of them. For the server's own checks, never in a link or a prompt.
+   */
+  filed?: { clientId: string; matterId: string | null };
 }

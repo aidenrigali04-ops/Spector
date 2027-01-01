@@ -119,6 +119,8 @@ export const WORK_PURPOSES = [
   "review_tables_fill",
   /** What's at stake, still open and to be had in hand at a hearing or a meeting, from its matter's records. */
   "calendar_prep",
+  /** What's still open before the hearings and meetings of someone's week, from the records of each one's own client and matter. */
+  "calendar_week",
   /** A call whose caller named no purpose. */
   "unspecified",
 ] as const;

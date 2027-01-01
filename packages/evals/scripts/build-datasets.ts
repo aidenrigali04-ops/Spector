@@ -72,6 +72,7 @@ import { buildClientsNextStepCases } from "./features/clients-next-step";
 import { buildClientsPasteCases } from "./features/clients-paste";
 import { buildCalendarCreateCases } from "./features/calendar-create";
 import { buildCalendarPrepCases } from "./features/calendar-prep";
+import { buildCalendarWeekCases } from "./features/calendar-week";
 import { buildDocsReadCases } from "./features/docs-read";
 import { buildAgreementsRewordCases } from "./features/agreements-reword";
 import { buildAgreementsWriteCases } from "./features/agreements-write";
@@ -2445,6 +2446,7 @@ export function writeFeatureSets(): void {
     "invoices-prebill": buildInvoicesPrebillCases(),
     "calendar-create": buildCalendarCreateCases(),
     "calendar-prep": buildCalendarPrepCases(),
+    "calendar-week": buildCalendarWeekCases(),
     "invoices-time": buildInvoicesTimeCases(),
     "invoices-draft": buildInvoicesDraftCases(),
   };

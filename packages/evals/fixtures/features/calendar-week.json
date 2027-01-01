@@ -1,0 +1,22 @@
+[
+  {
+    "event": "Hearing: motion to compel",
+    "text": "The reply papers on the motion are with Sam Reyes, and Dana Okafor is the backup.",
+    "from": ["Reply papers due: motion to compel"]
+  },
+  {
+    "event": "Ridgeway: signing prep",
+    "text": "The HSR filing is with Sam Reyes, and Dana Okafor is the backup.",
+    "from": ["Ridgeway: HSR filing due"]
+  },
+  {
+    "event": "Mediation: Bellhaven and Coastline",
+    "text": "The expert disclosure is Dana Okafor's to serve, with Sam Reyes as the backup.",
+    "from": ["Expert disclosure due"]
+  },
+  {
+    "event": "Deposition of Coastline's CFO",
+    "text": "The exhibit binders are not printed yet.",
+    "from": ["Print the exhibit binders"]
+  }
+]

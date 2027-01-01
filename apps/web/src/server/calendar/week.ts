@@ -387,12 +387,16 @@ const BUSY_ROWS = 2000;
 
 export type Cut = false | "events" | "tasks" | "busy";
 
+/** The person's own calendars: their events, their deadlines and their tasks. */
+const OWN: ReadonlySet<CalendarId> = new Set<CalendarId>(["me", "deadlines", "tasks"]);
+
 /**
  * The days a view shows around `date` (YYYY-MM-DD), from the calendars the person shows. A year marks its deadlines
  * and nothing else, so only they are read for it. An event the address names (a search result's, a reminder's) is
- * read whether or not its calendar is shown, when the person may open it.
+ * read whether or not its calendar is shown, when the person may open it. With `own`, it's their own calendars and no
+ * others, whichever they show.
  */
-export async function calendarWeek(date: string, view: CalendarView = "week", named: NamedEvent | null = null): Promise<CalendarWeek> {
+export async function calendarWeek(date: string, view: CalendarView = "week", named: NamedEvent | null = null, own = false): Promise<CalendarWeek> {
   return asViewer(async (q, viewer) => {
     // The clock is read after the session: a page that reads it first can't be prerendered around it.
     const now = new Date();
@@ -402,13 +406,14 @@ export async function calendarWeek(date: string, view: CalendarView = "week", na
     const whole = view !== "year";
     const range = rangeFor(days, timeZone);
     const calendars = await listCalendars(q, viewer);
-    const shown = new Set(calendars.filter((c) => c.shown).map((c) => c.id));
+    const on = calendars.filter((c) => (own ? OWN.has(c.id) : c.shown));
+    const shown = new Set(on.map((c) => c.id));
     const names = new Map(calendars.filter((c) => c.group === "firm").map((c) => [c.id.slice(7), c.name]));
     names.set(viewer.id, calendars[0]!.name);
 
-    const shownMembers = calendars.filter((c) => c.shown && c.group === "firm").map((c) => c.id.slice(7));
+    const shownMembers = on.filter((c) => c.group === "firm").map((c) => c.id.slice(7));
     const organizers = shown.has("me") ? [viewer.id, ...shownMembers] : shownMembers;
-    const shownMatters = calendars.filter((c) => c.shown && c.group === "matters").map((c) => c.id.slice(7));
+    const shownMatters = on.filter((c) => c.group === "matters").map((c) => c.id.slice(7));
     const deadlines = shown.has("deadlines");
 
     const [readRows, busyRows, taskRows, [hours]] = await Promise.all([
@@ -563,8 +568,8 @@ export async function calendarWeek(date: string, view: CalendarView = "week", na
     const busy = allBusy.slice(0, MAX_BUSY);
     const tasks = taskRows.slice(0, MAX_TASKS).map((t) => ({ ...t, dueAt: iso(t.dueAt)! }));
     const cut: Cut = readRows.length > MAX_EVENTS ? "events" : taskRows.length > MAX_TASKS ? "tasks" : busyRows.length >= BUSY_ROWS || allBusy.length > MAX_BUSY ? "busy" : false;
-    const own = hours ?? defaultHours(timeZone);
-    const mine: WorkingHours = { timeZone: own.timeZone, days: own.days, start: own.start, end: own.end };
+    const kept = hours ?? defaultHours(timeZone);
+    const mine: WorkingHours = { timeZone: kept.timeZone, days: kept.days, start: kept.start, end: kept.end };
     return { date, days, range, timeZone, now: now.toISOString(), today: zonedParts(now, timeZone).date, events, busy, tasks, cut, calendars, hours: mine, prefs };
   });
 }
