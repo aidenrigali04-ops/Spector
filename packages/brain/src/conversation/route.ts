@@ -6,7 +6,7 @@ import { BrainError, type StructuredModel } from "../providers/types";
 import type { ConversationContext } from "./contracts";
 import { ROUTE_PLAYBOOK, routeUserTurn } from "./prompt";
 import { CHANGE_NOTE_NAME } from "./propose-changes";
-import { asksForWork, namesJurisdiction, pastedMaterial, recallAbout, refersBack, refersToDocument } from "./route-guards";
+import { asksForWork, asksOfficeTask, namesJurisdiction, pastedMaterial, recallAbout, refersBack, refersToDocument } from "./route-guards";
 import { writesText } from "./writing";
 
 /** Earlier work the message refers to (chat recall): in this chat or another, `about` in a few words, `last` for "last chat". */
@@ -96,6 +96,9 @@ export function guardRoute(decision: RouteDecision, text: string, ctx: Conversat
   // says so in <named> (`changeNoteFor`). Seen live, 2026-12-30: "Move Thursday's call with Marcus Hale to Friday
   // at 2 pm" was refused. It is answered on the general path, whose own model still declines what is harmful.
   if (intent === "out_of_scope" && ctx.named?.some((n) => n.name === CHANGE_NOTE_NAME)) intent = "general";
+  // Nor is everyday office work Spector has no card for ("send an email for me"): out of scope is for harm alone
+  // (`asksOfficeTask`; seen live, 2026-12-31). The general answer says what Spector can do about it.
+  if (intent === "out_of_scope" && asksOfficeTask(text)) intent = "general";
   if (writing && (intent === "document_question" || intent === "case_law_question")) intent = "general";
   if (!hasDocuments && intent === "document_question" && nothingToRead && (pasted || earlier)) intent = "general";
   if (!hasDocuments && intent === "document_question" && nothingToRead && !refersToDocument(text)) intent = "general";
