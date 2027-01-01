@@ -254,14 +254,17 @@ describe("what a person does", () => {
 
   it("finalizing takes the next number once, stores the PDF once, and the stored file never changes", async () => {
     as("dana");
-    const before = (await list({ sort: "number_desc" })).rows[0]!.number!;
+    const before = (await list({ sort: "number_desc" })).rows.flatMap((r) => (r.number ? [r.number] : []));
     as("sam");
     const made = ok(await actions.createInvoiceDraft(dispute));
     ok(await actions.saveInvoiceDraft(made.id, 1, input()));
     const key = crypto.randomUUID();
     const [a, b] = await Promise.all([actions.finalizeInvoice(made.id, key, 2), actions.finalizeInvoice(made.id, key, 2)]);
     expect(ok(a).number).toBe(ok(b).number);
-    expect(Number(ok(a).number.slice(-4))).toBe(Number(before.slice(-4)) + 1);
+    // Numbers start again each year, so the one before is the last of the same year, if the year has one.
+    const year = ok(a).number.slice(0, -4);
+    const last = Math.max(0, ...before.filter((n) => n.startsWith(year)).map((n) => Number(n.slice(-4))));
+    expect(Number(ok(a).number.slice(-4))).toBe(last + 1);
     expect(await actions.finalizeInvoice(made.id, crypto.randomUUID(), 2)).toMatchObject({ ok: false, message: expect.stringMatching(/already finalized/) });
 
     const inv = (await read(made.id))!;

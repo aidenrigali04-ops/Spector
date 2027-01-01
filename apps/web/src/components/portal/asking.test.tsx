@@ -188,7 +188,8 @@ describe("asking", () => {
     expect(labelled<HTMLInputElement>("Their link").value).toBe(`${window.location.origin}/portal/fenwick-doyle/requests/r1`);
     // What's asked for, and the matter, stay out of the message.
     const mail = decodeURIComponent(dialog()!.querySelector<HTMLAnchorElement>("a[href^='mailto:']")!.href);
-    expect(mail).toContain("We need something from you by Jan 3, 2027.");
+    // A day is written with its year only when that isn't this year.
+    expect(mail).toMatch(/We need something from you by Jan 3(, 2027)?\./);
     expect(mail).not.toMatch(/pay stubs|harbor lease/i);
   });
 
@@ -199,8 +200,8 @@ describe("asking", () => {
     expect(document.querySelector("label")!.textContent).toContain("Your link lets them see this matter");
     await type("What you need", "Your lease");
     await submit();
-    expect(dialog()!.textContent).toContain("It works once, until Dec 27, and only for ada@harbor.example.");
-    expect(decodeURIComponent(dialog()!.querySelector<HTMLAnchorElement>("a[href^='mailto:']")!.href)).toContain("it works once, until Dec 27:");
+    expect(dialog()!.textContent).toMatch(/It works once, until Dec 27(, 2026)?, and only for ada@harbor\.example\./);
+    expect(decodeURIComponent(dialog()!.querySelector<HTMLAnchorElement>("a[href^='mailto:']")!.href)).toMatch(/it works once, until Dec 27(, 2026)?:/);
   });
 
   it("has someone choose who, with more than one, and leaves out who has joined the firm", async () => {
