@@ -27,6 +27,7 @@ const input = (c: unknown, work: { purpose: string }[] = [{ purpose: "route" }, 
   question: "When was the client first seen?",
   matterName: "Rivera v. Acme",
   askedAt: "2026-12-13T10:00:00.000Z",
+  timeZone: "America/New_York",
   content: c,
   facts: [{ id: "fact-1", label: "Incident date", value: "2026-03-02", approvedByName: "Dana", createdAt: "2026-12-01T09:00:00.000Z", updatedAt: null, versionId: "v1", classification: "verified", retired: false, versions: [{ id: "v1", label: "Incident date", value: "2026-03-02", classification: "verified", cause: "classified", byName: "Dana", at: "2026-12-01T09:00:00.000Z" }] }] as DefenseFact[] | null,
   work,
@@ -109,6 +110,21 @@ describe("the Defense Report", () => {
     expect(text).toContain('Source: ER notes.pdf, p. 4: "patient seen in the emergency department" https://spector.example/matters/m1/records/f1?p=4&s=10-52&r=1#passage');
     expect(text).toContain("Status: Needs review.");
     expect(text).not.toMatch(/claude|anthropic|opus|sonnet|haiku|fable/i);
+  });
+});
+
+describe("its days", () => {
+  it("are the firm's: an evening's question and a fact verified that evening aren't the next day's", () => {
+    const evening = "2026-12-14T02:30:00.000Z";
+    const asked = input(content());
+    const [fact] = asked.facts!;
+    const report = (timeZone: string) =>
+      buildDefenseReport({ ...asked, timeZone, askedAt: evening, facts: [{ ...fact!, versions: fact!.versions.map((v) => ({ ...v, at: evening })) }] })!;
+    const approvals = (r: ReturnType<typeof report>) => r.statements.flatMap((s) => (s.approval ? [s.approval] : []));
+    expect(report("America/New_York").askedOn).toBe("2026-12-13");
+    expect(defenseReportText(report("America/New_York"))).toContain("Asked: 2026-12-13");
+    expect(approvals(report("America/New_York"))).toContain("Marked verified by Dana on 2026-12-13");
+    expect(approvals(report("UTC"))).toContain("Marked verified by Dana on 2026-12-14");
   });
 });
 

@@ -8,7 +8,7 @@ import { EmptyState, Segmented, Skeleton } from "../ui";
 import { OutboxList } from "./outbox";
 
 /** The outbox: waiting messages first, as a mail app's Outbox, and every message on the second tab. */
-export function OutboxPage({ messages, all, timeZone }: { messages: OutboxMessage[]; all: boolean; timeZone: string }) {
+export function OutboxPage({ messages, all, timeZone, now }: { messages: OutboxMessage[]; all: boolean; timeZone: string; now: string }) {
   const router = useRouter();
   return (
     <div className="scroll-quiet min-h-0 flex-1 overflow-y-auto">
@@ -41,7 +41,7 @@ export function OutboxPage({ messages, all, timeZone }: { messages: OutboxMessag
               {all ? "Messages appear here when an agreement is sent for signature." : "Every message has been sent on."}
             </EmptyState>
           ) : (
-            <OutboxList messages={messages} timeZone={timeZone} />
+            <OutboxList messages={messages} timeZone={timeZone} now={now} />
           )}
         </div>
       </div>

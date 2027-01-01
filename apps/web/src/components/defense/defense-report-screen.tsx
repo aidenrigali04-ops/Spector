@@ -8,6 +8,7 @@ import { siteUrl } from "@/lib/env";
 import { pagesNow } from "@/lib/record-readings-server";
 import { errorSummary } from "@/lib/error-summary";
 import { currentMember } from "@/lib/member";
+import { getViewer } from "@/server/viewer";
 import { DefenseReportView } from "./defense-report-view";
 
 type Env = Record<string, string | undefined>;
@@ -83,6 +84,7 @@ export async function DefenseReportScreen({ params, env = process.env }: { param
     facts,
     work: work === null ? null : answerWork(work, asked?.createdAt ?? null, next?.createdAt ?? null),
     origin: siteUrl(env) ?? "",
+    timeZone: (await getViewer()).firm.timezone,
     ...(pages === undefined ? {} : { pages }),
   });
   if (!report) notFound();

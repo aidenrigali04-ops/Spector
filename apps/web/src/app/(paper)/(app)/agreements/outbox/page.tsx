@@ -35,5 +35,5 @@ async function Loader({ searchParams }: Pick<PageProps<"/agreements/outbox">, "s
     console.error("Couldn't load the agreements outbox:", error);
     throw error;
   }
-  return <OutboxPage messages={loaded.messages} all={all} timeZone={loaded.timeZone} />;
+  return <OutboxPage messages={loaded.messages} all={all} timeZone={loaded.timeZone} now={new Date().toISOString()} />;
 }

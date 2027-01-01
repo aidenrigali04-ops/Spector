@@ -14,6 +14,7 @@ const base = {
   question: "When was the client first treated?",
   matterName: "Ridgeway acquisition review",
   askedAt: "2026-03-13T10:00:00.000Z",
+  timeZone: "America/New_York",
   work: [{ purpose: "compose" }],
   origin: "https://spector.example",
 };

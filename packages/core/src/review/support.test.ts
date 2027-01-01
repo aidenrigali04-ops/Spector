@@ -2,11 +2,24 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { CheckResult } from "../checks";
-import { decideEvidence, decideSupport, FACT_READ_GRACE_MS, factStanding, factVersion, readingNow, spanNow, spanReading, SUPPORT_REASONS, supportReasons, type RecordReading } from "./support";
+import { decideEvidence, decideSupport, FACT_READ_GRACE_MS, factStanding, factVersion, pageDisputed, readingNow, spanNow, spanReading, SUPPORT_REASONS, supportReasons, type RecordReading } from "./support";
 
 const ASKED = "2026-03-12T15:00:00.000Z";
 const before = (ms: number) => new Date(Date.parse(ASKED) - ms).toISOString();
 const after = (ms: number) => new Date(Date.parse(ASKED) + ms).toISOString();
+
+describe("a page whose text was found to differ from its image", () => {
+  const c = (outcome: "matches" | "differs", start: number, end: number) => ({ outcome, start, end });
+  it("is to be checked until a newer look settles all of what differed", () => {
+    expect(pageDisputed([])).toBe(false);
+    expect(pageDisputed([c("matches", 0, 100)])).toBe(false);
+    expect(pageDisputed([c("differs", 10, 20)])).toBe(true);
+    expect(pageDisputed([c("matches", 0, 100), c("differs", 10, 20)])).toBe(false);
+    expect(pageDisputed([c("matches", 15, 100), c("differs", 10, 20)])).toBe(true);
+    expect(pageDisputed([c("differs", 10, 20), c("matches", 0, 100)])).toBe(true);
+    expect(pageDisputed([c("matches", 10, 20), c("differs", 10, 20), c("differs", 40, 50)])).toBe(true);
+  });
+});
 
 describe("a stored citation's printed number", () => {
   const page = (over: object = {}) => ({ quality: "ok" as const, revision: 1, comparisons: [], ...over });

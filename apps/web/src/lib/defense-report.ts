@@ -12,6 +12,7 @@ import {
   citationStatusWord,
   generalAnswerLabel,
   isGeneralAnswer,
+  zonedParts,
   NOT_A_CITATOR,
   NOT_IN_RECORD_COPY,
   citationsCsv,
@@ -76,7 +77,8 @@ export interface DefenseStatement {
 export interface DefenseReport {
   question: string;
   matterName: string | null;
-  askedAt: string | null;
+  /** The firm's day it was asked, "2026-12-13". */
+  askedOn: string | null;
   statements: DefenseStatement[];
   nextStep: string | null;
   /** The AI calls recorded for this answer, by purpose. */
@@ -142,6 +144,8 @@ export interface DefenseInput {
   question: string;
   matterName: string | null;
   askedAt: string | null;
+  /** The firm's: the report's days are the firm's days, as the fact sheet's are. */
+  timeZone: string;
   /** The stored answer message's content. */
   content: unknown;
   /** The matter's facts; null when they couldn't be read (never taken as "deleted"). */
@@ -254,7 +258,8 @@ const PINNED_FACT_WORDS: Partial<Record<SupportReason, string>> = {
   fact_retired: "This fact was retired from the matter's fact sheet after this answer. The value shown is the one the answer read.",
 };
 
-const day = (iso: string) => iso.slice(0, 10);
+/** A day as the firm's calendar has it, "2026-12-13": what was done in the evening is on that day, not the next one. */
+const dayIn = (timeZone: string) => (iso: string) => zonedParts(new Date(iso), timeZone).date;
 
 const words = (table: Partial<Record<SupportReason, string>>) => (r: SupportReason) => table[r] ?? "It couldn't be checked.";
 
@@ -306,6 +311,7 @@ function sourceRow(
   askedAt: string | null,
   origin: string,
   pages: PagesNow | undefined,
+  day: (iso: string) => string,
 ): Pick<DefenseStatement, "source" | "status" | "reason" | "approval"> {
   const none = { source: null, approval: null };
   switch (source.kind) {
@@ -414,7 +420,7 @@ export function buildDefenseReport(input: DefenseInput): DefenseReport | null {
   const ai = aiUsed(input.work ?? []);
   if (input.work === null) notes.push(AI_UNREAD_COPY);
   else if (ai.length === 0) notes.push(NO_AI_COPY);
-  const head = { question: input.question, matterName: input.matterName, askedAt: input.askedAt, aiUsed: ai };
+  const head = { question: input.question, matterName: input.matterName, askedOn: input.askedAt ? dayIn(input.timeZone)(input.askedAt) : null, aiUsed: ai };
 
   if (isGeneralAnswer(answer)) {
     const written = (answer.writtenFrom?.length ?? 0) > 0;
@@ -437,7 +443,7 @@ export function buildDefenseReport(input: DefenseInput): DefenseReport | null {
     items.map((it, i) => ({
       section: item === "why" ? "Why" : "What may be missing",
       text: "point" in it ? it.point : it.flag,
-      ...sourceRow(it.source, sourceCheck(item, i), final, facts, input.askedAt, input.origin, input.pages),
+      ...sourceRow(it.source, sourceCheck(item, i), final, facts, input.askedAt, input.origin, input.pages, dayIn(input.timeZone)),
     }));
   const why = rows(answer.why, "why").map((st) => absenceHeld(st, scope));
   const missing = rows(answer.missing, "missing").map((st) => absenceHeld(st, scope));
@@ -494,7 +500,7 @@ export function reportCitationsCsv(r: DefenseReport): string | null {
 export function defenseReportText(r: DefenseReport): string {
   const lines = [DEFENSE_TITLE, `Question: ${r.question}`];
   if (r.matterName) lines.push(`Matter: ${r.matterName}`);
-  if (r.askedAt) lines.push(`Asked: ${r.askedAt.slice(0, 10)}`);
+  if (r.askedOn) lines.push(`Asked: ${r.askedOn}`);
   lines.push("");
   for (const s of r.statements) {
     lines.push(`${s.section}: ${s.text}`, `  Status: ${s.status}. ${s.reason}`);
