@@ -45,6 +45,19 @@ describe("propositionSupportCheck", () => {
     expect(check("No fract")).toBe("uncertain");
   });
 
+  it("one word of a record is a scrap, unless it's all the record says", () => {
+    const check = (text: string, supportingQuote: string) =>
+      propositionSupportCheck({
+        audit: audit({ supportingQuote }),
+        citedPassageIds: ["R1"],
+        ledger: new EvidenceLedger([{ ...PALSGRAF_P1, id: "R1", sourceKind: "record", text }]),
+      }).outcome;
+    expect(check("The patient was seen on June 3.", "the")).toBe("uncertain");
+    expect(check("The patient was seen on June 3.", "patient.")).toBe("uncertain");
+    expect(check("The patient was seen on June 3.", "June 3")).toBe("pass");
+    expect(check("Denied.", "Denied.")).toBe("pass");
+  });
+
   it("shows the source's own words, not the reviewer's copy of them", () => {
     const text = "It held that  the “duty of care”\nis owed to passengers.";
     const own = new EvidenceLedger([{ ...PALSGRAF_P1, text }]);
