@@ -2,7 +2,7 @@
 import type { EventInWords, ReadInWords, Slot } from "@spector/core";
 import { act, createRef, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui";
 import type { EditorEvent } from "./event-form";
 
@@ -44,6 +44,15 @@ const READ: EventInWords = {
 const fetched = vi.fn<(url: string, init: RequestInit) => Promise<Response>>();
 const answers = (read: ReadInWords) => fetched.mockImplementation(async () => Response.json(read));
 let root: Root | null = null;
+// A date in the current year is written without its year, so the clock stays on the day these dates are near.
+beforeAll(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date(`${DAY}T15:00:00.000Z`));
+});
+afterAll(() => {
+  vi.useRealTimers();
+});
+
 beforeAll(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   globalThis.ResizeObserver ??= class {

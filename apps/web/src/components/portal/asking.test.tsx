@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui";
 import type { WaitingItem, WaitingPart } from "@/server/crm/follow-through";
 import type { Ask, AskedFile, AskResult, PortalAsked } from "@/server/portal/asks";
@@ -95,6 +95,15 @@ const way = (over: object = {}): AskResult => ({
 let root: Root;
 let host: HTMLDivElement;
 let who: PortalPeople | number;
+// A date in the current year is written without its year, so the clock stays on the day these dates are near.
+beforeAll(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date(NOW));
+});
+afterAll(() => {
+  vi.useRealTimers();
+});
+
 beforeAll(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 });

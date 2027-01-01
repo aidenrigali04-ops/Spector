@@ -128,18 +128,20 @@ describe("changing them", () => {
 describe("numbers", () => {
   it("shows the next one, and lets the first change until an invoice has taken it", async () => {
     await set(dana, { number_prefix: "ML", starting_number: 412 });
-    expect(await next(bea)).toEqual({ year: 2026, sequence: 412, taken: false });
+    // Numbers carry the year the test runs in.
+    const year = ((await next(bea)) as { year: number }).year;
+    expect(await next(bea)).toEqual({ year, sequence: 412, taken: false });
     expect(await next(priya)).toBeNull();
     const id = await draft([TWENTY]);
     await finalize(dana, id);
-    expect((await invoice(id)).number).toBe("ML-2026-0412");
-    expect(await next(dana)).toEqual({ year: 2026, sequence: 413, taken: true });
+    expect((await invoice(id)).number).toBe(`ML-${year}-0412`);
+    expect(await next(dana)).toEqual({ year, sequence: 413, taken: true });
     expect(await refusal(set(dana, { starting_number: 500 }))).toBe("23514: an invoice has already taken the first number");
     // The same number again is no change; the prefix may change, and the count goes on.
     await set(dana, { starting_number: 412, number_prefix: "NEW" });
     const after = await draft([TWENTY]);
     await finalize(dana, after);
-    expect((await invoice(after)).number).toBe("NEW-2026-0413");
+    expect((await invoice(after)).number).toBe(`NEW-${year}-0413`);
   });
 });
 

@@ -261,7 +261,9 @@ describe("what a person does", () => {
     const key = crypto.randomUUID();
     const [a, b] = await Promise.all([actions.finalizeInvoice(made.id, key, 2), actions.finalizeInvoice(made.id, key, 2)]);
     expect(ok(a).number).toBe(ok(b).number);
-    expect(Number(ok(a).number.slice(-4))).toBe(Number(before.slice(-4)) + 1);
+    // The count starts over each year, so the next number follows the last only within one year.
+    const sameYear = ok(a).number.slice(0, -4) === before.slice(0, -4);
+    expect(Number(ok(a).number.slice(-4))).toBe(sameYear ? Number(before.slice(-4)) + 1 : 1);
     expect(await actions.finalizeInvoice(made.id, crypto.randomUUID(), 2)).toMatchObject({ ok: false, message: expect.stringMatching(/already finalized/) });
 
     const inv = (await read(made.id))!;

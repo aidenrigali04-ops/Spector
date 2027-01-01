@@ -361,7 +361,8 @@ describe("finalizing", () => {
     const matter = (await pg.query<{ id: string }>("insert into public.matters (workspace_id, client_id, name, created_by) values ($1, $2, 'A matter', $3) returning id::text as id", [otherFirm, client, outsider])).rows[0]!.id;
     const a = await finalize(outsider, (await ready(outsider, matter)).id, key(20));
     const b = await finalize(outsider, (await ready(outsider, matter)).id, key(21));
-    expect([a.number, b.number]).toEqual(["OF-2026-0412", "OF-2026-0413"]);
+    // The other firm's clock isn't set, so its numbers carry the year the test runs in.
+    expect([a.number, b.number]).toEqual([expect.stringMatching(/^OF-\d{4}-0412$/), expect.stringMatching(/^OF-\d{4}-0413$/)]);
     // Neither firm reads the other's invoices.
     expect((await run(dana, "select 1 from public.invoices where id = $1", [a.id])).rows).toHaveLength(0);
     expect(await codeOf(run(dana, "select public.invoice_void($1, 'x')", [a.id]))).toBe("23503");
