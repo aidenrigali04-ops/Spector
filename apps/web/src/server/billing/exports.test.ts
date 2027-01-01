@@ -5,6 +5,9 @@ import { join, resolve } from "node:path";
 import { memberOf, openLocalDb, SEED, seedLocalFirm, type LocalDb, type MemberRow } from "@spector/db";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
+/** The first matter a firm opens is numbered by the year it is opened in. */
+const FIRST_MATTER = `${new Date().getUTCFullYear()}-0001`;
+
 /** Billing's exports (M5, slice 5b) on the seeded firm: what each file holds, for whom, and its line in the audit log. */
 
 let db: LocalDb;
@@ -92,7 +95,7 @@ describe("the invoice list as a file", () => {
         Number: made.number,
         Status: "Partially paid",
         Client: "Bellhaven Marine Supply Inc.",
-        "Matter number": "2026-0001",
+        "Matter number": FIRST_MATTER,
         Matter: "Bellhaven contract dispute",
         Issued: today,
         Due: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
@@ -187,7 +190,7 @@ describe("a LEDES file", () => {
       { kind: "expense", quantity: 2, rate_cents: 1500, description: "Courier" },
     ]);
     as("sam");
-    expect(await setup(made.id)).toMatchObject({ taxId: null, clientCode: null, matterCode: null, matterNumber: "2026-0001" });
+    expect(await setup(made.id)).toMatchObject({ taxId: null, clientCode: null, matterCode: null, matterNumber: FIRST_MATTER });
     const none = { taxId: null, clientCode: null, matterCode: null };
     const ask = { invoiceId: made.id, taxId: "123456789", clientCode: "BELL-01", matterCode: "7731", was: none };
     // An attorney can't set the firm's tax ID, and nothing else is kept when it is refused.
@@ -203,7 +206,7 @@ describe("a LEDES file", () => {
     expect(file.name).toBe(`${made.number}.txt`);
     const [, , fee, expense, ...rest] = file.content.trimEnd().split("\r\n");
     const day = today.replace(/-/g, "");
-    expect(fee).toBe(`${day}|${made.number}|BELL-01|2026-0001|430.00|${day}|${day}|Professional services, Bellhaven contract dispute|1|F|1.00||400.00|${day}|L120||A103|${sam.slice(-12).toUpperCase()}|Drafted / the reply|12-3456789|400.00|Reyes, Sam||7731[]`);
+    expect(fee).toBe(`${day}|${made.number}|BELL-01|${FIRST_MATTER}|430.00|${day}|${day}|Professional services, Bellhaven contract dispute|1|F|1.00||400.00|${day}|L120||A103|${sam.slice(-12).toUpperCase()}|Drafted / the reply|12-3456789|400.00|Reyes, Sam||7731[]`);
     expect(expense).toContain("|2|E|2.00||30.00|");
     expect(rest).toEqual([]);
     expect(await lastAudit()).toBe(`Exported ${made.number} as a LEDES file`);
