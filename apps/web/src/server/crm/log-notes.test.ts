@@ -126,7 +126,7 @@ describe("what the notes come back as", () => {
     expect(labels).toEqual([
       ...["Email", "Phone", "Job title", "Company"].map((l) => `Marcus Hale: ${l}`),
       ...["Email", "Phone", "Address", "Website", "Industry", "Policy number"].map((l) => `Bellhaven Marine Supply Inc.: ${l}`),
-      expect.stringMatching(/^Matter \d{4}-0001 .*: Jurisdiction$/),
+      expect.stringMatching(/^Matter 2026-0001 .*: Jurisdiction$/),
     ]);
   });
 

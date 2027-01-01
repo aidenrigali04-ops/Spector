@@ -244,7 +244,7 @@ describe("the firm's records in an answer", () => {
     expect(points).toHaveLength(2);
     for (const point of points) {
       expect(point).toMatchObject({ from: [], unsure: [] });
-      expect(point.records).toEqual([{ kind: "agreement", title: expect.stringMatching(/^Engagement letter/), of: expect.stringMatching(/^Matter \d{4}-0001 /), href: expect.stringMatching(/^\/agreements\/[0-9a-f-]{36}$/) }]);
+      expect(point.records).toEqual([{ kind: "agreement", title: expect.stringMatching(/^Engagement letter/), of: expect.stringMatching(/^Matter 2026-0001 /), href: expect.stringMatching(/^\/agreements\/[0-9a-f-]{36}$/) }]);
     }
     expect((await logged())[0]).toMatchObject({ purpose: "docs_ask", memberId: dana, matterId: SEED.matters.contractDispute });
   });
