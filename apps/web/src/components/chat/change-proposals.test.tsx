@@ -4,7 +4,13 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 const moveEvent = vi.fn();
-vi.mock("@/app/(paper)/(app)/calendar/actions", () => ({ moveEvent: (...a: unknown[]) => moveEvent(...a) }));
+const deleteEvent = vi.fn();
+const undoEventChange = vi.fn();
+vi.mock("@/app/(paper)/(app)/calendar/actions", () => ({
+  moveEvent: (...a: unknown[]) => moveEvent(...a),
+  deleteEvent: (...a: unknown[]) => deleteEvent(...a),
+  undoEventChange: (...a: unknown[]) => undoEventChange(...a),
+}));
 const confirmDocumentEdit = vi.fn();
 const confirmAgreementChange = vi.fn();
 const confirmFieldChange = vi.fn();
@@ -127,6 +133,40 @@ describe("a change to confirm under a chat answer", () => {
     expect(moveEvent).toHaveBeenLastCalledWith(proposal.eventId, proposal.from);
     expect(says("Moved back.")).toBe(true);
     expect(button("Undo")).toBeUndefined();
+  });
+
+  it("cancels nothing until Confirm, then sends the event to the calendar's trash and offers Undo, which brings it back", async () => {
+    const cancel = { kind: "cancel_event" as const, eventId: proposal.eventId, title: proposal.title, when: proposal.from };
+    deleteEvent.mockReset().mockResolvedValue({ ok: true });
+    undoEventChange.mockReset().mockResolvedValue({ ok: true });
+    render(<ChangeProposals proposals={[cancel]} />);
+    expect(says("Cancel Call with Tim Reyes")).toBe(true);
+    expect(says("It leaves the calendar and can be brought back from the calendar's trash for 30 days.")).toBe(true);
+    expect(deleteEvent).not.toHaveBeenCalled();
+
+    await press("Confirm");
+    expect(deleteEvent).toHaveBeenCalledTimes(1);
+    expect(deleteEvent).toHaveBeenLastCalledWith(cancel.eventId);
+    expect(says("Cancelled. It stays in the calendar's trash for 30 days.")).toBe(true);
+
+    await press("Undo");
+    expect(undoEventChange).toHaveBeenLastCalledWith({ restore: cancel.eventId });
+    expect(says("Back on the calendar.")).toBe(true);
+    expect(moveEvent).not.toHaveBeenCalled();
+  });
+
+  it("cancels one time only of a repeating event, undoes it as the calendar says to, and says why when refused", async () => {
+    const cancel = { kind: "cancel_event" as const, eventId: proposal.eventId, title: proposal.title, when: proposal.from, at: "2026-12-29T15:00:00Z", repeats: "Weekly on Tuesday" };
+    deleteEvent.mockReset().mockResolvedValueOnce({ ok: false, message: "Only the organizer can delete this event." }).mockResolvedValue({ ok: true, undo: { drop: "made" } });
+    undoEventChange.mockReset().mockResolvedValue({ ok: true });
+    render(<ChangeProposals proposals={[cancel]} />);
+    expect(says("Weekly on Tuesday. Only this one is cancelled.")).toBe(true);
+    await press("Confirm");
+    expect(says("Only the organizer can delete this event.")).toBe(true);
+    await press("Confirm");
+    expect(deleteEvent).toHaveBeenLastCalledWith(cancel.eventId, undefined, { scope: "this", at: cancel.at });
+    await press("Undo");
+    expect(undoEventChange).toHaveBeenLastCalledWith({ drop: "made" });
   });
 
   it("says why when the calendar refuses, and leaves Confirm to try again", async () => {

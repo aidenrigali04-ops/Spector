@@ -186,7 +186,7 @@ describe("a follow-up email", () => {
     expect(prompts[0]).not.toContain("about the lease");
     const { body } = await post(followUp, toClient());
     expect(prompts[1]).toContain('<email to="Bellhaven Marine Supply Inc." from="Dana Okafor"');
-    expect(prompts[1]).toMatch(/<details n="1">Meeting, [^<]* On Matter \d{4}-0002 Bellhaven lease renewal\./);
+    expect(prompts[1]).toMatch(/<details n="1">Meeting, [^<]* On Matter 2026-0002 Bellhaven lease renewal\./);
     expect(body.from).toMatch(/^The meeting on /);
     expect(drafted(body).text).toMatch(/^Hello,\n/);
   });
@@ -202,7 +202,7 @@ describe("a follow-up email", () => {
       const { status, body } = await post(followUp, toMarcus());
       expect(status).toBe(200);
       expect(prompts.at(-1)).toContain("Marcus agreed to the schedule.");
-      expect(prompts.at(-1)).not.toMatch(/Ridgeway|\d{4}-0003/);
+      expect(prompts.at(-1)).not.toMatch(/Ridgeway|2026-0003/);
       // Nor is it said that something newer was marked there.
       expect(body.notRead).toEqual([]);
     };
@@ -270,7 +270,7 @@ describe("a stalled matter's next step", () => {
     expect(cache).toContain("no-store");
     if (body.step?.status !== "suggested") throw new Error(`no step: ${JSON.stringify(body)}`);
     expect(body.step).toMatchObject({ task: "Ask Marcus Hale to sign the conflict waiver", unsure: [], open: null, records: [{ kind: "agreement" }, { title: "Stage: New lead", href: `/matters/${contractDispute}` }] });
-    expect(prompts[0]).toMatch(/<record n="0" kind="matter" title="Stage: New lead" of="Matter \d{4}-0001 Bellhaven contract dispute">In New lead \(Intake\) for 20 days, since \w+ \d{1,2}, \d{4}\. Matters stall there after 1 day\. The next stage is Consultation\.<\/record>/);
+    expect(prompts[0]).toMatch(/<record n="0" kind="matter" title="Stage: New lead" of="Matter 2026-0001 Bellhaven contract dispute">In New lead \(Intake\) for 20 days, since \w+ \d{1,2}, \d{4}\. Matters stall there after 1 day\. The next stage is Consultation\.<\/record>/);
     expect(prompts[0]).toContain('<standing n="0"/>');
     expect(await kept()).toEqual(was);
     expect((await listWork(db, people.dana, { limit: 1 }))[0]).toMatchObject({ purpose: "clients_next_step", memberId: dana, matterId: contractDispute, costUsd: 0, outcome: "ok" });

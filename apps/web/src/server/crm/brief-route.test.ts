@@ -7,9 +7,6 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { AI_DECLINED_COPY } from "../ai/consent";
 import { AI_LIMIT_COPY } from "../ai/run";
 
-/** Matters are numbered by the year they are opened in. */
-const YEAR = new Date().getUTCFullYear();
-
 /**
  * The Spector brief's route (/api/crm/brief), against a local Postgres with the real migrations and the seeded firm,
  * answering from recordings: never a paid call. Dana owns the firm; Priya is walled off Ridgeway. What's kept of an
@@ -118,7 +115,7 @@ describe("a matter's brief", () => {
     expect(cache).toContain("no-store");
     if (body.brief?.status !== "answered") throw new Error(`no brief: ${JSON.stringify(body)}`);
     expect(body.brief.points.map((p) => p.part)).toEqual(["next", "next", "waiting", "changed"]);
-    expect(body.brief.points[0]!.records).toEqual([{ kind: "event", title: "Hearing: motion to compel", of: `Matter ${YEAR}-0001 Bellhaven contract dispute`, href: expect.stringMatching(/^\/calendar\/event\//) }]);
+    expect(body.brief.points[0]!.records).toEqual([{ kind: "event", title: "Hearing: motion to compel", of: "Matter 2026-0001 Bellhaven contract dispute", href: expect.stringMatching(/^\/calendar\/event\//) }]);
     expect(body.brief.points.flatMap((p) => p.unsure)).toEqual([]);
     expect(body.lastContact).toEqual({ day: expect.stringMatching(/^\w+ \d{1,2}, \d{4}$/), how: "a call" });
     expect(await kept()).toEqual(was);
@@ -132,13 +129,13 @@ describe("a matter's brief", () => {
     await called(6, { outcome: "no_answer", body: "Rang out." });
     await called(3, { on: leaseRenewal, body: "About the lease." });
     await ask(matter(contractDispute));
-    expect(prompts[0]).toMatch(/<record n="0" kind="note" title="Call, \w+ \d{1,2}, \d{4}" of="Matter \d{4}-0001 Bellhaven contract dispute">A call that connected, \w+ \d{1,2}, \d{4}\. Marcus agreed to the schedule\.<\/record>/);
+    expect(prompts[0]).toMatch(/<record n="0" kind="note" title="Call, \w+ \d{1,2}, \d{4}" of="Matter 2026-0001 Bellhaven contract dispute">A call that connected, \w+ \d{1,2}, \d{4}\. Marcus agreed to the schedule\.<\/record>/);
     expect(prompts[0]).toContain('<last_contact n="0"');
     expect(prompts[0]).toContain("call (no answer)");
     expect(prompts[0]).not.toContain("About the lease.");
     // The client's own page counts a call on any of its matters.
     await ask(client(bellhaven));
-    expect(prompts[1]).toMatch(/<record n="0"[^>]* of="Matter \d{4}-0002 Bellhaven lease renewal">A call that connected, [^<]* About the lease\.<\/record>/);
+    expect(prompts[1]).toMatch(/<record n="0"[^>]* of="Matter 2026-0002 Bellhaven lease renewal">A call that connected, [^<]* About the lease\.<\/record>/);
   });
 
   it("says how the last call was marked, as its note does", async () => {

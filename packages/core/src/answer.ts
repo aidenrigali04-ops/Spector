@@ -196,6 +196,7 @@ export type FactProposal = z.infer<typeof FactProposal>;
  * A change to the firm's records that Spector proposes under a chat answer (chat actions, slice 2). Nothing changes
  * until the member confirms it on its card.
  * - `move_event`: an event to another time, both as ISO instants.
+ * - `cancel_event`: an event taken off the calendar, into its trash, where it waits 30 days.
  * - `edit_document`: words in a document replaced by others, written into it as a suggestion to accept or reject.
  * - `change_agreement`: a draft agreement renamed, given a passage, or a variable filled.
  * - `add_task`, `add_event`, `log_time`, `start_agreement`: something new on a client or a matter.
@@ -220,6 +221,8 @@ export type AgreementChange = z.infer<typeof AgreementChange>;
 export const ChangeProposal = z.discriminatedUnion("kind", [
   // `at` and `repeats`: one time of a repeating event (its key in the series, and "Weekly on Tuesday"); only that one moves.
   z.object({ kind: z.literal("move_event"), eventId: z.string().uuid(), title: z.string().max(300), from: When, to: When, at: z.string().max(24).optional(), repeats: z.string().max(200).optional() }),
+  // `when`: the time it is on the calendar now. `at` and `repeats` as for a move: only that one time is cancelled.
+  z.object({ kind: z.literal("cancel_event"), eventId: z.string().uuid(), title: z.string().max(300), when: When, at: z.string().max(24).optional(), repeats: z.string().max(200).optional() }),
   z.object({ kind: z.literal("edit_document"), documentId: z.string().uuid(), title: z.string().max(300), find: z.string().min(1).max(2000), replace: z.string().max(4000) }),
   z.object({ kind: z.literal("change_agreement"), agreementId: z.string().uuid(), title: z.string().max(300), change: AgreementChange }),
   // A message written for a firm channel, saved as the member's unsent draft there: never posted.
