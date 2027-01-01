@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { BrainError, type StructuredModel } from "../providers/types";
-import { changesUserTurn, editsUserTurn, fieldChangesUserTurn, messagesUserTurn, proposeMessageDrafts, proposeAgreementChanges, proposeFieldChanges, proposeChanges, proposeDocumentEdits, type MovableEvent } from "./propose-changes";
+import { changesUserTurn, editsUserTurn, fieldChangesUserTurn, messagesUserTurn, proposeMessageDrafts, proposeAgreementChanges, proposeFieldChanges, proposeChanges, proposeCancellations, cancelsUserTurn, proposeDocumentEdits, type MovableEvent } from "./propose-changes";
 
 const events: MovableEvent[] = [
   { id: "11111111-1111-4111-8111-111111111111", title: "Call with Tim Reyes", kind: "meeting", starts: "2026-12-29 14:00", ends: "2026-12-29 14:30", found: "matches tim" },
@@ -51,6 +51,33 @@ describe("the moves a member asked for in chat", () => {
     expect(turn.match(/<event /g)).toHaveLength(2);
     expect(turn.match(/<\/question>/g)).toHaveLength(1);
     expect(turn.match(/<events>/g)).toHaveLength(1);
+  });
+});
+
+describe("the events a member asked to cancel in chat", () => {
+  const saying = (cancels: unknown[], seen: { user?: unknown; system?: unknown } = {}): StructuredModel =>
+    ({ generate: async (req: { user: unknown; system: unknown }) => ((seen.user = req.user), (seen.system = req.system), { data: { cancels } }) }) as unknown as StructuredModel;
+
+  it("keeps only events it was given, once each, and at most three", async () => {
+    const seen: { user?: unknown; system?: unknown } = {};
+    const ids = [{ id: ` ${events[0]!.id} ` }, { id: events[0]!.id }, { id: "x" }, { id: "1" }, { id: events[1]!.id }];
+    expect(await proposeCancellations("cancel my call with tim and lunch", events, "2026-12-28 09:00, Monday", saying(ids, seen))).toEqual([events[0]!.id, events[1]!.id]);
+    expect(String(seen.user)).toContain("Say which event or events are cancelled.");
+    expect(String(seen.user)).not.toContain("Say which event moves");
+    expect(JSON.stringify(seen.system)).toContain("Cancellation finder");
+    const many = Array.from({ length: 5 }, (_, i) => ({ ...events[0]!, id: `${i}${events[0]!.id.slice(1)}` }));
+    expect(await proposeCancellations("cancel everything", many, "now", saying(many.map((e) => ({ id: e.id }))))).toHaveLength(3);
+  });
+
+  it("asks nothing with no event or no words, proposes nothing on a refusal, and throws any other failure", async () => {
+    const never = { generate: async () => Promise.reject(new Error("called")) } as unknown as StructuredModel;
+    const refusing = { generate: async () => Promise.reject(new BrainError("no", "refusal")) } as unknown as StructuredModel;
+    expect(await proposeCancellations("cancel it", [], "now", never)).toEqual([]);
+    expect(await proposeCancellations("  ", events, "now", never)).toEqual([]);
+    expect(await proposeCancellations("cancel it", events, "now", refusing)).toEqual([]);
+    await expect(proposeCancellations("cancel it", events, "now", never)).rejects.toThrow("called");
+    // A title can't close its tag, as in the move turn.
+    expect(cancelsUserTurn("cancel lunch", events, "now")).not.toContain('<event id="x">');
   });
 });
 

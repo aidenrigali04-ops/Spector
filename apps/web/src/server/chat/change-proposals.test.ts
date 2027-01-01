@@ -28,7 +28,7 @@ vi.mock("@/server/sql", () => ({
   row: async () => null,
 }));
 vi.mock("@/server/crm/members", () => ({ firmMembers: async () => [{ id: "12121212-1212-4121-8121-121212121212", name: "Dana Whitfield", email: null, role: "owner" }] }));
-const { changeNote, asksForNew, asksToMessage, asksToSetField, asksToEditAgreement, asksToEditDocument, asksToMove, findingWords, moveOf, movableEvents, namingWords, proposedChanges } = await import("./change-proposals");
+const { changeNote, asksToCancel, cancelOf, asksForNew, asksToMessage, asksToSetField, asksToEditAgreement, asksToEditDocument, asksToMove, findingWords, moveOf, movableEvents, namingWords, proposedChanges } = await import("./change-proposals");
 type Allowed = import("./change-proposals").Allowed;
 
 const ID = "11111111-1111-4111-8111-111111111111";
@@ -190,6 +190,65 @@ const doc = (over: Record<string, unknown> = {}) => ({
 });
 const replies = (data: Record<string, unknown>, calls = { n: 0 }): StructuredModel =>
   ({ generate: async () => (calls.n++, { data: { moves: [], edits: [], changes: [], ...data } }) }) as unknown as StructuredModel;
+
+describe("an event cancelled from chat", () => {
+  const cancelling = (cancels: unknown[], moves: unknown[] = [], calls = { n: 0 }): StructuredModel =>
+    ({ generate: async () => (calls.n++, { data: { cancels, moves } }) }) as unknown as StructuredModel;
+
+  it("knows a request to cancel however it is put, and not a question or another kind of request", () => {
+    for (const q of [
+      "cancel a meeting for me",
+      "Cancel my meeting with Tim",
+      "can you cancel the Bellhaven call tomorrow",
+      "please call off the deposition prep",
+      "I need to cancel Friday's hearing prep session",
+      "delete the lunch with Hale",
+      "remove my 3 pm call with Tim",
+      "take the Tim call off my calendar",
+      "get rid of tomorrow's check-in",
+      "scrap the intake call",
+      "drop the Bellhaven meeting",
+      "the call with Tim isn't happening",
+      "we no longer need the mediation session on Friday",
+      "the Bellhaven meeting is not happening anymore",
+      "I can't attend; cancel the consult",
+      "Is it possible to cancel my call with Tim?",
+      "clear my calendar tomorrow",
+      "cancelling the standup today",
+    ])
+      expect(asksToCancel(q), q).toBe(true);
+    for (const q of ["Is the Tim call cancelled?", "What meetings were cancelled this week?", "How do I cancel a meeting?", "move my call with tim to friday", "summarize the removal statute", "cancel the Bellhaven engagement letter", "When is my call with Hale?"])
+      expect(asksToCancel(q), q).toBe(false);
+    // A cancellation is a change, with its note, and is not something new to make.
+    expect(changeNote("cancel a meeting for me")?.is).toContain("cancel a calendar event");
+    expect(asksForNew("take the Tim call off my calendar")).toBe(false);
+    expect(findingWords("Cancel my meeting with Tim")).toEqual(["tim"]);
+  });
+
+  it("offers the event the finder names, as it is on the calendar, one time only of a repeating one", async () => {
+    searchEvents.mockResolvedValue(found([event(), event({ id: "22222222-2222-4222-8222-222222222222", title: "Standup", seriesId: "s", occurrence: "2026-12-29T15:00:00Z", repeats: "Weekly on Tuesday" })]));
+    const got = await proposedChanges("cancel my call with tim and the standup", "America/New_York", cancelling([{ id: ID }, { id: "22222222-2222-4222-8222-222222222222" }, { id: "nope" }]), everything, NOW);
+    expect(got).toEqual([
+      { kind: "cancel_event", eventId: ID, title: "Call with Tim Reyes", when: { startsAt: "2026-12-29T19:00:00.000Z", endsAt: "2026-12-29T19:30:00.000Z" } },
+      { kind: "cancel_event", eventId: "22222222-2222-4222-8222-222222222222", title: "Standup", when: { startsAt: "2026-12-29T19:00:00.000Z", endsAt: "2026-12-29T19:30:00.000Z" }, at: "2026-12-29T15:00:00Z", repeats: "Weekly on Tuesday" },
+    ]);
+    const allDay = event({ allDay: true, startsAt: null, endsAt: null, startDate: "2027-01-07", endDate: "2027-01-09" }) as Parameters<typeof cancelOf>[0];
+    expect(cancelOf(allDay)).toMatchObject({ when: { startDate: "2027-01-07", endDate: "2027-01-09" } });
+  });
+
+  it("calls no model without a request to cancel or an event, and offers a moved event as a move only", async () => {
+    const calls = { n: 0 };
+    searchEvents.mockResolvedValue(found([]));
+    expect(await proposedChanges("cancel my call with tim", null, cancelling([{ id: ID }], [], calls), everything, NOW)).toEqual([]);
+    expect(calls.n).toBe(0);
+    searchEvents.mockResolvedValue(found([event()]));
+    const both = await proposedChanges("cancel my call with tim and reschedule it for friday at 3", "America/New_York", cancelling([{ id: ID }], [{ id: ID, date: "2027-01-01", time: "15:00", endTime: "" }]), everything, NOW);
+    expect(both.map((p) => p.kind)).toEqual(["move_event"]);
+    // A client who declined AI use: nothing of theirs reaches the model, and nothing is offered.
+    expect(await proposedChanges("cancel my call with tim", null, cancelling([{ id: ID }], [], calls), async () => [], NOW)).toEqual([]);
+    expect(calls.n).toBe(0);
+  });
+});
 
 describe("a change to a document's words, asked for in chat", () => {
   it("is looked for only when a change to a text is asked for, by the words that name it", () => {

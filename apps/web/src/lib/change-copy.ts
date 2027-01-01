@@ -14,6 +14,10 @@ export const UNDO_CHANGE_COPY = "Undo";
 export const CHANGE_DONE_COPY = "Moved.";
 export const CHANGE_UNDONE_COPY = "Moved back.";
 export const CHANGE_FAILED_COPY = "Couldn't move the event. Try again.";
+export const CANCELLED_COPY = "Cancelled. It stays in the calendar's trash for 30 days.";
+export const CANCEL_UNDONE_COPY = "Back on the calendar.";
+export const CANCEL_FAILED_COPY = "Couldn't cancel the event. Try again.";
+export const CANCEL_NOTE = "It leaves the calendar and can be brought back from the calendar's trash for 30 days.";
 
 const DAY: Intl.DateTimeFormatOptions = { weekday: "short", month: "short", day: "numeric", year: "numeric" };
 const TIME: Intl.DateTimeFormatOptions = { hour: "numeric", minute: "2-digit" };
@@ -69,6 +73,7 @@ export function quoted(text: string, max = 280): string {
 export function changeTitle(p: ChangeProposal): string {
   const name = p.title.trim();
   if (p.kind === "move_event") return `Move ${name || "this event"}`;
+  if (p.kind === "cancel_event") return `Cancel ${name || "this event"}`;
   if (p.kind === "edit_document") return `Suggest a change to ${name || "this document"}`;
   if (p.kind === "draft_message") return p.to ? `Draft a direct message to ${name || "a colleague"}` : `Draft a message in the ${name || "firm"} channel`;
   if (p.kind === "set_field" && p.property === "stage") return `Move ${name || "this matter"} to another stage`;
@@ -102,6 +107,7 @@ export function changeWaits(p: ChangeProposal): string | null {
 export function changeLines(p: ChangeProposal, timeZone?: string): { label: string; text: string }[] {
   if (p.kind === "move_event")
     return [{ label: "From", text: spanLine(p.from, timeZone) }, { label: "To", text: spanLine(p.to, timeZone) }, ...(p.at ? [{ label: "Repeats", text: `${p.repeats ?? "Yes"}. Only this one moves.` }] : [])];
+  if (p.kind === "cancel_event") return [{ label: "When", text: spanLine(p.when, timeZone) }, ...(p.at ? [{ label: "Repeats", text: `${p.repeats ?? "Yes"}. Only this one is cancelled.` }] : [])];
   if (p.kind === "draft_message") return [{ label: p.to ? "To" : "Channel", text: quoted(p.title) }, { label: "Message", text: quoted(p.text, 1200) }];
   if (p.kind === "set_field") {
     const was = p.shown ? p.shown.was : p.was;
