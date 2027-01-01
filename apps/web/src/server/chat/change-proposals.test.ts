@@ -481,6 +481,20 @@ describe("a message for a firm channel, asked for in chat", () => {
     expect(await proposedChanges("Tell Jordan the draft is ready", null, model(MARCUS), everything, NOW)).toEqual([]);
   });
 
+  it("finds the firm's main channel by \"#general\" or \"the general channel\", whatever the firm named it", async () => {
+    const MAIN = "88888888-8888-4888-8888-888888888888";
+    listClients.mockResolvedValue({ rows: [], total: 0, page: 1 });
+    // The database's part: the main channel comes back only when the third parameter says it was asked for.
+    sqlRows.mockImplementation(async (_q: unknown, sql: unknown, params: unknown) =>
+      /c\.kind = 'general' and \$3/.test(String(sql)) && (params as unknown[])[2] === true ? [{ id: MAIN, name: "firm-general" }] : [],
+    );
+    const model = replies({ drafts: [{ id: MAIN, text: "The office closes early." }] });
+    const card = [{ kind: "draft_message", channelId: MAIN, title: "#firm-general", text: "The office closes early." }];
+    expect(await proposedChanges("Post in #general that the office closes early", null, model, everything, NOW)).toEqual(card);
+    expect(await proposedChanges("Post to the general channel that the office closes early", null, model, everything, NOW)).toEqual(card);
+    expect(await proposedChanges("Post in #random that the office closes early", null, model, everything, NOW)).toEqual([]);
+  });
+
   it("calls no model when no client or matter is found, or when it has no channel the member can read", async () => {
     const calls = { n: 0 };
     expect(await proposedChanges("tell the Bellhaven team the lease is signed", null, replies({ drafts }, calls), everything, NOW)).toEqual([]);

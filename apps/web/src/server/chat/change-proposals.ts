@@ -468,6 +468,9 @@ const PLACES_MAX = 8;
  * The firm's named channels and the colleagues the question names: a channel by its name, a colleague by their whole
  * name or by a first name nobody else in the firm has. Read as the member: a channel they can't post in isn't one.
  */
+/** The firm's one main channel, whatever the firm named it: "#general", "the general channel", "the firm-wide channel". */
+const MAIN_CHANNEL = /#general\b|\b(general|main|firm[\s-]?wide|whole[\s-]firm|all[\s-]firm)\s+channel\b/i;
+
 async function placesNamed(question: string): Promise<MessagePlace[]> {
   const said = question.toLowerCase();
   const words = new Set(said.match(/[a-z0-9_][a-z0-9_'-]*/g) ?? []);
@@ -476,9 +479,9 @@ async function placesNamed(question: string): Promise<MessagePlace[]> {
     channels: await rows<{ id: string; name: string }>(
       q,
       `select c.id, c.name from public.channels c
-       where c.workspace_id = $1 and c.archived_at is null and c.kind in ('general', 'open', 'private') and c.name = any($2::text[]) and ${CAN_POST}
+       where c.workspace_id = $1 and c.archived_at is null and c.kind in ('general', 'open', 'private') and (c.name = any($2::text[]) or (c.kind = 'general' and $3)) and ${CAN_POST}
        order by c.name limit ${PLACES_MAX}`,
-      [viewer.firm.id, [...words]],
+      [viewer.firm.id, [...words], MAIN_CHANNEL.test(said)],
     ),
     people: await rows<{ id: string; name: string }>(
       q,
