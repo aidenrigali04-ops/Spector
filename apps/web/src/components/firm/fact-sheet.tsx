@@ -11,7 +11,9 @@ import { Button, fieldClass, Input, Textarea } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import {
   ADD_FACT_COPY,
+  ADD_SOURCE_COPY,
   CHANGE_LABEL_COPY,
+  CHANGE_SOURCE_COPY,
   EDIT_FACT_COPY,
   FACT_CAUSE_WORDS,
   FACT_FAILED_COPY,
@@ -34,6 +36,8 @@ import {
   type FactKind,
   type FactLabel,
 } from "@/lib/fact-sheet-copy";
+import type { FactRecordSource } from "@/lib/fact-source";
+import { FactSourceDialog, FactSourceLine } from "./fact-source";
 import { ROW, ROW_ITEM, RowCard, SectionHeading } from "./firm-body";
 import { FieldError, LABEL, type FormState } from "./form-bits";
 import { useGuardedForm } from "./guarded-form";
@@ -44,8 +48,15 @@ export interface FactSheetRow {
   kind: FactKind;
   label: string;
   value: string;
-  /** The document text Spector quoted when someone approved its proposal; not checked against the document since. */
+  /**
+   * The document text Spector quoted when someone approved its proposal, not checked against the document since; or, with
+   * `record`, the words of its passage, copied from the page.
+   */
   sourceQuote: string | null;
+  /** The passage of the matter's records it's linked to, and the page to start from when it's changed. */
+  record: (FactRecordSource & { at: { fileId: string; pageNo: number } | null }) | null;
+  /** It came with its source (a chat, a check, a case, a document's words), so no passage is linked to it. */
+  keepsSource: boolean;
   /** Its newest version: every change names it, so two people can't overwrite each other. */
   versionId: string;
   classification: FactLabel;
@@ -65,6 +76,8 @@ export interface FactHistoryRow {
   label: string;
   value: string;
   classification: FactLabel;
+  /** The passage this version was linked to: "Inspection.pdf, p. 2". */
+  source: string | null;
 }
 
 /** Where a proposal's quote is shown: it was quoted when the fact was approved, not verified document text. */
@@ -75,6 +88,8 @@ export const FACT_CHANGED_COPY = "Changed on the fact sheet";
 export const FACT_RETIRED_COPY = "Retired from the fact sheet";
 export const FACT_RESTORED_COPY = "Restored to the fact sheet";
 export const FACT_LABELLED_COPY = "Basis changed on the fact sheet";
+export const FACT_SOURCED_COPY = "Source linked to the fact";
+export const FACT_UNSOURCED_COPY = "Source taken off the fact";
 
 type Action = (prev: FormState, data: FormData) => Promise<FormState>;
 
@@ -246,6 +261,7 @@ function FactHistory({ fact }: { fact: FactSheetRow }) {
                   {v.label}: {v.value}
                 </span>
               ) : null}
+              {v.cause === "sourced" && v.source ? <span>{v.source}</span> : null}
               {v.reason ? <span>Reason: {v.reason}</span> : null}
             </li>
           );
@@ -255,7 +271,7 @@ function FactHistory({ fact }: { fact: FactSheetRow }) {
   );
 }
 
-type Mode = "edit" | "label" | "retire" | null;
+type Mode = "edit" | "label" | "source" | "retire" | null;
 
 /** One fact: its label, value, type and what kind of statement it is, with its changes and its history. */
 function FactItem({
@@ -292,6 +308,7 @@ function FactItem({
   });
   const open = mode === "edit" ? edit : mode === "label" ? label : mode === "retire" ? retire : null;
   const otherError = open?.state && !open.state.field ? open.state.error : undefined;
+  const sourceCopy = fact.record ? CHANGE_SOURCE_COPY : ADD_SOURCE_COPY;
   const buttons = (
     <div className="flex flex-wrap gap-2">
       <Button type="submit" variant="secondary" size="sm" disabled={open?.pending}>
@@ -323,7 +340,9 @@ function FactItem({
             <span className="text-xs text-muted">
               {FACT_KIND_LABELS[fact.kind]} · {FACT_LABEL_WORDS[fact.classification]}
             </span>
-            {fact.sourceQuote ? (
+            {fact.record ? (
+              <FactSourceLine source={fact.record} quote={fact.sourceQuote} />
+            ) : fact.sourceQuote ? (
               <span className="text-xs break-words text-muted">
                 {QUOTED_WHEN_APPROVED}: “{fact.sourceQuote}”
               </span>
@@ -349,6 +368,16 @@ function FactItem({
             >
               {CHANGE_LABEL_COPY}
             </Button>
+            {fact.keepsSource ? null : (
+              <Button
+                variant="ghost"
+                size="sm"
+                aria-label={`${sourceCopy}: ${fact.label}`}
+                onClick={() => setMode("source")}
+              >
+                {sourceCopy}
+              </Button>
+            )}
             <Button
               variant="ghost"
               size="sm"
@@ -374,6 +403,19 @@ function FactItem({
           <ChangeFields matterId={matterId} fact={fact} state={label.state} idPrefix={idPrefix} />
           {buttons}
         </form>
+      ) : null}
+      {mode === "source" ? (
+        <FactSourceDialog
+          matterId={matterId}
+          fact={fact}
+          linked={fact.record !== null}
+          from={fact.record?.at ?? null}
+          onClose={() => setMode(null)}
+          onDone={(change) => {
+            setMode(null);
+            announce(change === "linked" ? FACT_SOURCED_COPY : FACT_UNSOURCED_COPY);
+          }}
+        />
       ) : null}
       {mode === "retire" ? (
         <form

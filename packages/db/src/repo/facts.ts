@@ -24,15 +24,16 @@ export const FACT_VALUE_MAX = 1000;
 
 /** Where a fact added with "Add to client context" came from: a case or opinion, a check run, or a chat answer. */
 export const FACT_SOURCE_KINDS = ["case", "check", "chat"] as const;
-export type FactSourceKind = (typeof FACT_SOURCE_KINDS)[number];
+/** `record`: a passage of the matter's records, linked to a fact that's already there (`setFactSource`). */
+export type FactSourceKind = (typeof FACT_SOURCE_KINDS)[number] | "record";
 export const FACT_SOURCE_REF_MAX = 2000;
 export const FACT_SOURCE_TITLE_MAX = 300;
 
 export interface FactSource {
   kind: FactSourceKind;
-  /** The opinion's link, or the check's or chat's page. */
+  /** The opinion's link, the check's or chat's page, or the passage's place in the Records viewer. */
   ref: string;
-  /** The case, check or chat as the person saw it. */
+  /** The case, check or chat as the person saw it; for a passage, its file's name. */
   title: string;
 }
 
@@ -53,9 +54,9 @@ export interface FactRow {
   kind: FactKind;
   label: string;
   value: string;
-  /** The document text it came from, when a proposal was approved. */
+  /** The document text it came from, when a proposal was approved; or the words of the passage it's linked to. */
   sourceQuote: string | null;
-  /** Where it was added from; null for facts typed in or approved from a proposal. */
+  /** Where it was added from, or the passage it's linked to; null for facts typed in or approved from a proposal. */
   source: FactSource | null;
   approvedById: string;
   approvedByName: string;
@@ -72,19 +73,25 @@ export interface FactInput {
   value: string;
   /** Kept on add only. A changed value drops its quote, which no longer backs it. */
   sourceQuote?: string | null;
-  /** Kept on add only. */
-  source?: FactSource | null;
+  /** Kept on add only. A record's passage is linked once the fact is there. */
+  source?: (FactSource & { kind: (typeof FACT_SOURCE_KINDS)[number] }) | null;
   /** On add only, and never `verified`: that is a later decision. Unresolved when left out. */
   classification?: Exclude<FactClassification, "verified">;
 }
 
 export type FactChange = "ok" | "not_allowed";
 
-interface RawFact extends Omit<FactRow, "createdAt" | "updatedAt" | "source" | "retiredAt"> {
-  retiredAt: Date | string | null;
+/** The three columns of a source: all there, or none. */
+interface RawSource {
   sourceKind: FactSourceKind | null;
   sourceRef: string | null;
   sourceTitle: string | null;
+}
+const sourceOf = ({ sourceKind, sourceRef, sourceTitle }: RawSource): FactSource | null =>
+  sourceKind && sourceRef && sourceTitle ? { kind: sourceKind, ref: sourceRef, title: sourceTitle } : null;
+
+interface RawFact extends Omit<FactRow, "createdAt" | "updatedAt" | "source" | "retiredAt">, RawSource {
+  retiredAt: Date | string | null;
   createdAt: Date | string;
   updatedAt: Date | string | null;
 }
@@ -114,10 +121,7 @@ export async function listFacts(db: SpectorDb, m: Actor, matterId: string, opts:
   );
   return r.rows.map(({ sourceKind, sourceRef, sourceTitle, ...f }) => ({
     ...f,
-    source:
-      sourceKind && sourceRef && sourceTitle
-        ? { kind: sourceKind, ref: sourceRef, title: sourceTitle }
-        : null,
+    source: sourceOf({ sourceKind, sourceRef, sourceTitle }),
     createdAt: iso(f.createdAt),
     retiredAt: f.retiredAt === null ? null : iso(f.retiredAt),
     updatedAt: f.updatedAt === null ? null : iso(f.updatedAt),
@@ -236,7 +240,60 @@ export async function setFactRetired(
   return changeFact(db, m, `select public.fact_set_retired($1, $2, $3, $4) as result`, [id, input.expectedVersion, input.retired, input.reason.trim()]);
 }
 
-export type FactVersionCause = "created" | "corrected" | "classified" | "retired" | "restored" | "baseline";
+/**
+ * What linking a passage answered. `has_source`: the fact came with a source, which stays. `no_page`: the page is another
+ * matter's, its record was removed, or it has no text of its own. `moved`: those words aren't at that place on the page now.
+ */
+export type FactSourceResult = "saved" | "conflict" | "invalid" | "has_source" | "no_page" | "moved" | "not_allowed";
+
+const SOURCE_RESULT: Record<string, FactSourceResult> = {
+  saved: "saved",
+  conflict: "conflict",
+  invalid: "invalid",
+  has_source: "has_source",
+  no_page: "no_page",
+  moved: "moved",
+  not_found: "not_allowed",
+};
+
+/** The longest passage a fact is linked to: as long as a fact's own words. */
+export const FACT_PASSAGE_MAX = 1000;
+
+/** A passage of a record's page: where it starts and ends in the page's text, and its words as the member saw them. */
+export interface FactPassage {
+  pageId: string;
+  start: number;
+  end: number;
+  quote: string;
+}
+
+/**
+ * Links a typed-in fact to a passage of its matter's records, or takes the link off (null), as a new version. The
+ * database checks the words against the page, and a verified fact becomes unresolved: it was checked against another source.
+ */
+export async function setFactSource(
+  db: SpectorDb,
+  m: Actor,
+  id: string,
+  input: { expectedVersion: string; passage: FactPassage | null },
+): Promise<FactSourceResult> {
+  if (!isUuid(id)) return "not_allowed";
+  const p = input.passage;
+  if (!isUuid(input.expectedVersion) || (p && !(isUuid(p.pageId) && Number.isInteger(p.start) && Number.isInteger(p.end)))) return "invalid";
+  const r = await db.asMember(m.userId, (q) =>
+    q.query<{ result: string }>(`select public.fact_set_source($1, $2, $3, $4, $5, $6) as result`, [
+      id,
+      input.expectedVersion,
+      p?.pageId ?? null,
+      p?.start ?? null,
+      p?.end ?? null,
+      p?.quote ?? null,
+    ]),
+  );
+  return SOURCE_RESULT[r.rows[0]?.result ?? ""] ?? "not_allowed";
+}
+
+export type FactVersionCause = "created" | "corrected" | "classified" | "retired" | "restored" | "baseline" | "sourced" | "unsourced";
 
 export interface FactVersionRow {
   id: string;
@@ -249,6 +306,8 @@ export interface FactVersionRow {
   cause: FactVersionCause;
   reason: string | null;
   retired: boolean;
+  /** What backed it, as this version has it. */
+  source: FactSource | null;
   /** Who made it; null for a baseline, which nobody made. */
   byName: string | null;
   /** ISO time. */
@@ -262,9 +321,9 @@ export interface FactVersionRow {
 export async function listFactVersions(db: SpectorDb, m: Actor, matterId: string): Promise<FactVersionRow[]> {
   if (!isUuid(matterId)) return [];
   const r = await db.asMember(m.userId, (q) =>
-    q.query<Omit<FactVersionRow, "at"> & { at: Date | string }>(
+    q.query<Omit<FactVersionRow, "at" | "source"> & RawSource & { at: Date | string }>(
       `select v.id::text as id, v.fact_id::text as "factId", v.seq, v.kind, v.label, v.value, v.classification, v.cause,
-              v.reason, v.retired, case when v.actor_id is null then null else coalesce(p.display_name, '') end as "byName",
+              v.reason, v.retired, v.source_kind as "sourceKind", v.source_ref as "sourceRef", v.source_title as "sourceTitle", case when v.actor_id is null then null else coalesce(p.display_name, '') end as "byName",
               v.created_at as at
        from public.fact_versions v
        left join public.profiles p on p.id = v.actor_id
@@ -273,5 +332,5 @@ export async function listFactVersions(db: SpectorDb, m: Actor, matterId: string
       [matterId, m.firmId],
     ),
   );
-  return r.rows.map((v) => ({ ...v, at: iso(v.at) }));
+  return r.rows.map(({ sourceKind, sourceRef, sourceTitle, ...v }) => ({ ...v, source: sourceOf({ sourceKind, sourceRef, sourceTitle }), at: iso(v.at) }));
 }

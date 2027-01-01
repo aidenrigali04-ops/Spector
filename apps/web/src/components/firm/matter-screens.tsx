@@ -6,6 +6,10 @@ import {
   listFacts,
   listFactVersions,
   listFirmPeople,
+  PAGE_READINGS_MAX,
+  pageReadings,
+  type FactSource,
+  type PageReadingNow,
 } from "@spector/db";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -13,6 +17,8 @@ import { PageBody, PageIntro } from "@/components/shell/page-body";
 import { MessageScreen, PageFrame } from "@/components/shell/page-frame";
 import { Button } from "@/components/ui";
 import { navFeatures } from "@/lib/checks-server";
+import { errorSummary } from "@/lib/error-summary";
+import { factRecordSource, recordPlace, sourceName } from "@/lib/fact-source";
 import { firmContext, tryLoad } from "@/lib/firm";
 import { matterChecks } from "@/lib/matter-checks";
 import { viewOnly } from "@/server/crm/view-only";
@@ -37,6 +43,13 @@ import { TeamPanel, type TeamRow } from "./team-panel";
 
 const nav = () => navFeatures(process.env);
 
+/** The passage of the matter's records a fact is linked to, with how its page reads now. */
+function linkedPassage(source: FactSource | null, matterId: string, pages: ReadonlyMap<string, PageReadingNow | null>): FactSheetRow["record"] {
+  if (source?.kind !== "record") return null;
+  const at = recordPlace(source, matterId);
+  return { ...factRecordSource(source, matterId, at ? pages.get(`${at.fileId}:${at.pageNo}`) : undefined), at: at && { fileId: at.fileId, pageNo: at.pageNo } };
+}
+
 export async function MatterScreen({ id }: { id: string }) {
   const { db, member } = await firmContext();
   const loaded = await tryLoad(async () => {
@@ -51,12 +64,19 @@ export async function MatterScreen({ id }: { id: string }) {
       getViewer(),
       viewOnly("matter", matter.id),
     ]);
-    return { matter, activity, people, facts, versions, checks, looks, timeZone: viewer.firm.timezone };
+    // How the pages the facts are linked to read now. When that can't be read, the fact sheet says nothing of it.
+    const places = facts.flatMap((f) => recordPlace(f.source, matter.id) ?? []).slice(0, PAGE_READINGS_MAX);
+    const read = await pageReadings(db, member, places).catch((err) => {
+      console.error("Reading the pages facts are linked to failed", errorSummary(err));
+      return null;
+    });
+    const pages = new Map(read ? places.map((p) => [`${p.fileId}:${p.pageNo}`, read.get(`${p.fileId}:${p.pageNo}`) ?? null]) : []);
+    return { matter, activity, people, facts, versions, checks, looks, pages, timeZone: viewer.firm.timezone };
   });
   if (!loaded.ok) return <MatterLoadError />;
   // Walled, missing or a bad id: the same not-found.
   if (!loaded.value) notFound();
-  const { matter, activity, people, facts, versions, checks, looks, timeZone } = loaded.value;
+  const { matter, activity, people, facts, versions, checks, looks, pages, timeZone } = loaded.value;
   const day = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric", timeZone });
   const factRows: (FactSheetRow & { retired: boolean })[] = facts.map((f) => ({
     id: f.id,
@@ -64,6 +84,8 @@ export async function MatterScreen({ id }: { id: string }) {
     label: f.label,
     value: f.value,
     sourceQuote: f.sourceQuote,
+    record: linkedPassage(f.source, matter.id, pages),
+    keepsSource: f.source?.kind !== "record" && (f.source !== null || f.sourceQuote !== null),
     versionId: f.versionId,
     classification: f.classification,
     retired: f.retiredAt !== null,
@@ -78,6 +100,7 @@ export async function MatterScreen({ id }: { id: string }) {
         label: v.label,
         value: v.value,
         classification: v.classification,
+        source: v.source && sourceName(v.source, matter.id),
       })),
   }));
   const onTeam = new Set(matter.team.map((t) => t.userId));

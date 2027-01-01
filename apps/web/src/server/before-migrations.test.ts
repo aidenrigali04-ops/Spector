@@ -3,9 +3,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
+  addFact,
   claimRecordProcessing,
   fileRecord,
   finishRecordProcessing,
+  listFacts,
+  listFactVersions,
   openLocalDb,
   pageReadings,
   recordPageText,
@@ -16,6 +19,7 @@ import {
   type SpectorDb,
 } from "@spector/db";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { SOURCE_FAILED_COPY } from "@/lib/fact-sheet-copy";
 import type { WaitingItem } from "./crm/follow-through";
 
 /**
@@ -41,6 +45,7 @@ const { inbox, unreadCount } = await import("./notifications");
 const { reviewPart } = await import("@/app/(paper)/(app)/clients/follow-through-actions");
 const { matterClosing } = await import("./crm/closing");
 const { closeMatter } = await import("@/app/(paper)/(app)/matters/[id]/closing/actions");
+const { factSourceRecords, linkFactSource } = await import("@/app/(paper)/(app)/matters/[id]/actions");
 const { moveMatter } = await import("@/app/(paper)/(app)/matters/actions");
 const { findOnPages, findRecords } = await import("./crm/records");
 const { leadShutOut } = await import("./crm/matter-lead");
@@ -273,6 +278,27 @@ describe("a record's pages, before the number printed on them has a place", () =
       db = older;
       const none = { printedPage: null };
       expect(await throughReading()).toEqual({ ...after, page: { ...after.page, ...none }, found: after.found.map((h) => ({ ...h, ...none })), now: after.now.map((p) => ({ ...p, ...none })) });
+    } finally {
+      db = now;
+      await older.close();
+    }
+  }, 120_000);
+});
+
+describe("the fact sheet, before a fact can be linked to a passage", () => {
+  it("lists its facts and their history as it did, and says a source couldn't be linked", async () => {
+    const matter = SEED.matters.contractDispute;
+    const now = db!;
+    const older = await before("fact_record_source");
+    try {
+      db = older;
+      expect(await addFact(older, DANA, matter, { kind: "key_date", label: "Dock closed", value: "May 2, 2026" })).toBe("ok");
+      const fact = (await listFacts(older, DANA, matter)).find((f) => f.label === "Dock closed")!;
+      expect(fact).toMatchObject({ source: null, sourceQuote: null });
+      expect((await listFactVersions(older, DANA, matter)).filter((v) => v.factId === fact.id)).toMatchObject([{ cause: "created", source: null }]);
+      expect(await factSourceRecords(matter)).toMatchObject({ ok: true });
+      const passage = { pageId: fact.id, start: 0, end: 4, quote: "Dock" };
+      expect(await linkFactSource({ matterId: matter, factId: fact.id, expectedVersion: fact.versionId, passage })).toEqual({ ok: false, error: SOURCE_FAILED_COPY });
     } finally {
       db = now;
       await older.close();

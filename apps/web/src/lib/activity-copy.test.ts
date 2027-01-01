@@ -39,6 +39,8 @@ describe("activityLine", () => {
     expect(activityLine(row("fact.classified", { label: "Lease ends", classification: "bogus" }))).toBe("Dana Okafor changed the basis of “Lease ends” on the fact sheet");
     expect(activityLine(row("fact.retired", { label: "Lease ends" }))).toBe("Dana Okafor retired “Lease ends” from the fact sheet");
     expect(activityLine(row("fact.restored", {}))).toBe("Dana Okafor restored a fact to the fact sheet");
+    expect(activityLine(row("fact.sourced", { label: "Lease ends" }))).toBe("Dana Okafor linked a source to “Lease ends” on the fact sheet");
+    expect(activityLine(row("fact.unsourced", {}))).toBe("Dana Okafor took the source off a fact on the fact sheet");
   });
 
   it("says who put it on legal hold, released it and exported its messages", () => {
