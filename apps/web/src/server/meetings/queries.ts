@@ -1,5 +1,5 @@
 import "server-only";
-import { consentStanding, howItHappened, sortForView, type Attendance, type MeetingMedium, type MeetingTemplate, type ParticipantRole, type ConsentPurpose, type ConsentRecord, type ConsentStanding, type MeetingState, type MeetingView, type NoteVisibility } from "@spector/core/meetings";
+import { consentStanding, howItHappened, onCalendar, sortForView, type Attendance, type MeetingEvent, type MeetingMedium, type MeetingTemplate, type ParticipantRole, type ConsentPurpose, type ConsentRecord, type ConsentStanding, type MeetingState, type MeetingView, type NoteVisibility } from "@spector/core/meetings";
 import type { ActionItem } from "@/app/(paper)/(app)/meetings/actions";
 import { type ViewOnly, viewOnly } from "@/server/crm/view-only";
 import { asViewer, row, rows } from "@/server/sql";
@@ -98,6 +98,8 @@ export interface MeetingNote {
 
 /** One meeting, its notes the person can read, and whether they run it. */
 export interface MeetingDetail extends Omit<MeetingRow, "notes"> {
+  /** Its time is its event's, as Calendar has it now: it's changed there. */
+  timeFromCalendar: boolean;
   /** Theirs to run: they organize it, and work on its matter or client. */
   mine: boolean;
   /** They can only look at its matter or client (Firm setup, Slice 4b): their private notes and own answers stay theirs. */
@@ -139,16 +141,25 @@ export interface MeetingParticipant {
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+/**
+ * A meeting still to be held, at the time its event has now: it copies that time when it's opened from Calendar, and
+ * the event can move without it being opened again. Its own time when it has no event, or Calendar no longer has it.
+ */
+export function atCalendarTime<T extends { startsAt: string; endsAt: string; state: MeetingState }>(m: T, event: MeetingEvent | null): T & { timeFromCalendar: boolean } {
+  const now = event && m.state === "scheduled" ? onCalendar(m, event, new Date()) : null;
+  return now?.state === "scheduled" ? { ...m, startsAt: now.startsAt, endsAt: now.endsAt, timeFromCalendar: true } : { ...m, timeFromCalendar: false };
+}
+
 /** A meeting by id, or null when it doesn't exist or the person can't open it: the two look the same. */
 export async function meetingDetail(id: string): Promise<MeetingDetail | null> {
   if (!UUID.test(id)) return null;
   const detail = await asViewer(async (q, viewer) => {
     const meeting = await row<
-      Omit<MeetingDetail, "mine" | "viewOnly" | "notes" | "how" | "medium"> & { organizerId: string; medium: MeetingMedium | null; videoUrl: string | null; location: string | null }
+      Omit<MeetingDetail, "mine" | "viewOnly" | "notes" | "how" | "medium" | "timeFromCalendar"> & { organizerId: string; medium: MeetingMedium | null; videoUrl: string | null; location: string | null; now: MeetingEvent | null }
     >(
       q,
       `select ${MEETING_SELECT}, s.organizer_id as "organizerId", s.completed_at as "completedAt", s.template, s.medium,
-         ev.video_url as "videoUrl", ev.location,
+         ev.video_url as "videoUrl", ev.location, private.meeting_on_calendar(s) as now,
          case when s.completed_by is null then null
            else json_build_object('id', s.completed_by, 'name', coalesce(nullif(cp.display_name, ''), cp.email, 'Former member')) end as "completedBy"
        ${MEETING_FROM}
@@ -189,7 +200,7 @@ export async function meetingDetail(id: string): Promise<MeetingDetail | null> {
       [id],
     );
     const participants = people.map((x) => ({ ...x, history: x.history ?? [], consent: consentStanding(x.history ?? []) }));
-    const { organizerId, medium, videoUrl, location, ...rest } = meeting;
+    const { organizerId, medium, videoUrl, location, now, ...rest } = meeting;
     const tasks = await rows<ActionItem & { fromText: string }>(
       q,
       `select t.id, t.title, coalesce(nullif(p.display_name, ''), p.email, 'Former member') as owner, t.due_at as "dueAt",
@@ -199,7 +210,7 @@ export async function meetingDetail(id: string): Promise<MeetingDetail | null> {
        order by t.due_at nulls last, t.created_at`,
       [id, viewer.firm.id],
     );
-    return { ...rest, how: howItHappened({ medium, videoUrl, location }), medium, mine: organizerId === viewer.id, notes, participants, tasks };
+    return { ...atCalendarTime(rest, now), how: howItHappened({ medium, videoUrl, location }), medium, mine: organizerId === viewer.id, notes, participants, tasks };
   });
   if (!detail) return null;
   // Its matter says who works on it; a meeting with a client alone, the client.

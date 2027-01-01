@@ -4,6 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { forgetPersistentStateForTests } from "@/lib/use-persistent-state";
 import { TooltipProvider } from "@/components/ui";
+import type { ImportDifference } from "@/server/calendar/ics";
 import type { CalendarWeek, WeekEvent } from "@/server/calendar/week";
 import { calendarPrefs } from "@spector/core";
 
@@ -25,8 +26,9 @@ const markDeadlineDone = vi.fn<(id: string, done: boolean) => Promise<Saved>>(as
 const restoreEvent = vi.fn<(id: string) => Promise<Saved>>(async () => ({ ok: true }));
 const respond = vi.fn<(id: string, response: string, note?: string, options?: unknown) => Promise<Saved>>(async () => ({ ok: true }));
 const saveWorkingHours = vi.fn<(raw: unknown) => Promise<Saved>>(async () => ({ ok: true }));
-type Imported = { ok: true; imported: number; already: number; notes: string[] } | { ok: false; message: string; field?: string };
-const importEvents = vi.fn<(raw: unknown) => Promise<Imported>>(async () => ({ ok: true, imported: 2, already: 0, notes: [] }));
+type Imported = { ok: true; imported: number; already: number; notes: string[]; differs: ImportDifference[] } | { ok: false; message: string; field?: string };
+const importEvents = vi.fn<(raw: unknown) => Promise<Imported>>(async () => ({ ok: true, imported: 2, already: 0, notes: [], differs: [] }));
+const acceptImportedMoves = vi.fn<(raw: unknown) => Promise<{ ok: true; events: number; deadlines: number } | { ok: false; message: string }>>(async () => ({ ok: true, events: 1, deadlines: 1 }));
 
 vi.mock("next/navigation", () => ({ usePathname: () => "/calendar", useRouter: () => ({ push, replace, refresh }) }));
 vi.mock("@/components/shell/shell-context", () => ({ useShell: () => ({ notify, openRecord: vi.fn() }) }));
@@ -44,6 +46,7 @@ vi.mock("@/app/(paper)/(app)/calendar/actions", () => ({
   saveWorkingHours,
   undoEventChange,
   importEvents,
+  acceptImportedMoves,
 }));
 vi.mock("@/app/(paper)/(app)/clients/task-actions", () => ({ setTaskDone }));
 
@@ -1203,6 +1206,61 @@ describe("import and export", () => {
     await click(button("Import 2 events")!);
     expect(dialog()!.textContent).toContain("Couldn't import the file. Try again.");
     expect(notify).not.toHaveBeenCalled();
+  });
+
+  it("shows a date the file has moved beside the old one, and moves only what's ticked", async () => {
+    await render("2026-12-16", LISTED);
+    await click(byLabel("Options for Dana Okafor"));
+    await click(item("Import events"));
+    await choose(new File([FILE], "work.ics", { type: "text/calendar" }));
+    const move = { id: "e1", from: { startsAt: "2027-03-01T15:00:00.000Z", endsAt: "2027-03-01T16:00:00.000Z" }, to: { startsAt: "2027-03-03T15:00:00.000Z", endsAt: "2027-03-03T16:00:00.000Z" } };
+    importEvents.mockResolvedValueOnce({
+      ok: true,
+      imported: 0,
+      already: 2,
+      notes: [],
+      differs: [
+        {
+          title: "Motion hearing",
+          here: "Monday, March 1 · 10 – 11 AM",
+          file: "Wednesday, March 3 · 10 – 11 AM",
+          move,
+          deadlines: [
+            { id: "d1", title: "Opposition due", from: "2027-02-15", to: "2027-02-17", rolled: false, trigger: "Hearing", canMove: true, who: null },
+            { id: "d2", title: "Exhibits due", from: "2027-02-22", to: "2027-02-24", rolled: false, trigger: "Hearing", canMove: false, who: "Sam Reyes" },
+          ],
+        },
+        { title: "Status call", here: "Tuesday, March 9 · 9 – 9:30 AM", file: null, move: null, deadlines: [] },
+      ],
+    });
+    await click(button("Import 2 events")!);
+    const text = dialog()!.textContent!;
+    expect(text).toContain("The file has other dates for 2 events");
+    expect(text).toContain("Nothing on your calendar has moved.");
+    expect(text).not.toContain("already there");
+    expect(text).toContain("On your calendar Monday, March 1 · 10 – 11 AMIn the file Wednesday, March 3 · 10 – 11 AM");
+    expect(text).toContain("In the file Taken offChange this one on the calendar.");
+    expect(text).toContain("Ask Sam Reyes to move it");
+    expect(notify).not.toHaveBeenCalled();
+
+    // Nothing is ticked for the person, and a deadline waits for its event.
+    const boxes = () => [...dialog()!.querySelectorAll<HTMLButtonElement>("[role=checkbox]")];
+    expect(boxes().map((b) => [b.getAttribute("aria-checked"), b.disabled])).toEqual([
+      ["false", false],
+      ["false", true],
+      ["false", true],
+    ]);
+    expect(button("Move")!.disabled).toBe(true);
+    await click(boxes()[0]!);
+    expect(button("Move 1 event")).toBeTruthy();
+    await click(boxes()[1]!);
+    acceptImportedMoves.mockResolvedValueOnce({ ok: false, message: "Motion hearing has changed since." });
+    await click(button("Move 1 event and 1 deadline")!);
+    expect(dialog()!.textContent).toContain("Motion hearing has changed since.");
+    await click(button("Move 1 event and 1 deadline")!);
+    expect(acceptImportedMoves).toHaveBeenLastCalledWith([{ ...move, deadlines: ["d1"] }]);
+    expect(notify).toHaveBeenCalledExactlyOnceWith("Moved 1 event and 1 deadline");
+    expect(dialog()).toBeNull();
   });
 
   it("exports a calendar as a file, and says so when it can't", async () => {

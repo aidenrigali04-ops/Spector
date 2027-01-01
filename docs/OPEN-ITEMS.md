@@ -614,7 +614,7 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 
 - A calendar export isn't in the audit log. The log's export line (`record_export`) is for CRM records; a calendar's goes in when it takes other kinds.
 - Import takes one file of at most 800 KB (a server action's 1 MB limit, with room for its encoding). A larger export has to be split, or the limit raised for this action alone.
-- An imported event that comes again isn't updated: the copy already there is kept as it is. Google updates it from the file.
+- An imported event that comes again isn't updated by itself: the dialog shows each one the file has at another time, and the person ticks what to move. A whole series, a date taken off and a change to or from all day are left to be changed on the calendar. Only the date and time are compared, not the title or the place.
 - Events on client and matter records: built in their own PR (issue #131). A record lists 50 upcoming and 50 past; past that it points to search. A client's tab has no Add event, because the editor takes a matter but not a client yet.
 
 ### From Phase 3, Slice 2 (booking a consultation; 2026-12-21)
@@ -637,7 +637,6 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - Nothing tells anyone an order is waiting: approvers find it on the matter's Amended orders page. A notice to everyone who may approve it (and to the preparer when it's decided) needs a new notification kind.
 - The orders page is reached from a matter calendar's menu only. The matter record (M1, after #131) should link to it too.
 - The source's "missing service trigger" and "holiday with no approved rule" checks aren't here: an order moves dates, and doesn't check them. A moved critical deadline goes back to pending, so the second attorney's check still applies. Holidays wait for the rules engine (Phase 6).
-- The form lists one-off events from 30 days back, up to 500. A matter with more doesn't say that some are missing.
 - An order can't move a repeating event or a single date of a series. That's done on the calendar.
 - Who may approve uses the same rule as changing an event (organizer, or a deadline's responsible or backup). An owner or admin can't approve someone else's events, as on the calendar.
 
@@ -1446,7 +1445,7 @@ Fixed in the same change: a "case: point" list is checked point by point; a Rese
 - **Times in the portal are on the firm's clock,** with the zone named. Nothing says where a client is.
 - **Nothing tells a client a meeting was shared, moved or called off** until they look. It waits for the email integration, as the rest of the portal does.
 - **A recap held for an attorney can't be thrown away,** only sent or left.
-- **At the firm, a meeting's own page keeps its old time when its event moves,** until the meeting is opened from Calendar. The panel says so when a client is shown another time.
+- **Meetings' Needs review list, its search and a record's timeline go by the time a meeting had when it was last opened from Calendar.** Its own page, its preview and the client's portal go by Calendar.
 - **"Add to my calendar" is a copy.** If the meeting moves, the portal has the new time and their calendar doesn't, until they add it again.
 
 ### From Phase 3, Slice 4 (one missing item; 2026-12-25)

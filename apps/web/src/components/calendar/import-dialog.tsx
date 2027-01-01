@@ -3,10 +3,11 @@
 import { ICS_MAX_LENGTH, parseIcs } from "@spector/core";
 import { FileUp } from "lucide-react";
 import { useId, useRef, useState } from "react";
-import { importEvents, type ImportResult } from "@/app/(paper)/(app)/calendar/actions";
-import { Button, Dialog, Field, Select } from "@/components/ui";
+import { acceptImportedMoves, importEvents, type ImportResult } from "@/app/(paper)/(app)/calendar/actions";
+import { Button, Callout, Checkbox, Dialog, Field, Select } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import type { Named } from "@/server/calendar/week";
+import { dayLabel } from "./event-form";
 
 /*
  * Import events (M2, Slice 5d), from your own calendar's menu, as Google Calendar's Import takes a file another
@@ -17,6 +18,8 @@ import type { Named } from "@/server/calendar/week";
 const MINE = "mine";
 /** The notes a preview lists before "and N more". */
 const SHOWN_NOTES = 4;
+/** The changed dates listed before "and N more". */
+const SHOWN_DIFFERENT = 100;
 
 type Read = { name: string; text: string; events: number; repeating: number; notes: string[] };
 
@@ -26,6 +29,7 @@ export function ImportDialog({
   matters,
   timeZone,
   onImported,
+  onMoved,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -34,6 +38,8 @@ export function ImportDialog({
   /** The person's zone, for times the file gives without one. */
   timeZone: string;
   onImported: (result: Extract<ImportResult, { ok: true }>) => void;
+  /** Dates the file had otherwise were taken from it: what to say. */
+  onMoved: (said: string) => void;
 }) {
   const formId = useId();
   const input = useRef<HTMLInputElement>(null);
@@ -42,6 +48,8 @@ export function ImportDialog({
   const [error, setError] = useState<{ field?: "file" | "matterId"; message: string } | null>(null);
   const [dragging, setDragging] = useState(false);
   const [saving, setSaving] = useState(false);
+  /** What came of it, while there's something to look at: events the file has at another time than the calendar. */
+  const [done, setDone] = useState<Extract<ImportResult, { ok: true }> | null>(null);
 
   const choose = async (f: File | undefined) => {
     if (!f) return;
@@ -73,10 +81,13 @@ export function ImportDialog({
       setError({ field: result.field, message: result.message });
       return;
     }
+    if (result.differs.length) setDone(result);
     onImported(result);
   };
 
   const count = file ? `${file.events.toLocaleString("en-US")} ${file.events === 1 ? "event" : "events"}` : null;
+
+  if (done) return <ImportedDates open={open} onOpenChange={onOpenChange} result={done} onMoved={onMoved} />;
 
   return (
     <Dialog
@@ -210,4 +221,146 @@ export async function downloadCalendar(id: string): Promise<string | null> {
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1_000);
   return null;
+}
+
+/** "2 events" and, with any, "and 1 deadline". */
+function movedCount(events: number, deadlines: number): string {
+  const n = (count: number, word: string) => `${count.toLocaleString("en-US")} ${word}${count === 1 ? "" : "s"}`;
+  return deadlines ? `${n(events, "event")} and ${n(deadlines, "deadline")}` : n(events, "event");
+}
+
+/**
+ * After an import: events already on the calendar that the file has at another time, the old one beside the new one.
+ * Nothing moves until the person ticks it. A deadline on the matter that counts from the old day is listed under its
+ * event, and goes along only when it's ticked too.
+ */
+function ImportedDates({
+  open,
+  onOpenChange,
+  result,
+  onMoved,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  result: Extract<ImportResult, { ok: true }>;
+  onMoved: (said: string) => void;
+}) {
+  const listId = useId();
+  const [ticked, setTicked] = useState<ReadonlySet<number>>(new Set());
+  /** Each deadline that goes along, and under which event: two events can have been on the day it counts from. */
+  const [along, setAlong] = useState<ReadonlyMap<string, number>>(new Map());
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const shown = result.differs.slice(0, SHOWN_DIFFERENT);
+  const more = result.differs.length - shown.length;
+  const movable = shown.some((d) => d.move);
+  const going = [...along].filter(([, i]) => ticked.has(i));
+
+  const tick = (i: number, on: boolean) =>
+    setTicked((all) => {
+      const next = new Set(all);
+      if (on) next.add(i);
+      else next.delete(i);
+      return next;
+    });
+  const take = (id: string, i: number, on: boolean) =>
+    setAlong((all) => {
+      const next = new Map(all);
+      if (on) next.set(id, i);
+      else next.delete(id);
+      return next;
+    });
+  const save = async () => {
+    if (saving || ticked.size === 0) return;
+    setSaving(true);
+    setError(null);
+    const r = await acceptImportedMoves(
+      shown.flatMap((d, i) => (d.move && ticked.has(i) ? [{ ...d.move, deadlines: going.filter(([, under]) => under === i).map(([id]) => id) }] : [])),
+    ).catch(() => ({ ok: false as const, message: "Couldn't move them. Try again." }));
+    setSaving(false);
+    if (!r.ok) return setError(r.message);
+    onMoved(`Moved ${movedCount(r.events, r.deadlines)}`);
+  };
+
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(next) => (saving ? undefined : onOpenChange(next))}
+      title={result.differs.length === 1 ? "The file has another date for one event" : `The file has other dates for ${result.differs.length.toLocaleString("en-US")} events`}
+      description={`${result.imported ? `${importedText({ imported: result.imported, already: 0 })}. ` : ""}${movable ? "Nothing on your calendar has moved. Tick the ones to move." : "Nothing on your calendar has moved."}`}
+      width={560}
+      footer={
+        movable ? (
+          <>
+            <Button variant="ghost" disabled={saving} onClick={() => onOpenChange(false)}>
+              Leave as they are
+            </Button>
+            <Button variant="primary" disabled={saving || ticked.size === 0} loading={saving} onClick={() => void save()}>
+              {ticked.size === 0 ? "Move" : `Move ${movedCount(ticked.size, going.length)}`}
+            </Button>
+          </>
+        ) : (
+          <Button variant="primary" onClick={() => onOpenChange(false)}>
+            Done
+          </Button>
+        )
+      }
+    >
+      <div className="grid gap-3">
+        <ul aria-label="Dates the file has otherwise" className="divide-y divide-line rounded-md border border-line">
+          {shown.map((d, i) => {
+            const boxId = `${listId}-${i}`;
+            return (
+              <li key={i} className="grid gap-2 px-3 py-2.5 text-sm">
+                <div className="flex items-start gap-3">
+                  {d.move ? <Checkbox id={boxId} className="mt-0.5" checked={ticked.has(i)} disabled={saving} onCheckedChange={(on) => tick(i, on === true)} /> : null}
+                  <label htmlFor={d.move ? boxId : undefined} className="min-w-0 flex-1">
+                    <span className="block font-medium text-ink [overflow-wrap:anywhere]">{d.title}</span>
+                    <span className="mt-1 grid gap-x-4 gap-y-1 text-ink-2 tabular-nums sm:grid-cols-2">
+                      <span>
+                        <span className="block text-muted">On your calendar</span> {d.here}
+                      </span>
+                      <span>
+                        <span className="block text-muted">In the file</span> {d.file ?? "Taken off"}
+                      </span>
+                    </span>
+                    {d.move ? null : <span className="mt-1 block text-muted">Change this one on the calendar.</span>}
+                  </label>
+                </div>
+                {d.deadlines.length ? (
+                  <ul aria-label={`Deadlines counted from the old date of ${d.title}`} className="ml-7 grid gap-2 border-l border-line pl-3">
+                    {d.deadlines.map((m) => {
+                      const id = `${boxId}-${m.id}`;
+                      return (
+                        <li key={m.id} className="flex items-start gap-3">
+                          <Checkbox
+                            id={id}
+                            className="mt-0.5"
+                            checked={ticked.has(i) && along.get(m.id) === i}
+                            disabled={saving || !m.canMove || !ticked.has(i)}
+                            onCheckedChange={(on) => take(m.id, i, on === true)}
+                          />
+                          <label htmlFor={id} className="min-w-0 flex-1 text-ink-2">
+                            <span className="block text-ink [overflow-wrap:anywhere]">Deadline: {m.title}</span>
+                            <span className="block tabular-nums">
+                              {dayLabel(m.from, true)} to {dayLabel(m.to, true)}
+                              {m.rolled ? <span className="text-muted">. Moved off the weekend</span> : null}
+                            </span>
+                            <span className="block text-muted">Counts from {m.trigger}, on the same day</span>
+                            {m.canMove ? null : <span className="block text-muted">Ask {m.who ?? "its responsible attorney"} to move it</span>}
+                          </label>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                ) : null}
+              </li>
+            );
+          })}
+          {more > 0 ? <li className="px-3 py-2.5 text-sm text-ink-2">And {more.toLocaleString("en-US")} more. Import the file again after these to see them.</li> : null}
+        </ul>
+        {error ? <Callout tone="danger">{error}</Callout> : null}
+      </div>
+    </Dialog>
+  );
 }

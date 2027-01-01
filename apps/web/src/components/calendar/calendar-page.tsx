@@ -481,8 +481,16 @@ function ListFrom({ week, patches, actions, meetWith }: { week: Promise<Calendar
         matters={calendars.filter((c) => c.group === "matters").map((c) => ({ id: c.id.slice(7), name: c.name }))}
         timeZone={data.prefs.timeZone}
         onImported={(result) => {
+          // It stays open to show the dates the file has otherwise.
+          if (!result.differs.length) {
+            setImporting((x) => ({ ...x, open: false }));
+            notify(importedText(result));
+          }
+          router.refresh();
+        }}
+        onMoved={(said) => {
           setImporting((x) => ({ ...x, open: false }));
-          notify(importedText(result));
+          notify(said);
           router.refresh();
         }}
       />
