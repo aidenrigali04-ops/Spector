@@ -115,7 +115,8 @@ describe("an event in words, in quick create", () => {
     await press(ASK);
     expect(fetched.mock.calls[0]![0]).toBe("/api/calendar/in-words");
     expect(JSON.parse(fetched.mock.calls[0]![1].body as string)).toEqual({ text: WORDS, matterId: null, clientId: null, kind: null, slot: { allDay: false, day: DAY, start: 840, end: 900 } });
-    expect(preview()!.textContent).toContain("Thursday, December 17 · 10 – 11 AM");
+    // The day carries its year only when that isn't this year.
+    expect(preview()!.textContent).toMatch(/Thursday, December 17(, 2026)? · 10 – 11 AM/);
     expect(preview()!.textContent).toContain("Contract dispute · Bellhaven Marine Supply Inc.");
     expect(preview()!.textContent).toContain("Sam Reyes");
     expect(box("Title").value).toBe(WORDS);
