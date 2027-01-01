@@ -6,9 +6,6 @@ import { CHECKED_RECORDS } from "@spector/core/docs";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { firmRecords, RECORDS_MAX, type FirmRecords, type RecordsAsk } from "./records";
 
-/** Matters are numbered by the year they are opened in. */
-const YEAR = new Date().getUTCFullYear();
-
 /**
  * The firm's records an AI feature reads, against a local Postgres with the real migrations and the seeded firm. Dana owns
  * it; Priya is a paralegal who can't see billing, and is walled off Ridgeway.
@@ -102,7 +99,7 @@ describe("what a document is checked against", () => {
   });
 
   it("looks up nobody the document's figures come with", async () => {
-    const got = await checked({ bearOn: `Ridgeway ${YEAR}-0003 pays 450` });
+    const got = await checked({ bearOn: "Ridgeway 2026-0003 pays 450" });
     expect(all(got)).not.toMatch(/ridgeway/i);
   });
 });
@@ -114,7 +111,7 @@ describe("what's read for a document filed to a matter", () => {
     expect(got.clientIds).toEqual([bellhaven]);
     expect(got.today).toMatch(/^\w+day, \w+ \d{1,2}, \d{4}$/);
     expect([...kinds(got)]).toEqual(expect.arrayContaining(["matter", "client", "contacts", "agreement", "invoice", "unbilled", "event", "document"]));
-    expect(one(got, "Engagement letter")).toMatchObject({ kind: "agreement", of: `Matter ${YEAR}-0001 Bellhaven contract dispute`, href: expect.stringMatching(/^\/agreements\//) });
+    expect(one(got, "Engagement letter")).toMatchObject({ kind: "agreement", of: "Matter 2026-0001 Bellhaven contract dispute", href: expect.stringMatching(/^\/agreements\//) });
     expect(one(got, "Engagement letter")!.text).toContain("currently $450 per hour");
     expect(one(got, "People at Bellhaven")!.text).toContain("Marcus Hale, General counsel, marcus.hale@example.com");
     expect(one(got, "Demand letter to Coastline")!.text).toContain("within 14 days of this letter");
@@ -134,7 +131,7 @@ describe("what's read for a document filed to a matter", () => {
     const open = one(await read(dana), "Demand letter to Coastline")!.href.split("/").at(-1)!;
     const got = await read(dana, { except: open });
     expect(one(got, "Demand letter to Coastline")).toBeUndefined();
-    expect(got.records.every((r) => !r.of.includes(`${YEAR}-0002`))).toBe(true);
+    expect(got.records.every((r) => !r.of.includes("2026-0002"))).toBe(true);
   });
 
   it("fits what one prompt can take, and says when something was left out", async () => {
@@ -301,7 +298,7 @@ describe("what's read for something filed to a client and no matter", () => {
   it("is the client's own records and its open matters'", async () => {
     const got = await read(dana, { scopes: [{ clientId: bellhaven }] });
     expect(got.records[0]).toMatchObject({ kind: "client", title: "Bellhaven Marine Supply Inc." });
-    expect(new Set(got.records.map((r) => r.of))).toEqual(new Set(["Client Bellhaven Marine Supply Inc.", expect.stringContaining(`${YEAR}-0001`), expect.stringContaining(`${YEAR}-0002`)]));
+    expect(new Set(got.records.map((r) => r.of))).toEqual(new Set(["Client Bellhaven Marine Supply Inc.", expect.stringContaining("2026-0001"), expect.stringContaining("2026-0002")]));
   });
 });
 
@@ -341,13 +338,13 @@ describe("names in the words", () => {
     const from = async (words: string) => (await read(dana, { scopes: [], words })).clientIds;
     expect(await from("Does Bellhaven owe us anything?")).toEqual([bellhaven]);
     expect(await from("What did Marcus Hale sign?")).toEqual([bellhaven]);
-    expect(await from(`What is due on ${YEAR}-0001?`)).toEqual([bellhaven]);
+    expect(await from("What is due on 2026-0001?")).toEqual([bellhaven]);
     expect(await from("What does the Lease say about Tenant's Rent, and who is Marcus?")).toEqual([]);
   });
 
   it("are looked up for nobody when only what it's filed to is asked for", async () => {
     const scopes = [{ matterId: contractDispute }];
-    const words = `Ridgeway Holdings LLC closing call, ${YEAR}-0003`;
+    const words = "Ridgeway Holdings LLC closing call, 2026-0003";
     expect((await read(dana, { scopes, words })).clientIds).toContain(ridgeway);
     const got = await read(dana, { scopes, words, only: true });
     expect(got.clientIds).toEqual([bellhaven]);
@@ -484,7 +481,7 @@ describe("what's being followed up", () => {
     await promise("Call about the renewal", null);
     const told = await update("We filed the response.", "delivered");
     const got = await read(dana, { words: "What is still open?" });
-    expect(one(got, "Shipping records")).toMatchObject({ kind: "waiting", of: `Matter ${YEAR}-0001 Bellhaven contract dispute`, href: `/matters/${contractDispute}#waiting-${item}`, at: expect.any(String) });
+    expect(one(got, "Shipping records")).toMatchObject({ kind: "waiting", of: "Matter 2026-0001 Bellhaven contract dispute", href: `/matters/${contractDispute}#waiting-${item}`, at: expect.any(String) });
     expect(one(got, "Shipping records")!.text).toMatch(
       /^The firm is still waiting for this, and has part of it\. Waiting on: Harbor Freight Lines\. Followed up by: Dana Okafor\. To look at again on: January 5, 2027\.\nBills of lading: accepted \w+ \d+, \d{4}\nInvoice copies: not received$/,
     );
