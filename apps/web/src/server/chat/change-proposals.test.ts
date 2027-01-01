@@ -28,7 +28,7 @@ vi.mock("@/server/sql", () => ({
   row: async () => null,
 }));
 vi.mock("@/server/crm/members", () => ({ firmMembers: async () => [{ id: "12121212-1212-4121-8121-121212121212", name: "Dana Whitfield", email: null, role: "owner" }] }));
-const { changeNote, asksToCancel, cancelOf, asksForNew, asksToMessage, asksToSetField, asksToEditAgreement, asksToEditDocument, asksToMove, findingWords, moveOf, movableEvents, namingWords, proposedChanges } = await import("./change-proposals");
+const { changeNote, asksToCancel, cancelOf, asksForNew, asksForNewAgreement, asksToMessage, asksToSetField, asksToEditAgreement, asksToEditDocument, asksToMove, findingWords, moveOf, movableEvents, namingWords, proposedChanges } = await import("./change-proposals");
 type Allowed = import("./change-proposals").Allowed;
 
 const ID = "11111111-1111-4111-8111-111111111111";
@@ -522,6 +522,21 @@ describe("something new asked for in chat", () => {
     // An event with no day and work with no length can't be confirmed from a chat card: neither is offered.
     const open = [{ ...blank, kind: "event", text: "Call with Bellhaven", event: "meeting" }, { ...blank, kind: "time", text: "Drafting the estoppel" }];
     expect(await proposedChanges("On the Pier lease matter, schedule a call with Bellhaven and log time for drafting the estoppel", null, finding(open), everything, NOW)).toEqual([]);
+  });
+
+  it("starts a draft agreement from the firm's template that fits, only when a new one is asked for", async () => {
+    const TEMPLATE = "abababab-abab-4bab-8bab-abababababab";
+    for (const q of ["Start an NDA for Bellhaven", "Draft a new engagement letter for Bellhaven", "Create a mutual NDA for Bellhaven", "I need a retainer agreement for Bellhaven"]) expect(asksForNewAgreement(q), q).toBe(true);
+    for (const q of ["Make the Bellhaven NDA mutual", "Rename the NDA to Mutual NDA", "What agreements does Bellhaven have?", "Send the NDA to Bellhaven"]) expect(asksForNewAgreement(q), q).toBe(false);
+    listClients.mockResolvedValue(one([{ id: CLIENT, name: "Bellhaven Marine" }]));
+    listMatters.mockResolvedValue(one([]));
+    sqlRows.mockImplementation(async (_q: unknown, sql: unknown) => (/from public\.agreement_templates/.test(String(sql)) ? [{ id: TEMPLATE, name: "Mutual NDA" }] : []));
+    const item = { ...blank, kind: "agreement", text: "NDA for Bellhaven Marine", template: 1 };
+    expect(await proposedChanges("Start an NDA for Bellhaven", null, finding([item]), everything, NOW)).toEqual([
+      { kind: "start_agreement", title: "NDA for Bellhaven Marine", on: { clientId: CLIENT, matterId: null, name: "Bellhaven Marine" }, template: { id: TEMPLATE, name: "Mutual NDA" } },
+    ]);
+    // An agreement the finder offers for a request that asked for none is not a card.
+    expect(await proposedChanges("Add a task for Bellhaven to review the NDA", null, finding([item]), everything, NOW)).toEqual([]);
   });
 
   it("calls no model when no one client or matter is named", async () => {
