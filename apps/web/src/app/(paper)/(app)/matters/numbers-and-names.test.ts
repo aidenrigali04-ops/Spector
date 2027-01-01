@@ -52,6 +52,8 @@ afterAll(async () => {
 beforeEach(() => {
   signedIn = dana;
   timezone = "UTC";
+  // The next number goes by today's year, and the seed's matters are 2026's whatever year this runs in.
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-06-15T12:00:00Z") });
 });
 afterEach(() => void vi.useRealTimers());
 
