@@ -31,6 +31,8 @@ export function isSeedPerson(userId: string): boolean {
 interface SeedMatter {
   id: string;
   clientId: string;
+  /** Given, so it stays what it is whatever year the seed runs in: left to the database, it starts with that year. */
+  number: string;
   name: string;
   access: "open" | "team" | "walled";
   /** The first is the lead (the matter's creator); the rest are members. */
@@ -46,9 +48,9 @@ const SEED_CLIENTS = [
 ] as const;
 
 const SEED_MATTERS: SeedMatter[] = [
-  { id: SEED.matters.contractDispute, clientId: SEED.clients.bellhaven, name: "Bellhaven contract dispute", access: "open", team: [dana, sam] },
-  { id: SEED.matters.leaseRenewal, clientId: SEED.clients.bellhaven, name: "Bellhaven lease renewal", access: "team", team: [dana, priya] },
-  { id: SEED.matters.ridgewayAcquisition, clientId: SEED.clients.ridgeway, name: "Ridgeway acquisition review", access: "walled", team: [dana, sam] },
+  { id: SEED.matters.contractDispute, clientId: SEED.clients.bellhaven, number: "2026-0001", name: "Bellhaven contract dispute", access: "open", team: [dana, sam] },
+  { id: SEED.matters.leaseRenewal, clientId: SEED.clients.bellhaven, number: "2026-0002", name: "Bellhaven lease renewal", access: "team", team: [dana, priya] },
+  { id: SEED.matters.ridgewayAcquisition, clientId: SEED.clients.ridgeway, number: "2026-0003", name: "Ridgeway acquisition review", access: "walled", team: [dana, sam] },
 ];
 
 /**
@@ -119,8 +121,8 @@ async function seedClientsAndMatters(db: SpectorDb): Promise<void> {
       const [lead, ...members] = m.team;
       // The lead trigger puts the creator on the team as lead.
       await q.query(
-        "insert into public.matters (id, workspace_id, client_id, name, access, created_by) values ($1, $2, $3, $4, $5, $6)",
-        [m.id, SEED.firmId, m.clientId, m.name, m.access, lead],
+        "insert into public.matters (id, workspace_id, client_id, number, name, access, created_by) values ($1, $2, $3, $4, $5, $6, $7)",
+        [m.id, SEED.firmId, m.clientId, m.number, m.name, m.access, lead],
       );
       for (const userId of members) {
         await q.query("insert into public.matter_team (matter_id, user_id, role, added_by) values ($1, $2, 'member', $3)", [
