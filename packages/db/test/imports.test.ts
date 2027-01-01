@@ -487,6 +487,64 @@ describe("import runs", () => {
     expect(got.ivyNow).toEqual({ email: "ivy@home.example", address: null });
   });
 
+  it("a person and their company on one phone are two clients, unless their names or emails are the same", async () => {
+    const got = await asUser(db, SAM, async (tx) => {
+      const add = async (kind: "person" | "organization", name: string, phone: string, email: string | null = null) => {
+        await tx.query("insert into public.clients (workspace_id, kind, name, status, phone, email, created_by) values ($1, $2, $3, 'client', $4, $5, $6)", [firm, kind, name, phone, email, SAM]);
+        return id("select id from public.clients where name = $1", [name], tx);
+      };
+      const dana = await add("person", "Dana Cole", "555-0181");
+      const pell = await add("organization", "Rory Pell Design LLC", "555-0182", "studio@pell.example");
+      const row = (n: number, name: string, phone: string, more: Record<string, string> = {}) => ({ n, values: { name, phone, ...more } });
+      const run = await importRows(
+        tx,
+        [
+          // Her company, with a type and without one.
+          row(2, "Dana Cole Design LLC", "555-0181", { kind: "organization" }),
+          row(3, "Dana Cole Studio", "555-0181"),
+          // The company is there, and the person is new.
+          row(4, "Rory Pell", "555-0182", { kind: "person" }),
+          // Both new, in one file.
+          row(5, "Imani Frost", "555-0183", { kind: "person" }),
+          row(6, "Imani Frost Catering", "555-0183", { kind: "organization" }),
+        ],
+        { dry: true },
+      );
+      const same = await importRows(
+        tx,
+        [
+          // The same name with no type, and the same email under another name.
+          row(2, "Dana Cole", "555-0181"),
+          row(3, "Rory P", "555-0182", { kind: "person", email: "STUDIO@pell.example" }),
+          // Two people, and two companies, as before.
+          row(4, "Dana C", "555-0181", { kind: "person" }),
+          row(5, "Rory Pell Design", "555-0182", { kind: "organization" }),
+        ],
+        { dry: true },
+      );
+      // A row with no type whose name only fits hers is an organization, so it comes in: Suggested duplicates offers the two.
+      const short = await importRows(tx, [row(2, "Dana C.", "555-0181")]);
+      const pairs = (await tx.query<{ a: string; b: string; reasons: string[] }>("select record_a as a, record_b as b, reasons from public.duplicate_pairs('client', $1)", [firm])).rows;
+      return { dana, pell, run, same, short: short.rows[0]!, pairs };
+    });
+    expect(got.run.rows.map((r) => [r.n, r.outcome, r.reason, r.record_id])).toEqual([
+      [2, "created", null, null],
+      // Her two companies share the phone and the first word, so they're one.
+      [3, "skipped", "duplicate_in_file", null],
+      [4, "created", null, null],
+      [5, "created", null, null],
+      [6, "created", null, null],
+    ]);
+    expect(got.same.rows.map((r) => [r.n, r.reason, r.record_id])).toEqual([
+      [2, "duplicate", got.dana],
+      [3, "duplicate", got.pell],
+      [4, "duplicate", got.dana],
+      [5, "duplicate", got.pell],
+    ]);
+    expect(got.short.outcome).toBe("created");
+    expect(got.pairs.filter((p) => [p.a, p.b].includes(got.dana)).map((p) => [[p.a, p.b].sort(), p.reasons])).toEqual([[[got.dana, got.short.record_id].sort(), ["phone"]]]);
+  });
+
   it("a client the importer can't see isn't a match: the row makes a new client, with no hint of the other", async () => {
     const got = await asUser(db, DEV, async (tx) => {
       const answer = await importRows(tx, [{ n: 2, values: { name: "Falcon Aerospace" } }]);
