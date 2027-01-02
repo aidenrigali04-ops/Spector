@@ -1,12 +1,16 @@
-import { bodyText, type DocJSON } from "@spector/core/docs";
+import { bodyText, standingDocument, type DocJSON } from "@spector/core/docs";
 import type { DocumentPart } from "./load";
 import { PART_TITLE_MAX } from "./sent";
 
-/** A document's text block by block, and each heading's part: from it to the next heading of its level or above. */
+/**
+ * A document's text block by block, and each heading's part: from it to the next heading of its level or above. The
+ * text is the document as it stands: words a waiting suggestion would put in aren't read as the document's (seen
+ * live, 2027-01-01: an answer called a suggested "five years" beside the standing "three years" a drafting defect).
+ */
 export function readParts(content: DocJSON): { text: string; parts: DocumentPart[] } {
   let text = "";
   const heads: { title: string; level: number; from: number }[] = [];
-  for (const block of content.content ?? []) {
+  for (const block of standingDocument(content).content ?? []) {
     const said = bodyText({ type: "doc", content: [block] });
     if (!said.trim()) continue;
     if (text) text += "\n";

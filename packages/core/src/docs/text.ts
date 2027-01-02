@@ -39,6 +39,16 @@ function collect(node: DocJSON, lines: string[], footnotes: boolean): void {
 }
 
 /**
+ * The document as it stands: everything a waiting suggestion would put in is left out (words, or a whole block), and
+ * what one would take out is still there. What a reader is told the document says, before anyone accepts a change.
+ */
+export function standingDocument(node: DocJSON): DocJSON {
+  if (!node.content) return node;
+  const kept = node.content.filter((child) => !child.marks?.some((m) => m.type === "insertion")).map(standingDocument);
+  return { ...node, content: kept };
+}
+
+/**
  * The plain text of a document: one line per block (list items included), chip labels in place, and each footnote
  * on a line of its own after its block's (left out for a preview: `footnotes: false`). `whole` is for comparing two
  * texts and for copying one: cut short, a change near a long agreement's end would read as no change.

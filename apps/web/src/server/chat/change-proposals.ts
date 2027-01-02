@@ -29,7 +29,7 @@ import {
   zonedTime,
   type ChangeProposal,
 } from "@spector/core";
-import { bodyText, editFits, placesInDocument, plainPassage } from "@spector/core/docs";
+import { bodyText, editFits, placesInDocument, plainPassage, standingDocument } from "@spector/core/docs";
 import { timesInBody } from "@spector/core/agreements";
 import { runAgreementAction } from "@/server/agreements/run";
 import type { AgreementDetail, AgreementRow } from "@/server/agreements/queries";
@@ -266,7 +266,7 @@ async function proposedEdits(question: string, model: StructuredModel, allowed: 
   if (!asksToEditDocument(question)) return [];
   const found = await allowed(await editableDocuments(question, attached), (d) => ({ id: d.id, says: `${d.title}\n\n${bodyText(d.content)}` }));
   if (found.length === 0) return [];
-  const docs: EditableDocument[] = found.map((d) => ({ id: d.id, title: d.title, text: bodyText(d.content).slice(0, TEXT_MAX) }));
+  const docs: EditableDocument[] = found.map((d) => ({ id: d.id, title: d.title, text: bodyText(standingDocument(d.content)).slice(0, TEXT_MAX) }));
   const byId = new Map(found.map((d) => [d.id, d]));
   const edits = await proposeDocumentEdits(question, docs, model);
   return edits.flatMap((e): ChangeProposal[] => {
