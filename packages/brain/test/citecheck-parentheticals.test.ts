@@ -126,3 +126,53 @@ describe("R44: year and court come from the citation's own parenthetical", () =>
     expect(inner!.year).toBe("1803");
   });
 });
+
+describe("a signal citation's own explanation is its claim (seen live, 2027-01-02)", () => {
+  const TEXT =
+    "A complaint must state a claim to relief that is plausible on its face. Bell Atl. Corp. v. Twombly, 550 U.S. 544, 570 (2007). See also Roe v. Wade, 410 U.S. 113 (1973) (recognizing a constitutional right to abortion); Ashcroft v. Iqbal, 556 U.S. 662, 678 (2009) (quoting Twombly, 550 U.S. at 570).";
+  // What the extractor returned for TEXT (services/verify, 2027-01-01).
+  const cite = (id: string, rawText: string, fullText: string, pinCite: string | undefined, parenthetical: string | undefined): FoundCitationRaw => {
+    const [volume, reporter, page] = rawText.split(/ (U\.S\.) /) as [string, string, string];
+    const start = TEXT.indexOf(fullText);
+    const at = TEXT.indexOf(rawText, start);
+    return {
+      id,
+      type: "case",
+      rawText,
+      normalized: rawText,
+      span: { start: at, end: at + rawText.length },
+      fullSpan: { start, end: start + fullText.length },
+      fullText,
+      volume,
+      reporter,
+      page,
+      pinCite,
+      year: /\((\d{4})\)/.exec(fullText)![1],
+      court: "scotus",
+      plaintiff: fullText.split(" v. ")[0],
+      defendant: fullText.split(" v. ")[1]!.split(",")[0],
+      parenthetical,
+    } as FoundCitationRaw;
+  };
+  const citations = [
+    cite("c0", "550 U.S. 544", "Bell Atl. Corp. v. Twombly, 550 U.S. 544, 570 (2007)", "570", undefined),
+    cite("c1", "410 U.S. 113", "Roe v. Wade, 410 U.S. 113 (1973) (recognizing a constitutional right to abortion)", undefined, "recognizing a constitutional right to abortion"),
+    cite("c2", "556 U.S. 662", "Ashcroft v. Iqbal, 556 U.S. 662, 678 (2009) (quoting Twombly, 550 U.S. at 570)", "678", "quoting Twombly, 550 U.S. at 570"),
+  ];
+
+  it("Roe is judged on its own explanation; Twombly keeps its sentence; a (quoting ...) note is not a claim", async () => {
+    const found = await run({ leadIn: "(paren)", text: TEXT, citations });
+    const claim = (name: string) => found.find((c) => c.fullText.includes(name))!.proposition;
+    expect(claim("Twombly")).toBe("A complaint must state a claim to relief that is plausible on its face.");
+    expect(claim("Roe")).toBe("recognizing a constitutional right to abortion");
+    expect(claim("Iqbal")).toContain("A complaint must state a claim to relief that is plausible on its face.");
+  });
+
+  it("a citation right after its own sentence keeps that sentence, explanation or not", async () => {
+    const text = "Abortion was once held to be a constitutional right. Roe v. Wade, 410 U.S. 113 (1973) (recognizing a constitutional right to abortion).";
+    const start = text.indexOf("Roe");
+    const only = { ...citations[1]!, span: { start: text.indexOf("410"), end: text.indexOf("410") + 12 }, fullSpan: { start, end: text.length - 1 } };
+    const found = await run({ leadIn: "(paren)", text, citations: [only] });
+    expect(found[0]!.proposition).toBe("Abortion was once held to be a constitutional right.");
+  });
+});
