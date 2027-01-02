@@ -52,10 +52,11 @@ describe("sectionToShow", () => {
   });
   it("tells the subsection (i) from a clause (i), and finds a level past one", () => {
     const fill = "Plain words go on here. ".repeat(150);
-    const visa = `(a) Classes.\n(1) Health.\n(A) In general.\n(i) disease;\n(ii) disorder; or\n(iii) abuse.\n(B) Waiver.\n${fill}\n(h) Hardship.\n(1)(A) It is shown that—\n(i) fifteen years passed;\n(ii) it is safe; or\n(B) a parent; and\n(2) the Attorney General consents.\n(i) Fraud may be waived.\n(j) Limits.`;
+    const visa = `(a) Classes.\n(1) Health.\n(A) In general.\n(i) disease;\n(ii) disorder; or\n(iii) abuse.\n(II) (a) a list inside;\n(B) Waiver.\n${fill}\n(h) Hardship.\n(1)(A) It is shown that—\n(i) fifteen years passed;\n(ii) it is safe; or\n(B) a parent; and\n(2) the Attorney General consents.\n(i) Fraud may be waived.\n(j) Limits.`;
     const line = (...levels: string[]) => sectionToShow(visa, [levels], []).split("\n")[1];
     expect(line("i")).toMatch(/^\(i\) Fraud may be waived/);
     expect(line("h", "2")).toMatch(/^\(h\) Hardship\. … \(2\) the Attorney General consents/);
+    expect(line("a", "1", "B")).toMatch(/^\(a\) Classes\. \(1\) Health\. … \(B\) Waiver/);
     expect(line("a", "1", "A", "ii")).toContain("(ii) disorder");
   });
   it("keeps the words that govern a deep citation", () => {

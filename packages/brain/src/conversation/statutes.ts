@@ -47,7 +47,9 @@ function provisions(body: string): Provision[] {
       const clause = label === nextRoman(held[3]) && (held[3] !== undefined || held[2] !== undefined || held[1] !== undefined || label !== "i");
       const subsection = held[0] !== undefined && label.length === 1 && label.charCodeAt(0) === held[0].charCodeAt(0) + 1;
       const after = labels.slice(n + 1).find((l) => l.label === "ii" || l.label === String.fromCharCode(label.charCodeAt(0) + 1));
-      level = clause && (!subsection || (label === "i" ? after?.label === "ii" : true)) ? 3 : 0;
+      // A letter at or before the subsection it stands in is an item of a list inside it, not a new subsection.
+      const item = held[0] !== undefined && label.length === 1 && label <= held[0];
+      level = label.length > 1 && ROMAN.includes(label) ? 3 : clause && (!subsection || (label === "i" ? after?.label === "ii" : true)) ? 3 : item ? 5 : 0;
     }
     held.length = level + 1;
     held[level] = label;
