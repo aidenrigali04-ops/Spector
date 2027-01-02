@@ -220,7 +220,7 @@ async function proposedMoves(question: string, zone: string | null, model: Struc
 /* ───────────────────────── words in a document, and a draft agreement ───────────────────────── */
 
 /** The words that ask for a text to be changed, and the kinds of text. Without both, nothing is looked up. */
-const EDITS = /\b(chang\w*|edit\w*|updat\w*|revis\w*|rewrit\w*|rewrote|reword\w*|rephras\w*|replac\w*|swap\w*|switch\w*|substitut\w*|fix\w*|correct\w*|amend\w*|add\w*|append\w*|insert\w*|put|remov\w*|delet\w*|strik\w*|cut|drop|take\s+out|renam\w*|retitl\w*|call|set|make|fill\w*|shorten\w*|tighten\w*|soften\w*|strengthen\w*|should\s+(?:say|read|be)|needs?\s+to\s+(?:say|read|be))\b/i;
+const EDITS = /\b(chang\w*|edit\w*|updat\w*|revis\w*|rewrit\w*|rewrote|reword\w*|rephras\w*|replac\w*|swap\w*|switch\w*|substitut\w*|fix\w*|correct\w*|amend\w*|add\w*|append\w*|insert\w*|put|remov\w*|delet\w*|strik\w*|cut|drop|take\s+out|renam\w*|retitl\w*|call|set|make|fill\w*|shorten\w*|lengthen\w*|extend\w*|increas\w*|decreas\w*|reduc\w*|rais\w*|lower\w*|becomes?|tighten\w*|soften\w*|strengthen\w*|should\s+(?:say|read|be)|needs?\s+to\s+(?:say|read|be))\b/i;
 const AGREEMENT_WORDS = /\b(agreements?|contracts?|engagement|retainers?|retention|nda|ndas|msa|msas|sow|sows|leases?|waivers?|consents?|releases?|addend\w+|amendments?)\b/i;
 const DOCUMENT_WORDS = /\b(docs?|documents?|letters?|memos?|memorand\w+|briefs?|motions?|drafts?|complaints?|notices?|pleadings?|petitions?|affidavits?|declarations?|stipulations?|subpoenas?|statements?|reports?|proposals?|outlines?|checklists?|polic(?:y|ies)|templates?|wills?|deeds?|leases?)\b/i;
 /** Old words and new ones, both in quotation marks: ‘change "thirty days" to "sixty days"’ names a text's words, whatever the text is called. */
@@ -230,7 +230,7 @@ export const asksToEditDocument = (question: string): boolean => EDITS.test(ques
 
 /** Words that name a kind of text or ask for a change, not a text. */
 const EDIT_PLAIN = new Set(
-  "change changes changed edit edits update updates revise rewrite reword rephrase replace swap switch substitute fix correct amend add adds append insert put remove delete strike cut drop take out rename retitle call set make fill shorten tighten soften strengthen should need needs lease leases petition affidavit declaration stipulation subpoena statement report proposal outline checklist policy template will deed msa sow release amendment doc docs document documents letter letters memo memos brief briefs motion motions draft drafts agreement agreements contract contracts clause clauses section sections paragraph paragraphs sentence sentences word words text title say says read reads instead into from with for the and that this our his her their your mine please can could would should will".split(" "),
+  "change changes changed edit edits update updates revise rewrite reword rephrase replace swap switch substitute fix correct amend add adds append insert put remove delete strike cut drop take out rename retitle call set make fill shorten lengthen extend increase decrease reduce raise lower become becomes tighten soften strengthen should need needs lease leases petition affidavit declaration stipulation subpoena statement report proposal outline checklist policy template will deed msa sow release amendment doc docs document documents letter letters memo memos brief briefs motion motions draft drafts agreement agreements contract contracts clause clauses section sections paragraph paragraphs sentence sentences word words text title say says read reads instead into from with for the and that this our his her their your mine please can could would should will".split(" "),
 );
 const TEXTS_MAX = 3;
 const TEXT_MAX = 24_000;
@@ -244,10 +244,11 @@ export function namingWords(question: string): string[] {
 }
 
 /** The documents the question could mean, as the member may edit them: found by its words, in its title or its text. */
-export async function editableDocuments(question: string): Promise<EditorDoc[]> {
+export async function editableDocuments(question: string, attached: readonly string[] = []): Promise<EditorDoc[]> {
   return asViewer(async (q, viewer) => {
-    const ids: string[] = [];
-    for (const word of namingWords(question)) {
+    // A document the member attached to the message is the one they mean: it is read by its id, and no other is looked for.
+    const ids: string[] = [...new Set(attached)];
+    for (const word of ids.length > 0 ? [] : namingWords(question)) {
       const { docs } = await listRecentDocumentsOn(q, viewer, { q: word, client: null, matter: null, starred: false, owner: "anyone", sort: "modified", layout: "list" });
       for (const d of docs.slice(0, TEXTS_MAX)) if (!ids.includes(d.id)) ids.push(d.id);
     }
@@ -261,9 +262,9 @@ export async function editableDocuments(question: string): Promise<EditorDoc[]> 
   });
 }
 
-async function proposedEdits(question: string, model: StructuredModel, allowed: Allowed): Promise<ChangeProposal[]> {
+async function proposedEdits(question: string, model: StructuredModel, allowed: Allowed, attached: readonly string[]): Promise<ChangeProposal[]> {
   if (!asksToEditDocument(question)) return [];
-  const found = await allowed(await editableDocuments(question), (d) => ({ id: d.id, says: `${d.title}\n\n${bodyText(d.content)}` }));
+  const found = await allowed(await editableDocuments(question, attached), (d) => ({ id: d.id, says: `${d.title}\n\n${bodyText(d.content)}` }));
   if (found.length === 0) return [];
   const docs: EditableDocument[] = found.map((d) => ({ id: d.id, title: d.title, text: bodyText(d.content).slice(0, TEXT_MAX) }));
   const byId = new Map(found.map((d) => [d.id, d]));
@@ -610,9 +611,10 @@ export function changeNote(question: string, offered: boolean | null = null): { 
 /**
  * The changes to confirm under an answer: an event moved, a document's words changed (as a suggestion), a draft
  * agreement changed. Each kind is looked for only when the question asks for it, and each failure is logged and
- * proposes nothing: it never costs the answer or the other kinds.
+ * proposes nothing: it never costs the answer or the other kinds. `attached`: the ids of the firm's documents the
+ * member attached to the message (its `reads`); an edit is looked for in those and no others.
  */
-export async function proposedChanges(question: string, zone: string | null, model: StructuredModel, allowed: Allowed, now: Date = new Date()): Promise<ChangeProposal[]> {
+export async function proposedChanges(question: string, zone: string | null, model: StructuredModel, allowed: Allowed, now: Date = new Date(), attached: readonly string[] = []): Promise<ChangeProposal[]> {
   const quiet = (what: string) => (err: unknown): ChangeProposal[] => {
     console.error(`A chat couldn't propose ${what}`, err instanceof Error ? err.name : "unknown");
     return [];
@@ -621,7 +623,7 @@ export async function proposedChanges(question: string, zone: string | null, mod
     proposedMoves(question, zone, model, allowed, now).catch(quiet("a move")),
     proposedCancels(question, zone, model, allowed, now).catch(quiet("a cancellation")),
     proposedAgreementChanges(question, model, allowed).catch(quiet("an agreement change")),
-    proposedEdits(question, model, allowed).catch(quiet("a document edit")),
+    proposedEdits(question, model, allowed, attached).catch(quiet("a document edit")),
     proposedFieldChanges(question, model, allowed).catch(quiet("a record change")),
     proposedMessages(question, model, allowed).catch(quiet("a message")),
     proposedNew(question, model, allowed, now).catch(quiet("something new")),

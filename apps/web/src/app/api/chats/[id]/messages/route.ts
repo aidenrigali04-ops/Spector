@@ -143,7 +143,15 @@ export async function POST(request: Request, ctx: RouteContext<"/api/chats/[id]/
     model,
     // A change the member asks for (moving an event) is proposed on a card and made only when they confirm it.
     // None is looked for in the records of a client who declined AI use.
-    changes: (logged) => proposedChanges(turn.text, readable.timezone, logged, (found, of) => withoutClientsWhoDeclinedAi(db, member.firmId, found, of)),
+    changes: (logged) =>
+      proposedChanges(
+        turn.text,
+        readable.timezone,
+        logged,
+        (found, of) => withoutClientsWhoDeclinedAi(db, member.firmId, found, of),
+        new Date(),
+        (turn.reads ?? []).map((r) => r.id),
+      ),
     // The answer is told whether a card offers the change, or it says Spector can't make one, or hedges.
     changeNote: (offered) => changeNote(turn.text, offered),
     check,
