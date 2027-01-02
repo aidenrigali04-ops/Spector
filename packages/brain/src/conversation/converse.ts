@@ -576,7 +576,8 @@ function checksOf(answer: Answer, ctx: ConversationContext, check: CiteCheckDeps
 /**
  * An answer in the fixed order that rests on cases read for it, met by its own checks before it is given, as a general
  * legal answer is (`generalTurn`): written again once when they find something wrong, and replaced only by a better
- * one (`isBetter`) that keeps every point resting on the member's papers. Any other answer is given at once.
+ * one (`isBetter`) that keeps every point resting on the member's papers. Any other answer is given at once, its checks
+ * not yet started (`running` null).
  */
 async function challenged(
   first: Answer,
@@ -589,10 +590,10 @@ async function challenged(
   signal: AbortSignal,
   deadline: AbortSignal,
   started: number,
-): Promise<{ answer: Answer; running: ReturnType<typeof checksOf> }> {
-  const kept = { answer: first, running: checksOf(first, ctx, check, signal, deadline) };
+): Promise<{ answer: Answer; running: ReturnType<typeof checksOf> | null }> {
   const found = ctx.found;
-  if (found?.status !== "found" || !found.read) return kept;
+  if (found?.status !== "found" || !found.read) return { answer: first, running: null };
+  const kept = { answer: first, running: checksOf(first, ctx, check, signal, deadline) };
   const checks = await within(kept.running.done, REVIEW_WAIT_MS);
   if (signal.aborted || !checks) return kept;
   const draft = { text: answerAsBrief(first).text, quotes: [], checks };
@@ -850,7 +851,7 @@ export async function* converse(input: TurnInput, deps: ConverseDeps): AsyncGene
     yield { type: "answer", messageId, answer };
     const suggesting = startSuggesting(text, answer, route.intent, ctx, model, signal, suggestTimeout);
     const checks: CheckEvent[] = [];
-    yield* keeping(running.spool.drain(), checks);
+    yield* keeping(running ? running.spool.drain() : streamChecks(answer, ctx, deps.check, signal, deadline), checks);
     if (signal.aborted) return;
     yield { type: "final", messageId };
     // The next prompts and the fact proposals, each as soon as it is ready: neither waits on the other.
