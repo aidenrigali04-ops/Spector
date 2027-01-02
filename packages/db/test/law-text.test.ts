@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { PostgresLawText, serverQueryable } from "../src";
-import { type NyNode, nyLawName, nyNoteStatus, nySections, TX_CHAPTER_FILE, txNoteStatus, txSections } from "../scripts/law-text-lib";
+import { flChapters, flEdition, flNoteStatus, flSections, flTitles, type NyNode, nyLawName, nyNoteStatus, nySections, TX_CHAPTER_FILE, txNoteStatus, txSections } from "../scripts/law-text-lib";
 import { caHeadings, camlBodyText, caOperative, caRows, caSectionListed, courtRules, datFields, ecfrDate, ecfrSections, lawBodyText, releaseInWords, uscReleaseUrl, uscSections } from "../scripts/law-text-lib";
 import { asAnon, asUser, createTestDb, createUser, type TestPg, testSpectorDb } from "./harness";
 
@@ -462,5 +462,72 @@ describe("New York's laws, from the Senate's service", () => {
     expect(nyNoteStatus("Effective upon the adoption of an amendment", "2027-01-02")).toBe("noted");
     expect(nyNoteStatus("There are 2 § 260.31's", "2027-01-02")).toBe("noted");
     expect([nyLawName("Penal"), nyLawName("Agriculture & Markets"), nyLawName("Family Court Act"), nyLawName("Civil Practice Law & Rules")]).toEqual(["Penal Law", "Agriculture and Markets Law", "Family Court Act", "Civil Practice Law and Rules"]);
+  });
+});
+
+// A chapter as the Florida Legislature's pages print one: constructed, in the pages' own markup.
+describe("the Florida Statutes, from the Legislature's pages", () => {
+  const sp = (cls: string, text: string) => `<span class="${cls}">${text}</span>`;
+  const num = (label: string) => sp("Number", `${label}&#x2003;`);
+  const text = (t: string) => `<span xml:space="preserve" class="Text Intro Justify">${t}</span>`;
+  const sec = (number: string, heading: string, body: string, history: string, more = "", mark = "") =>
+    `<div class="Section">${mark}${sp("SectionNumber", `${number}&#x2003;`)}<span class="Catchline">${sp("CatchlineText", heading)}${sp("EmDash", "&#x2014;")}</span><span class="SectionBody">${body}</span><div class="History">${sp("HistoryTitle", "History.")}${sp("EmDash", "&#x2014;")}${sp("HistoryText", history)}</div>${more}</div>`;
+  const index = `<div class="CatchlineIndex"><div class="IndexItem">${sp("SectionNumber", "900.01&#x2003;")}${sp("Catchline", "Listed only.")}</div></div>`;
+  const page =
+    `<html><body><h2>The 2026 Florida Statutes</h2><div class="Section">not the law</div><div class="Chapters"><div class="Chapter"><div class="ChapterTitle"><div class="ChapterNumber">CHAPTER 900</div><div class="ChapterName">SAMPLE<br />PROVISIONS</div></div>` +
+    `<div class="PartIndex"><div class="IndexItem"><div class="PartNumber">PART I</div>${sp("PartName", "GENERAL")}</div></div>` +
+    `<div class="Part"><div class="PartTitle"><div class="PartNumber">PART I</div><span xml:space="preserve" class="PartTitle">GENERAL</span></div>${index}` +
+    sec(
+      "900.01",
+      "Limits; notice.",
+      `<div class="Subsection">${num("(1)")}${text("DEFINITIONS.<span class=\"EmDash\">&#x2014;</span>As used here, a law enforcement <sup><a href=\"#1\">1</a></sup>officer acts.")}</div>` +
+        `<div class="Subsection">${num("(2)")}<div class="Paragraph">${num("(a)1.")}${text("The first of <span class=\"Fraction\"><span class=\"Numerator\">1</span><span class=\"Denominator\">2</span></span> parts, signed <span class=\"HorizontalRule TypeFixed\">&#xA0;</span>.")}</div>` +
+        `<div class="SubParagraph">${num("2.")}${text("The second.")}<div class="SubSubParagraph">${num("a.")}${text("Its part.")}</div></div>` +
+        `<div class="SubParagraph">${num("3.a.")}${text("Two at once.")}</div><div class="Paragraph"><span class="Number">(b)<sup><a href=\"#1\">1</a></sup>1.&#x2003;</span>${text("Marked between.")}</div>` +
+        `<p xml:space="preserve" class="Reversion Justify">This subsection &amp; no other.</p></div>` +
+        `<table><tbody><tr><td>Rate</td><td>5%</td><td>(2)(b) &amp;<br />(4)(c)</td></tr><tr><td>Cap</td><td>$10</td></tr></tbody></table>`,
+      "s. 1, ch. 73-313; s. 2, ch. 2024-9.",
+      `<div class="Note"><sup><a name="1">1</a></sup>${sp("NoteTitle", "Note.")}${sp("EmDash", "&#x2014;")}${text("The word “officer” was inserted by the editors.")}</div><div class="Note">${sp("NoteTitle", "Note.")}${sp("EmDash", "&#x2014;")}${text("Former s. 54.28.")}</div>`,
+    ) +
+    `</div>` +
+    sec("900.02", "Ended act.", text("It may be cited as the Act."), "s. 3, ch. 82-119.", `<div class="Note"><sup><a name="1">1</a></sup>${sp("NoteTitle", "Note.")}${sp("EmDash", "&#x2014;")}${text("Repealed December 31, 2015, by s. 11, ch. 2005-287.")}</div>`, `<sup><a href="#1">1</a></sup>`) +
+    `</div></div><div class="Section">after the chapter</div></body></html>`;
+
+  it("reads a chapter's sections, a level to a line, and keeps the lists of sections out", () => {
+    const rows = flSections(page, "2027-01-02");
+    expect(rows.map((r) => r.section)).toEqual(["900.01", "900.02"]);
+    expect(rows[0]).toMatchObject({ corpus: "fl", title: "fs", n: 0, heading: "Limits; notice", status: "noted", chapter: "CHAPTER 900. SAMPLE PROVISIONS; PART I. GENERAL", titleName: "Florida Statutes" });
+    expect(rows[0]!.body.split("\n")).toEqual([
+      "(1) DEFINITIONS.—As used here, a law enforcement officer acts.",
+      "(2)",
+      "(a)",
+      "1. The first of 1/2 parts, signed ____.",
+      "2. The second.",
+      "a. Its part.",
+      "3.",
+      "a. Two at once.",
+      "(b)",
+      "1. Marked between.",
+      "This subsection & no other.",
+      "Rate 5% (2)(b) & (4)(c)",
+      "Cap $10",
+    ]);
+    expect(rows[0]!.credit).toBe("The word “officer” was inserted by the editors. || s. 1, ch. 73-313; s. 2, ch. 2024-9. Note.—Former s. 54.28.");
+    // A section outside a part has the chapter alone; a note on the section's number may say it is gone.
+    expect(rows[1]).toMatchObject({ heading: "Ended act", status: "repealed", chapter: "CHAPTER 900. SAMPLE PROVISIONS", body: "It may be cited as the Act." });
+    expect(rows[1]!.credit).toBe("Repealed December 31, 2015, by s. 11, ch. 2005-287. || s. 3, ch. 82-119.");
+    expect(flSections("<html><body>No chapter here</body></html>", "2027-01-02")).toEqual([]);
+  });
+
+  it("reads the edition, the titles and the chapters the pages list, and what a note says of a section", () => {
+    expect(flEdition(page)).toBe("2026");
+    expect(flTitles('<a href="index.cfm?App_mode=Display_Index&Title_Request=XLV#TitleXLV">x</a> <a href="index.cfm?App_mode=Display_Index&Title_Request=I#TitleI">y</a> Title_Request=XLV#')).toEqual(["XLV", "I"]);
+    expect(flChapters('URL=0700-0799/0768/0768ContentsIndex.html&StatuteYear=2026 URL=0700-0799/0768/0768ContentsIndex.html URL=1000-1099/1001/1001ContentsIndex.html URL=0700-0799/0768/0769ContentsIndex.html')).toEqual([["0768", "0700-0799"], ["1001", "1000-1099"]]);
+    expect(flNoteStatus("Repealed October 1, 2031, by s. 3, ch. 83-220.", "2027-01-02")).toBe("noted");
+    expect(flNoteStatus("Repealed by s. 1, ch. 95-217.", "2027-01-02")).toBe("noted");
+    expect(flNoteStatus("Repealed December 31, 2015, by s. 11, ch. 2005-287.", "2027-01-02")).toBe("repealed");
+    expect(flNoteStatus("Expired October 1, 1995, pursuant to s. 2, ch. 90-268.", "2027-01-02")).toBe("expired");
+    expect(flNoteStatus("Repealed effective October 1, 2031, by s. 3, ch. 2021-9.", "2027-01-02")).toBe("noted");
+    expect(flNoteStatus("Repealed effective October 1, 2031, by s. 3, ch. 2021-9.", "2031-10-01")).toBe("repealed");
   });
 });

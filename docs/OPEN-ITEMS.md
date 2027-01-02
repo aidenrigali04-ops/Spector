@@ -1830,6 +1830,18 @@ Built: `case_index_*` tables, the loader (`pnpm --filter @spector/db case-index`
 - A New York section's status is worked out on the day of the load and does not turn over until the next load. Nothing reloads New York on a schedule yet.
 - Chat shows a cited New York subdivision from where it starts, without the opening words of the level above it (the federal scheme's reader does not know New York's "1." / "(a)" / "(i)" order).
 
+### From the Florida Statutes (2027-01-02)
+
+- A bare "section 768.28" with no "Florida Statutes" near it is not read (Florida's courts write it so after the first citation). Of a list ("ss. 768.16-768.26, Fla. Stat.") only the first is read.
+- "Chapter 768, Florida Statutes" names a chapter and is not read. The Florida Constitution, the court rules (Fla. R. Civ. P.) and the Administrative Code are not loaded.
+- A note that sets out words to come ("added subsection (3), effective July 1, 2027, to read: …") is kept whole in the credit and only its first 240 characters are quoted in a caution; the words to come are not a text of their own.
+- A raised note mark inside a sentence is left out, so the result does not show which words a note is on.
+- A table inside a section loses its columns: a row becomes a line with its cells a space apart.
+- The pin-cite result writes a subparagraph "(4)(a)(1)" where Florida writes "(4)(a)1.".
+- An interstate compact printed inside a section numbers each article afresh, so its levels do not follow Florida's order: in 19 sections (491.017, 490.0075, 486.112, 468.1335 and others) a cited level may be reported missing or found in another article (578 of 236,034 real level paths, checked 2027-01-02).
+- A citation deeper than five levels is reported as a missing level. Several numbered notes on one section are joined without their numbers.
+- Nothing reloads Florida on a schedule; the permission is as the owner reported it, and nothing in the repo records its terms.
+
 ### From the federal dockets (2027-01-01)
 
 - Chat looks up a docket number written in a message (`findDockets`, 2027-01-01). A case asked for by name only ("the Google antitrust case") is not looked up, and no screen searches the list.

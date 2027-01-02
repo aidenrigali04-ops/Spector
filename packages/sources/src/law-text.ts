@@ -18,7 +18,7 @@ export const RULES_TITLE = "rules";
 export const isRuleSet = (corpus: string): corpus is RuleSet => corpus in RULE_SETS;
 
 /** The states whose codes are loaded. */
-export type StateCorpus = "ca" | "tx" | "ny";
+export type StateCorpus = "ca" | "tx" | "ny" | "fl";
 
 /** One code of a state: its name in a sentence, how it is cited, and the ways its name is written before "Code". */
 export interface StateCode {
@@ -225,7 +225,10 @@ export const NY_LAWS: Readonly<Record<string, StateCode>> = {
   wkc: ny(["Workers' Compensation Law", "Workers' Comp. Law", "WCL"]),
 };
 
-export const STATE_CODES: Readonly<Record<StateCorpus, Readonly<Record<string, StateCode>>>> = { ca: CA_CODES, tx: TX_CODES, ny: NY_LAWS };
+/** Florida has one body of statutes, numbered by chapter: "768.28" is in chapter 768. */
+const FL_CODES: Readonly<Record<string, StateCode>> = { fs: { name: "the Florida Statutes", cited: "Fla. Stat.", forms: ["Fla. Stat.", "Florida Statutes", "F.S."] } };
+
+export const STATE_CODES: Readonly<Record<StateCorpus, Readonly<Record<string, StateCode>>>> = { ca: CA_CODES, tx: TX_CODES, ny: NY_LAWS, fl: FL_CODES };
 export const isStateCorpus = (corpus: string): corpus is StateCorpus => corpus in STATE_CODES;
 /** A state's code by its key, when the state has one by it. */
 export const stateCode = (corpus: string, title: string): StateCode | undefined => (isStateCorpus(corpus) ? STATE_CODES[corpus][title] : undefined);
@@ -524,6 +527,50 @@ function nyCitationsFound(text: string): RuleCitationFound[] {
   return out;
 }
 
+// Florida's statutes by name: "Fla. Stat.", "Fla. Stat. Ann.", "Florida Statutes", "F.S." (not the end of longer initials).
+const FL_NAME = String.raw`(?:F(?:la|LA)\.?\s*S(?:tat|TAT)\.?(?:\s*A(?:nn|NN)\.?)?|F(?:lorida|LORIDA)\s+S(?:tatutes?|TATUTES?)(?:\s+Annotated)?|(?<![A-Za-z]\.)F\.\s?S\.(?:\s?A\.)?)`;
+// "768.28", "95.11", "1001.42": a chapter, a point and the section's own digits. Never a part of a longer number.
+const FL_NUMBER = String.raw`(\d{1,4}\.\d{1,7})(?![0-9A-Za-z]|\.\d)`;
+const FL_MARK = String.raw`(§{1,2}|(?<![A-Za-z])(?:[Ss]ections?|[Ss]ecs?\.|ss?\.))`;
+// The levels below a section as Florida writes them: "(9)(a)", and a subparagraph after them, "(3)(a)1." or "(3)(a)1.a.".
+const FL_LEVELS = String.raw`((?:\((?:\d{1,3}|[a-z]{1,3}|[A-Z]{1,4})\))*(?:(?<=\))\d{1,2}\.(?:[a-z]\.)?(?=[\s,;:)]|$))?)`;
+// "Fla. Stat. § 768.28(5)", "Fla. Stat. Ann. § 95.11(3)(a) (West 2026)", "Florida Statutes section 768.79", "F.S. 768.28".
+const FL_FIRST = new RegExp(String.raw`\b${FL_NAME}\s*(?:\(\d{4}\)\s*)?,?\s*${FL_MARK}?\s*${FL_NUMBER}${FL_LEVELS}`, "g");
+// "§ 768.28(5), Fla. Stat. (2026)", "section 768.28, Florida Statutes", "s. 95.11(3)(a), F.S.", and a list of them
+// ("ss. 768.16-768.26, Fla. Stat.", "§ 768.28(6)(a), (7), Fla. Stat."), of which the first is the one read.
+const FL_LAST = new RegExp(
+  String.raw`${FL_MARK}\s*${FL_NUMBER}${FL_LEVELS}((?:\s*(?:,|-|\u2013|\u2014|and|&|or|through|to)\s*(?:(?:§\s*)?\d{1,4}\.\d{1,7}(?:\(\w{1,4}\))*|(?:\(\w{1,4}\))+)){0,8})\s*,?\s*(?:of\s+the\s+)?${FL_NAME}`,
+  "g",
+);
+
+// What stands before a section mark when the number after it is another body's: "29 C.F.R.", "Cal. Civ. Code".
+const FL_NOT_BEFORE = /(?:C\.\s?F\.\s?R\.|U\.\s?S\.\s?C\.(?:\s?A\.)?|Code|Stat\.|Laws?|Ann\.|R\.|P\.),?\s*$/;
+
+function flCitationsFound(text: string): RuleCitationFound[] {
+  const out: RuleCitationFound[] = [];
+  for (const pattern of [FL_FIRST, FL_LAST]) {
+    for (const m of text.matchAll(pattern)) {
+      if (out.some((o) => o.start < m.index + m[0].length && m.index < o.end)) continue;
+      const mark = m[1] ?? "";
+      const end = m.index + m[0].length;
+      let [start, section, written] = [m.index, m[2]!, m[3] ?? ""];
+      // "29 C.F.R. § 1604.11 and § 760.10, Fla. Stat.": the first number is another body's, and the last before the name is Florida's.
+      if (pattern === FL_LAST && FL_NOT_BEFORE.test(text.slice(Math.max(0, m.index - 30), m.index))) {
+        const last = [...(m[4] ?? "").matchAll(/(\d{1,4}\.\d{1,7})((?:\(\w{1,4}\))*)/g)].pop();
+        if (!last) continue;
+        [start, section, written] = [end - m[0].length + m[0].lastIndexOf(last[0]), last[1]!, last[2] ?? ""];
+      }
+      const levels = [...written.matchAll(/\(([^)]+)\)|(\d{1,2})\.|([a-z])\./g)].map((l) => l[1] ?? l[2] ?? l[3]!);
+      out.push({
+        start,
+        end,
+        cite: { corpus: "fl", title: "fs", section, subsections: levels, ...(/^(?:§§|sections|secs\.|ss\.)$/i.test(mark) || (m[4] ?? "") !== "" ? { range: true } : {}) },
+      });
+    }
+  }
+  return out;
+}
+
 /** A state-code section a text cites, with where it is written. */
 export function stateCitationsFound(text: string): RuleCitationFound[] {
   const out: RuleCitationFound[] = [];
@@ -545,7 +592,7 @@ export function stateCitationsFound(text: string): RuleCitationFound[] {
       });
     }
   }
-  return [...out, ...nyCitationsFound(text)].sort((a, b) => a.start - b.start);
+  return [...out, ...nyCitationsFound(text), ...flCitationsFound(text)].sort((a, b) => a.start - b.start);
 }
 
 /** The court rules and state-code sections a text cites, which the citation extractor reads in part or not at all. */
@@ -568,7 +615,9 @@ export function lawCitations(text: string): LawCitation[] {
 
 /** A citation as lawyers write it: "42 U.S.C. § 1983(b)(1)", "29 C.F.R. § 1604.11(a)". */
 export function lawCitationText(cite: Pick<LawCitation, "title" | "section"> & { corpus?: LawCitation["corpus"]; subsections?: readonly string[] }): string {
-  const levels = (cite.subsections ?? []).map((s) => `(${s})`).join("");
+  // Florida writes its third and fourth levels without parentheses: "§ 95.11(3)(a)1.a.".
+  const bare = (s: string, i: number, all: readonly string[]): boolean => cite.corpus === "fl" && ((i === 2 && /^\d+$/.test(s)) || (i === 3 && /^[a-z]$/.test(s) && /^\d+$/.test(all[2] ?? "")));
+  const levels = (cite.subsections ?? []).map((s, i, all) => (bare(s, i, all) ? `${s}.` : `(${s})`)).join("");
   if (cite.corpus && isRuleSet(cite.corpus)) return `${RULE_SETS[cite.corpus].cited} ${cite.section}${levels}`;
   const code = cite.corpus ? stateCode(cite.corpus, cite.title) : undefined;
   // Texas writes a chapter's letter in capitals: "art. 42A.001".
@@ -584,6 +633,13 @@ export function lawSectionUrl(cite: Pick<LawCitation, "title" | "section"> & { c
     return `https://statutes.capitol.texas.gov/Docs/${code}/htm/${code}.${encodeURIComponent(cite.section.split(".")[0]!.toUpperCase())}.htm#${encodeURIComponent(cite.section.toUpperCase())}`;
   }
   if (cite.corpus === "ny") return `https://www.nysenate.gov/legislation/laws/${encodeURIComponent(cite.title.toUpperCase())}/${encodeURIComponent(cite.section.toUpperCase())}`;
+  if (cite.corpus === "fl") {
+    // The Legislature files a chapter's pages by its hundred: chapter 768 is under "0700-0799/0768".
+    const chapter = Number(cite.section.split(".")[0]);
+    const pad = (n: number): string => String(n).padStart(4, "0");
+    const low = Math.floor(chapter / 100) * 100;
+    return `https://www.leg.state.fl.us/statutes/index.cfm?App_mode=Display_Statute&URL=${pad(low)}-${pad(low + 99)}/${pad(chapter)}/Sections/${pad(chapter)}.${encodeURIComponent(cite.section.split(".")[1] ?? "")}.html`;
+  }
   if (cite.corpus === "ca") return `https://leginfo.legislature.ca.gov/faces/codes_displaySection.xhtml?lawCode=${encodeURIComponent(cite.title.toUpperCase())}&sectionNum=${encodeURIComponent(cite.section)}`;
   if (cite.corpus === "cfr") return `https://www.ecfr.gov/current/title-${encodeURIComponent(cite.title)}/section-${encodeURIComponent(cite.section)}`;
   return `https://uscode.house.gov/view.xhtml?req=granuleid:USC-prelim-title${encodeURIComponent(cite.title)}-section${encodeURIComponent(cite.section)}&num=0&edition=prelim`;

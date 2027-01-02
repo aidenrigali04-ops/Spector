@@ -12,6 +12,9 @@
  * --year names another session's file; --zip reads a file already downloaded, with --through YYYY-MM-DD.
  * Only the file is read: leginfo.legislature.ca.gov's pages are never crawled.
  *
+ * load fl: reads the Florida Statutes from the Legislature's own pages (Online Sunshine), a chapter to a page, one
+ * request a second: the table of contents, each title's list of chapters, then each chapter whole. The owner
+ * reported the Legislature's permission on 2027-01-02. --dir reads pages saved earlier (toc.html, titles/, chapters/).
  * load ny: asks the New York Senate's Open Legislation service for each consolidated law and court act, whole,
  * one request a second (NY_OPENLEG_API_KEY names the key; the service's terms allow any use, and say it is not
  * itself an official source), and replaces New York in one transaction. The law is current through the newest
@@ -25,7 +28,7 @@ import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { databaseTarget, sameDatabase } from "../src/connection-url";
 import { hostedSql } from "../src/hosted";
-import { CA_DATA_URL, caHeadings, caRows, caSectionListed, type CaSectionListed, datFields, lawInsertSql, type LawSectionRow, NY_API, NY_LAW_TYPES, type NyNode, nyLawName, nySections, TX_CHAPTER_FILE, TX_CODE_KEYS, TX_INDEX_URL, txCodeUrl, txSections } from "./law-text-lib";
+import { CA_DATA_URL, caHeadings, caRows, caSectionListed, type CaSectionListed, datFields, FL_TOC_URL, flChapters, flChapterUrl, flEdition, flSections, flTitles, flTitleUrl, lawInsertSql, type LawSectionRow, NY_API, NY_LAW_TYPES, type NyNode, nyLawName, nySections, TX_CHAPTER_FILE, TX_CODE_KEYS, TX_INDEX_URL, txCodeUrl, txSections } from "./law-text-lib";
 
 /** One load of the law at a time on a database: the same lock as the Code's loader. */
 const LOAD_LOCK = 20270101100;
@@ -35,7 +38,11 @@ const TX_FLOOR = 100_000;
 /** New York's laws have about 39,000 sections in about 100 laws: far fewer means the answers were not whole. */
 const NY_FLOOR = 35_000;
 const NY_LAWS_FLOOR = 95;
-const STATES: Readonly<Record<string, string>> = { ca: "California", tx: "Texas", ny: "New York" };
+/** The Florida Statutes have about 25,000 sections in about 640 chapters under 49 titles: far fewer means the pages were not whole. */
+const FL_FLOOR = 23_000;
+const FL_CHAPTERS_FLOOR = 600;
+const FL_TITLES_FLOOR = 45;
+const STATES: Readonly<Record<string, string>> = { ca: "California", tx: "Texas", ny: "New York", fl: "Florida" };
 
 const env = process.env;
 const [command, ...args] = process.argv.slice(2);
@@ -261,7 +268,76 @@ async function main(): Promise<void> {
     }
     return;
   }
-  throw new Error("Usage: state-codes status | load ca [--year YYYY] [--zip file --through YYYY-MM-DD] | load tx | load ny [--dir folder]");
+  if (command === "load" && args[0] === "fl") {
+    if (env.LAW_TEXT_LOAD_CONFIRMED !== "yes") throw new Error('LAW_TEXT_LOAD_CONFIRMED is not "yes".');
+    const url = need("SPECTOR_CASE_TEXT_DATABASE_URL");
+    const firm = env.SPECTOR_DATABASE_URL?.trim();
+    if (firm && sameDatabase(databaseTarget(url), databaseTarget(firm))) throw new Error("That is the firm database: the codes go in the case-law database.");
+    const dir = valueOf("--dir");
+    const today = new Date().toISOString().slice(0, 10);
+    // Pages saved earlier say when they were read: the release says no later day than that.
+    const through = dir ? (valueOf("--through") ?? "") : today;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(through) || through > today) throw new Error("With --dir, --through YYYY-MM-DD says the day the pages were read.");
+    const page = async (address: string, file: string, what: string): Promise<string> => {
+      if (dir) return readFileSync(join(dir, file), "utf8");
+      // Three tries, each given ninety seconds, a pause between them: one slow page of about 690 does not end the run.
+      let status = "none";
+      for (let attempt = 0; attempt < 3; attempt++) {
+        const res = await fetch(address, { headers: { "user-agent": "statutes-loader" }, signal: AbortSignal.timeout(90_000) }).catch(() => null);
+        const text = res?.ok ? await res.text().catch(() => null) : null;
+        await new Promise((done) => setTimeout(done, text === null ? 5_000 : 1_000));
+        if (text !== null) return text;
+        status = String(res?.status ?? "none");
+      }
+      throw new Error(`${what} could not be read (HTTP ${status}), so nothing was changed.`);
+    };
+    const titles = flTitles(await page(FL_TOC_URL, "toc.html", "The table of contents"));
+    if (titles.length < FL_TITLES_FLOOR) throw new Error(`The table of contents names ${titles.length} titles, so nothing was changed.`);
+    const chapters = new Map<string, string>();
+    for (const title of titles) for (const [chapter, range] of flChapters(await page(flTitleUrl(title), join("titles", `${title}.html`), `Title ${title}`))) chapters.set(chapter, range);
+    if (chapters.size < FL_CHAPTERS_FLOOR) throw new Error(`The titles name ${chapters.size} chapters, so nothing was changed.`);
+    const rows: (LawSectionRow & { corpus: "fl" })[] = [];
+    const editions = new Set<string>();
+    const seen = new Set<string>();
+    for (const [chapter, range] of [...chapters].sort()) {
+      const html = await page(flChapterUrl(range, chapter), join("chapters", `${chapter}.html`), `Chapter ${Number(chapter)}`);
+      editions.add(flEdition(html));
+      const found = flSections(html, today);
+      // A few chapters are printed with no sections (all repealed or moved): a page without the chapter itself is not whole.
+      // A page cut short would lose its last sections without a word: a whole page ends as a page does.
+      if (!/<\/html>\s*$/i.test(html)) throw new Error(`Chapter ${Number(chapter)} came back cut short, so nothing was changed.`);
+      if (found.length === 0 && !html.includes('class="ChapterNumber"')) throw new Error(`Chapter ${Number(chapter)} came back without its text, so nothing was changed.`);
+      for (const row of found) {
+        if (seen.has(row.section)) throw new Error(`Section ${row.section} is printed in two chapters, so nothing was changed.`);
+        rows.push(row);
+      }
+      for (const row of found) seen.add(row.section);
+    }
+    const edition = editions.size === 1 ? [...editions][0]! : "";
+    if (!/^\d{4}$/.test(edition)) throw new Error("The pages do not agree on the edition they show, so nothing was changed.");
+    if (rows.length < FL_FLOOR) throw new Error(`Only ${rows.length} sections were read, so nothing was changed.`);
+    const sql = connect(url);
+    try {
+      const lock = await sql.unsafe(`select pg_try_advisory_lock(${LOAD_LOCK}) as got`);
+      if (!(lock[0] as unknown as { got: boolean }).got) throw new Error("Another load is running on this database.");
+      await sql.begin(async (tx) => {
+        await tx.unsafe("delete from public.law_sections where corpus = 'fl'");
+        for (let i = 0; i < rows.length; i += BATCH) await tx.unsafe(lawInsertSql(), [JSON.stringify(rows.slice(i, i + BATCH))]);
+        await tx.unsafe(
+          "insert into public.law_text_releases (corpus, release, through, sections) values ('fl', $1::text, $2::date, $3::int) on conflict (corpus) do update set release = excluded.release, through = excluded.through, sections = excluded.sections, loaded_at = now()",
+          [`${edition} Florida Statutes`, through, rows.length],
+        );
+      });
+      await sql.unsafe("analyze public.law_sections");
+      console.log(`Florida: ${rows.length} sections of ${chapters.size} chapters, the ${edition} Florida Statutes as read ${through}.`);
+    } finally {
+      // A pooled connection goes back to its pool alive: the lock is let go by name, not left to the connection's end.
+      await sql.unsafe("select pg_advisory_unlock_all()").catch(() => undefined);
+      await sql.end({ timeout: 5 });
+    }
+    return;
+  }
+  throw new Error("Usage: state-codes status | load ca [--year YYYY] [--zip file --through YYYY-MM-DD] | load tx | load ny [--dir folder] | load fl [--dir folder --through YYYY-MM-DD]");
 }
 
 main().catch((e: unknown) => {

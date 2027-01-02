@@ -9,7 +9,7 @@ import type { ConversationContext, FoundCases } from "./contracts";
 import { WRAPPED_TAGS } from "./prompt";
 
 /** Bump on any change to RESEARCH_SEARCH_PLAYBOOK or its turn, and add a line to VERSIONS.md. */
-export const RESEARCH_SEARCH_PROMPT_VERSION = "2027-01-02.1";
+export const RESEARCH_SEARCH_PROMPT_VERSION = "2027-01-02.2";
 
 /** The most searches one Research turn runs: CourtListener's free tier allows 5 requests a minute, shared with the checks. */
 export const RESEARCH_MAX_QUERIES = 2;
@@ -79,7 +79,7 @@ Case Name v. Other Party | 123 Reporter 456 | 1995
 Before you answer, check the list holds both kinds: the decision that made the rule, and at least one that limits it or refuses to apply it (an exception, a defense, a case the other side would cite first). If it holds only one kind, add the other when you are sure of it.
 
 ## The statutes
-"statutes" lists the provisions this question turns on, the governing one first, at most three, each as a citation with its subsection when one controls. Only these bodies of law can be read, so list only from them: the United States Code ("42 U.S.C. § 1983", "28 U.S.C. § 2254(d)"), the Code of Federal Regulations ("29 C.F.R. § 541.100"), the Federal Rules of Civil, Criminal, Appellate and Bankruptcy Procedure and of Evidence ("Fed. R. Civ. P. 56(a)", "Fed. R. Evid. 702"), California's codes ("Cal. Civ. Proc. Code § 425.16(b)", "Cal. Penal Code § 187"), Texas's codes ("Tex. Civ. Prac. & Rem. Code § 16.003(a)", "Tex. Code Crim. Proc. art. 38.23") and New York's laws ("N.Y. C.P.L.R. 3212(b)", "N.Y. Penal Law § 125.25(1)", "N.Y. Gen. Bus. Law § 349"). Write each in one of those forms. List only a provision whose number you are sure of; each is read from its publisher's text before it is used. Leave the list empty when none of them governs: a constitutional or common-law question, or one on another state's statutes.
+"statutes" lists the provisions this question turns on, the governing one first, at most three, each as a citation with its subsection when one controls. Only these bodies of law can be read, so list only from them: the United States Code ("42 U.S.C. § 1983", "28 U.S.C. § 2254(d)"), the Code of Federal Regulations ("29 C.F.R. § 541.100"), the Federal Rules of Civil, Criminal, Appellate and Bankruptcy Procedure and of Evidence ("Fed. R. Civ. P. 56(a)", "Fed. R. Evid. 702"), California's codes ("Cal. Civ. Proc. Code § 425.16(b)", "Cal. Penal Code § 187"), Texas's codes ("Tex. Civ. Prac. & Rem. Code § 16.003(a)", "Tex. Code Crim. Proc. art. 38.23"), New York's laws ("N.Y. C.P.L.R. 3212(b)", "N.Y. Penal Law § 125.25(1)", "N.Y. Gen. Bus. Law § 349") and the Florida Statutes ("Fla. Stat. § 768.28(5)", "Fla. Stat. § 95.11(3)(a)"). Write each in one of those forms. List only a provision whose number you are sure of; each is read from its publisher's text before it is used. Leave the list empty when none of them governs: a constitutional or common-law question, or one on another state's statutes.
 
 Return no searches when the question is not about case law (a drafting request, a calculation, a question about a statute's text alone, or anything outside United States law).`;
 

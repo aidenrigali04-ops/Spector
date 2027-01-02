@@ -183,6 +183,16 @@ One state at a time, each from its legislature's own bulk file, each its own `co
 - A section printed twice (the text in force and the text to come) becomes two, and two sections given one number ("There are 2 § 260.31's") share it: the text in force is `n = 0`.
 - The statuses are worked out on the day of the load and turn over only at the next load.
 
+**Florida** (`LAW_TEXT_LOAD_CONFIRMED=yes pnpm --filter @spector/db state-codes load fl`, about twelve minutes of requests and then the insert): reads the Florida Statutes from the Legislature's own pages (leg.state.fl.us/statutes): the table of contents, each of 49 titles' list of chapters, then each of about 640 chapters whole, one request a second (about 690 in all), and replaces Florida in one transaction. Under 45 titles, 600 chapters or 23,000 sections, a page cut short, pages that do not agree on the edition, or a section printed in two chapters changes nothing. A page is tried three times.
+
+- The state publishes no bulk file, claims copyright in the pages and bars named crawlers in `robots.txt`. The owner reported the Legislature's permission on 2027-01-02: do not reload more often than the statutes change (once a year, after the session's laws are folded in, and after a special session).
+- `--dir <folder> --through YYYY-MM-DD` reads pages saved earlier (`toc.html`, `titles/<number>.html`, `chapters/<0768>.html`) and asks the site for nothing; the day is the day they were read.
+- The release is the edition the pages show ("2026 Florida Statutes"); the day shown is the day the pages were read, not a "current through" the state gives. The cite check and chat say "as the Legislature publishes them online".
+- There is one `title`, `fs`; a section is its whole number (`768.28`), and `chapter` is the chapter and the part it sits in.
+- Each level opens a line of its own in the form of its depth ("(1)", "(a)", "1.", "a.", "(I)"), so a cited level is matched only as the line that opens with its depth's form, inside its parent: "3." under (2)(a) is not subsection (3), and a label inside a line is a cross-reference. Levels printed as one label ("(a)1.", "1.a.") take a line each. A break inside a table's cell is a space, so a row stays one line.
+- A small raised number marks text with a note at the section's foot. The marks are left out of the words; the numbered notes go first in `credit`, before " || ", and set `status` to `noted`, or to `repealed` or `expired` when the note is on the section's number and says it was repealed or expired on a day now past. The history and a note without a number ("Former s. 54.28.") follow.
+- The statuses are worked out on the day of the load and turn over only at the next load.
+
 ## The federal courts' dockets
 
 The list of federal cases (`court_dockets`, migration `20270102000100`) comes from CourtListener's quarterly bulk files (Free Law Project, public domain). It holds one row a docket: court, number, name, judge, dates, nature of suit, PACER's case number. It does not hold a case's filings, parties or lawyers: the bulk files leave them out.

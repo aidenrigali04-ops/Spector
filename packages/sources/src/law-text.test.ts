@@ -89,7 +89,7 @@ describe("United States Code citations in a text", () => {
   });
 
   it("reads the citation a text opens with, and not one further on", () => {
-    expect(lawCitationAtStart("Fla. Stat. § 768.28; see also Fed. R. Civ. P. 56(a)")).toBeUndefined();
+    expect(lawCitationAtStart("Ga. Code Ann. § 51-1-2; see also Fed. R. Civ. P. 56(a)")).toBeUndefined();
     expect(lawCitationAtStart(" 28 U.S.C. § 1331; 42 U.S.C. § 1983")).toMatchObject({ title: "28", section: "1331" });
   });
 
@@ -121,7 +121,7 @@ describe("United States Code citations in a text", () => {
     const california = (t: string) => stateCitationsFound(t).filter((f) => f.cite.corpus === "ca");
     expect(california("Tex. Gov. Code, § 311.005. Tex. Penal Code § 19.02. Fla. Stat. § 768.28. Family Code section 3011. Civil Code, § 51. Penal Code § 187.")).toEqual([]);
     expect(california("Tex. Bus. & Com. Code, § 17.46(b); Texas Ins. Code, § 541.060; Illinois Veh. Code, § 11-501; Nevada Code Civ. Proc., § 12; Cal. Com. Code § 2-314")).toEqual([]);
-    expect(stateCitationsFound("Illinois Veh. Code, § 11-501; Nevada Code Civ. Proc., § 12; Fla. Stat. § 768.28")).toEqual([]);
+    expect(stateCitationsFound("Illinois Veh. Code, § 11-501; Nevada Code Civ. Proc., § 12; Ga. Code Ann. § 51-1-2")).toEqual([]);
   });
 
   it("reads two-letter sections, West's spacing, a cite after a signal and a spelled-out subdivision", () => {
@@ -143,6 +143,25 @@ describe("United States Code citations in a text", () => {
     expect(tx("Penal Code § 19.02. Tex. R. Civ. P. 166a. Tex. Const. art. I, § 8. Family Code section 6.001. Tex. Ins. Code art. 21.21.")).toEqual([]);
     expect(tx("Tex. Penal Code § 46.02(a-1); Tex. Fam. Code § 154.125(a-1)(2); Tex. Bus. & Comm. Code § 17.50(a)")).toEqual(["Tex. Penal Code § 46.02(a-1)", "Tex. Fam. Code § 154.125(a-1)(2)", "Tex. Bus. & Com. Code § 17.50(a)"]);
     expect(lawSectionUrl({ corpus: "tx", title: "cr", section: "42a.001" })).toBe("https://statutes.capitol.texas.gov/Docs/CR/htm/CR.42A.htm#42A.001");
+  });
+
+  it("reads the Florida Statutes as the Bluebook and the state's own courts write them", () => {
+    const found = (t: string) => stateCitationsFound(t);
+    const fl = (t: string) => found(t).map((f) => lawCitationText(f.cite));
+    expect(
+      fl("Fla. Stat. § 768.28(5); Fla. Stat. Ann. § 95.11(3)(a) (West 2026); § 768.79(1), Fla. Stat. (2026); section 90.803(6), Florida Statutes; s. 57.105(1)(a), F.S.; Florida Statutes section 627.736; F.S. 316.193; see § 95.11(4)(a)1., Fla. Stat."),
+    ).toEqual(["Fla. Stat. § 768.28(5)", "Fla. Stat. § 95.11(3)(a)", "Fla. Stat. § 768.79(1)", "Fla. Stat. § 90.803(6)", "Fla. Stat. § 57.105(1)(a)", "Fla. Stat. § 627.736", "Fla. Stat. § 316.193", "Fla. Stat. § 95.11(4)(a)1."]);
+    // A list before the name: the first is the one read, and the citation ends at the name.
+    const list = found("Under ss. 768.16-768.26, Fla. Stat., the estate sues; sections 768.13 and 768.28, Florida Statutes, do not apply.");
+    expect(list.map((f) => [f.cite.section, f.cite.range])).toEqual([["768.16", true], ["768.13", true]]);
+    expect(found("Fla. Stat. § 768.28(9)(a)")[0]!.cite).toEqual({ corpus: "fl", title: "fs", section: "768.28", subsections: ["9", "a"] });
+    expect(lawSectionUrl({ corpus: "fl", title: "fs", section: "768.28" })).toBe("https://www.leg.state.fl.us/statutes/index.cfm?App_mode=Display_Statute&URL=0700-0799/0768/Sections/0768.28.html");
+    expect(lawSectionUrl({ corpus: "fl", title: "fs", section: "1001.42" })).toContain("URL=1000-1099/1001/Sections/1001.42.html");
+    // Capitals, a list of levels before the name, and another body's section before Florida's.
+    expect(fl("FLA. STAT. § 768.28(5) (2026); FLORIDA STATUTES § 90.803; § 768.28(6)(a), (7), Fla. Stat.; section 768.79(6) and (7), Florida Statutes")).toEqual(["Fla. Stat. § 768.28(5)", "Fla. Stat. § 90.803", "Fla. Stat. § 768.28(6)(a)", "Fla. Stat. § 768.79(6)"]);
+    expect(lawCitations("29 C.F.R. § 1604.11 and § 760.10(1)(a), Fla. Stat.; Cal. Civ. Code § 1714.1 and § 768.81, Fla. Stat.").map((c) => lawCitationText(c))).toEqual(["29 C.F.R. § 1604.11", "Fla. Stat. § 760.10(1)(a)", "Cal. Civ. Code § 1714.1", "Fla. Stat. § 768.81"]);
+    // A chapter, a year, another body's initials and a bare section are no citation to a section.
+    expect(fl("Chapter 768, Florida Statutes. Fla. Stat. ch. 95. The 2026 Florida Statutes 2026. U.F.S. 1.2 applies. Section 768.28 bars it. Fla. R. Civ. P. 1.510. Fla. Stat. § 768.281234567x")).toEqual([]);
   });
 
   it("reads New York's laws as the Bluebook, the state's own courts and lawyers' initials write them", () => {

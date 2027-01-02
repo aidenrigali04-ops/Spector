@@ -1,13 +1,13 @@
 import "server-only";
 import { isRuleSet, lawCitations, lawCitationText, lawSectionUrl, RULE_SETS, stateCode, type LawCitation, type LawSection, type SourceDeps } from "@spector/sources";
-import { subsectionStart } from "../citecheck/checks/statute";
+import { type Numbered, subsectionStart } from "../citecheck/checks/statute";
 import type { FoundStatute } from "./contracts";
 import { passagesOf, soon, type ResearchNotes } from "./research";
 
 /**
  * The statutes, regulations and court rules a legal question turns on, read from our own copy of each before the
  * answer is written: the United States Code, the Code of Federal Regulations, the federal court rules, and the
- * codes of California and Texas and the laws of New York. The member's own citations come first, then those the search-writing call named;
+ * codes of California and Texas, the laws of New York and the Florida Statutes. The member's own citations come first, then those the search-writing call named;
  * code reads each one, so a section that does not exist is never shown. Another state's code is not held.
  */
 
@@ -15,7 +15,7 @@ import { passagesOf, soon, type ResearchNotes } from "./research";
 export function lawSourceName(cite: Pick<LawCitation, "corpus" | "title">): string {
   if (isRuleSet(cite.corpus)) return RULE_SETS[cite.corpus].name;
   const code = stateCode(cite.corpus, cite.title)?.name;
-  if (code) return cite.corpus === "tx" ? `${code} as the Legislature publishes it online (not the official version)` : cite.corpus === "ny" ? `${code} as the State Senate publishes it online (not an official source)` : code;
+  if (code) return cite.corpus === "tx" ? `${code} as the Legislature publishes it online (not the official version)` : cite.corpus === "ny" ? `${code} as the State Senate publishes it online (not an official source)` : cite.corpus === "fl" ? `${code} as the Legislature publishes them online` : code;
   return cite.corpus === "cfr" ? "the Code of Federal Regulations" : "the United States Code";
 }
 
@@ -96,13 +96,13 @@ function subsectionText(body: string, all: readonly Provision[], levels: readonl
  * What of a section the answer is shown: `cited`, the levels of each citation to it. `numbered` is New York's way
  * of printing a subdivision, a line that opens "1.": a cited level is then found where it stands, and shown from there.
  */
-export function sectionToShow(body: string, citedLevels: readonly (readonly string[])[], terms: string[], numbered = false): string {
+export function sectionToShow(body: string, citedLevels: readonly (readonly string[])[], terms: string[], numbered: Numbered = false): string {
   const whole = oneLine(body);
   if (whole.length <= WHOLE_CHARS) return whole;
   const all = provisions(body);
   const numberedText = (levels: readonly string[]) => {
     for (let n = levels.length; n > 0; n--) {
-      const at = subsectionStart(body, levels.slice(0, n), true);
+      const at = subsectionStart(body, levels.slice(0, n), numbered);
       if (at >= 0) return { at, text: stretch(body, at, SUBSECTION_CHARS) };
     }
     return null;
@@ -152,7 +152,7 @@ export async function findStatutes(question: string, notes: ResearchNotes, sourc
         citation: lawCitationText({ corpus: c.corpus, title: c.title, section: c.section }),
         source: lawSourceName(c),
         heading: s.heading,
-        text: s.body === "" ? "" : sectionToShow(s.body, c.levels, terms, c.corpus === "ny"),
+        text: s.body === "" ? "" : sectionToShow(s.body, c.levels, terms, c.corpus === "fl" ? "lines" : c.corpus === "ny"),
         through: got.release.through,
         ...(got.sections.length > 1 ? { pending: true as const } : {}),
         url: lawSectionUrl(c),

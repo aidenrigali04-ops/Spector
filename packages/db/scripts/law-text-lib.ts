@@ -740,3 +740,160 @@ export function nySections(root: NyNode, law: string, lawName: string, today: st
   for (const rows of byNumber.values()) [...rows].sort((a, b) => NY_RANK.indexOf(a.status) - NY_RANK.indexOf(b.status)).forEach((row, n) => (row.n = n));
   return out;
 }
+
+// ── Florida: the Florida Statutes, from the Legislature's own pages (Online Sunshine) ──────────────────────────
+
+export const FL_BASE = "https://www.leg.state.fl.us/statutes/";
+export const FL_TOC_URL = `${FL_BASE}index.cfm?Mode=View%20Statutes&Submenu=1&Tab=statutes`;
+export const flTitleUrl = (title: string): string => `${FL_BASE}index.cfm?App_mode=Display_Index&Title_Request=${title}`;
+export const flChapterUrl = (range: string, chapter: string): string => `${FL_BASE}index.cfm?App_mode=Display_Statute&URL=${range}/${chapter}/${chapter}.html`;
+/** The titles the table of contents lists, as it numbers them: "I", "XLV". */
+export const flTitles = (toc: string): string[] => [...new Set([...toc.matchAll(/Title_Request=([IVXLC]+)\b/g)].map((m) => m[1]!))];
+/** The chapters a title's page lists, each with the folder its pages are in: ["0768", "0700-0799"]. */
+export const flChapters = (titlePage: string): [chapter: string, range: string][] =>
+  [...new Map([...titlePage.matchAll(/URL=(\d{4}-\d{4})\/(\d{4})\/\2ContentsIndex\.html/g)].map((m) => [m[2]!, m[1]!] as const))];
+/** The year of the edition a page shows: "The 2026 Florida Statutes". */
+export const flEdition = (page: string): string => /The (\d{4}) Florida Statutes/.exec(page)?.[1] ?? "";
+
+const FL_VOID = new Set(["br", "img", "col", "hr", "meta", "link", "input"]);
+const FL_INDEX = /\b(?:IndexItem|CatchlineIndex|PartIndex|SubPartIndex)\b/;
+const FL_ZONES = ["SectionNumber", "CatchlineText", "SectionBody", "HistoryText", "Note"] as const;
+const FL_TOKEN = /<(\/?)([a-zA-Z][a-zA-Z0-9]*)\b([^>]*)>|([^<]+)/g;
+const flTidy = (text: string): string => text.replace(/[\s\u00a0\u2003]+/g, " ").replace(/ ([,.;:)])/g, "$1").trim();
+
+/** What a numbered note says of a section: one repealed or expired on a day now past is gone; the others carry the note. */
+export function flNoteStatus(note: string, today: string): string {
+  const ended = /^(Repealed|Expired)(?: effective)? ([A-Z][a-z]+ \d{1,2}, \d{4})/.exec(note);
+  const day = ended ? nyDay(ended[2]!) : null;
+  return day && day <= today ? (ended![1] === "Expired" ? "expired" : "repealed") : "noted";
+}
+
+/**
+ * The sections of one chapter of the Florida Statutes, from the Legislature's page of it. Each level ("(1)",
+ * "(a)", "1.", "a.") begins a line, as does each paragraph the page sets apart. The lists of sections that open a
+ * chapter and a part are passed over. A small raised number marks text with a note at the section's foot: the
+ * marks are left out of the words, the numbered notes go first in the credit, before " || ", and the section's
+ * status says it carries one. The history ("s. 1, ch. 73-313…") and a note without a number ("Former s. 54.28.")
+ * follow it.
+ */
+export function flSections(html: string, today: string): (LawSectionRow & { corpus: "fl" })[] {
+  const rows: (LawSectionRow & { corpus: "fl" })[] = [];
+  const start = html.indexOf('<div class="Chapters"');
+  if (start < 0) return rows;
+  const stack: { tag: string; cls: string }[] = [];
+  let skipAt = -1;
+  let chapterNumber = "";
+  let chapterName = "";
+  let partNumber = "";
+  let partName = "";
+  let partAt = -1;
+  const seen = new Map<string, number>();
+  let cur: { at: number; marked: boolean; number: string; heading: string; lines: string[]; history: string; notes: { mark: string; text: string }[] } | null = null;
+  const line = (): void => {
+    if (cur && cur.lines[cur.lines.length - 1] !== "") cur.lines.push("");
+  };
+  const add = (text: string): void => {
+    if (cur) cur.lines[cur.lines.length - 1] += text;
+  };
+  FL_TOKEN.lastIndex = start;
+  for (let m = FL_TOKEN.exec(html); m; m = FL_TOKEN.exec(html)) {
+    if (m[4] !== undefined) {
+      if (skipAt >= 0 || stack.length === 0) continue;
+      const text = decode(m[4]);
+      const top = stack[stack.length - 1]!;
+      if (!cur) {
+        if (top.cls === "ChapterNumber") chapterNumber += text;
+        else if (top.cls === "ChapterName") chapterName += ` ${text}`;
+        else if (top.cls === "PartNumber" && partAt >= 0) partNumber += text;
+        else if (top.tag === "span" && top.cls.includes("PartTitle") && partAt >= 0) partName += ` ${text}`;
+        continue;
+      }
+      const raised = stack.some((s) => s.tag === "sup");
+      let zone: (typeof FL_ZONES)[number] | "" = "";
+      for (let i = stack.length - 1; i >= cur.at && zone === ""; i--) zone = FL_ZONES.find((z) => stack[i]!.cls.split(" ").includes(z)) ?? "";
+      if (zone === "Note") {
+        const note = cur.notes[cur.notes.length - 1]!;
+        if (raised) note.mark += text.trim();
+        else if (top.cls !== "NoteTitle") note.text += text;
+      } else if (raised) {
+        if (zone === "") cur.marked = true;
+      } else if (zone === "SectionNumber") cur.number += text;
+      else if (zone === "CatchlineText") cur.heading += text;
+      else if (zone === "HistoryText") cur.history += text;
+      else if (zone === "SectionBody") {
+        if (top.cls.includes("HorizontalRule")) add("____");
+        else if (top.cls === "Denominator") add(`/${text}`);
+        else if (top.cls === "Number") {
+          // Levels that open together are printed as one label, "(a)1." or "1.a.", at times with a note's mark
+          // between them: each takes a line of its own.
+          for (const label of flTidy(text).match(/\([^)]+\)|[^().\s]+\.?/g) ?? []) {
+            line();
+            add(`${label} `);
+          }
+        } else add(text);
+      }
+      continue;
+    }
+    const tag = m[2]!.toLowerCase();
+    if (m[1] === "/") {
+      if (FL_VOID.has(tag)) continue;
+      // A closing tag ends the nearest element of its name: a stray one is passed over.
+      let at = stack.length - 1;
+      while (at >= 0 && stack[at]!.tag !== tag) at--;
+      if (at < 0) continue;
+      stack.length = at;
+      if (skipAt >= 0 && stack.length < skipAt) skipAt = -1;
+      if (partAt >= 0 && stack.length < partAt) {
+        partAt = -1;
+        partNumber = "";
+        partName = "";
+      }
+      if (cur && stack.length < cur.at) {
+        const section = flTidy(cur.number).toLowerCase();
+        if (section !== "") {
+          const numbered = cur.notes.filter((n) => n.mark !== "").map((n) => flTidy(n.text.replace(/^\s*\u2014/, "")));
+          const plain = cur.notes.filter((n) => n.mark === "").map((n) => `Note.\u2014${flTidy(n.text.replace(/^\s*\u2014/, ""))}`);
+          const history = [flTidy(cur.history), ...plain].filter((part) => part !== "").join(" ");
+          const n = seen.get(section) ?? 0;
+          seen.set(section, n + 1);
+          const chapter = `${flTidy(chapterNumber)}. ${flTidy(chapterName)}${partNumber ? `; ${flTidy(partNumber)}. ${flTidy(partName)}` : ""}`;
+          rows.push({
+            corpus: "fl",
+            title: "fs",
+            section,
+            n,
+            heading: flTidy(cur.heading).replace(/\.$/, ""),
+            body: cur.lines.map(flTidy).filter((l) => l !== "").join("\n"),
+            credit: numbered.length > 0 ? `${numbered.join(" ")} || ${history}` : history,
+            status: numbered.length === 0 ? "" : cur.marked ? flNoteStatus(numbered[0]!, today) : "noted",
+            chapter,
+            titleName: "Florida Statutes",
+          });
+        }
+        cur = null;
+      }
+      if (stack.length === 0) break;
+      continue;
+    }
+    const cls = /\bclass="([^"]*)"/.exec(m[3]!)?.[1] ?? "";
+    const closed = FL_VOID.has(tag) || /\/\s*$/.test(m[3]!);
+    if (skipAt < 0 && cur) {
+      const inBody = stack.some((s, i) => i >= cur!.at && s.cls === "SectionBody");
+      const inNote = stack.some((s, i) => i >= cur!.at && s.cls === "Note");
+      // A break inside a table's cell is a space: the row stays one line, so no cell's words open a line of their own.
+      const inCell = tag === "br" && stack.some((s, i) => i >= cur!.at && s.tag === "td");
+      if (inBody && inCell) add(" ");
+      else if (inBody && (tag === "div" || tag === "p" || tag === "tr" || tag === "br" || tag === "table" || (tag === "span" && cls === "Number"))) line();
+      else if (inBody && tag === "td") add(" ");
+      else if (inNote && (tag === "div" || tag === "p" || tag === "tr" || tag === "br" || tag === "td")) cur.notes[cur.notes.length - 1]!.text += " ";
+      if (tag === "div" && cls === "Note") cur.notes.push({ mark: "", text: "" });
+    }
+    if (closed) continue;
+    stack.push({ tag, cls });
+    if (skipAt >= 0) continue;
+    if (FL_INDEX.test(cls)) skipAt = stack.length;
+    else if (tag === "div" && cls === "Part") partAt = stack.length;
+    else if (tag === "div" && cls === "Section" && !cur) cur = { at: stack.length, marked: false, number: "", heading: "", lines: [""], history: "", notes: [] };
+  }
+  return rows;
+}
