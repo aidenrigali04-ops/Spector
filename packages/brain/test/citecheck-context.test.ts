@@ -372,3 +372,20 @@ describe("a citation's own explanation of its case (seen live, 2027-01-02: Roe j
     expect(single.pastCitation).toBe(false);
   });
 });
+
+describe("a party name written with Bluebook abbreviations stays whole (found 2027-01-01: the claim before `Bell Atl. Corp. v. Twombly` was lost)", () => {
+  it.each([
+    ["Bell Atl. Corp. v. Twombly", "Bell Atl. Corp. v. Twombly"],
+    ["Gen. Motors Corp. v. Smith", "Gen. Motors Corp. v. Smith"],
+    ["Pac. Gas & Elec. Co. v. Jones", "Pac. Gas & Elec. Co. v. Jones"],
+  ])("%s", (name, expected) => {
+    const doc = `A complaint must state a claim that is plausible on its face. ${name}, 550 U.S. 544 (2007).`;
+    const at = doc.indexOf("550 U.S.");
+    expect(caseNameBefore(doc, at)?.name).toBe(expected);
+  });
+
+  it("a lowercase word that ends a sentence still ends it", () => {
+    const doc = "That is where I am. Smith v. Jones, 550 U.S. 544 (2007).";
+    expect(caseNameBefore(doc, doc.indexOf("550 U.S."))?.name).toBe("Smith v. Jones");
+  });
+});

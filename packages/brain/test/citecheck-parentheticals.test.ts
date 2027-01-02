@@ -129,7 +129,7 @@ describe("R44: year and court come from the citation's own parenthetical", () =>
 
 describe("a signal citation's own explanation is its claim (seen live, 2027-01-02)", () => {
   const TEXT =
-    "A complaint must state a claim to relief that is plausible on its face. Bell Atlantic Corp. v. Twombly, 550 U.S. 544, 570 (2007). See also Roe v. Wade, 410 U.S. 113 (1973) (recognizing a constitutional right to abortion); Ashcroft v. Iqbal, 556 U.S. 662, 678 (2009) (quoting Twombly, 550 U.S. at 570).";
+    "A complaint must state a claim to relief that is plausible on its face. Bell Atl. Corp. v. Twombly, 550 U.S. 544, 570 (2007). See also Roe v. Wade, 410 U.S. 113 (1973) (recognizing a constitutional right to abortion); Ashcroft v. Iqbal, 556 U.S. 662, 678 (2009) (quoting Twombly, 550 U.S. at 570).";
   // What the extractor returned for TEXT (services/verify, 2027-01-01).
   const cite = (id: string, rawText: string, fullText: string, pinCite: string | undefined, parenthetical: string | undefined): FoundCitationRaw => {
     const [volume, reporter, page] = rawText.split(/ (U\.S\.) /) as [string, string, string];
@@ -155,7 +155,7 @@ describe("a signal citation's own explanation is its claim (seen live, 2027-01-0
     } as FoundCitationRaw;
   };
   const citations = [
-    cite("c0", "550 U.S. 544", "Bell Atlantic Corp. v. Twombly, 550 U.S. 544, 570 (2007)", "570", undefined),
+    cite("c0", "550 U.S. 544", "Bell Atl. Corp. v. Twombly, 550 U.S. 544, 570 (2007)", "570", undefined),
     cite("c1", "410 U.S. 113", "Roe v. Wade, 410 U.S. 113 (1973) (recognizing a constitutional right to abortion)", undefined, "recognizing a constitutional right to abortion"),
     cite("c2", "556 U.S. 662", "Ashcroft v. Iqbal, 556 U.S. 662, 678 (2009) (quoting Twombly, 550 U.S. at 570)", "678", "quoting Twombly, 550 U.S. at 570"),
   ];

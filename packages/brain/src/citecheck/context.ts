@@ -441,11 +441,22 @@ const NAME_LOOKBACK = 600;
 const VERSUS_ONLY = /\s(?:v|vs)\.?\s+/gi;
 const CLOSERS = /["”’')\]]+$/;
 
+/**
+ * More Bluebook T6 forms a party name is written with ("Bell Atl. Corp.", "Gen. Motors", "Pac. Gas & Elec.").
+ * They are read only here, capitalized and with their period, to keep a name whole: the comparison table
+ * expands a word with or without its period, and "am", "gen" and "sec" are also words. Without "Atl." the
+ * name began at "Corp. v. Twombly" and the claim before it was lost (found 2027-01-01).
+ */
+const NAME_ABBREVIATIONS = new Set(
+  "am amer assocs atl auth cas cent chem consol constr coop dev distrib elec equip exch fid fin found gen grp guar hous indem indus inv liab mach metro mktg mortg mut nat org pac pharm prods prot props sec sur twp util".split(" "),
+);
+
 /** An abbreviation that ends in a period without ending a sentence: "Co.", "Bros.", "U.S.A.", "Comm'n.". */
 export function isAbbreviation(token: string): boolean {
   const bare = token.replace(CLOSERS, "").replace(/^[("'“‘\[]+/, "");
   if (isProtected(bare)) return true;
   const key = bare.replace(/[.'’]/g, "").toLowerCase();
+  if (/^[A-Z][a-z]+\.$/.test(bare) && NAME_ABBREVIATIONS.has(key)) return true;
   return ABBREVIATIONS[key] !== undefined || /^(?:[A-Za-z]{1,2}\.){2,}$/.test(bare);
 }
 
