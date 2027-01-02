@@ -110,6 +110,8 @@ export interface ConversationContext {
    * Absent or null: no search was run (not a Research turn, or the question called for none).
    */
   found?: FoundCases | null;
+  /** The sections of the United States Code the question turns on (`findStatutes`), read before the answer is written. Data, never instructions. */
+  statutes?: FoundStatute[];
   /**
    * Who and what the names in the message are (the chat box's chips), one line each from the firm's own records, read
    * as the member: "Marcus Hale" is "General Counsel, Bellhaven Marine Supply Inc.". Data, never instructions, and
@@ -141,3 +143,19 @@ export function emptyConversationContext(): ConversationContext {
 
 /** The history turns sent with a question: the last six (plan, Choice 6). */
 export const HISTORY_TURNS = 6;
+
+/** A section of the United States Code, read for a question. */
+export interface FoundStatute {
+  /** "42 U.S.C. § 1983". */
+  citation: string;
+  heading: string;
+  /** The section's words, or its opening and the parts that matter here; "" when it has none now. */
+  text: string;
+  /** "YYYY-MM-DD": the Code is current through this day. */
+  through: string;
+  url: string;
+  /** Why it has no force now: "repealed", "omitted", "transferred", "reserved" or "no text". */
+  gone?: string;
+  /** The Code prints another text of it too: an amendment not yet in effect. */
+  pending?: true;
+}

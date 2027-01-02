@@ -199,6 +199,7 @@ export function quoteSources(question: string, ctx: ConversationContext): string
     ...ctx.history.turns.filter((t) => t.role === "user").map((t) => t.text),
     // A Research answer may quote what its case search read: the searches, and each found case's name, excerpt and passages.
     ...(ctx.found ? [...ctx.found.queries, ...ctx.found.cases.flatMap((c) => [c.name, c.snippet, ...(c.quote ? [c.quote] : []), ...(c.passages ?? [])])] : []),
+    ...(ctx.statutes ?? []).flatMap((s) => [s.heading, s.text]),
   ];
   const writing = writingOf(question, ctx);
   if (!writing) return own;

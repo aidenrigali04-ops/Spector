@@ -22,12 +22,13 @@ import {
   type RecallSource,
   type RunMode,
   type SpectorModelId,
+  type SourceRef,
 } from "@spector/core";
 import type { CiteCheckDeps } from "../citecheck/pipeline";
 import { holdIdentityLeaks, scrubIdentityLeaks } from "../identity";
 import { profileForMode } from "../profiles";
 import { BrainError, publicErrorMessage, type StructuredModel, type TextModel } from "../providers/types";
-import { checkAnswer, checkGeneralText, findTextCitations, type CheckEvent } from "./check-answer";
+import { answerAsBrief, checkAnswer, checkGeneralText, findTextCitations, type CheckEvent } from "./check-answer";
 import { composeAnswer } from "./compose";
 import { fieldReader } from "./draft";
 import type { ConversationContext } from "./contracts";
@@ -35,6 +36,7 @@ import { generalRequest, holdQuotes, quoteSources } from "./general";
 import { enforceGrounding } from "./grounding";
 import { proposeFacts } from "./propose-facts";
 import { readAuthorities } from "./authorities";
+import { findStatutes } from "./statutes";
 import { isBetter, problemsIn } from "./repair";
 import { findCases, markUnfound, researchNotes } from "./research";
 import { routeMessage } from "./route";
@@ -342,6 +344,9 @@ function startGeneral(
 
 /** How long a legal answer waits for its own checks before it is given: longer, and it is given with them running. */
 export const REVIEW_WAIT_MS = 45_000;
+/** An answer is given by this point of its turn, whatever its checks are still waiting for. */
+const ANSWER_BY_MS = 230_000;
+const reviewWait = (started: number): number => Math.max(0, Math.min(REVIEW_WAIT_MS, ANSWER_BY_MS - (Date.now() - started)));
 /** A turn older than this is not written again: what is left of its time goes to the checks. */
 export const REPAIR_LATEST_MS = 120_000;
 /** How long the rewrite may take. */
@@ -438,7 +443,7 @@ async function* generalTurn(
   let running = runChecks(done, check, signal, deadline);
   const found = ctx.found;
   if (found?.status === "found" && found.read && !from) {
-    const first = await within(running.done, REVIEW_WAIT_MS);
+    const first = await within(running.done, reviewWait(started));
     if (signal.aborted) return;
     const problems = first ? problemsIn(done.held.text, done.held.quotes, first, found) : [];
     if (problems.length > 0 && Date.now() - started < REPAIR_LATEST_MS && model.generateText) {
@@ -450,7 +455,7 @@ async function* generalTurn(
       if (second) {
         const dropped = new AbortController();
         const rerun = runChecks(second, check, AbortSignal.any([signal, dropped.signal]), deadline);
-        const after = await within(rerun.done, REVIEW_WAIT_MS);
+        const after = await within(rerun.done, reviewWait(started));
         if (signal.aborted) return;
         if (after && isBetter({ text: second.held.text, quotes: second.held.quotes, checks: after }, { text: done.held.text, quotes: done.held.quotes, checks: first! }, found)) {
           done = second;
@@ -560,6 +565,74 @@ function composeLive(text: string, ctx: ConversationContext, mode: RunMode, mode
       },
     });
   }, signal);
+}
+
+const oneSpaced = (s: string) => s.replace(/\s+/g, " ").trim().toLowerCase();
+/** Whether two sources are the same place in the member's papers: a quote may be cut shorter or run longer. */
+function samePlace(a: SourceRef, b: SourceRef): boolean {
+  if (a.kind === "fact" && b.kind === "fact") return a.factId === b.factId;
+  if (a.kind === "record" && b.kind === "record" && a.recordRef !== b.recordRef) return false;
+  if ((a.kind !== "document" && a.kind !== "record") || (b.kind !== "document" && b.kind !== "record") || a.kind !== b.kind) return false;
+  const [x, y] = [oneSpaced(a.quote), oneSpaced(b.quote)];
+  return x.includes(y) || y.includes(x);
+}
+/** Whether a rewrite still holds every point of the draft, reason or missing item, that rests on the member's own papers. */
+function keepsOwnPoints(second: Answer, first: Answer): boolean {
+  const own = (items: readonly { source: SourceRef }[]) => items.map((i) => i.source).filter((s) => s.kind === "document" || s.kind === "record" || s.kind === "fact");
+  return (["why", "missing"] as const).every((part) => {
+    const left = own(second[part]);
+    return own(first[part]).every((s) => {
+      const at = left.findIndex((x) => samePlace(s, x));
+      if (at !== -1) left.splice(at, 1);
+      return at !== -1;
+    });
+  });
+}
+
+/** An answer in the fixed order with its checks started, each event kept. */
+function checksOf(answer: Answer, ctx: ConversationContext, check: CiteCheckDeps, signal: AbortSignal, deadline: AbortSignal): { spool: Spool<CheckEvent, void>; done: Promise<CheckEvent[]> } {
+  const all: CheckEvent[] = [];
+  const s = spool<CheckEvent, void>((push) => checkAnswer(answer, ctx, check, (e) => { all.push(e); push(e); }, signal, deadline), signal);
+  return { spool: s, done: s.settled.then(() => all) };
+}
+
+/**
+ * An answer in the fixed order that rests on cases read for it, met by its own checks before it is given, as a general
+ * legal answer is (`generalTurn`): written again once when they find something wrong, and replaced only by a better
+ * one (`isBetter`) that keeps every point resting on the member's papers. Any other answer is given at once, its checks
+ * not yet started (`running` null).
+ */
+async function challenged(
+  first: Answer,
+  finish: (written: Answer) => Answer,
+  text: string,
+  ctx: ConversationContext,
+  mode: RunMode,
+  model: ConversationModel,
+  check: CiteCheckDeps,
+  signal: AbortSignal,
+  deadline: AbortSignal,
+  started: number,
+): Promise<{ answer: Answer; running: ReturnType<typeof checksOf> | null }> {
+  const found = ctx.found;
+  if (found?.status !== "found" || !found.read) return { answer: first, running: null };
+  const kept = { answer: first, running: checksOf(first, ctx, check, signal, deadline) };
+  const checks = await within(kept.running.done, reviewWait(started));
+  if (signal.aborted || !checks) return kept;
+  const draft = { text: answerAsBrief(first).text, quotes: [], checks };
+  const problems = problemsIn(draft.text, [], checks, found);
+  if (problems.length === 0 || Date.now() - started >= REPAIR_LATEST_MS) return kept;
+  const limit = AbortSignal.any([signal, AbortSignal.timeout(REPAIR_TIMEOUT_MS)]);
+  const redo = await composeAnswer(text, ctx, mode, model, null, { fix: { draft: draft.text, problems: problems.map((p) => p.say) }, signal: limit }).catch(() => null);
+  if (signal.aborted || !redo) return kept;
+  const second = finish(redo);
+  if (!keepsOwnPoints(second, first)) return kept;
+  const dropped = new AbortController();
+  const running = checksOf(second, ctx, check, AbortSignal.any([signal, dropped.signal]), deadline);
+  const after = await within(running.done, reviewWait(started));
+  if (after && isBetter({ text: answerAsBrief(second).text, quotes: [], checks: after }, draft, found)) return { answer: second, running };
+  dropped.abort();
+  return kept;
 }
 
 /** `model` with `signal` added to every request, free text included (joined with a request's own signal, if it has one). */
@@ -771,11 +844,9 @@ export async function* converse(input: TurnInput, deps: ConverseDeps): AsyncGene
       const notes = researchNotes();
       const found = await findCases(text, ctx, model, deps.check.sources, signal, { notes, light: !research });
       if (signal.aborted) return;
-      if (found) {
-        const read = await readAuthorities(found, notes, model, deps.check.sources, signal);
-        if (signal.aborted) return;
-        ctx = { ...ctx, found: read };
-      }
+      const [read, statutes] = await Promise.all([found ? readAuthorities(found, notes, model, deps.check.sources, signal) : null, findStatutes(text, notes, deps.check.sources, signal)]);
+      if (signal.aborted) return;
+      ctx = { ...ctx, ...(read ? { found: read } : {}), ...(statutes.length > 0 ? { statutes } : {}) };
     }
 
     if (route.intent === "general") {
@@ -786,20 +857,24 @@ export async function* converse(input: TurnInput, deps: ConverseDeps): AsyncGene
 
     const composed = yield* composeLive(text, ctx, mode, model, signal);
     if (signal.aborted || composed === undefined) return;
-    const grounded = enforceGrounding(composed, ctx, { intent: route.intent });
-    // Quotes dropped only because the document's text isn't held (a reload) are named plainly, first.
-    const held: Answer =
-      grounded.unchecked > 0
-        ? { ...grounded.answer, missing: [{ flag: DOCUMENT_QUOTES_UNCHECKED_COPY, severity: "high", source: { kind: "none" } }, ...grounded.answer.missing] }
-        : grounded.answer;
-    const answer = scrubAnswer(normalizeAnswer(held), profileForMode(mode));
+    const finish = (written: Answer): Answer => {
+      const grounded = enforceGrounding(written, ctx, { intent: route.intent });
+      // Quotes dropped only because the document's text isn't held (a reload) are named plainly, first.
+      const held: Answer =
+        grounded.unchecked > 0
+          ? { ...grounded.answer, missing: [{ flag: DOCUMENT_QUOTES_UNCHECKED_COPY, severity: "high", source: { kind: "none" } }, ...grounded.answer.missing] }
+          : grounded.answer;
+      return scrubAnswer(normalizeAnswer(held), profileForMode(mode));
+    };
+    const { answer, running } = await challenged(finish(composed), finish, text, ctx, mode, model, deps.check, signal, deadline, started);
+    if (signal.aborted) return;
     // The fact finder needs only the question and the documents: it runs alongside the checks, and its proposals
     // are shown after `final` as before. A failure is dropped, never an error.
     const facts = ctx.matterId && ctx.documents.length > 0 ? newFacts(text, ctx, model).catch((): FactProposal[] => []) : null;
     yield { type: "answer", messageId, answer };
     const suggesting = startSuggesting(text, answer, route.intent, ctx, model, signal, suggestTimeout);
     const checks: CheckEvent[] = [];
-    yield* keeping(streamChecks(answer, ctx, deps.check, signal, deadline), checks);
+    yield* keeping(running ? running.spool.drain() : streamChecks(answer, ctx, deps.check, signal, deadline), checks);
     if (signal.aborted) return;
     yield { type: "final", messageId };
     // The next prompts and the fact proposals, each as soon as it is ready: neither waits on the other.

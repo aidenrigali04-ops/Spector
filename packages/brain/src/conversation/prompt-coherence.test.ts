@@ -186,6 +186,6 @@ describe("versions", () => {
     expect(versions).toContain(`\`${ROUTE_PROMPT_VERSION}\``);
     expect(ROUTE_PROMPT_VERSION).toBe("2026-12-09.2");
     expect(CONSTITUTION_VERSION).toBe("2026-12-07.1");
-    expect(ANSWER_PROMPT_VERSION).toBe("2027-01-01.1");
+    expect(ANSWER_PROMPT_VERSION).toBe("2027-01-01.3");
   });
 });

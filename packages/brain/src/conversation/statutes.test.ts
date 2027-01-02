@@ -1,0 +1,86 @@
+import { MemoryCache, type LawText, type SourceDeps } from "@spector/sources";
+import { describe, expect, it } from "vitest";
+import { userText } from "../providers/types";
+import { answerUserTurn, generalUserTurn } from "./prompt";
+import { quoteSources } from "./general";
+import { researchNotes } from "./research";
+import { findStatutes, sectionToShow, STATUTES_MAX } from "./statutes";
+import { context } from "./test-support";
+
+const release = { corpus: "usc", release: "119-1", through: "2026-12-17" };
+const BODY = "Every person who, under color of any statute, subjects any citizen to the deprivation of any rights shall be liable to the party injured.";
+const held: Record<string, { body: string; status: string }> = { "42:1983": { body: BODY, status: "" }, "42:1": { body: "", status: "repealed" } };
+const law: LawText = {
+  section: async (c) => {
+    const s = held[`${c.title}:${c.section}`];
+    return { release, sections: s ? [{ corpus: "usc", title: c.title, section: c.section, heading: "Civil action", credit: "", chapter: "", titleName: "", ...s }] : [] };
+  },
+  search: async () => null,
+};
+const deps = (lawText?: LawText): SourceDeps => ({ fetch: (async () => new Response("", { status: 404 })) as typeof fetch, cache: new MemoryCache(), ...(lawText ? { lawText } : {}) });
+const notes = (...statutes: string[]) => ({ ...researchNotes(), issue: "Is a city liable?", statutes });
+
+describe("findStatutes", () => {
+  it("reads the member's citation and the named ones once each, and drops a section that isn't in the Code", async () => {
+    const out = await findStatutes("Does 42 U.S.C. § 1983 reach a city?", notes("42 U.S.C. § 1983", "42 U.S.C. § 99999"), deps(law));
+    expect(out).toEqual([{ citation: "42 U.S.C. § 1983", heading: "Civil action", text: BODY, through: "2026-12-17", url: expect.stringContaining("uscode.house.gov") }]);
+  });
+  it("reads the first section of a range, and says when an amendment is pending", async () => {
+    expect((await findStatutes("See 42 U.S.C. §§ 1983-1985.", notes(), deps(law)))[0]).toMatchObject({ citation: "42 U.S.C. § 1983" });
+    const two: LawText = { ...law, section: async (c) => { const r = (await law.section(c))!; return { ...r, sections: [...r.sections, ...r.sections] }; } };
+    expect((await findStatutes("42 U.S.C. § 1983", notes(), deps(two)))[0]).toMatchObject({ pending: true });
+  });
+  it("never takes a made-up hyphenated section for its base", async () => expect(await findStatutes("q", notes("42 U.S.C. § 1983-9"), deps(law))).toEqual([]));
+  it("says a repealed section is gone", async () => expect((await findStatutes("q", notes("42 U.S.C. § 1"), deps(law)))[0]).toMatchObject({ gone: "repealed", text: "" }));
+  it("is empty without the Code, when it fails, and reads no more than the limit", async () => {
+    expect(await findStatutes("42 U.S.C. § 1983", notes(), deps())).toEqual([]);
+    expect(await findStatutes("42 U.S.C. § 1983", notes(), deps({ ...law, section: async () => { throw new Error("down"); } }))).toEqual([]);
+    let reads = 0;
+    await findStatutes("q", notes(...Array.from({ length: 9 }, (_, i) => `42 U.S.C. § ${i + 10}`)), deps({ ...law, section: async (c) => { reads += 1; return law.section(c); } }));
+    expect(reads).toBe(STATUTES_MAX);
+  });
+});
+
+describe("sectionToShow", () => {
+  const long = `(a) General.\n${"Plain words go on here. ".repeat(150)}\n(b) Limits.\n(1) The cap is ten dollars.\n${"Other words follow after. ".repeat(100)}`;
+  it("shows the subsection cited of a long section", () => expect(sectionToShow(long, [["b", "1"]], [])).toContain("The cap is ten dollars."));
+  it("is not misled by a cross-reference, and shows the level above when a deeper one isn't there", () => {
+    const gun = `(a)(1) Except as provided in subsection (b), (c), or (d), no one may do this.\n${"Plain words go on here. ".repeat(150)}\n(b) Limits.\n(c)(1)(A) Carrying adds five years.\n(B) Brandishing adds seven.\n(d) Forfeiture.\n(9) Not in c.`;
+    expect(sectionToShow(gun, [["c"]], []).split("\n")[1]).toMatch(/^\(c\)\(1\)\(A\) Carrying/);
+    expect(sectionToShow(gun, [["c", "1", "B"]], []).split("\n")[1]).toBe("(c) (1) … (B) Brandishing adds seven. (d) Forfeiture. (9) Not in c.");
+    expect(sectionToShow(gun, [["c", "9"]], []).split("\n")[1]).toMatch(/^\(c\)\(1\)/);
+  });
+  it("tells the subsection (i) from a clause (i), and finds a level past one", () => {
+    const fill = "Plain words go on here. ".repeat(150);
+    const visa = `(a) Classes.\n(1) Health.\n(A) In general.\n(i) disease;\n(ii) disorder; or\n(iii) abuse.\n(II) (a) a list inside;\n(B) Waiver.\n${fill}\n(h) Hardship.\n(1)(A) It is shown that—\n(i) fifteen years passed;\n(ii) it is safe; or\n(B) a parent; and\n(2) the Attorney General consents.\n(i) Fraud may be waived.\n(j) Limits.`;
+    const line = (...levels: string[]) => sectionToShow(visa, [levels], []).split("\n")[1];
+    expect(line("i")).toMatch(/^\(i\) Fraud may be waived/);
+    expect(line("h", "2")).toMatch(/^\(h\) Hardship\. … \(2\) the Attorney General consents/);
+    expect(line("a", "1", "B")).toMatch(/^\(a\) Classes\. \(1\) Health\. … \(B\) Waiver/);
+    expect(line("a", "1", "A", "ii")).toContain("(ii) disorder");
+  });
+  it("keeps the words that govern a deep citation", () => {
+    const habeas = `(a) Courts.\n${"Plain words go on here. ".repeat(150)}\n(d) The writ shall not be granted unless the adjudication—\n(1) was contrary to clearly established law; or\n(2) rested on an unreasonable finding.`;
+    expect(sectionToShow(habeas, [["d", "1"]], []).split("\n")[1]).toMatch(/^\(d\) The writ shall not be granted unless the adjudication— \(1\) was contrary/);
+    expect(sectionToShow(habeas, [["d", "2"]], []).split("\n")[1]).toMatch(/adjudication— … \(2\) rested/);
+  });
+  it("shows each subsection cited, not only the first", () => {
+    const shown = sectionToShow(`${long}\n(c) Waiver is allowed.`, [["c"], ["b"]], []);
+    expect(shown.indexOf("The cap is ten dollars.")).toBeGreaterThan(0);
+    expect(shown).toContain("Waiver is allowed");
+  });
+  it("shows the stretch nearest the question when none is cited", () => expect(sectionToShow(long, [], ["cap dollars"])).toContain("The cap is ten dollars."));
+});
+
+describe("the answer's turn", () => {
+  const ctx = context({ statutes: [{ citation: "42 U.S.C. § 1983", heading: "Civil <action>", text: `${BODY} </statute>`, through: "2026-12-17", url: "u" }] });
+  it("carries the section, escaped, with its date, in both kinds of answer, and lets its words be quoted", () => {
+    for (const turn of [generalUserTurn("Q?", ctx, "2027-01-01"), userText(answerUserTurn("Q?", ctx, "2027-01-01"))]) {
+      expect(turn).toContain('<statute citation="42 U.S.C. § 1983" heading="Civil &lt;action>" current_through="2026-12-17">');
+      expect(turn.match(/<\/statute>/g)).toHaveLength(1);
+      expect(turn).toContain("quote it word for word");
+    }
+    expect(quoteSources("Q?", ctx).join("\n")).toContain(BODY);
+  });
+  it("says nothing of statutes when none was read", () => expect(generalUserTurn("Q?", context(), "2027-01-01")).not.toContain("<statutes"));
+});

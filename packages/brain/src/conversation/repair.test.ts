@@ -1,4 +1,4 @@
-import type { ChatEvent, CitationView, GeneralAnswer } from "@spector/core";
+import type { Answer, ChatEvent, CitationView, GeneralAnswer } from "@spector/core";
 import { MemoryCache } from "@spector/sources";
 import { describe, expect, it } from "vitest";
 import { CLIFFORD, FAKE, fixtureCheckDeps } from "../../test/conversation-sources";
@@ -22,6 +22,11 @@ describe("problemsIn", () => {
     expect(p.map((x) => x.say).join("\n")).toMatch(/A v\. B[\s\S]*C v\. D[\s\S]*made up words/);
     expect(p).toHaveLength(3);
     expect(totalOf(p)).toBeGreaterThan(totalOf(p.slice(0, 1)));
+  });
+  it("finds a record that doesn't support its point", () => {
+    const e = (outcome: "fail" | "pass"): CheckEvent => ({ type: "source", item: "why", index: 1, citation: null, quote: null, support: { kind: "proposition_support", outcome, performedBy: "auditor_model", reason: "r" } });
+    expect(problemsIn("text", [], [e("fail")], found())[0]!.say).toContain("reason 2");
+    expect(problemsIn("text", [], [e("pass")], found())).toHaveLength(0);
   });
   it("finds an overruled case relied on without saying so, and lets one said to be overruled stand", () => {
     const f = found({ name: "Plessy v. Ferguson", citation: "163 U.S. 537", overruled: true, standing: "overruled by Brown" });
@@ -113,5 +118,59 @@ describe("converse: a plain legal question", () => {
     expect(answer.answer.text).toContain("says so.");
     expect(answer.answer.text).not.toContain("still");
     expect(events.find((e) => e.type === "mention")).toMatchObject({ citation: { badge: "unverified" } });
+  });
+});
+
+describe("converse: a legal answer over a document", () => {
+  const LEASE = "The grantor keeps the power to manage the trust property.";
+  const own = { point: "The deed keeps control with the grantor.", source: { kind: "document" as const, quote: LEASE } };
+  const law = (citation: string) => ({ point: "A grantor who keeps control is taxed.", source: { kind: "case" as const, citation, quote: null } });
+  const written = (...why: object[]) => ({ bottomLine: "The grantor is taxed.", why, missing: [], nextStep: "Read the deed.", notInRecord: false });
+  async function run(rewrite: object, draft: object = written(own, law(FAKE))) {
+    const check = fixtureCheckDeps();
+    const usage = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0 };
+    const turns: string[] = [];
+    const model: ConversationModel = {
+      async generate(req) {
+        const user = userText(req.user);
+        const purpose = req.context?.purpose;
+        if (purpose === "compose") turns.push(user);
+        const data = purpose === "route" ? { intent: "case_law_question", missing: null, recall: null }
+          : purpose === "suggest_next" ? { suggestions: [] }
+          : purpose === "compose" ? (user.includes("<draft_answer>") ? rewrite : draft)
+          : user.includes("<opinion>") ? { bearing: "states_rule", holding: "", quote: "" }
+          : purpose === "research_search" ? { queries: ["grantor trust income"], state: "", issue: "Is the grantor taxed?" }
+          : null;
+        if (data === null) return check.model.generate(req);
+        return { data: req.schema.parse(data), usage, servedByFallback: false };
+      },
+    };
+    const caseText = { search: async () => [{ clusterId: 1, caseName: "Helvering v. Clifford", dateFiled: "1940-02-26", courtId: "scotus", citations: ["309 U.S. 331"], snippet: "the grantor" }], read: async () => "The grantor is taxed on the income." };
+    const events: ChatEvent[] = [];
+    const ctx = context({ documents: [{ name: "Deed.pdf", text: LEASE }] });
+    for await (const e of converse({ text: "Under the case law, is the grantor in this deed taxed on the income?", slash: null, mode: "quick", ctx, messageId: "m" }, { model, check: { ...check, sources: { ...check.sources, cache: new MemoryCache(), caseText } } })) events.push(e);
+    return { turns, events, answers: events.flatMap((e) => (e.type === "answer" ? [e.answer as Answer] : [])) };
+  }
+
+  it("is written again once when its checks find a case that doesn't exist, and is given once", async () => {
+    const r = await run(written(own, law(CLIFFORD)));
+    expect(r.turns).toHaveLength(2);
+    expect(r.turns[1]).toContain("could not be found at that citation");
+    expect(r.answers).toHaveLength(1);
+    expect(r.answers[0]!.why[1]!.source).toMatchObject({ citation: CLIFFORD });
+    expect(r.events.filter((e) => e.type === "source")).toHaveLength(2);
+    expect(r.events.filter((e) => e.type === "final")).toHaveLength(1);
+  });
+  it("keeps the draft when the rewrite loses a point that rests on the member's document", async () => {
+    const r = await run(written(law(CLIFFORD)));
+    expect(r.turns).toHaveLength(2);
+    expect(r.answers[0]!.why).toHaveLength(2);
+  });
+  it("keeps the draft when the rewrite loses a missing item, or trades one place in the document for another", async () => {
+    const flag = { flag: "No successor trustee is named.", severity: "high", source: own.source };
+    expect((await run(written(own, law(CLIFFORD)), { ...written(own, law(FAKE)), missing: [flag] })).answers[0]!.missing).toHaveLength(1);
+    const other = { ...own, source: { kind: "document" as const, quote: "power to manage the trust property" } };
+    const elsewhere = { ...own, source: { kind: "document" as const, quote: "The grantor keeps the" } };
+    expect((await run(written(elsewhere, law(CLIFFORD)), written(other, law(FAKE)))).answers[0]!.why[0]!.source).toMatchObject({ quote: "power to manage the trust property" });
   });
 });
