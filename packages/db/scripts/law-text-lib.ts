@@ -222,6 +222,9 @@ export function ecfrSections(xml: string): { through: string; rows: LawSectionRo
     const section = decode(named[1]!).toLowerCase();
     const heading = inline(m[3]!).replace(/^§+\s*\S+\s*/, "");
     const reserved = /^\[Reserved\]|\[Reserved\]\.?$/i.test(heading);
+    const body = reserved ? "" : ecfrBodyText(inner);
+    // A section left as a pointer to another ("xxx", with a cross-reference alone) has no words of its own.
+    const status = reserved ? "reserved" : body === "" ? "transferred" : "";
     const key = `${node[1]}/${section}`;
     const n = seen.get(key) ?? 0;
     seen.set(key, n + 1);
@@ -230,9 +233,9 @@ export function ecfrSections(xml: string): { through: string; rows: LawSectionRo
       section,
       n,
       heading,
-      body: reserved ? "" : ecfrBodyText(inner),
+      body,
       credit: inline(/<CITA\b[^>]*>([\s\S]*?)<\/CITA>/.exec(inner)?.[1] ?? ""),
-      status: reserved ? "reserved" : "",
+      status,
       chapter: part,
       titleName,
     });

@@ -108,8 +108,9 @@ export async function statuteChecks(c: { rawText: string; fullText: string; quot
   let got = await law.section(cite).catch(() => null);
   if (!got) return null;
   // "§§ 1331-1332" reads as one number: when the Code has none by it, the first of the range is the section cited.
+  // Only for "§§": a single section's number may have a hyphen of its own, and a made-up one must not pass as its base.
   const first = cite.section.split("-")[0]!;
-  if (got.sections.length === 0 && first !== cite.section) {
+  if (cite.range && got.sections.length === 0 && first !== cite.section) {
     const range = await law.section({ ...cite, section: first }).catch(() => null);
     if (range && range.sections.length > 0) {
       got = range;

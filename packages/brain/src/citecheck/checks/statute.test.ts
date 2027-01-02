@@ -81,6 +81,8 @@ describe("a United States Code citation", () => {
     };
     const got = (await statuteChecks(cited("28 U.S.C. §§ 1331–1332"), ranged))!;
     expect(asked).toEqual(["1331-1332", "1331"]);
+    // Without "§§" a hyphen is the number's own: a made-up section must not pass as the one before the hyphen.
+    expect((await statuteChecks(cited("28 U.S.C. § 1331-9"), ranged))!.find((r) => r.kind === "existence")!.outcome).toBe("fail");
     expect(got.find((r) => r.kind === "existence")).toMatchObject({ outcome: "pass", reason: "28 U.S.C. § 1331 is in the United States Code, current through Dec 17, 2026" });
   });
 

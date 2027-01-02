@@ -124,6 +124,10 @@ const ECFR = `<?xml version="1.0" encoding="UTF-8" ?>
 <DIV8 N="§ 1604.12" NODE="29:4.1.4.1.5.0.21.12" TYPE="SECTION">
 <HEAD>§ 1604.12   [Reserved]</HEAD>
 </DIV8>
+<DIV8 N="§ 1604.21" NODE="29:4.1.4.1.5.0.21.21" TYPE="SECTION">
+<HEAD>§ 1604.21   xxx</HEAD>
+<XREF>See § 1604.11.</XREF>
+</DIV8>
 <DIV8 N="§§ 1604.13-1604.20" NODE="29:4.1.4.1.5.0.21.13" TYPE="SECTION">
 <HEAD>§§ 1604.13-1604.20   [Reserved]</HEAD>
 </DIV8>
@@ -138,7 +142,7 @@ describe("a title of the eCFR as rows", () => {
 
   it("gives each section with its part and the title's name, and the latest date the file is amended through", () => {
     expect(through).toBe("2026-12-29");
-    expect(rows.map((r) => [r.title, r.section, r.status])).toEqual([["29", "1604.11", ""], ["29", "1604.12", "reserved"]]);
+    expect(rows.map((r) => [r.title, r.section, r.status])).toEqual([["29", "1604.11", ""], ["29", "1604.12", "reserved"], ["29", "1604.21", "transferred"]]);
     expect(rows[0]).toMatchObject({ heading: "Sexual harassment.", chapter: "PART 1604—GUIDELINES ON DISCRIMINATION BECAUSE OF SEX", titleName: "Labor", credit: "[45 FR 74677, Nov. 10, 1980, as amended at 64 FR 58334, Oct. 29, 1999]" });
   });
 

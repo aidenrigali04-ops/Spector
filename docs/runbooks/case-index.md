@@ -152,4 +152,4 @@ pnpm --filter @spector/db ecfr status
 LAW_TEXT_LOAD_CONFIRMED=yes pnpm --filter @spector/db ecfr load
 ```
 
-The load downloads about 1 GB and takes about ten minutes. It replaces the regulations in one transaction and changes nothing when fewer than 150,000 sections were read. `--titles 29,40` loads only those titles, for a trial, and removes the others. The date shown to readers is the latest date any title says it was amended through; GovInfo updates titles as rules take effect, so rerun the load to stay current.
+The load downloads about 1 GB and takes about ten minutes. It replaces the regulations in one transaction and changes nothing when fewer than 150,000 sections were read. `--titles 29,40` replaces only those titles and leaves the rest. A title that downloads empty, or is missing (other than the reserved title 35), stops the load with nothing changed. The date shown to readers is the latest date any title says it was amended through; GovInfo updates titles as rules take effect, so rerun the load to stay current.
