@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { docketNameWords, docketNumberKey, PostgresCourtDockets, serverQueryable } from "../src";
+import { docketNameWords, docketNumberKey, PostgresCourtDockets, serverQueryable, typedDocketNumber } from "../src";
 import { copyLine, parseCsv } from "../scripts/case-index-lib";
 import { COURT_FILE_COLUMNS, courtRow, DOCKET_FILE_COLUMNS, DOCKET_INDEXES, DOCKET_TABLE_COLUMNS, docketRow } from "../scripts/dockets-lib";
 import { asAnon, asUser, createTestDb, createUser, type TestPg, testSpectorDb } from "./harness";
@@ -30,6 +30,7 @@ const DOCKETS: Record<string, string | null>[] = [
   { id: "103", court_id: "xxb", docket_number: "23-01698", case_name: "Dogwood Holdings, Inc.", date_filed: "2023-03-03", pacer_case_id: "77" },
   { id: "104", court_id: "cax", docket_number: "22-1234", case_name: "Alder v. Birchwood Supply Co.", date_filed: "2022-05-05" },
   { id: "105", court_id: "xxd", docket_number: "1:19-cv-00007", case_name: "", case_name_full: "Alder, on behalf of a class, v. Elm Street Birchwood Partners LLC", date_filed: "2019-01-07" },
+  { id: "108", court_id: "xxd", docket_number: "4:23-cv-01698", case_name: "U.S. Bank, N.A. v. Hazel-Ivy.com, Inc.", date_filed: "2023-12-01" },
   { id: "106", court_id: "statect", docket_number: "Gen. 47,364", case_name: "Fir v. Gum" },
   { id: "107", court_id: "xxd", docket_number: "", case_name: "" },
 ];
@@ -71,6 +72,13 @@ describe("a docket number as the list keys it", () => {
     expect(docketNumberKey("")).toEqual({ key: "", type: "" });
   });
 
+  it("reads a number as a person types it", () => {
+    expect(docketNumberKey(typedDocketNumber("No. 22-451"))).toEqual({ key: "22-451", type: "" });
+    expect(docketNumberKey(typedDocketNumber("Case No. 1:2023cv01698"))).toEqual({ key: "23-1698", type: "cv" });
+    expect(docketNumberKey(typedDocketNumber("2:2019-cv-00123"))).toEqual({ key: "19-123", type: "cv" });
+    expect(typedDocketNumber("2023-1234")).toBe("2023-1234");
+  });
+
   it("leaves out the words of a name that say nothing", () => {
     expect(docketNameWords("Alder v. Birchwood Supply Co.")).toEqual(["alder", "birchwood", "supply", "co"]);
     expect(docketNameWords("In re The A")).toEqual(["in", "re", "the", "a"]);
@@ -86,7 +94,7 @@ describe("the bulk file as rows", () => {
 
   it("keeps the federal dockets, keys each number, and drops a state case and an empty row", async () => {
     const rows = await rowsOf(FILE);
-    expect(rows.map((r) => r[0])).toEqual(["101", "102", "103", "104", "105"]);
+    expect(rows.map((r) => r[0])).toEqual(["101", "102", "103", "104", "105", "108"]);
     expect(rows[0]).toEqual(["101", "xxd", "9:23-cv-01698", "23-1698", "Alder v. Birchwood Supply Co.", "2023-09-15", "2024-02-01", null, "Pat Example", "", "Contract", "", "", "485095", "https://archive.org/download/gov.uscourts.xxd.485095/gov.uscourts.xxd.485095.docket.json"]);
     expect(rows[4]![4]).toBe("Alder, on behalf of a class, v. Elm Street Birchwood Partners LLC");
     expect(rows.every((r) => r.length === DOCKET_TABLE_COLUMNS.length)).toBe(true);
@@ -133,7 +141,14 @@ describe("the case list in the database", () => {
     // The civil case first when "cv" is written; every case of that year and sequence when it is not.
     const byNumber = await dockets.search({ number: "23-cv-1698" });
     expect(byNumber?.release).toEqual({ snapshot: "2026-12-31" });
-    expect(byNumber?.dockets.map((d) => d.id)).toEqual([101, 102, 103]);
+    expect(byNumber?.dockets.map((d) => d.id)).toEqual([108, 101, 102, 103]);
+    // The office as typed decides between two divisions' cases of one number.
+    expect((await dockets.search({ number: "9:23-cv-01698" }))?.dockets.map((d) => d.id)).toEqual([101, 108, 102, 103]);
+    expect((await dockets.search({ number: "No. 4:2023cv01698" }))?.dockets[0]?.id).toBe(108);
+    // A name's dots and hyphens split it into words, as a person types them.
+    expect((await dockets.search({ name: "U.S. Bank v. Hazel" }))?.dockets.map((d) => d.id)).toEqual([108]);
+    expect((await dockets.search({ name: "us bank" }))?.dockets).toEqual([]);
+    expect((await dockets.search({ name: "ivy.com" }))).toMatchObject({ more: false, dockets: [{ id: 108 }] });
     expect((await dockets.search({ number: "9:23-cr-01698" }))?.dockets[0]?.id).toBe(102);
     expect((await dockets.search({ number: "23-1698", court: "XXB" }))?.dockets.map((d) => d.id)).toEqual([103]);
     expect((await dockets.search({ number: "99-99999" }))?.dockets).toEqual([]);

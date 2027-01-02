@@ -45,8 +45,9 @@ create table public.court_dockets (
 );
 
 create index court_dockets_number_idx on public.court_dockets (number_key, court);
--- The words of the case's name, unstemmed. Searches must use this same expression.
-create index court_dockets_name_idx on public.court_dockets using gin (to_tsvector('simple', case_name));
+-- The words of the case's name, unstemmed, split at everything that is not a letter or a digit ("U.S." is "u"
+-- and "s", "Amazon.com" is "amazon" and "com"). Searches must use this same expression.
+create index court_dockets_name_idx on public.court_dockets using gin (to_tsvector('simple', regexp_replace(lower(case_name), '[^a-z0-9]+', ' ', 'g')));
 
 create table public.court_docket_releases (
   -- One row: the list that is loaded.

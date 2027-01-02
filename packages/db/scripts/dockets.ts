@@ -125,12 +125,20 @@ async function main(): Promise<void> {
       console.log(`${courts.length} federal courts.`);
 
       const stream = await sql.unsafe(`copy public.court_dockets (${DOCKET_TABLE_COLUMNS.join(", ")}) from stdin`).writable();
-      const failed = new Promise<never>((_, reject) => stream.once("error", reject));
+      let broke: Error | null = null;
+      const failed = new Promise<never>((_, reject) =>
+        stream.once("error", (e: Error) => {
+          broke = e;
+          reject(e);
+        }),
+      );
       failed.catch(() => {});
       let pending = "";
       let kept = 0;
       let read = 0;
       const flush = async () => {
+        // The database refused a row: stop reading the file.
+        if (broke) throw broke;
         if (!pending) return;
         const ok = stream.write(pending);
         pending = "";

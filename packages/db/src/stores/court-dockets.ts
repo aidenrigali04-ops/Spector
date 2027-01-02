@@ -36,6 +36,16 @@ export interface DocketRelease {
   snapshot: string;
 }
 
+export interface DocketsFound {
+  release: DocketRelease;
+  dockets: CourtDocket[];
+  /** True when a name search matched more cases than it weighs: the ones shown are a sample, and a court or a year narrows it. */
+  more: boolean;
+}
+
+/** CourtListener's id for a court whose PACER site goes by another. */
+const PACER_HOST: Readonly<Record<string, string>> = { arb: "azb", nebraskab: "neb" };
+
 /** The most dockets one search returns. */
 export const DOCKET_MAX_RESULTS = 25;
 /** How many dockets a name search weighs before it orders them: a name thousands of cases share is cut here. */
@@ -66,20 +76,34 @@ export function docketNameWords(typed: string): string[] {
   return (kept.length ? kept : words).slice(0, 8);
 }
 
+/** A docket number as a person types it, made ready to key: "No." dropped, a four-digit year before the case type cut to two. */
+export function typedDocketNumber(typed: string): string {
+  return typed
+    .toLowerCase()
+    .replace(/\s+/g, "")
+    .replace(/^(?:case)?(?:nos?\.?|#)(?=\d)/, "")
+    .replace(/(^|[^0-9])(?:19|20)(\d{2})(?=-?[a-z]{1,4}-?\d)/, "$1$2");
+}
+
+/** The indexed expression, exactly as the migration writes it: a search that words it differently reads every row. */
+const NAME_WORDS = "to_tsvector('simple', regexp_replace(lower(d.case_name), '[^a-z0-9]+', ' ', 'g'))";
+
 const FIELDS = `d.id::text as id, d.court, d.docket_number, d.case_name, d.date_filed::text as date_filed, d.date_terminated::text as date_terminated,
   d.date_last_filing::text as date_last_filing, d.assigned_to, d.referred_to, d.nature_of_suit, d.cause, d.jury_demand, d.pacer_case_id, d.ia_json`;
 const SHOWN = `d.*, c.name as court_name, c.citation as court_citation, c.jurisdiction`;
 
 /**
  * Dockets by number: `$1` the number's key, `$2` a court or null, `$3` the case type written or '', `$4` how
- * many. A docket whose number holds the case type comes first, then the newest. One row with a null id when
+ * many, `$5` the number as typed. A docket whose number begins as typed comes first (the office: "4:23-cv-123"
+ * is not "2:23-cv-123"), then one whose number holds the case type, then the newest. One row with a null id when
  * nothing matches; no row when the list is not loaded.
  */
 export const DOCKET_NUMBER_SQL = `
 select r.snapshot::text as snapshot, ${SHOWN}
 from public.court_docket_releases r
 left join lateral (
-  select ${FIELDS}, d.date_filed as filed, ($3 <> '' and position($3 in lower(d.docket_number)) > 0) as typed
+  select ${FIELDS}, d.date_filed as filed, false as more,
+    (starts_with(lower(d.docket_number), $5)::int * 2 + ($3 <> '' and position($3 in lower(d.docket_number)) > 0)::int) as typed
   from public.court_dockets d
   where d.number_key = $1 and ($2::text is null or d.court = $2)
   order by typed desc, d.date_filed desc nulls last, d.id
@@ -91,17 +115,18 @@ order by d.typed desc nulls last, d.filed desc nulls last, d.id`;
 /**
  * Dockets by the words of the case's name: `$1` the words, `$2` a court or null, `$3` a filing year or null,
  * `$4` how many. Every word must be in the name; the shortest name comes first (the closest to what was typed),
- * then the newest. One row with a null id when nothing matches; no row when the list is not loaded.
+ * then the newest. A name more than ${DOCKET_NAME_POOL} cases carry is weighed over that many of them only, and
+ * `more` says so. One row with a null id when nothing matches; no row when the list is not loaded.
  */
 export const DOCKET_NAME_SQL = `
 with q as (select plainto_tsquery('simple', $1) as words)
 select r.snapshot::text as snapshot, ${SHOWN}
 from public.court_docket_releases r
 left join lateral (
-  select p.* from (
+  select p.*, count(*) over () >= ${DOCKET_NAME_POOL} as more from (
     select ${FIELDS}, d.date_filed as filed, length(d.case_name) as len
     from public.court_dockets d, q
-    where numnode(q.words) > 0 and to_tsvector('simple', d.case_name) @@ q.words
+    where numnode(q.words) > 0 and ${NAME_WORDS} @@ q.words
       and ($2::text is null or d.court = $2)
       and ($3::int is null or (d.date_filed >= make_date($3::int, 1, 1) and d.date_filed < make_date($3::int + 1, 1, 1)))
     limit ${DOCKET_NAME_POOL}
@@ -116,7 +141,7 @@ order by d.len nulls last, d.filed desc nulls last, d.id`;
 export const DOCKET_SQL = `
 select r.snapshot::text as snapshot, ${SHOWN}
 from public.court_docket_releases r
-left join lateral (select ${FIELDS} from public.court_dockets d where d.id = $1::bigint) d on true
+left join lateral (select ${FIELDS}, false as more from public.court_dockets d where d.id = $1::bigint) d on true
 left join public.docket_courts c on c.id = d.court`;
 
 interface Row {
@@ -138,6 +163,7 @@ interface Row {
   jury_demand: string | null;
   pacer_case_id: string | null;
   ia_json: string | null;
+  more: boolean | null;
 }
 
 const slug = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 75) || "case";
@@ -163,7 +189,7 @@ function shown(r: Row): CourtDocket[] {
       cause: r.cause ?? "",
       juryDemand: r.jury_demand ?? "",
       filingsUrl: `https://www.courtlistener.com/docket/${r.id}/${slug(r.case_name ?? "")}/`,
-      pacerUrl: pacer ? `https://ecf.${court}.uscourts.gov/cgi-bin/DktRpt.pl?${r.pacer_case_id}` : null,
+      pacerUrl: pacer ? `https://ecf.${PACER_HOST[court] ?? court}.uscourts.gov/cgi-bin/DktRpt.pl?${r.pacer_case_id}` : null,
       archiveUrl: r.ia_json && /^https:\/\/(www\.)?archive\.org\//.test(r.ia_json) ? r.ia_json : null,
     },
   ];
@@ -176,12 +202,12 @@ export class PostgresCourtDockets {
     this.#q = q;
   }
 
-  async #read(sql: string, params: unknown[]): Promise<{ release: DocketRelease; dockets: CourtDocket[] } | null> {
+  async #read(sql: string, params: unknown[]): Promise<DocketsFound | null> {
     try {
       const { rows } = await this.#q.query<Row>(sql, params);
       const first = rows[0];
       if (!first) return null;
-      return { release: { snapshot: first.snapshot }, dockets: rows.flatMap(shown) };
+      return { release: { snapshot: first.snapshot }, dockets: rows.flatMap(shown), more: rows.some((r) => r.more === true) };
     } catch {
       return null;
     }
@@ -192,13 +218,14 @@ export class PostgresCourtDockets {
    * is CourtListener's id ("flnd"); `year` the year the case was filed (name searches). Null when the list is
    * not loaded, the database failed, or nothing to look for was given.
    */
-  async search(q: { number?: string; name?: string; court?: string; year?: number; limit?: number }): Promise<{ release: DocketRelease; dockets: CourtDocket[] } | null> {
+  async search(q: { number?: string; name?: string; court?: string; year?: number; limit?: number }): Promise<DocketsFound | null> {
     const limit = Math.max(1, Math.min(q.limit ?? 10, DOCKET_MAX_RESULTS));
     const court = q.court?.trim().toLowerCase() || null;
     if (q.number?.trim()) {
-      const { key, type } = docketNumberKey(q.number);
+      const typed = typedDocketNumber(q.number);
+      const { key, type } = docketNumberKey(typed);
       if (!key) return null;
-      return this.#read(DOCKET_NUMBER_SQL, [key, court, type, limit]);
+      return this.#read(DOCKET_NUMBER_SQL, [key, court, type, limit, typed]);
     }
     const words = docketNameWords(q.name ?? "");
     if (words.length === 0) return null;
@@ -207,7 +234,7 @@ export class PostgresCourtDockets {
   }
 
   /** One docket by CourtListener's id; `dockets` is empty when the list holds none. Null when it cannot answer. */
-  async docket(id: number): Promise<{ release: DocketRelease; dockets: CourtDocket[] } | null> {
+  async docket(id: number): Promise<DocketsFound | null> {
     if (!Number.isSafeInteger(id) || id <= 0) return null;
     return this.#read(DOCKET_SQL, [id]);
   }

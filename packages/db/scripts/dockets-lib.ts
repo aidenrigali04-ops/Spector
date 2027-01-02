@@ -21,7 +21,7 @@ export const COURT_FILE_COLUMNS = ["id", "full_name", "citation_string", "jurisd
 /** The indexes a load drops before the rows go in and builds after, exactly as the migration writes them. */
 export const DOCKET_INDEXES = [
   "create index court_dockets_number_idx on public.court_dockets (number_key, court)",
-  "create index court_dockets_name_idx on public.court_dockets using gin (to_tsvector('simple', case_name))",
+  "create index court_dockets_name_idx on public.court_dockets using gin (to_tsvector('simple', regexp_replace(lower(case_name), '[^a-z0-9]+', ' ', 'g')))",
 ] as const;
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
