@@ -1815,3 +1815,14 @@ Built: `case_index_*` tables, the loader (`pnpm --filter @spector/db case-index`
 - The Texas Constitution, the rules of procedure and evidence, uncodified laws and Vernon's Civil Statutes are not loaded.
 - A Texas section's status ("not yet in effect", a repeal on a later day) is worked out on the day of the load and does not turn over until the next load.
 - Of "Texas Penal Code sections 19.02 and 19.03" only the first is read.
+
+### From the federal dockets (2027-01-01)
+
+- No part of the product calls the docket search yet (`appCourtDockets`): Research and chat still need a tool for it.
+- A case's filings, parties and lawyers are not in the bulk files. Each result links to CourtListener's free copy and to PACER. About 2 in 100 dockets also have a copy at the Internet Archive (`archiveUrl`); reading a case's history from it on request is not built.
+- A name thousands of cases carry ("United States v. Smith") is weighed over 3,000 of them in no set order, and the answer says `more`: a court or a year is needed to find the one meant. The court and year are not in the name index, so a very common single word with a court can be slow.
+- "MDL No. 2885" and "MDL 2885" are keyed differently; a multidistrict case is best found by name.
+- A Supreme Court application ("22A123") shares its key with petition 22-123; the one typed is shown first.
+- The PACER link uses CourtListener's court id as the site's name, with Arizona's and Nebraska's bankruptcy courts corrected from memory; appeals get no PACER link.
+- The Judicial Center's case data (disposition, judgment, party counts) and the originating-court file are downloaded by nobody and not loaded.
+- The list is a quarter old at worst: nothing tops it up between bulk files.

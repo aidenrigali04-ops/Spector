@@ -172,6 +172,24 @@ One state at a time, each from its legislature's own bulk file, each its own `co
 - A section printed more than once keeps each text in the file's order: two texts of an amendment, or separate sections given one number (Penal Code § 32.56 is four). The cite check reads the one that holds the quotation or the level cited.
 - The statuses are worked out on the day of the load: a repeal or a text with a later day turns over only at the next load.
 
+## The federal courts' dockets
+
+The list of federal cases (`court_dockets`, migration `20270102000100`) comes from CourtListener's quarterly bulk files (Free Law Project, public domain). It holds one row a docket: court, number, name, judge, dates, nature of suit, PACER's case number. It does not hold a case's filings, parties or lawyers: the bulk files leave them out.
+
+```sh
+D=<an empty folder>; B=https://com-courtlistener-storage.s3-us-west-2.amazonaws.com/bulk-data
+for f in courts-DATE.csv.bz2 dockets-DATE.csv.bz2; do curl -sS -L -C - -o $D/$f $B/$f; done   # 5.2 GB
+pnpm --filter @spector/db dockets schema          # once
+DOCKETS_LOAD_CONFIRMED=yes pnpm --filter @spector/db dockets load --dir $D --date DATE
+pnpm --filter @spector/db dockets status
+```
+
+- Only the two files are read; CourtListener's API is not called.
+- Federal courts only (the courts file's jurisdictions beginning `F`); state dockets in the file are dropped.
+- The list stops answering when a load starts and answers again when the rows and both indexes are in. A load that fails leaves it silent: run it again.
+- Bankruptcy cases are most of the list. CourtListener keeps many of them out of web search engines; here they are read only by a signed-in person's search.
+- `PostgresCourtDockets.search` finds by docket number ("23-cv-1698", with or without the office and the judge's initials) or by the words of the name, narrowed by court and filing year. Each result links to the free copy of the filings on CourtListener and, for a district or bankruptcy case, to the court's own docket report (PACER login and fees).
+
 ## The Code of Federal Regulations
 
 The regulations sit in the same table as the Code (`corpus = 'cfr'`), from the eCFR's bulk XML at GovInfo, one file a title. The tables are the Code's, so `us-code schema` comes first.

@@ -8,7 +8,7 @@ import {
   type SpendStore,
 } from "@spector/brain";
 import { PostgresCaseIndex,
-  hostedSql, PostgresCaseText, PostgresDailyRunCounter, PostgresLawText, PostgresSourceCache, PostgresSpendLedger, serverQueryable, type Queryable } from "@spector/db";
+  hostedSql, PostgresCaseText, PostgresCourtDockets, PostgresDailyRunCounter, PostgresLawText, PostgresSourceCache, PostgresSpendLedger, serverQueryable, type Queryable } from "@spector/db";
 import { LayeredCache, SOURCE_CACHE_SCHEMA, type SourceCache } from "@spector/sources";
 import { chatLiveConfigured, isProductionDeployment, memoryDailyRunCounter, type DailyRunCounter } from "./checks-server";
 import { firmDbFromEnv } from "./db";
@@ -244,6 +244,15 @@ export function appCaseText(env: Env = process.env): PostgresCaseText | null {
 export function appLawText(env: Env = process.env): PostgresLawText | null {
   const q = caseTextQueryable(env) ?? sourceCacheQueryable(env);
   return q ? new PostgresLawText(q) : null;
+}
+
+/**
+ * The federal courts' case list (`court_dockets`), in the same database as the text of the law, or none. A
+ * list that is not loaded answers nothing.
+ */
+export function appCourtDockets(env: Env = process.env): PostgresCourtDockets | null {
+  const q = caseTextQueryable(env) ?? sourceCacheQueryable(env);
+  return q ? new PostgresCourtDockets(q) : null;
 }
 
 // ---------------------------------------------------------------------------------------------
