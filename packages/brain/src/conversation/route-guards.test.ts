@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { guardRoute, routeMessage, type RouteDecision } from "./route";
-import { asksForWork, namesJurisdiction, pastedMaterial, refersToDocument } from "./route-guards";
+import { asksForWork, asksLegalEffect, namesJurisdiction, pastedMaterial, refersToDocument } from "./route-guards";
 import { SAMPLE_PROMPTS as P } from "./sample-prompts.test-data";
 import { context, matterContext, recordingModel } from "./test-support";
 
@@ -183,5 +183,14 @@ describe("a case-law question with nothing to read (owner, 2026-12-09)", () => {
       expect(guardRoute({ intent: "case_law_question", missing: null }, text, context()), text).toEqual({ ...GENERAL, law: true });
       expect(guardRoute(ASKED_FOR_JURISDICTION, text, context()), text).toEqual({ ...GENERAL, law: true });
     }
+  });
+});
+
+describe("asksLegalEffect", () => {
+  it.each(["Under Texas law, can the tenant use this clause to withhold rent?", "Is the noncompete in here any good in California?", "is this liquidated damages clause enforceable", "Would a court enforce clause 4?", "Can the landlord legally do this?"])("looks the law up: %s", (q) => expect(asksLegalEffect(q)).toBe(true));
+  it.each(["What law does this say applies?", "Does the lease say New York law governs?", "Who pays for repairs under this lease?", "When can the tenant leave early under this?", "Summarize the California addendum.", "Which party is in Texas?", "Pull out the names and dates."])("the paper answers it: %s", (q) => expect(asksLegalEffect(q)).toBe(false));
+  it("marks the document question, which is still answered from the document", () => {
+    const d = guardRoute({ intent: "document_question", missing: null, recall: null }, "Under Texas law, can the tenant use this clause to withhold rent?", context({ documents: [{ name: "Lease.pdf", text: "Rent." }] }));
+    expect(d).toMatchObject({ intent: "document_question", law: true });
   });
 });
