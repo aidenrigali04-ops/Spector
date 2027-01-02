@@ -151,8 +151,10 @@ export const HISTORY_TURNS = 6;
 export interface FoundDockets {
   /** The day of the bulk file the list was loaded from, "YYYY-MM-DD". */
   snapshot: string;
-  /** The docket numbers as the message writes them. */
+  /** The docket numbers as the message writes them, or the case's name when it was found by name. */
   asked: string[];
+  /** "name" when the message wrote no number and the case was looked for by its name. */
+  by?: "name";
   /** Empty when the list holds no case under them. */
   dockets: FoundDocket[];
   /** More cases carry the number than are shown. */

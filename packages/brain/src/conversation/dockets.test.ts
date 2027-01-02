@@ -1,7 +1,7 @@
-import { docketNumbersIn, MemoryCache, type CourtDockets, type DocketFound, type SourceDeps } from "@spector/sources";
+import { docketCaseAsked, docketNumbersIn, MemoryCache, type CourtDockets, type DocketFound, type SourceDeps } from "@spector/sources";
 import { describe, expect, it } from "vitest";
 import { userText } from "../providers/types";
-import { findDockets, namesCourt } from "./dockets";
+import { findDockets, nameFit, namesCourt, saysCourt } from "./dockets";
 import { answerUserTurn, generalUserTurn } from "./prompt";
 import { context } from "./test-support";
 
@@ -61,6 +61,83 @@ describe("findDockets", () => {
     expect(await findDockets("1:20-cv-03010", deps(list([])))).toMatchObject({ dockets: [], asked: ["1:20-cv-03010"] });
     expect(await findDockets("1:20-cv-03010", deps({ search: async () => null }))).toBeNull();
     expect(await findDockets("1:20-cv-03010", deps({ search: async () => { throw new Error("down"); } }))).toBeNull();
+  });
+});
+
+describe("a case asked for by its name", () => {
+  it("reads the case a docket question names, without the question's own words", () => {
+    expect(docketCaseAsked("What is the docket number for Alder Corp. v. Birch LLC in S.D.N.Y.?")).toEqual({ name: "Alder Corp v. Birch LLC" });
+    expect(docketCaseAsked("Is United States v. Cedar Holdings, Inc. still pending?")).toEqual({ name: "United States v. Cedar Holdings, Inc" });
+    expect(docketCaseAsked("Who is the judge in Alder vs. Birch of Ohio, filed in 2023?")).toEqual({ name: "Alder v. Birch of Ohio", year: 2023 });
+    expect(docketCaseAsked("Pull the docket for In re Dogwood Holdings bankruptcy")).toEqual({ name: "In re Dogwood Holdings" });
+    expect(docketCaseAsked("Status of the case Elm & Fir Co. v. Gum?")).toEqual({ name: "Elm & Fir Co v. Gum" });
+  });
+  it("reads none from a question on the law, or one that names no case", () => {
+    for (const t of ["What did Alder v. Birch hold about notice?", "Is summary judgment still pending a ruling?", "What is the status of the law after Alder v. Birch?", "Find the docket for my client", "the docket in alder v. birch"]) expect(docketCaseAsked(t)).toBeNull();
+  });
+  it("knows a court said in words as well as cited", () => {
+    const sd = { name: "District Court, S.D. New York", citation: "S.D.N.Y." };
+    expect(saysCourt("in the Southern District of New York", sd)).toBe(true);
+    expect(saysCourt("filed in SDNY", sd)).toBe(true);
+    expect(saysCourt("in the Eastern District of New York", sd)).toBe(false);
+    const idaho = { name: "District Court, D. Idaho", citation: "D. Idaho" };
+    expect(saysCourt("in the District of Idaho", idaho)).toBe(true);
+    const kansas = { name: "District Court, D. Kansas", citation: "D. Kan." };
+    expect(saysCourt("in the Western District of Kansas City", kansas)).toBe(false);
+    const ninth = { name: "Court of Appeals for the Ninth Circuit", citation: "9th Cir." };
+    expect(saysCourt("on appeal to the Ninth Circuit", ninth)).toBe(true);
+    expect(saysCourt("the 9th Circuit case", ninth)).toBe(true);
+    expect(saysCourt("the Second Circuit", ninth)).toBe(false);
+  });
+  const courts = async () => [
+    { id: "xxd", name: "District Court, X.D. Example", citation: "X.D. Ex.", jurisdiction: "FD" },
+    { id: "xxb", name: "United States Bankruptcy Court, E.D. Example", citation: "Bankr. E.D. Ex.", jurisdiction: "FB" },
+  ];
+  it("looks the name up in the court and year the message names, then by the name alone", async () => {
+    const asked: unknown[] = [];
+    const found = docket({});
+    const byName: CourtDockets = {
+      courts,
+      search: async (q) => (asked.push(q), { release: { snapshot: "2026-12-31" }, dockets: q.court || q.year ? [] : [found], more: false }),
+    };
+    const got = await findDockets("Who is the judge in Alder v. Birch in X.D. Ex., filed in 2020?", deps(byName));
+    expect(asked).toEqual([
+      { name: "Alder v. Birch", limit: 25, court: "xxd", year: 2020 },
+      { name: "Alder v. Birch", limit: 25, court: "xxd" },
+      { name: "Alder v. Birch", limit: 25 },
+    ]);
+    expect(got).toMatchObject({ by: "name", asked: ["Alder v. Birch"], snapshot: "2026-12-31", more: false });
+    expect(got!.dockets[0]).toMatchObject({ number: "1:20-cv-03010", name: "Alder v. Birch" });
+    // The bankruptcy court is meant only when the message says bankruptcy.
+    asked.length = 0;
+    await findDockets("Docket for In re Dogwood Holdings, bankruptcy in the Eastern District of Example", deps({ ...byName, search: async (q) => (asked.push(q), { release: { snapshot: "2026-12-31" }, dockets: [found], more: false }) }));
+    expect(asked).toEqual([{ name: "In re Dogwood Holdings", limit: 25, court: "xxb" }]);
+  });
+  it("puts the case with its parties in the order asked first, and leaves out a copy with no filing day", async () => {
+    const rows = [
+      docket({ id: 1, caseName: "Birch v. Alder", docketNumber: "1:23-mc-00067" }),
+      docket({ id: 2, caseName: "Alder Birch", docketNumber: "05-81047" }),
+      docket({ id: 3, caseName: "ALDER CORP. v. BIRCH LLC", docketNumber: "1:20-cv-03010" }),
+      docket({ id: 4, caseName: "Alder v. Birch", docketNumber: "Civil Action No. 2020-3010", dateFiled: null }),
+    ];
+    const got = await findDockets("What is the docket number for Alder v. Birch?", deps({ search: async () => ({ release: { snapshot: "2026-12-31" }, dockets: rows, more: false }) }));
+    expect(got!.dockets.map((d) => d.number)).toEqual(["1:20-cv-03010", "1:23-mc-00067", "05-81047"]);
+    expect([nameFit("In re Dogwood Holdings", "Dogwood Holdings, Inc."), nameFit("In re Dogwood Holdings", "Elm v. Dogwood Holdings")]).toEqual([2, 0]);
+  });
+  it("says so when no case carries the name, looks nothing up for a question on the law, and never throws", async () => {
+    const none: CourtDockets = { search: async () => ({ release: { snapshot: "2026-12-31" }, dockets: [], more: false }) };
+    expect(await findDockets("What is the docket number for Alder v. Birch?", deps(none))).toEqual({ snapshot: "2026-12-31", asked: ["Alder v. Birch"], by: "name", more: false, dockets: [] });
+    let calls = 0;
+    const counting: CourtDockets = { search: async () => (calls++, null) };
+    expect(await findDockets("What did Alder v. Birch hold?", deps(counting))).toBeNull();
+    expect(calls).toBe(0);
+    expect(await findDockets("Docket for Alder v. Birch?", deps({ courts: () => Promise.reject(new Error("down")), search: () => Promise.reject(new Error("down")) }))).toBeNull();
+  });
+  it("tells the answer the match is by name", () => {
+    const ctx = context({ dockets: { snapshot: "2026-12-31", asked: ["Alder v. Birch"], by: "name", more: true, dockets: [] } });
+    const turn = generalUserTurn("Q?", ctx, "2027-01-01");
+    expect(turn).toContain('asked="Alder v. Birch" found_by="the case\'s name" more="other cases carry this name too"');
+    expect(turn).toContain("A case found by its name may be another case of the same name");
   });
 });
 

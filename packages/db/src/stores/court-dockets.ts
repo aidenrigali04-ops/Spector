@@ -242,6 +242,24 @@ export class PostgresCourtDockets {
     return this.#read(DOCKET_NAME_SQL, [words.join(" "), court, year, limit * 3], limit);
   }
 
+  #courts: { at: number; list: { id: string; name: string; citation: string; jurisdiction: string }[] } | null = null;
+
+  /** The courts the list knows (about 400), kept for an hour once read. Null when the list cannot answer. */
+  async courts(): Promise<{ id: string; name: string; citation: string; jurisdiction: string }[] | null> {
+    if (this.#courts && Date.now() - this.#courts.at < 3_600_000) return this.#courts.list;
+    try {
+      const { rows } = await this.#q.query<{ id: string; name: string | null; citation: string | null; jurisdiction: string | null }>(
+        "select id, name, citation, jurisdiction from public.docket_courts order by id",
+      );
+      if (rows.length === 0) return null;
+      const list = rows.map((r) => ({ id: r.id, name: r.name ?? "", citation: r.citation ?? "", jurisdiction: r.jurisdiction ?? "" }));
+      this.#courts = { at: Date.now(), list };
+      return list;
+    } catch {
+      return null;
+    }
+  }
+
   /** One docket by CourtListener's id; `dockets` is empty when the list holds none. Null when it cannot answer. */
   async docket(id: number): Promise<DocketsFound | null> {
     if (!Number.isSafeInteger(id) || id <= 0) return null;

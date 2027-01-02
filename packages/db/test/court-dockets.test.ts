@@ -188,6 +188,11 @@ describe("the case list in the database", () => {
     expect((await dockets.docket(555))?.dockets).toEqual([]);
     // A closing date before the filing date is the source's mistake.
     expect((await dockets.docket(103))?.dockets[0]?.dateTerminated).toBeNull();
+    // The courts the list knows, for a court a message names.
+    const courts = await dockets.courts();
+    expect(courts?.map((c) => c.id)).toContain("xxd");
+    expect(courts?.find((c) => c.id === "xxd")).toMatchObject({ jurisdiction: "FD" });
+    expect(await dockets.courts()).toBe(courts);
   });
 
   it("is the server's alone", async () => {

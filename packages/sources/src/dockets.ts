@@ -30,6 +30,43 @@ export interface CourtDockets {
    * list cannot answer (not loaded, or the database failed).
    */
   search(q: { number?: string; name?: string; court?: string; year?: number; limit?: number }): Promise<{ release: { snapshot: string }; dockets: DocketFound[]; more: boolean } | null>;
+  /** The courts the list knows, each with its id, name ("District Court, S.D. New York") and citation ("S.D.N.Y."). Null when it cannot answer. */
+  courts?(): Promise<DocketCourt[] | null>;
+}
+
+export interface DocketCourt {
+  id: string;
+  name: string;
+  citation: string;
+  /** "FD" a district court, "FB" a bankruptcy court, "F" an appellate court. */
+  jurisdiction: string;
+}
+
+// What a message asks when it is about a case's docket and not the law a decision made: its number, its judge,
+// when it was filed or closed, whether it is still open.
+const ASKS_DOCKET =
+  /\b(?:dockets?|case (?:number|no\.?|#)|civil action (?:number|no\.?)|cause (?:number|no\.?)|(?:who|which)(?: is| was|['’]s)? (?:the )?(?:judge|magistrate)|judge (?:is |was )?(?:assigned|presiding|handling)|assigned (?:to|judge)|when was .{0,80}? (?:filed|closed|terminated|dismissed)|(?:still|currently) (?:pending|open|active)|(?:been|was|is) (?:closed|terminated)|status of (?:the |this |that )?(?:case|lawsuit|suit|appeal|action|matter))\b/i;
+const PARTY = String.raw`[A-Z][\w.&'’-]*(?:,? (?:[A-Z&][\w.&'’-]*|of|the|and|for|de|la|ex rel\.))*`;
+const CASE_NAME = new RegExp(String.raw`(${PARTY}) v(?:s)?\.? (${PARTY})|\bIn re:? (${PARTY})`);
+// Words a question opens with that are no part of the first party's name.
+const LEAD = /^(?:(?:Is|Was|Are|Has|Have|Did|Does|Do|What|What['’]s|Who|Who['’]s|Which|When|Where|How|Why|Find|Get|Show|Pull|Give|Tell|Look|Check|Please|Can|Could|Would|The|For|In|On|Of|About|Up|Me|Us|You|Status|Docket|Dockets|Case|Number|Judge|And|Also|See|Re|Regarding),? )+/;
+
+/**
+ * The case a message asks the docket of by name, when it writes no docket number: "What is the docket number for
+ * Alder Corp. v. Birch LLC in S.D.N.Y.?", "Is In re Cedar Holdings still pending?". Null when the message is not
+ * about a docket or names no case: a question on what a decision held is not one.
+ */
+export function docketCaseAsked(written: string): { name: string; year?: number } | null {
+  const text = written.replace(/\s+/g, " ");
+  if (!ASKS_DOCKET.test(text)) return null;
+  const m = CASE_NAME.exec(text);
+  if (!m) return null;
+  const trim = (party: string) => party.replace(/[\s,.;:?!'’-]+$/, "").replace(/ (?:of|the|and|for|de|la|ex rel)$/, "");
+  const first = m[1] ? trim(m[1].replace(LEAD, "")) : "";
+  const name = m[3] ? `In re ${trim(m[3])}` : first && m[2] ? `${first} v. ${trim(m[2])}` : "";
+  if (name.replace(/^In re /, "").replace(/ v\. /, "").length < 3) return null;
+  const year = /\b(?:filed|from|in|of)\s+(?:in\s+)?((?:19|20)\d{2})\b/.exec(text)?.[1];
+  return { name, ...(year ? { year: Number(year) } : {}) };
 }
 
 const TYPE = "(?:cv|cr|md|mc|mj|bk|ap|po|sw|misc|civ|crim)";
