@@ -2203,6 +2203,20 @@ export function buildChangeCases(): Array<Record<string, unknown>> {
   edit("chg-edit-add", "stated-replacement-of-words-found-once", "In the Mutual NDA, make the confidentiality period five years instead of three", [nda, bell], nda, "Mutual NDA", "three years", ["secret for five years"]);
   edit("chg-edit-right-document", "stated-replacement+same-words-in-another-document", "In the Ridgeway letter make payment due within 15 days", [bell, ridge], ridge, "Ridgeway", "within 30 days", ["within 15 days"]);
   if (!count(bell.text, "within 30 days")) bad("chg-edit-right-document", "the other document lacks the same words");
+  // One change over several paragraphs: the old words are in two or three paragraphs, and the whole change is one edit.
+  const harbor: Doc = { id: "doc-harbor", title: "Harbor services agreement", text: "Services. Harbor Tech will deliver each report to the Client within 10 business days of a request.\nFees. The Client pays each invoice within 30 days of receipt.\nTermination. Either party may end this agreement on 60 days' written notice to the other.\nLiability. Harbor Tech's liability to the Client is limited to the fees paid in the prior year.\nGoverning law. This agreement is governed by the law of Delaware." };
+  const pine: Doc = { id: "doc-pine", title: "Pinecrest fee letter", text: "Dear Mr. Amato:\nFees. We bill monthly at our standard hourly rates. A late fee of 1.5% a month applies to overdue balances.\nCosts. We pass filing and courier costs on as we pay them. A late fee of 2% a month applies to overdue costs.\nGoverning law. This letter is governed by the law of Ohio." };
+  /** `old` is in `paragraphs` paragraphs of the document (and in no other); `now` is not in it; `keeps` is, and must stay. */
+  const editMany = (id: string, method: string, question: string, documents: Doc[], target: Doc, name: string, old: string, paragraphs: number, now: string[], keeps: string[]) => {
+    if (!count(question, name)) bad(id, `the question does not say "${name}"`);
+    if (documents.filter((d) => count(d.title, name)).length !== 1 || !count(target.title, name)) bad(id, `"${name}" does not pick out one document`);
+    if (target.text.split("\n").filter((line) => count(line, old)).length !== paragraphs || paragraphs < 2) bad(id, `"${old}" is not in ${paragraphs} paragraphs`);
+    for (const n of now) if (count(target.text, n)) bad(id, `"${n}" is in the document already`);
+    for (const k of keeps) if (!count(target.text, k)) bad(id, `"${k}" is not in the document`);
+    add(id, "edit", method, question, { documents }, { id: target.id, resultIncludes: [...now, ...keeps], resultExcludes: [old] });
+  };
+  editMany("chg-edit-term-in-three-paragraphs", "stated-replacement-of-a-term-in-several-paragraphs", "In the Harbor services agreement, call the Client the Customer everywhere", [harbor, bell], harbor, "Harbor", "Client", 3, ["to the Customer within 10 business days", "The Customer pays each invoice", "liability to the Customer is limited"], ["on 60 days' written notice", "governed by the law of Delaware"]);
+  editMany("chg-edit-remove-in-two-paragraphs", "stated-removal-of-sentences-in-several-paragraphs", "Take both late fee sentences out of the Pinecrest fee letter", [pine], pine, "Pinecrest", "late fee", 2, [], ["We bill monthly at our standard hourly rates.", "We pass filing and courier costs on as we pay them.", "governed by the law of Ohio"]);
   {
     const q = "Change the governing law in the Mutual NDA from Texas to New York";
     if (count(nda.text, "Texas")) bad("chg-edit-none-words-absent", "the document says Texas");

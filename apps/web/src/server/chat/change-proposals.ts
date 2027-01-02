@@ -29,7 +29,7 @@ import {
   zonedTime,
   type ChangeProposal,
 } from "@spector/core";
-import { bodyText, plainPassage, timesInDocument } from "@spector/core/docs";
+import { bodyText, editFits, plainPassage } from "@spector/core/docs";
 import { timesInBody } from "@spector/core/agreements";
 import { runAgreementAction } from "@/server/agreements/run";
 import type { AgreementDetail, AgreementRow } from "@/server/agreements/queries";
@@ -270,8 +270,8 @@ async function proposedEdits(question: string, model: StructuredModel, allowed: 
   const edits = await proposeDocumentEdits(question, docs, model);
   return edits.flatMap((e): ChangeProposal[] => {
     const doc = byId.get(e.id)!;
-    // The words as the document holds them, in one run of text and once only: what Confirm will be able to mark.
-    if (timesInDocument(doc.content, e.find) !== 1) return [];
+    // The words as the document holds them, each paragraph's in one run of text and once only: what Confirm will be able to mark.
+    if (!editFits(doc.content, e.find, e.replace)) return [];
     return [{ kind: "edit_document", documentId: doc.id, title: doc.title.slice(0, 300), find: e.find, replace: e.replace }];
   });
 }
