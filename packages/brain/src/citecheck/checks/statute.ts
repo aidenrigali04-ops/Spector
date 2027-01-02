@@ -93,19 +93,37 @@ type LevelForm = "paren" | "line" | "part";
  * The first line at or after a place that opens with a level's label, as New York prints one: "(b)", "1." or, in a
  * few long sections, "PART B". `only` keeps to one of the three.
  */
-function opensLine(body: string, s: string, from: number, only?: LevelForm): { at: number; end: number; form: LevelForm } | null {
+function linesOpening(body: string, s: string, from: number): { at: number; end: number; form: LevelForm }[] {
   const forms: [LevelForm, string][] = [["paren", `\\(${s}\\)`]];
   if (/^(?:\d{1,3}(?:-[a-z])?|[a-zA-Z])$/.test(s)) forms.push(["line", `${s}\\.\\s`]);
   if (/^[A-Z]$/.test(s)) forms.push(["part", `PART ${s}\\b`]);
-  let best: { at: number; end: number; form: LevelForm } | null = null;
-  for (const [form, label] of forms) {
-    if (only && form !== only) continue;
-    const line = new RegExp(`(^|\\n)[^\\S\\n]*${label}`, "g");
-    line.lastIndex = from;
-    const m = line.exec(body);
-    if (m && (best === null || m.index + m[1]!.length < best.at)) best = { at: m.index + m[1]!.length, end: m.index + m[0].length, form };
+  return forms
+    .flatMap(([form, label]) => {
+      const line = new RegExp(`(^|\\n)[^\\S\\n]*${label}`, "g");
+      line.lastIndex = from;
+      const m = line.exec(body);
+      return m ? [{ at: m.index + m[1]!.length, end: m.index + m[0].length, form }] : [];
+    })
+    .sort((x, y) => x.at - y.at);
+}
+
+/** A numbered text's levels from a place, before another: each way a level may be printed is tried, the earliest first. */
+function numberedStart(body: string, levels: readonly string[], from: number, until: number): number {
+  const [s, ...rest] = levels;
+  if (s === undefined) return -1;
+  const opening = linesOpening(body, s, from).filter((l) => l.at < until);
+  // A label that opens no line may follow another on its line: "(a) (i) The defendant…".
+  const inline = body.indexOf(`(${s})`, from);
+  const tries = [...opening, ...(inline >= 0 && inline < until && !opening.some((l) => l.form === "paren") ? [{ at: inline, end: inline + s.length + 2, form: "paren" as const }] : [])];
+  const next = nextLevel(s);
+  for (const found of tries) {
+    if (rest.length === 0) return found.at;
+    // The level ends at the next line of its own kind: "5." after "4.", not a "(5)" nested under it.
+    const beside = next ? linesOpening(body, next, found.end).find((l) => l.form === found.form) : undefined;
+    const at = numberedStart(body, rest, found.end, beside && beside.at < until ? beside.at : until);
+    if (at >= 0) return at;
   }
-  return best;
+  return -1;
 }
 
 /**
@@ -115,23 +133,12 @@ function opensLine(body: string, s: string, from: number, only?: LevelForm): { a
  * so that a cross-reference earlier in the text is not taken for it, and ends at the next line of its own kind.
  */
 export function subsectionStart(body: string, subsections: readonly string[], numbered = false): number {
+  if (numbered) return numberedStart(body, subsections, 0, body.length);
   let from = 0;
   let until = body.length;
   let at = -1;
   for (const s of subsections) {
     const next = nextLevel(s);
-    if (numbered) {
-      const opens = opensLine(body, s, from);
-      // A label that opens no line may follow another on its line: "(a) (i) The defendant…".
-      const inline = opens && opens.at < until ? -1 : body.indexOf(`(${s})`, from);
-      const found = opens && opens.at < until ? opens : inline >= 0 && inline < until ? { at: inline, end: inline + s.length + 2, form: "paren" as const } : null;
-      if (!found) return -1;
-      at = found.at;
-      from = found.end;
-      const beside = next ? opensLine(body, next, from, found.form) : null;
-      if (beside && beside.at < until) until = beside.at;
-      continue;
-    }
     at = body.indexOf(`(${s})`, from);
     if (at < 0 || at >= until) return -1;
     from = at + s.length + 2;

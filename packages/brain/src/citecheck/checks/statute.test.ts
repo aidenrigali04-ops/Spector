@@ -182,6 +182,9 @@ describe("a United States Code citation", () => {
     expect(hasSubsections(nested, ["4", "c"], true)).toBe(true);
     expect(subsectionStart(nested, ["4", "c"], true)).toBe(nested.indexOf("(c) The real one"));
     expect(hasSubsections("PART A\n1. Old.\nPART B\n5. Disposition of property.\na. First.\nd. Factors.", ["B", "5", "d"], true)).toBe(true);
+    // A "(5)" nested under an earlier subdivision is not subdivision 5.
+    expect(hasSubsections("PART B\n1. Definitions:\nd. Separate property:\n(5) other property.\n5. Disposition of property.\nd. Factors.\n6. Maintenance.", ["B", "5", "d"], true)).toBe(true);
+    expect(hasSubsections("1. Definitions:\nd. Separate property.\n6. Maintenance.\nd. Factors.", ["5", "d"], true)).toBe(false);
     // "VTL § 1192.2" is section 1192, subdivision 2.
     const dwi: LawText = { section: async (c) => ({ release: RELEASE, sections: c.section === "1192" ? [section({ corpus: "ny", title: "vat", section: "1192", heading: "Operating a motor vehicle while under the influence", body: "1. Driving while ability impaired.\n2. Driving while intoxicated; per se." })] : [] }), search: async () => null };
     const pointed = (await statuteChecks(cited("VTL § 1192.2"), dwi))!;
