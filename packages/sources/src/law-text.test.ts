@@ -17,6 +17,15 @@ describe("United States Code citations in a text", () => {
     expect(sections("42 U.S.C. § 2000e–2")).toEqual(["42 U.S.C. § 2000e-2"]);
     expect(sections("18 U.S.C. Section 1962(c)")).toEqual(["18 U.S.C. § 1962(c)"]);
     expect(sections("42 U.S.C. §§ 1981, 1983")).toEqual(["42 U.S.C. § 1981"]);
+    expect(sections("42 U.S.C. § 1396a(a)(10)(A)")).toEqual(["42 U.S.C. § 1396a(a)(10)(A)"]);
+    expect(sections("15 U.S.C. § 78u-4(b)")).toEqual(["15 U.S.C. § 78u-4(b)"]);
+  });
+
+  it("reads a year or a note in parentheses after the section as no subsection", () => {
+    const sections = (t: string) => uscCitations(t).map((c) => lawCitationText(c));
+    expect(sections("42 U.S.C. § 1983 (2018)")).toEqual(["42 U.S.C. § 1983"]);
+    expect(sections("18 U.S.C. § 922(g)(1) (2012)")).toEqual(["18 U.S.C. § 922(g)(1)"]);
+    expect(sections("42 U.S.C. § 1988(b) (fees)")).toEqual(["42 U.S.C. § 1988(b)"]);
   });
 
   it("reads nothing from a reporter citation or a title the Code does not have", () => {

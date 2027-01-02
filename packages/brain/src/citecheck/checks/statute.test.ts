@@ -66,7 +66,22 @@ describe("a United States Code citation", () => {
 
   it("passes words the section has and fails words it does not", async () => {
     expect((await by("42 U.S.C. § 1983", [section()], "“shall be liable to the party injured”"))!.quote_fidelity!.outcome).toBe("pass");
-    expect((await by("42 U.S.C. § 1983", [section()], "shall be strictly liable to the party injured"))!.quote_fidelity!.outcome).toBe("fail");
+    expect((await by("42 U.S.C. § 1983", [section()], "shall be strictly liable to the party injured"))!.quote_fidelity!.outcome).toBe("warn");
+  });
+
+  it("reads a year after the section as a year, and the first section of a range", async () => {
+    expect((await by("42 U.S.C. § 1983 (2018)", [section()]))!.pin_cite!.outcome).toBe("not_applicable");
+    const asked: string[] = [];
+    const ranged: LawText = {
+      section: async (c) => {
+        asked.push(c.section);
+        return { release: RELEASE, sections: c.section === "1331" ? [section({ title: "28", section: "1331", heading: "Federal question" })] : [] };
+      },
+      search: async () => null,
+    };
+    const got = (await statuteChecks(cited("28 U.S.C. §§ 1331–1332"), ranged))!;
+    expect(asked).toEqual(["1331-1332", "1331"]);
+    expect(got.find((r) => r.kind === "existence")).toMatchObject({ outcome: "pass", reason: "28 U.S.C. § 1331 is in the United States Code, current through Dec 17, 2026" });
   });
 
   it("says when an amendment is printed beside the text in force", async () => {
@@ -94,6 +109,16 @@ describe("words quoted from a section", () => {
   });
   it("allow a bracketed alteration", () => {
     expect(quotedFromSection("subjects [a] citizen to the deprivation of any rights", body)).toBe(true);
+  });
+  it("match nested quotation marks and words that cross two provisions", () => {
+    expect(quotedFromSection("\"The term 'person' includes one or more individuals\"", "The term “person” includes one or more individuals, governments, and agencies.")).toBe(true);
+    expect(quotedFromSection("for an employer—(1) to fail or refuse to hire", TITLE_VII.body)).toBe(true);
+  });
+  it("answer at once for many alterations that never match", () => {
+    const text = "a x ".repeat(80_000);
+    const began = Date.now();
+    expect(quotedFromSection(`${"a [x] ".repeat(12)}zq`, text)).toBe(false);
+    expect(Date.now() - began).toBeLessThan(2000);
   });
   it("fail a changed word and an empty quotation", () => {
     expect(quotedFromSection("subjects any resident to the deprivation", body)).toBe(false);

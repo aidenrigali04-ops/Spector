@@ -74,7 +74,8 @@ export function lawBodyText(xml: string): string {
 }
 
 const TAG = /<(\/?)(section|chapter|title)\b([^>]*)>/g;
-const OWN_SECTION = /\bidentifier="\/us\/usc\/t([0-9]+[a-z]?)\/s([^"/]+)"/i;
+const IDENTIFIER = /\bidentifier="([^"]*)"/;
+const OWN_SECTION = /^\/us\/usc\/t([0-9]+[a-z]?)\/s([^/\s]+)$/i;
 
 function firstOf(xml: string, tag: string): string {
   const m = new RegExp(`<${tag}\\b[^>]*>([\\s\\S]*?)</${tag}>`).exec(xml);
@@ -103,8 +104,12 @@ export function* uscSections(xml: string): Generator<LawSectionRow> {
       chapter = `${firstOf(head, "num")}${firstOf(head, "heading")}`.replace(/\s+/g, " ").trim();
       continue;
     }
-    const id = OWN_SECTION.exec(attrs!);
-    if (!id) continue;
+    // Sections printed together ("§§ 3, 4. Repealed") carry each one's identifier, a space between.
+    const ids = (IDENTIFIER.exec(attrs!)?.[1] ?? "").split(/\s+/).flatMap((one) => {
+      const own = OWN_SECTION.exec(one);
+      return own ? [own] : [];
+    });
+    if (ids.length === 0) continue;
     // The section ends at its own closing tag: sections quoted in its notes nest inside it.
     const from = TAG.lastIndex;
     let depth = 1;
@@ -123,14 +128,7 @@ export function* uscSections(xml: string): Generator<LawSectionRow> {
     const afterHeading = headingEnd >= 0 ? headingEnd + "</heading>".length : 0;
     const stops = [inner.indexOf("<sourceCredit", afterHeading), inner.indexOf("<notes", afterHeading)].filter((i) => i >= 0);
     const bodyEnd = stops.length > 0 ? Math.min(...stops) : inner.length;
-    const key = `${id[1]}/${id[2]}`;
-    const n = seen.get(key) ?? 0;
-    seen.set(key, n + 1);
-    yield {
-      title: id[1]!.toLowerCase(),
-      // The Code writes "2000e–2" with an en dash; a citation is typed with a hyphen.
-      section: decode(id[2]!).replace(/[–—]/g, "-").toLowerCase(),
-      n,
+    const shared = {
       heading: headingEnd >= 0 ? firstOf(inner.slice(0, afterHeading), "heading") : "",
       body: lawBodyText(inner.slice(afterHeading, bodyEnd)),
       credit: firstOf(inner, "sourceCredit"),
@@ -138,6 +136,15 @@ export function* uscSections(xml: string): Generator<LawSectionRow> {
       chapter,
       titleName,
     };
+    for (const id of ids) {
+      const title = id[1]!.toLowerCase();
+      // The Code writes "2000e–2" with an en dash; a citation is typed with a hyphen.
+      const section = decode(id[2]!).replace(/[–—]/g, "-").toLowerCase();
+      const key = `${title}/${section}`;
+      const n = seen.get(key) ?? 0;
+      seen.set(key, n + 1);
+      yield { title, section, n, ...shared };
+    }
   }
 }
 

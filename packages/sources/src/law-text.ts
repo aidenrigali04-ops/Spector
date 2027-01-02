@@ -64,12 +64,14 @@ export interface LawText {
   search(q: { query: string; corpus?: string; title?: string; limit?: number }): Promise<{ release: LawRelease; hits: LawTextHit[] } | null>;
 }
 
-const USC = /\b(\d{1,2})\s+U\.?\s?S\.?\s?C\.?(?:\s?[AS]\.?)?\s*(?:§{1,2}|[Ss]ec(?:tion|s)?\.?)?\s*(\d+[a-zA-Z]*(?:[-–]\d+[a-zA-Z]*)*)((?:\s?\([a-zA-Z0-9]{1,5}\))*)/g;
+const USC = /\b(\d{1,2})\s+U\.?\s?S\.?\s?C\.?(?:\s?[AS]\.?)?\s*(?:§{1,2}|[Ss]ec(?:tion|s)?\.?)?\s*(\d+[a-zA-Z]*(?:[-–]\d+[a-zA-Z]*)*)((?:\([a-zA-Z0-9]{1,5}\))*)/g;
 
 /**
  * The United States Code sections a text cites, in order: "42 U.S.C. § 1983", "15 USC 78j(b)",
- * "42 U.S.C.A. § 2000e-2(a)(1)". Of "§§ 1981, 1983" or "§§ 1331–1332" only the first is read; the others follow
- * in words a parser would guess at.
+ * "42 U.S.C.A. § 2000e-2(a)(1)". Of "§§ 1981, 1983" only the first is read. A hyphen is kept, because the Code's
+ * own numbers have them ("2000e-2", "78u-4"): a range ("§§ 1331-1332") reads as one number, and the caller tries
+ * the number before the hyphen when the Code has no such section. A parenthetical after a space ("§ 1983 (2018)")
+ * is a year or a note, never a subsection.
  */
 export function uscCitations(text: string): LawCitation[] {
   const out: LawCitation[] = [];

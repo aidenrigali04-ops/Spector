@@ -4,7 +4,8 @@ import { lawCitationText, uscCitations, type LawSection, type LawText } from "@s
 /**
  * A United States Code citation, checked against our own copy of the Code (code only, no model): whether the
  * section is in the Code, whether it is still in force, whether the levels cited are in it, and whether words
- * quoted from it are its words. Whether it supports the sentence is not judged here.
+ * quoted from it are its words. Whether it supports the sentence is not judged here. A real statute must never
+ * read as failed, so anything this cannot be sure of is a caution.
  */
 
 export interface StatuteCheck {
@@ -24,15 +25,38 @@ export function dayInWords(iso: string): string {
   return m ? `${MONTHS[Number(m[2]) - 1] ?? m[2]} ${Number(m[3])}, ${m[1]}` : iso;
 }
 
-/** Words for comparing: one case, straight quotes, plain hyphens, single spaces. */
+/**
+ * Words for comparing: one case, one kind of quotation mark (a brief nests the Code's double marks as single
+ * ones), plain hyphens, and no spaces at all, so words quoted across two provisions ("an employer—(1) to fail")
+ * match text stored a provision to a line.
+ */
 function plain(text: string): string {
   return text
     .toLowerCase()
-    .replace(/[“”„‟«»]/g, '"')
-    .replace(/[‘’‚‛]/g, "'")
+    .replace(/[“”„‟«»"‘’‚‛`]/g, "'")
     .replace(/[–—‑]/g, "-")
-    .replace(/\s+/g, " ")
-    .trim();
+    .replace(/\s+/g, "");
+}
+
+/** The most characters a bracketed alteration may stand for. */
+const ALTERED = 40;
+
+/** Where `parts` end in `text` when they follow one another from `from`, each within `ALTERED` of the last; -1 when they don't. */
+function endOf(text: string, parts: readonly string[], from: number): number {
+  for (let start = text.indexOf(parts[0]!, from); start >= 0; start = text.indexOf(parts[0]!, start + 1)) {
+    let at = start + parts[0]!.length;
+    let whole = true;
+    for (const part of parts.slice(1)) {
+      const next = text.indexOf(part, at);
+      if (next < 0 || next - at > ALTERED) {
+        whole = false;
+        break;
+      }
+      at = next + part.length;
+    }
+    if (whole) return at;
+  }
+  return -1;
 }
 
 /**
@@ -41,20 +65,15 @@ function plain(text: string): string {
  */
 export function quotedFromSection(quoted: string, body: string): boolean {
   const text = plain(body);
-  const pieces = plain(quoted)
-    .replace(/^["']+|["'.,;:]+$/g, "")
-    .split(/\s*(?:\.\s?\.\s?\.\s?\.?|…)\s*/)
-    .map((p) => p.trim())
-    .filter((p) => p !== "");
+  const pieces = quoted
+    .split(/(?:\.\s?\.\s?\.\s?\.?|…)/)
+    .map((p) => p.split(/\[[^\]]*\]/).map((part) => plain(part).replace(/^'+|['.,;:]+$/g, "")).filter((part) => part !== ""))
+    .filter((parts) => parts.length > 0);
   if (pieces.length === 0) return false;
   let from = 0;
-  for (const piece of pieces) {
-    const parts = piece.split(/\s*\[[^\]]*\]\s*/).filter((p) => p !== "");
-    if (parts.length === 0) continue;
-    const pattern = parts.map((p) => p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("[^.;]{0,40}?");
-    const found = new RegExp(pattern).exec(text.slice(from));
-    if (!found) return false;
-    from += found.index + found[0].length;
+  for (const parts of pieces) {
+    from = endOf(text, parts, from);
+    if (from < 0) return false;
   }
   return true;
 }
@@ -84,8 +103,18 @@ const GONE: Readonly<Record<string, string>> = {
 export async function statuteChecks(c: { rawText: string; fullText: string; quotedText: string | null }, law: LawText): Promise<StatuteCheck[] | null> {
   const cite = uscCitations(c.fullText || c.rawText)[0] ?? uscCitations(c.rawText)[0];
   if (!cite) return null;
-  const got = await law.section(cite).catch(() => null);
+  let got = await law.section(cite).catch(() => null);
   if (!got) return null;
+  // "§§ 1331-1332" reads as one number: when the Code has none by it, the first of the range is the section cited.
+  const first = cite.section.split("-")[0]!;
+  if (got.sections.length === 0 && first !== cite.section) {
+    const range = await law.section({ ...cite, section: first }).catch(() => null);
+    if (range && range.sections.length > 0) {
+      got = range;
+      cite.section = first;
+      cite.subsections = [];
+    }
+  }
   const name = lawCitationText({ title: cite.title, section: cite.section });
   const asOf = `the United States Code, current through ${dayInWords(got.release.through)}`;
   const support: StatuteCheck = { kind: "proposition_support", outcome: "out_of_coverage", reason: STATUTE_SUPPORT_COPY };
@@ -121,7 +150,8 @@ export async function statuteChecks(c: { rawText: string; fullText: string; quot
     results.push(
       quotedFromSection(c.quotedText, `${section.heading} ${section.body.replace(/\n/g, " ")}`)
         ? { kind: "quote_fidelity", outcome: "pass", reason: "The quoted words are in the section" }
-        : { kind: "quote_fidelity", outcome: "fail", reason: "The quoted words are not in the section as the Code prints it now" },
+        : // The quotation is the sentence's last, and may be from a case cited beside the statute: a caution, never a failure.
+          { kind: "quote_fidelity", outcome: "warn", reason: "The quoted words are not in this section as the Code prints it now. Check them, unless they quote another source" },
     );
   results.push(support);
   results.push(

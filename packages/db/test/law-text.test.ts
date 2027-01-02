@@ -76,6 +76,14 @@ describe("a title's XML as rows", () => {
     expect([...uscSections(twice)].filter((r) => r.section === "1983").map((r) => [r.n, r.heading])).toEqual([[0, "Civil action for deprivation of rights"], [1, "Later text"]]);
   });
 
+  it("gives each of the sections printed together", () => {
+    const together = TITLE.replace("</chapter>", '<section identifier="/us/usc/t42/s3 /us/usc/t42/s4" status="repealed"><num value="3, 4">§§ 3, 4.</num><heading> Repealed. July 1, 1944, ch. 373</heading></section></chapter>');
+    expect([...uscSections(together)].filter((r) => r.status === "repealed").map((r) => [r.section, r.heading, r.body])).toEqual([
+      ["3", "Repealed. July 1, 1944, ch. 373", ""],
+      ["4", "Repealed. July 1, 1944, ch. 373", ""],
+    ]);
+  });
+
   it("reads a table's rows and a numbered entity", () => {
     expect(lawBodyText("<p>Rate&#8212;</p><table><tr><td>First</td><td>10%</td></tr><tr><td>Then</td><td>20%</td></tr></table>")).toBe("Rate—\nFirst 10%\nThen 20%");
   });

@@ -14,7 +14,7 @@
  * 110 MB packed), reads each title, and replaces the Code in one transaction, so readers see the old release
  * until the new one is whole. --release is the release point's name as its file carries it; --through is the
  * date of the last public law in it (both are on uscode.house.gov's download page). --dir reads titles already
- * unpacked in a folder and downloads nothing.
+ * unpacked in a folder and downloads nothing; it must hold every title, since the load replaces the whole Code.
  */
 import { spawn } from "node:child_process";
 import { createWriteStream, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
@@ -144,7 +144,7 @@ async function main(): Promise<void> {
           total += count;
           console.log(`${file}: ${count} sections.`);
         }
-        if (total < 40_000 && !given) throw new Error(`Only ${total} sections were read: the Code has over 50,000, so nothing was changed.`);
+        if (total < 40_000) throw new Error(`Only ${total} sections were read: the Code has over 50,000, so nothing was changed.`);
         await tx.unsafe(
           "insert into public.law_text_releases (corpus, release, through, sections) values ('usc', $1, $2::date, $3) on conflict (corpus) do update set release = excluded.release, through = excluded.through, sections = excluded.sections, loaded_at = now()",
           [release, through, total],
