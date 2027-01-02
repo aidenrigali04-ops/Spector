@@ -181,7 +181,8 @@ function shown(r: Row): CourtDocket[] {
       docketNumber: r.docket_number ?? "",
       caseName: r.case_name ?? "",
       dateFiled: r.date_filed,
-      dateTerminated: r.date_terminated,
+      // The source holds some closing dates earlier than the filing: such a date is not shown.
+      dateTerminated: r.date_terminated && r.date_filed && r.date_terminated < r.date_filed ? null : r.date_terminated,
       dateLastFiling: r.date_last_filing,
       judge: r.assigned_to ?? "",
       referredTo: r.referred_to ?? "",

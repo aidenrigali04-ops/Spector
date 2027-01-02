@@ -27,7 +27,7 @@ const fileLine = (v: Record<string, string | null>) => DOCKET_FILE_COLUMNS.map((
 const DOCKETS: Record<string, string | null>[] = [
   { id: "101", court_id: "xxd", docket_number: "9:23-cv-01698", case_name: "Alder v. Birchwood Supply Co.", date_filed: "2023-09-15", date_terminated: "2024-02-01", assigned_to_str: "Pat Example", nature_of_suit: "Contract", pacer_case_id: "485095", filepath_ia_json: "https://archive.org/download/gov.uscourts.xxd.485095/gov.uscourts.xxd.485095.docket.json" },
   { id: "102", court_id: "xxd", docket_number: "9:23-cr-01698-PE", case_name: "United States v. Cedar", date_filed: "2023-10-01" },
-  { id: "103", court_id: "xxb", docket_number: "23-01698", case_name: "Dogwood Holdings, Inc.", date_filed: "2023-03-03", pacer_case_id: "77" },
+  { id: "103", court_id: "xxb", docket_number: "23-01698", case_name: "Dogwood Holdings, Inc.", date_filed: "2023-03-03", date_terminated: "1984-05-21", pacer_case_id: "77" },
   { id: "104", court_id: "cax", docket_number: "22-1234", case_name: "Alder v. Birchwood Supply Co.", date_filed: "2022-05-05" },
   { id: "105", court_id: "xxd", docket_number: "1:19-cv-00007", case_name: "", case_name_full: "Alder, on behalf of a class, v. Elm Street Birchwood Partners LLC", date_filed: "2019-01-07" },
   { id: "108", court_id: "xxd", docket_number: "4:23-cv-01698", case_name: "U.S. Bank, N.A. v. Hazel-Ivy.com, Inc.", date_filed: "2023-12-01" },
@@ -186,6 +186,8 @@ describe("the case list in the database", () => {
     expect(byName?.dockets[1]?.pacerUrl).toBeNull();
     expect((await dockets.docket(102))?.dockets[0]).toMatchObject({ caseName: "United States v. Cedar", pacerUrl: null, archiveUrl: null });
     expect((await dockets.docket(555))?.dockets).toEqual([]);
+    // A closing date before the filing date is the source's mistake.
+    expect((await dockets.docket(103))?.dockets[0]?.dateTerminated).toBeNull();
   });
 
   it("is the server's alone", async () => {

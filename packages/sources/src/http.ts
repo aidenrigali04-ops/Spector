@@ -1,6 +1,7 @@
 import type { SourceCache } from "./cache";
 import type { CaseIndex } from "./case-index";
 import type { CaseText } from "./case-text";
+import type { CourtDockets } from "./dockets";
 import type { LawText } from "./law-text";
 import { fail, ok, type SourceResult } from "./result";
 
@@ -20,6 +21,8 @@ export interface SourceDeps {
   caseText?: CaseText;
   /** The text of the law in our database (the United States Code). When set and loaded, the cite check reads a cited section from it. */
   lawText?: LawText;
+  /** The federal courts' case list in our database. When set and loaded, chat looks a docket number up in it. */
+  courtDockets?: CourtDockets;
   /**
    * Remember a CourtListener 429 in `cache` and answer later requests `rate_limited` until its retry time,
    * without asking. Off by default: a caller that waits out 429s itself (the eval recorder) must see each one.

@@ -19,5 +19,6 @@ export * from "./matter-draft";
 export * from "./matter-facts";
 export { READ_PLAYBOOK, readAuthorities, readOpinion, weightOf, type OpinionReading } from "./authorities";
 export { findStatutes } from "./statutes";
+export { findDockets } from "./dockets";
 export { pagesOfPassage, passagesOf, RESEARCH_SEARCH_PLAYBOOK, researchNotes, writeSearches } from "./research";
 export { problemsIn, totalOf, type Problem } from "./repair";

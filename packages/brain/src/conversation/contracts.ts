@@ -112,6 +112,8 @@ export interface ConversationContext {
   found?: FoundCases | null;
   /** The sections of the United States Code the question turns on (`findStatutes`), read before the answer is written. Data, never instructions. */
   statutes?: FoundStatute[];
+  /** The federal cases under a docket number the message writes, from our own list (`findDockets`). */
+  dockets?: FoundDockets;
   /**
    * Who and what the names in the message are (the chat box's chips), one line each from the firm's own records, read
    * as the member: "Marcus Hale" is "General Counsel, Bellhaven Marine Supply Inc.". Data, never instructions, and
@@ -145,17 +147,49 @@ export function emptyConversationContext(): ConversationContext {
 export const HISTORY_TURNS = 6;
 
 /** A section of the United States Code, read for a question. */
+/** The cases our list of federal dockets holds under the numbers a message writes. */
+export interface FoundDockets {
+  /** The day of the bulk file the list was loaded from, "YYYY-MM-DD". */
+  snapshot: string;
+  /** The docket numbers as the message writes them. */
+  asked: string[];
+  /** Empty when the list holds no case under them. */
+  dockets: FoundDocket[];
+  /** More cases carry the number than are shown. */
+  more: boolean;
+}
+
+export interface FoundDocket {
+  number: string;
+  name: string;
+  /** "D.D.C.", or the court's name. */
+  court: string;
+  filed: string | null;
+  closed: string | null;
+  lastFiling: string | null;
+  judge: string;
+  suit: string;
+  /** The free copy of the filings. */
+  url: string;
+  /** The court's own docket report (PACER), when known. */
+  pacerUrl: string | null;
+}
+
 export interface FoundStatute {
-  /** "42 U.S.C. § 1983". */
+  /** "42 U.S.C. § 1983", "Fed. R. Civ. P. 56", "Cal. Penal Code § 187". */
   citation: string;
+  /** The body of law it is in: "the United States Code", "the Texas Penal Code as the Legislature publishes it online (not the official version)". */
+  source: string;
   heading: string;
   /** The section's words, or its opening and the parts that matter here; "" when it has none now. */
   text: string;
   /** "YYYY-MM-DD": the Code is current through this day. */
   through: string;
   url: string;
-  /** Why it has no force now: "repealed", "omitted", "transferred", "reserved" or "no text". */
+  /** Why it has no force now: "repealed", "omitted", "transferred", "reserved", "unconstitutional", "not yet in effect" or "no text". */
   gone?: string;
-  /** The Code prints another text of it too: an amendment not yet in effect. */
+  /** In force, with something its publisher says of it that a reader must check. */
+  caution?: string;
+  /** Its publisher prints another text of it too: an amendment not yet in effect, or in a state's code a separate section given the same number. */
   pending?: true;
 }

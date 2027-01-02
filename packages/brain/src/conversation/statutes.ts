@@ -1,13 +1,28 @@
 import "server-only";
-import { lawCitationText, lawSectionUrl, uscCitations, type LawCitation, type LawSection, type SourceDeps } from "@spector/sources";
+import { isRuleSet, lawCitations, lawCitationText, lawSectionUrl, RULE_SETS, stateCode, type LawCitation, type LawSection, type SourceDeps } from "@spector/sources";
 import type { FoundStatute } from "./contracts";
 import { passagesOf, soon, type ResearchNotes } from "./research";
 
 /**
- * The sections of the United States Code a legal question turns on, read from our own copy of the Code before the
- * answer is written. The member's own citations come first, then those the search-writing call named; code reads each
- * one, so a section that does not exist is never shown. Federal statutes only: no state's code is held.
+ * The statutes, regulations and court rules a legal question turns on, read from our own copy of each before the
+ * answer is written: the United States Code, the Code of Federal Regulations, the federal court rules, and the
+ * codes of California and Texas. The member's own citations come first, then those the search-writing call named;
+ * code reads each one, so a section that does not exist is never shown. Another state's code is not held.
  */
+
+/** The body of law a citation is to, as the answer is told it. Texas says its online text is not the official version. */
+export function lawSourceName(cite: Pick<LawCitation, "corpus" | "title">): string {
+  if (isRuleSet(cite.corpus)) return RULE_SETS[cite.corpus].name;
+  const code = stateCode(cite.corpus, cite.title)?.name;
+  if (code) return cite.corpus === "tx" ? `${code} as the Legislature publishes it online (not the official version)` : code;
+  return cite.corpus === "cfr" ? "the Code of Federal Regulations" : "the United States Code";
+}
+
+/** A publisher's status that leaves a section in force, and what the answer is told of it. */
+const CAUTIONS: Readonly<Record<string, string>> = {
+  amended: "its publisher notes an amendment whose text it has not yet printed",
+  noted: "its publisher prints a note with it that may limit it",
+};
 
 /** The most sections an answer is shown. */
 export const STATUTES_MAX = 3;
@@ -92,8 +107,8 @@ export async function findStatutes(question: string, notes: ResearchNotes, sourc
   const law = sources.lawText;
   if (!law) return [];
   const cites = new Map<string, LawCitation & { levels: string[][] }>();
-  for (const c of [question, ...notes.statutes].flatMap(uscCitations)) {
-    const id = `${c.title}:${c.section}`;
+  for (const c of [question, ...notes.statutes].flatMap(lawCitations)) {
+    const id = `${c.corpus}:${c.title}:${c.section}`;
     const had = cites.get(id);
     if (had) had.levels.push(c.subsections);
     else cites.set(id, { ...c, levels: [c.subsections] });
@@ -111,16 +126,17 @@ export async function findStatutes(question: string, notes: ResearchNotes, sourc
         c = { ...c, section: first, levels: [] };
       }
       // The text in force: the first the Code prints that has words; a later one is not yet in effect.
-      const s: LawSection | undefined = got?.sections.find((x) => x.body !== "") ?? got?.sections[0];
+      const s: LawSection | undefined = got?.sections.find((x) => x.body !== "" && x.status !== "not_yet") ?? got?.sections.find((x) => x.body !== "") ?? got?.sections[0];
       if (!got || !s) return null;
       return {
-        citation: lawCitationText({ title: c.title, section: c.section }),
+        citation: lawCitationText({ corpus: c.corpus, title: c.title, section: c.section }),
+        source: lawSourceName(c),
         heading: s.heading,
         text: s.body === "" ? "" : sectionToShow(s.body, c.levels, terms),
         through: got.release.through,
         ...(got.sections.length > 1 ? { pending: true as const } : {}),
         url: lawSectionUrl(c),
-        ...(s.status || s.body === "" ? { gone: s.status || "no text" } : {}),
+        ...(CAUTIONS[s.status] && s.body !== "" ? { caution: CAUTIONS[s.status]! } : s.status || s.body === "" ? { gone: s.status === "not_yet" ? "not yet in effect" : s.status || "no text" } : {}),
       };
     }),
   );
