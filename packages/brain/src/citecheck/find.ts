@@ -1,5 +1,5 @@
 import type { AuthorityKind } from "@spector/core";
-import { ruleCitationsFound } from "@spector/sources";
+import { ownCitationsFound } from "@spector/sources";
 import { bluebookCourtKey, courtIdFor } from "./checks/court";
 import { CONTEXT_WINDOW, caseNameBefore, citationContext, claimAfterCitation, claimAfterLeadIn, explainedClaim, isLeadInRun } from "./context";
 import type { FoundCitation, FoundCitationRaw, Span, VerifyClient } from "./types";
@@ -336,18 +336,21 @@ export async function findCitations(text: string, verify: VerifyClient): Promise
 }
 
 /**
- * The federal court rules the text cites ("Fed. R. Civ. P. 12(b)(6)"), which the extractor does not read, added
- * in the document's order. They are added after every other citation has its claim, so no other citation's
- * claim changes; a rule carries no claim or quotation of its own yet.
+ * The federal court rules and state-code sections the text cites ("Fed. R. Civ. P. 12(b)(6)", "Code Civ. Proc.,
+ * § 425.16"), which the extractor reads in part or not at all, added in the document's order. One the extractor
+ * read as a case or a law keeps the extractor's row, with its claim; one it read only as an unknown mark ("§")
+ * is replaced. They are added after every other citation has its claim, so no other citation's claim changes;
+ * an added citation carries no claim or quotation of its own yet.
  */
 function withCourtRules(text: string, found: FoundCitation[]): FoundCitation[] {
-  const rules = ruleCitationsFound(text)
-    .filter((r) => !found.some((c) => c.span.start < r.end && r.start < c.span.end))
-    .map((r, i): FoundCitation => {
-      const span = { start: r.start, end: r.end };
-      const written = text.slice(r.start, r.end);
-      return { id: `r${i}`, rawText: written, fullText: written, span, fullSpan: span, authorityKind: "statute", resolvesTo: null, proposition: null, quotedText: null };
-    });
-  if (rules.length === 0) return found;
-  return [...found, ...rules].sort((a, b) => a.span.start - b.span.start);
+  const over = (c: FoundCitation, r: { start: number; end: number }) => c.span.start < r.end && r.start < c.span.end;
+  const own = ownCitationsFound(text).filter((r) => !found.some((c) => c.authorityKind !== "other" && over(c, r)));
+  if (own.length === 0) return found;
+  const added = own.map((r, i): FoundCitation => {
+    const span = { start: r.start, end: r.end };
+    const written = text.slice(r.start, r.end);
+    return { id: `r${i}`, rawText: written, fullText: written, span, fullSpan: span, authorityKind: "statute", resolvesTo: null, proposition: null, quotedText: null };
+  });
+  const kept = found.filter((c) => !(c.authorityKind === "other" && own.some((r) => over(c, r))));
+  return [...kept, ...added].sort((a, b) => a.span.start - b.span.start);
 }

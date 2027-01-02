@@ -59,6 +59,17 @@ describe("findCitations", () => {
     expect(found[1]).toEqual(alone[0]);
   });
 
+  it("adds a state-code section in place of the extractor's unknown mark, and keeps the extractor's own row for one it read", async () => {
+    const doc = "The motion lies. (Code Civ. Proc., § 425.16, subd. (b)(1).) Malice is required. Cal. Penal Code § 187(a).";
+    const mark: FoundCitationRaw = { ...raw(doc, "c0", "§"), type: "other", rawText: "§", normalized: "§" };
+    const read = raw(doc, "c1", "Cal. Penal Code § 187", { type: "law", section: "187" });
+    const found = await findCitations(doc, stubClient([mark, read]));
+    expect(found.map((c) => [c.id, c.rawText, c.authorityKind])).toEqual([
+      ["r0", "Code Civ. Proc., § 425.16, subd. (b)(1)", "statute"],
+      ["c1", "Cal. Penal Code § 187", "statute"],
+    ]);
+  });
+
   it("maps extractor types to authority kinds and builds the case name", async () => {
     const doc =
       "Segregation in public schools is inherently unequal. Brown v. Board of Education, 347 U.S. 483 (1954). " +

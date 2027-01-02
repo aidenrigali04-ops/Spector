@@ -17,11 +17,67 @@ export const RULE_SETS: Readonly<Record<RuleSet, { name: string; cited: string }
 export const RULES_TITLE = "rules";
 export const isRuleSet = (corpus: string): corpus is RuleSet => corpus in RULE_SETS;
 
+/** The states whose codes are loaded. */
+export type StateCorpus = "ca";
+
+/** One code of a state: its name in a sentence, how it is cited, and the ways its name is written before "Code". */
+export interface StateCode {
+  name: string;
+  cited: string;
+  forms: readonly string[];
+}
+
+const ca = (full: string, bluebook: string, ...more: string[]): StateCode => ({
+  name: `the California ${full} Code`,
+  cited: `Cal. ${bluebook} Code`,
+  forms: [bluebook, full, ...more],
+});
+
+/**
+ * California's 29 codes, keyed as the Legislature's data names them (lower case). The forms are the Bluebook's
+ * ("Cal. Civ. Proc. Code"), the California Style Manual's ("Code Civ. Proc.", "Pen. Code") and the full name.
+ */
+export const CA_CODES: Readonly<Record<string, StateCode>> = {
+  bpc: ca("Business and Professions", "Bus. & Prof."),
+  ccp: { name: "the California Code of Civil Procedure", cited: "Cal. Civ. Proc. Code", forms: ["Civ. Proc.", "Civil Procedure"] },
+  civ: ca("Civil", "Civ."),
+  com: ca("Commercial", "Com.", "U. Com.", "Comm."),
+  corp: ca("Corporations", "Corp."),
+  edc: ca("Education", "Educ.", "Ed."),
+  elec: ca("Elections", "Elec."),
+  evid: ca("Evidence", "Evid."),
+  fam: ca("Family", "Fam."),
+  fin: ca("Financial", "Fin."),
+  fgc: ca("Fish and Game", "Fish & Game", "Fish & G."),
+  fac: ca("Food and Agricultural", "Food & Agric.", "Food & Agr."),
+  gov: ca("Government", "Gov't", "Gov.", "Govt."),
+  hnc: ca("Harbors and Navigation", "Harb. & Nav."),
+  hsc: ca("Health and Safety", "Health & Safety", "Health & Saf."),
+  ins: ca("Insurance", "Ins."),
+  lab: ca("Labor", "Lab."),
+  mvc: ca("Military and Veterans", "Mil. & Vet."),
+  pen: ca("Penal", "Penal", "Pen."),
+  prob: ca("Probate", "Prob."),
+  pcc: ca("Public Contract", "Pub. Cont.", "Pub. Contract"),
+  prc: ca("Public Resources", "Pub. Res.", "Pub. Resources"),
+  puc: ca("Public Utilities", "Pub. Util."),
+  rtc: ca("Revenue and Taxation", "Rev. & Tax."),
+  shc: ca("Streets and Highways", "Sts. & High.", "Sts. & Hy."),
+  uic: ca("Unemployment Insurance", "Unemp. Ins."),
+  veh: ca("Vehicle", "Veh."),
+  wat: ca("Water", "Water", "Wat."),
+  wic: ca("Welfare and Institutions", "Welf. & Inst."),
+};
+export const STATE_CODES: Readonly<Record<StateCorpus, Readonly<Record<string, StateCode>>>> = { ca: CA_CODES };
+export const isStateCorpus = (corpus: string): corpus is StateCorpus => corpus in STATE_CODES;
+/** A state's code by its key, when the state has one by it. */
+export const stateCode = (corpus: string, title: string): StateCode | undefined => (isStateCorpus(corpus) ? STATE_CODES[corpus][title] : undefined);
+
 /** A section named by a citation: "42 U.S.C. § 1983(b)(1)". */
 export interface LawCitation {
-  /** The United States Code, the Code of Federal Regulations, or one of the five sets of federal court rules. */
-  corpus: "usc" | "cfr" | RuleSet;
-  /** "42". */
+  /** The United States Code, the Code of Federal Regulations, one of the five sets of federal court rules, or a state's codes. */
+  corpus: "usc" | "cfr" | RuleSet | StateCorpus;
+  /** "42"; for a state, the code's key: "ccp". */
   title: string;
   /** "1983", "2000e-2", "1396a"; for a regulation, its part and section: "1604.11". */
   section: string;
@@ -206,27 +262,89 @@ export function ruleCitations(text: string): LawCitation[] {
   return ruleCitationsFound(text).map((f) => f.cite);
 }
 
+// A code's name as a pattern: "Bus. & Prof." also reads "Bus & Prof", "Bus. and Prof.", "Gov’t".
+const formPattern = (form: string): string =>
+  form
+    .split(/\s+/)
+    .map((word) => (word === "&" || word === "and" ? "(?:&|and)" : word.replace(/[.'’]/g, "").replace(/[a-zA-Z]+/g, (w) => w) + (/\.$/.test(word) ? String.raw`\.?` : "")).replace("Govt", "Gov['’]?t"))
+    .join(String.raw`\s*`);
+const norm = (name: string): string => name.toLowerCase().replace(/\band\b/g, "&").replace(/[^a-z&]/g, "");
+const CA_BY_FORM = new Map<string, string>(Object.entries(CA_CODES).flatMap(([key, code]) => code.forms.map((form) => [norm(form), key] as const)));
+const CA_FORMS = [...new Set(Object.values(CA_CODES).flatMap((c) => c.forms))].sort((a, b) => b.length - a.length).map(formPattern).join("|");
+// The California Style Manual's own short forms, cited without the state's name: each has a full stop in it.
+const CA_SHORT = [...new Set(Object.values(CA_CODES).flatMap((c) => c.forms))].filter((f) => f.includes(".")).sort((a, b) => b.length - a.length).map(formPattern).join("|");
+// "425.16", "437c", "1203.1ab". A hyphen and a digit after it ("2-314") is another way of numbering, which is not read.
+const STATE_NUMBER = String.raw`(\d+(?:\.\d+)*[a-z]{0,2})(?![A-Za-z0-9]|-\d)`;
+const STATE_LEVELS = String.raw`(?:,?\s*subd(?:ivision)?s?\.?\s*(?=\())?${LEVELS}`;
+const SECTION_MARK = String.raw`(?:§{1,2}|sec(?:tion|s)?\.?)`;
+// "Cal. Civ. Proc. Code § 425.16(b)(1)", "Cal. Code Civ. Proc. § 437c", "California Penal Code section 187".
+const CA_NAMED = new RegExp(
+  String.raw`\b(?:Cal\.\s*|California\s+)(?:Code\s+(?:of\s+)?(Civ\.?\s+Proc\.?|Civil\s+Procedure)|(${CA_FORMS})\s*Code)(?:\s+Ann\.)?,?\s*${SECTION_MARK}\s*${STATE_NUMBER}${STATE_LEVELS}`,
+  "gi",
+);
+// "Code Civ. Proc., § 425.16, subd. (b)(1)", "Pen. Code, § 187": the state's own style, which names no state. Read
+// only with its comma and its short form, and never after another state's abbreviation ("Tex. Gov. Code").
+const CA_STYLE = new RegExp(String.raw`\b(?:Code\s+(Civ\.\s+Proc\.)|(${CA_SHORT})\s+Code),\s*§{1,2}\s*${STATE_NUMBER}${STATE_LEVELS}`, "g");
+
+// What may stand before a code named without its state when the code is another state's, or a longer code's
+// name ("Tex. Bus. & Com. Code", "Texas Gov. Code", "Nevada Code Civ. Proc."): a state, or "&" or "and".
+const OTHER_STATE = new RegExp(
+  String.raw`(?:&|\band|\b(?:` +
+    "Alabama|Ala|Alaska|Arizona|Ariz|Arkansas|Ark|Colorado|Colo|Connecticut|Conn|Delaware|Del|D\\.?C|Florida|Fla|Georgia|Ga|Hawaii|Haw|Idaho|Illinois|Ill|Indiana|Ind|Iowa|Kansas|Kan|Kentucky|Ky|Louisiana|La|Maine|Me|Maryland|Md|Massachusetts|Mass|Michigan|Mich|Minnesota|Minn|Mississippi|Miss|Missouri|Mo|Montana|Mont|Nebraska|Neb|Nevada|Nev|New\\s+Hampshire|N\\.?H|New\\s+Jersey|N\\.?J|New\\s+Mexico|N\\.?M|New\\s+York|N\\.?Y|North\\s+Carolina|N\\.?C|North\\s+Dakota|N\\.?D|Ohio|Oklahoma|Okla|Oregon|Or|Pennsylvania|Pa|Rhode\\s+Island|R\\.?I|South\\s+Carolina|S\\.?C|South\\s+Dakota|S\\.?D|Tennessee|Tenn|Texas|Tex|Utah|Vermont|Vt|Virginia|Va|Washington|Wash|West\\s+Virginia|W\\.?\\s?Va|Wisconsin|Wis|Wyoming|Wyo|U\\.?S|United\\s+States|Federal|Fed|Model|Uniform|Unif" +
+    String.raw`)\.?)\s*$`,
+  "i",
+);
+
+/** A state-code section a text cites, with where it is written. */
+export function stateCitationsFound(text: string): RuleCitationFound[] {
+  const out: RuleCitationFound[] = [];
+  for (const pattern of [CA_NAMED, CA_STYLE]) {
+    for (const m of text.matchAll(pattern)) {
+      const key = m[1] ? "ccp" : CA_BY_FORM.get(norm(m[2] ?? ""));
+      if (!key) continue;
+      if (pattern === CA_STYLE && OTHER_STATE.test(text.slice(Math.max(0, m.index - 24), m.index))) continue;
+      if (out.some((o) => o.start < m.index + m[0].length && m.index < o.end)) continue;
+      out.push({
+        start: m.index,
+        end: m.index + m[0].length,
+        cite: { corpus: "ca", title: key, section: m[3]!.toLowerCase(), subsections: [...(m[4] ?? "").matchAll(/\(([a-zA-Z0-9]{1,5})\)/g)].map((s) => s[1]!) },
+      });
+    }
+  }
+  return out.sort((a, b) => a.start - b.start);
+}
+
+/** The court rules and state-code sections a text cites, which the citation extractor reads in part or not at all. */
+export function ownCitationsFound(text: string): RuleCitationFound[] {
+  return [...ruleCitationsFound(text), ...stateCitationsFound(text)].sort((a, b) => a.start - b.start);
+}
+
+const allFound = (text: string): Found[] => [...uscFound(text), ...cfrFound(text), ...ownCitationsFound(text).map((f) => ({ at: f.start, cite: f.cite }))].sort((a, b) => a.at - b.at);
+
 /** The citation a text opens with, when it opens with one: a citation further on is another's. */
 export function lawCitationAtStart(text: string): LawCitation | undefined {
-  const first = [...uscFound(text), ...cfrFound(text), ...ruleCitationsFound(text).map((f) => ({ at: f.start, cite: f.cite }))].sort((a, b) => a.at - b.at)[0];
+  const first = allFound(text)[0];
   return first && first.at === text.search(/\S/) ? first.cite : undefined;
 }
 
 /** The statute, regulation and court-rule citations in a text, in the order they appear. */
 export function lawCitations(text: string): LawCitation[] {
-  return [...uscFound(text), ...cfrFound(text), ...ruleCitationsFound(text).map((f) => ({ at: f.start, cite: f.cite }))].sort((a, b) => a.at - b.at).map((f) => f.cite);
+  return allFound(text).map((f) => f.cite);
 }
 
 /** A citation as lawyers write it: "42 U.S.C. § 1983(b)(1)", "29 C.F.R. § 1604.11(a)". */
 export function lawCitationText(cite: Pick<LawCitation, "title" | "section"> & { corpus?: LawCitation["corpus"]; subsections?: readonly string[] }): string {
   const levels = (cite.subsections ?? []).map((s) => `(${s})`).join("");
   if (cite.corpus && isRuleSet(cite.corpus)) return `${RULE_SETS[cite.corpus].cited} ${cite.section}${levels}`;
+  const code = cite.corpus ? stateCode(cite.corpus, cite.title) : undefined;
+  if (code) return `${code.cited} § ${cite.section}${levels}`;
   return `${cite.title} ${cite.corpus === "cfr" ? "C.F.R." : "U.S.C."} § ${cite.section}${levels}`;
 }
 
 /** Where the publisher shows the section, for a reader to open. */
 export function lawSectionUrl(cite: Pick<LawCitation, "title" | "section"> & { corpus?: LawCitation["corpus"] }): string {
   if (cite.corpus && isRuleSet(cite.corpus)) return "https://www.uscourts.gov/rules-policies/current-rules-practice-procedure";
+  if (cite.corpus === "ca") return `https://leginfo.legislature.ca.gov/faces/codes_displaySection.xhtml?lawCode=${encodeURIComponent(cite.title.toUpperCase())}&sectionNum=${encodeURIComponent(cite.section)}`;
   if (cite.corpus === "cfr") return `https://www.ecfr.gov/current/title-${encodeURIComponent(cite.title)}/section-${encodeURIComponent(cite.section)}`;
   return `https://uscode.house.gov/view.xhtml?req=granuleid:USC-prelim-title${encodeURIComponent(cite.title)}-section${encodeURIComponent(cite.section)}&num=0&edition=prelim`;
 }

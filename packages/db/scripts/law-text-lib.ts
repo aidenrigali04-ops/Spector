@@ -332,3 +332,139 @@ export function* courtRules(xml: string, file: string): Generator<LawSectionRow 
     };
   }
 }
+
+// ---------------------------------------------------------------------------------------------
+// California's codes, from the Legislature's weekly data file (downloads.leginfo.legislature.ca.gov, pubinfo_YYYY.zip):
+// LAW_SECTION_TBL.dat names each section and the file that holds its words; LAW_TOC_TBL.dat names each heading.
+
+/** One line of a .dat file as its fields: tab-separated, text in backticks, NULL for nothing. */
+export function datFields(line: string): string[] {
+  return line.split("\t").map((f) => (f === "NULL" ? "" : f.startsWith("`") && f.endsWith("`") && f.length >= 2 ? f.slice(1, -1) : f));
+}
+
+/** A California section's words as plain text, a paragraph to a line. */
+export function camlBodyText(xml: string): string {
+  const lines = decode(
+    xml
+      .replace(/\s+/g, " ")
+      .replace(/<span class="[A-Za-z]*Space"\s*\/>/g, " ")
+      .replace(/<(?:p|br|tr|table)\b[^>]*>/g, "\n")
+      .replace(/<\/(?:td|th)>/g, " ")
+      .replace(/<\/caml:Numerator>/g, "/")
+      .replace(/<[^>]*>/g, ""),
+  )
+    .split("\n")
+    .map((l) => l.replace(/\s+/g, " ").trim())
+    .filter((l) => l !== "");
+  const out: string[] = [];
+  for (const line of lines) {
+    const last = out.at(-1);
+    if (last !== undefined && /^(?:\([^()\s]{1,8}\))+$/.test(last)) out[out.length - 1] = `${last} ${line}`;
+    else out.push(line);
+  }
+  return out.join("\n");
+}
+
+const tocKey = (code: string, path: readonly string[]): string => [code, ...path].join("|");
+
+/** Each heading of the codes' contents, by its code and place: "CHAPTER 2. Pleadings Demanding Relief". */
+export function caHeadings(tocLines: Iterable<string>): Map<string, CaHeading[]> {
+  const out = new Map<string, CaHeading[]>();
+  for (const line of tocLines) {
+    const f = datFields(line);
+    if (f.length < 8 || f[7] !== "Y") continue;
+    // The heading ends with the range of sections under it, "[425.10. - 425.55.]", which is not part of its name.
+    const range = /\[\s*\[?([0-9.]+)[a-z]*\.?\]?\s*-\s*\[?([0-9.]+)[a-z]*\.?\]?\s*\]\s*$/i.exec(f[6]!);
+    const key = tocKey(f[0]!.toLowerCase(), f.slice(1, 6));
+    const heading: CaHeading = { name: f[6]!.replace(/\s*\[[\][0-9a-z. -]*\]\s*$/i, "").trim(), from: range ? parseFloat(range[1]!) : null, to: range ? parseFloat(range[2]!) : null };
+    const list = out.get(key);
+    if (list) list.push(heading);
+    else out.set(key, [heading]);
+  }
+  return out;
+}
+
+/** A heading and the sections it says are under it. A few places in a code carry two headings, told apart by their ranges. */
+export interface CaHeading {
+  name: string;
+  from: number | null;
+  to: number | null;
+}
+
+const MONTHS = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"];
+
+/**
+ * The day a text starts to apply, "YYYY-MM-DD", for putting a section's texts in order: the day its history says
+ * it is operative when it names one, else the day it took effect. A text operative only on a condition goes last.
+ */
+export function caOperative(s: Pick<CaSectionListed, "effective" | "history">): string {
+  if (/Conditionally operative/i.test(s.history)) return "9999-12-31";
+  const m = /\bOperative\s+(?:on\s+)?([A-Z][a-z]+)\s+(\d{1,2}),\s+(\d{4})/.exec(s.history);
+  const month = m ? MONTHS.indexOf(m[1]!.toLowerCase()) : -1;
+  return m && month >= 0 ? `${m[3]}-${String(month + 1).padStart(2, "0")}-${m[2]!.padStart(2, "0")}` : s.effective.slice(0, 10);
+}
+
+/** A section as LAW_SECTION_TBL.dat lists it. */
+export interface CaSectionListed {
+  code: string;
+  section: string;
+  /** "YYYY-MM-DD hh:mm:ss": when this text took effect. */
+  effective: string;
+  /** Division, title, part, chapter, article: "" where the code has none. */
+  path: string[];
+  history: string;
+  /** The file that holds the section's words. */
+  lob: string;
+}
+
+/**
+ * One line of LAW_SECTION_TBL.dat, when it is a numbered section in force of a code this names ("425.16", "437c").
+ * The Constitution's sections ("SEC. 2.") and uncodified acts are left out.
+ */
+export function caSectionListed(line: string, codes: ReadonlySet<string>): CaSectionListed | null {
+  const f = datFields(line);
+  if (f.length < 16 || f[15] !== "Y") return null;
+  const code = f[1]!.toLowerCase();
+  // "425.16.", "437c.", "1203.1ab.", and a few in brackets: "[3300.]".
+  const section = f[2]!.replace(/^\[|\]$/g, "").replace(/\.$/, "").toLowerCase();
+  if (!codes.has(code) || !/^\d+(?:\.\d+)*[a-z]{0,2}$/.test(section) || !f[14]) return null;
+  return { code, section, effective: f[6]!, path: f.slice(8, 13), history: f[13]!.replace(/\s+/g, " ").trim(), lob: f[14]! };
+}
+
+/**
+ * California's sections as rows. A section printed twice (one text in effect, one that applies later) keeps
+ * both, the one that applies first first. `words` gives a section file's contents; `names` gives each code's name by its key.
+ */
+export function caRows(listed: readonly CaSectionListed[], headings: ReadonlyMap<string, readonly CaHeading[]>, names: ReadonlyMap<string, string>, words: (lob: string) => string): (LawSectionRow & { corpus: "ca" })[] {
+  const seen = new Map<string, number>();
+  const ordered = [...listed].sort((a, b) => (a.code === b.code ? (a.section === b.section ? a.effective.localeCompare(b.effective) : 0) : a.code.localeCompare(b.code)));
+  // A stable sort keeps the file's order within a code; only the texts of one section are put in date order.
+  const bySection = new Map<string, CaSectionListed[]>();
+  for (const s of ordered) {
+    const key = `${s.code}|${s.section}`;
+    const list = bySection.get(key);
+    if (list) list.push(s);
+    else bySection.set(key, [s]);
+  }
+  const out: (LawSectionRow & { corpus: "ca" })[] = [];
+  for (const list of bySection.values()) {
+    list.sort((a, b) => caOperative(a).localeCompare(caOperative(b)));
+    for (const s of list) {
+      const key = `${s.code}|${s.section}`;
+      const n = seen.get(key) ?? 0;
+      seen.set(key, n + 1);
+      // The lowest heading the section sits under: its article, else its chapter, and so on up.
+      let chapter = "";
+      for (let depth = 5; depth >= 1 && chapter === ""; depth--) {
+        if (s.path[depth - 1] === "") continue;
+        const under = headings.get(tocKey(s.code, [...s.path.slice(0, depth), ...Array<string>(5 - depth).fill("")])) ?? [];
+        const number = parseFloat(s.section);
+        chapter = (under.find((h) => h.from !== null && h.to !== null && number >= h.from && number <= h.to) ?? under[0])?.name ?? "";
+      }
+      out.push({ corpus: "ca", title: s.code, section: s.section, n, heading: "", body: camlBodyText(words(s.lob)).replaceAll("\u0000", ""), credit: s.history, status: "", chapter, titleName: names.get(s.code) ?? "" });
+    }
+  }
+  return out;
+}
+
+export const CA_DATA_URL = (year: number): string => `https://downloads.leginfo.legislature.ca.gov/pubinfo_${year}.zip`;

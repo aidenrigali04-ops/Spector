@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cfrCitations, lawCitationAtStart, lawCitations, lawCitationText, lawSectionUrl, ruleCitations, ruleCitationsFound, uscCitations } from "./law-text";
+import { cfrCitations, lawCitationAtStart, lawCitations, lawCitationText, stateCitationsFound, lawSectionUrl, ruleCitations, ruleCitationsFound, uscCitations } from "./law-text";
 
 describe("United States Code citations in a text", () => {
   it("reads the title, the section and the levels below it", () => {
@@ -89,7 +89,7 @@ describe("United States Code citations in a text", () => {
   });
 
   it("reads the citation a text opens with, and not one further on", () => {
-    expect(lawCitationAtStart("Cal. Civ. Proc. Code § 437c; see also Fed. R. Civ. P. 56(a)")).toBeUndefined();
+    expect(lawCitationAtStart("Fla. Stat. § 768.28; see also Fed. R. Civ. P. 56(a)")).toBeUndefined();
     expect(lawCitationAtStart(" 28 U.S.C. § 1331; 42 U.S.C. § 1983")).toMatchObject({ title: "28", section: "1331" });
   });
 
@@ -98,6 +98,34 @@ describe("United States Code citations in a text", () => {
     const [found] = ruleCitationsFound(text);
     expect(text.slice(found!.start, found!.end)).toBe("Fed. R. Civ. P. 12(b)(6)");
     expect(lawCitations(text).map((c) => lawCitationText(c))).toEqual(["42 U.S.C. § 1983", "Fed. R. Civ. P. 12(b)(6)"]);
+  });
+
+  it("reads California's codes as the Bluebook, the state's own style and the full name write them", () => {
+    const ca = (t: string) => stateCitationsFound(t).map((f) => lawCitationText(f.cite));
+    expect(ca("Cal. Civ. Proc. Code § 425.16(b)(1); Cal. Code Civ. Proc. § 437c(c); CAL. LAB. CODE § 1102.5(b); Cal. Gov’t Code § 12940(a)")).toEqual([
+      "Cal. Civ. Proc. Code § 425.16(b)(1)",
+      "Cal. Civ. Proc. Code § 437c(c)",
+      "Cal. Lab. Code § 1102.5(b)",
+      "Cal. Gov't Code § 12940(a)",
+    ]);
+    expect(ca("(Code Civ. Proc., § 425.16, subd. (b)(1).) (Pen. Code, § 187, subd. (a).) Health & Saf. Code, § 11350.")).toEqual(["Cal. Civ. Proc. Code § 425.16(b)(1)", "Cal. Penal Code § 187(a)", "Cal. Health & Safety Code § 11350"]);
+    expect(ca("California Penal Code section 187 and Cal. Bus. and Prof. Code § 17200")).toEqual(["Cal. Penal Code § 187", "Cal. Bus. & Prof. Code § 17200"]);
+    expect(ca("Cal. Civ. Code § 1714(a) (2020)")).toEqual(["Cal. Civ. Code § 1714(a)"]);
+    const [found] = stateCitationsFound("Under Cal. Civ. Code § 52.1(b), a person may sue.");
+    expect(found!.cite).toEqual({ corpus: "ca", title: "civ", section: "52.1", subsections: ["b"] });
+    expect(lawCitations("42 U.S.C. § 1983 and Cal. Civ. Code § 52.1(b)").map((c) => lawCitationText(c))).toEqual(["42 U.S.C. § 1983", "Cal. Civ. Code § 52.1(b)"]);
+    expect(lawSectionUrl({ corpus: "ca", title: "ccp", section: "425.16" })).toBe("https://leginfo.legislature.ca.gov/faces/codes_displaySection.xhtml?lawCode=CCP&sectionNum=425.16");
+  });
+
+  it("reads no California section from another state's code or a code named without its state", () => {
+    expect(stateCitationsFound("Tex. Gov. Code, § 311.005. Tex. Penal Code § 19.02. Fla. Stat. § 768.28. Family Code section 3011. Civil Code, § 51. Penal Code § 187.")).toEqual([]);
+    expect(stateCitationsFound("Tex. Bus. & Com. Code, § 17.46(b); Texas Ins. Code, § 541.060; Illinois Veh. Code, § 11-501; Nevada Code Civ. Proc., § 12; Cal. Com. Code § 2-314")).toEqual([]);
+  });
+
+  it("reads two-letter sections, West's spacing, a cite after a signal and a spelled-out subdivision", () => {
+    const ca = (t: string) => stateCitationsFound(t).map((f) => lawCitationText(f.cite));
+    expect(ca("Cal. Penal Code § 1203.1ab; Cal.Civ.Code § 1542; Cal. Govt. Code § 12940(a)")).toEqual(["Cal. Penal Code § 1203.1ab", "Cal. Civ. Code § 1542", "Cal. Gov't Code § 12940(a)"]);
+    expect(ca("It is settled. Cf. Pen. Code, § 187, subdivision (a). Evid. Code, § 1101, subd. (b).")).toEqual(["Cal. Penal Code § 187(a)", "Cal. Evid. Code § 1101(b)"]);
   });
 
   it("gives the publisher's page for a section", () => {

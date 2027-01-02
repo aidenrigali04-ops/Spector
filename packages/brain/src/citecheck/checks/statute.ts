@@ -1,5 +1,5 @@
 import type { CheckKind, CheckOutcome } from "@spector/core";
-import { isRuleSet, lawCitationAtStart, lawCitations, lawCitationText, RULE_SETS, type LawSection, type LawText } from "@spector/sources";
+import { isRuleSet, isStateCorpus, lawCitationAtStart, lawCitations, stateCode, lawCitationText, RULE_SETS, type LawSection, type LawText } from "@spector/sources";
 
 /**
  * A citation to the United States Code or the Code of Federal Regulations, checked against our own copy of each
@@ -128,9 +128,11 @@ export async function statuteChecks(
   const cite = (c.written ? lawCitationAtStart(c.written) : undefined) ?? lawCitations(c.fullText || c.rawText)[0] ?? lawCitations(c.rawText)[0];
   if (!cite) return null;
   const rule = isRuleSet(cite.corpus);
-  const code = isRuleSet(cite.corpus) ? RULE_SETS[cite.corpus].name : cite.corpus === "cfr" ? "the Code of Federal Regulations" : "the United States Code";
+  const state = isStateCorpus(cite.corpus);
+  const code = isRuleSet(cite.corpus) ? RULE_SETS[cite.corpus].name : (stateCode(cite.corpus, cite.title)?.name ?? (cite.corpus === "cfr" ? "the Code of Federal Regulations" : "the United States Code"));
   const unit = rule ? "rule" : "section";
-  const level = rule ? "subdivision" : "subsection";
+  // California calls the first level below a section a subdivision, as the federal rules do.
+  const level = rule || cite.corpus === "ca" ? "subdivision" : "subsection";
   let got = await law.section(cite).catch(() => null);
   if (!got) return null;
   // "§§ 1331-1332" reads as one number: when the Code has none by it, the first of the range is the section cited.
@@ -148,7 +150,7 @@ export async function statuteChecks(
   const asOf = `${code}, current through ${dayInWords(got.release.through)}`;
   const support: StatuteCheck = { kind: "proposition_support", outcome: "out_of_coverage", reason: rule ? RULE_SUPPORT_COPY : STATUTE_SUPPORT_COPY };
   if (got.sections.length === 0) {
-    const reason = rule ? `No Rule ${cite.section} in ${asOf}` : `No section ${cite.section} in Title ${cite.title} of ${asOf}`;
+    const reason = rule ? `No Rule ${cite.section} in ${asOf}` : state ? `No section ${cite.section} in ${asOf}` : `No section ${cite.section} in Title ${cite.title} of ${asOf}`;
     return [
       { kind: "existence", outcome: "fail", reason },
       ...(["metadata", "pin_cite", "quote_fidelity", "treatment"] as const).map((kind) => ({ kind, outcome: "not_applicable" as const, reason: `Skipped because the ${unit} wasn't found` })),
@@ -161,7 +163,8 @@ export async function statuteChecks(
   const evidence = `${name}. ${section.heading}\n${section.body}`.slice(0, EVIDENCE_CHARS);
   const results: StatuteCheck[] = [
     { kind: "existence", outcome: "pass", reason: `${name} is in ${asOf}`, evidenceText: evidence },
-    { kind: "metadata", outcome: "pass", reason: section.heading ? `It is headed "${section.heading.replace(/\.$/, "")}"` : `The ${unit} number matches` },
+    // A California section has no heading of its own: the heading it sits under says what it is about.
+    { kind: "metadata", outcome: "pass", reason: section.heading ? `It is headed "${section.heading.replace(/\.$/, "")}"` : state && section.chapter ? `It is under "${section.chapter}"` : `The ${unit} number matches` },
   ];
   if (cite.subsections.length === 0) results.push({ kind: "pin_cite", outcome: "not_applicable", reason: `No ${level} is cited` });
   else if (gone) results.push({ kind: "pin_cite", outcome: "not_applicable", reason: `The ${unit} has no text now` });

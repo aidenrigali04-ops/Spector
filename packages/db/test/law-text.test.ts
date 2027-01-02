@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { PostgresLawText, serverQueryable } from "../src";
-import { courtRules, ecfrDate, ecfrSections, lawBodyText, releaseInWords, uscReleaseUrl, uscSections } from "../scripts/law-text-lib";
+import { caHeadings, camlBodyText, caOperative, caRows, caSectionListed, courtRules, datFields, ecfrDate, ecfrSections, lawBodyText, releaseInWords, uscReleaseUrl, uscSections } from "../scripts/law-text-lib";
 import { asAnon, asUser, createTestDb, createUser, type TestPg, testSpectorDb } from "./harness";
 
 /** The text of the law (migration 20270101000100): public law, the server's alone. */
@@ -190,6 +190,51 @@ describe("the court rules in an appendix title", () => {
     const xml = '<courtRule identifier="/us/usc/ptVII/rule7001"><num value="7001">Rule 7001.</num><heading> Types of Adversary Proceedings</heading><content>An adversary proceeding is governed by the rules in this Part VII.</content></courtRule>';
     expect([...courtRules(xml, "usc11a.xml")].map((r) => [r.corpus, r.section, r.titleName])).toEqual([["frbp", "7001", "FEDERAL RULES OF BANKRUPTCY PROCEDURE"]]);
     expect([...courtRules(xml, "usc28a.xml")]).toEqual([]);
+  });
+});
+
+describe("California's codes from the Legislature's data file", () => {
+  // Constructed lines in the shapes of LAW_SECTION_TBL.dat and LAW_TOC_TBL.dat.
+  const line = (id: string, code: string, num: string, effective: string, lob: string, active = "Y") =>
+    [`\`${id}\``, `\`${code}\``, `\`${num}\``, "`2024`", "`444`", "`1`", effective, "`id_x`", "NULL", "`6.`", "`2.`", "`2.`", "`1.`", "`Amended by Stats. 2024, Ch. 444, Sec. 1.   (SB 577)`", lob, `\`${active}\``, "`LEG_ESI`", "2026-12-05 01:00:03"].join("\t");
+  const codes = new Set(["ccp", "pen"]);
+
+  it("reads a line's fields, a section's words and the headings", () => {
+    expect(datFields("`CCP`\tNULL\t`6.`\t2026-12-05")).toEqual(["CCP", "", "6.", "2026-12-05"]);
+    expect(camlBodyText('<caml:Content xmlns:caml="x"><p>(a)<span class="EnSpace"/>Murder is the unlawful\n\t\t killing of a human being.</p><p>(b)<span class="EnSpace"/>(1)<span class="EnSpace"/>The person&#8217;s act.</p></caml:Content>')).toBe("(a) Murder is the unlawful killing of a human being.\n(b) (1) The person’s act.");
+    const toc = ["`CCP`", "NULL", "`6.`", "`2.`", "`2.`", "`1.`", "`ARTICLE 1. General Provisions [425.10. - 425.18.]`", "`Y`"].join("\t");
+    expect([...caHeadings([toc])]).toEqual([["ccp||6.|2.|2.|1.", [{ name: "ARTICLE 1. General Provisions", from: 425.1, to: 425.18 }]]]);
+    expect(caOperative({ effective: "2025-01-01 00:00:00", history: "Amended by Stats. 2024, Ch. 1.   Effective January 1, 2025.   Operative January 1, 2029, by its own provisions." })).toBe("2029-01-01");
+    expect(caOperative({ effective: "2025-07-29 00:00:00", history: "Conditionally operative on or after July 1, 2026." })).toBe("9999-12-31");
+    expect(caOperative({ effective: "2025-01-01 00:00:00", history: "Amended by Stats. 2024." })).toBe("2025-01-01");
+    const bracketed = ["`CIV`", "`4.`", "NULL", "`1.`", "`2.`", "`1.`", "`ARTICLE 1. Damages for Breach of Contract [[3300.] - 3322.]`", "`Y`"].join("\t");
+    expect([...caHeadings([bracketed]).values()][0]).toEqual([{ name: "ARTICLE 1. Damages for Breach of Contract", from: 3300, to: 3322 }]);
+  });
+
+  it("keeps numbered sections in force of the codes, and both texts of a section printed twice, the earlier first", () => {
+    const listed = [
+      line("a", "CCP", "425.16.", "2026-07-01 00:00:00", "later.lob"),
+      line("b", "CCP", "425.16.", "2025-01-01 00:00:00", "now.lob"),
+      line("c", "PEN", "187.", "2024-01-01 00:00:00", "pen.lob"),
+      line("d", "CONS", "SEC. 2.", "2024-01-01 00:00:00", "cons.lob"),
+      line("e", "PEN", "188.", "2024-01-01 00:00:00", "gone.lob", "N"),
+      line("f", "CCP", "437c.", "2024-01-01 00:00:00", "sj.lob"),
+      line("g", "PEN", "[370.]", "2024-01-01 00:00:00", "bracket.lob"),
+      line("h", "PEN", "1203.1ab.", "2024-01-01 00:00:00", "two.lob"),
+    ].map((l) => caSectionListed(l, codes));
+    expect(listed.map((s) => s && `${s.code} ${s.section}`)).toEqual(["ccp 425.16", "ccp 425.16", "pen 187", null, null, "ccp 437c", "pen 370", "pen 1203.1ab"]);
+    const headings = new Map([["ccp||6.|2.|2.|1.", [{ name: "ARTICLE 9. Elsewhere", from: 1, to: 2 }, { name: "ARTICLE 1. General Provisions", from: 425.1, to: 437 }]]]);
+    const names = new Map([["ccp", "Code of Civil Procedure"], ["pen", "Penal Code"]]);
+    const rows = caRows(listed.filter((s) => s !== null), headings, names, (lob) => `<p>${lob}</p>`);
+    expect(rows.map((r) => [r.corpus, r.title, r.section, r.n, r.body])).toEqual([
+      ["ca", "ccp", "425.16", 0, "now.lob"],
+      ["ca", "ccp", "425.16", 1, "later.lob"],
+      ["ca", "ccp", "437c", 0, "sj.lob"],
+      ["ca", "pen", "187", 0, "pen.lob"],
+      ["ca", "pen", "370", 0, "bracket.lob"],
+      ["ca", "pen", "1203.1ab", 0, "two.lob"],
+    ]);
+    expect(rows[0]).toMatchObject({ chapter: "ARTICLE 1. General Provisions", titleName: "Code of Civil Procedure", heading: "", credit: "Amended by Stats. 2024, Ch. 444, Sec. 1. (SB 577)" });
   });
 });
 

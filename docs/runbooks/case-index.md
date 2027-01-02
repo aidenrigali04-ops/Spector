@@ -152,6 +152,17 @@ The civil, evidence and appellate rules are in the appendix to title 28 of the C
 - The rules are as current as the Code's release. A rule amended on December 1 shows once the Law Revision Counsel's release includes it.
 - The citation extractor reads no court-rule citation. `ruleCitationsFound` in `packages/sources/src/law-text.ts` does, and `findCitations` adds what it finds.
 
+## A state's codes
+
+One state at a time, each from its legislature's own bulk file, each its own `corpus` with the code's key as `title` (`ca` / `ccp`). `pnpm --filter @spector/db state-codes status` lists what is loaded.
+
+**California** (`LAW_TEXT_LOAD_CONFIRMED=yes pnpm --filter @spector/db state-codes load ca`, about five minutes): downloads `pubinfo_YYYY.zip` from downloads.leginfo.legislature.ca.gov (about 130 MB, rebuilt each Sunday) and replaces California in one transaction. Under 140,000 sections or other than 29 codes changes nothing.
+
+- The text is in the public domain (Gov. Code § 10248.5). Only the file is read: leginfo's pages bar automated readers and are never crawled.
+- "Current through" is the day the file was built. The year in the file's name is the session's, so pass `--year` in a session's second year if the default finds no file.
+- A section has no heading of its own; the heading it sits under is kept as `chapter`. A section printed twice (an amendment not yet operative) keeps both texts, the earlier first, and the cite check says so.
+- The Constitution and uncodified acts are in the file and are not loaded.
+
 ## The Code of Federal Regulations
 
 The regulations sit in the same table as the Code (`corpus = 'cfr'`), from the eCFR's bulk XML at GovInfo, one file a title. The tables are the Code's, so `us-code schema` comes first.
