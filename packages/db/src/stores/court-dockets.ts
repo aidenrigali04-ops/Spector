@@ -95,7 +95,7 @@ const SHOWN = `d.*, c.name as court_name, c.citation as court_citation, c.jurisd
 /**
  * Dockets by number: `$1` the number's key, `$2` a court or null, `$3` the case type written or '', `$4` how
  * many, `$5` the number as typed. A docket whose number begins as typed comes first (the office: "4:23-cv-123"
- * is not "2:23-cv-123"), then one whose number holds the case type, then the newest. One row with a null id when
+ * is not "2:23-cv-123"), then one whose number holds the case type, then one PACER numbers (the court's own docket, not one made from an opinion), then the newest. One row with a null id when
  * nothing matches; no row when the list is not loaded.
  */
 export const DOCKET_NUMBER_SQL = `
@@ -103,14 +103,14 @@ select r.snapshot::text as snapshot, ${SHOWN}
 from public.court_docket_releases r
 left join lateral (
   select ${FIELDS}, d.date_filed as filed, false as more,
-    (starts_with(lower(d.docket_number), $5)::int * 2 + ($3 <> '' and position($3 in lower(d.docket_number)) > 0)::int) as typed
+    (starts_with(replace(lower(d.docket_number), '-', ''), replace($5, '-', ''))::int * 2 + ($3 <> '' and position($3 in lower(d.docket_number)) > 0)::int) as typed
   from public.court_dockets d
   where d.number_key = $1 and ($2::text is null or d.court = $2)
-  order by typed desc, d.date_filed desc nulls last, d.id
+  order by typed desc, (d.pacer_case_id is not null) desc, d.date_filed desc nulls last, d.id
   limit $4
 ) d on true
 left join public.docket_courts c on c.id = d.court
-order by d.typed desc nulls last, d.filed desc nulls last, d.id`;
+order by d.typed desc nulls last, (d.pacer_case_id is not null) desc, d.filed desc nulls last, d.id`;
 
 /**
  * Dockets by the words of the case's name: `$1` the words, `$2` a court or null, `$3` a filing year or null,
@@ -131,11 +131,11 @@ left join lateral (
       and ($3::int is null or (d.date_filed >= make_date($3::int, 1, 1) and d.date_filed < make_date($3::int + 1, 1, 1)))
     limit ${DOCKET_NAME_POOL}
   ) p
-  order by p.len, p.filed desc nulls last, p.id
+  order by p.len, (p.pacer_case_id is not null) desc, p.filed desc nulls last, p.id
   limit $4
 ) d on true
 left join public.docket_courts c on c.id = d.court
-order by d.len nulls last, d.filed desc nulls last, d.id`;
+order by d.len nulls last, (d.pacer_case_id is not null) desc, d.filed desc nulls last, d.id`;
 
 /** One docket by CourtListener's id: `$1`. One row with a null id when there is none; no row when not loaded. */
 export const DOCKET_SQL = `
@@ -202,12 +202,20 @@ export class PostgresCourtDockets {
     this.#q = q;
   }
 
-  async #read(sql: string, params: unknown[]): Promise<DocketsFound | null> {
+  /** `limit` dockets of the `fetched` rows: the source holds some cases twice, and the second copy is left out. */
+  async #read(sql: string, params: unknown[], limit: number): Promise<DocketsFound | null> {
     try {
       const { rows } = await this.#q.query<Row>(sql, params);
       const first = rows[0];
       if (!first) return null;
-      return { release: { snapshot: first.snapshot }, dockets: rows.flatMap(shown), more: rows.some((r) => r.more === true) };
+      const seen = new Set<string>();
+      const dockets = rows.flatMap(shown).filter((d) => {
+        const key = `${d.court}|${d.docketNumber.toLowerCase()}|${d.caseName.toLowerCase()}`;
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      });
+      return { release: { snapshot: first.snapshot }, dockets: dockets.slice(0, limit), more: rows.some((r) => r.more === true) };
     } catch {
       return null;
     }
@@ -225,17 +233,17 @@ export class PostgresCourtDockets {
       const typed = typedDocketNumber(q.number);
       const { key, type } = docketNumberKey(typed);
       if (!key) return null;
-      return this.#read(DOCKET_NUMBER_SQL, [key, court, type, limit, typed]);
+      return this.#read(DOCKET_NUMBER_SQL, [key, court, type, limit * 3, typed], limit);
     }
     const words = docketNameWords(q.name ?? "");
     if (words.length === 0) return null;
     const year = q.year !== undefined && Number.isInteger(q.year) && q.year >= 1789 && q.year <= 2200 ? q.year : null;
-    return this.#read(DOCKET_NAME_SQL, [words.join(" "), court, year, limit]);
+    return this.#read(DOCKET_NAME_SQL, [words.join(" "), court, year, limit * 3], limit);
   }
 
   /** One docket by CourtListener's id; `dockets` is empty when the list holds none. Null when it cannot answer. */
   async docket(id: number): Promise<DocketsFound | null> {
     if (!Number.isSafeInteger(id) || id <= 0) return null;
-    return this.#read(DOCKET_SQL, [id]);
+    return this.#read(DOCKET_SQL, [id], 1);
   }
 }
