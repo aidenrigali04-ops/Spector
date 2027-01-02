@@ -641,7 +641,7 @@ export function nySections(root: NyNode, law: string, lawName: string, today: st
   const out: (LawSectionRow & { corpus: "ny" })[] = [];
   const walk = (node: NyNode, under: string) => {
     if (node.docType === "SECTION") {
-      const section = node.locationId.replace(/\*\d+$/, "").toLowerCase();
+      const section = node.locationId.replace(/\*\d*$/, "").toLowerCase();
       const paras: string[] = [];
       for (const raw of (node.text ?? "").replace(/\\n/g, "\n").replaceAll("\u0000", "").split("\n")) {
         const line = raw.replace(/[^\S\n]+/g, " ").trimEnd();
@@ -669,6 +669,15 @@ export function nySections(root: NyNode, law: string, lawName: string, today: st
             if (stop >= 0 && stop < 300) {
               heading += rest.slice(0, stop);
               rest = rest.slice(stop);
+            } else if (text.length > 1 && rest.length < 300) {
+              // A heading printed on lines of its own, without a full stop: the paragraph is the heading.
+              heading += rest;
+              rest = "";
+            } else {
+              // No telling where the heading ends: the words begin at the word the tree's heading was cut in.
+              const word = heading.lastIndexOf(" ");
+              rest = `${heading.slice(word + 1)}${rest}`;
+              heading = heading.slice(0, Math.max(word, 0));
             }
           }
           rest = rest.replace(/^\.?\s*(?:--\s*)?/, "");
@@ -680,7 +689,7 @@ export function nySections(root: NyNode, law: string, lawName: string, today: st
           }
         }
         // A section that is one sentence has no heading: the sentence is its words.
-        if (rest.trim() === "" && text.length === 1 && heading !== "" && !/^\(?(?:reserved|repealed|expired|renumbered|omitted)\b/i.test(heading)) {
+        if (rest.trim() === "" && text.slice(1).every((para) => /^\*+\s*NB\s/.test(para)) && heading !== "" && !/^\(?(?:reserved|repealed|expired|renumbered|omitted)\b/i.test(heading)) {
           rest = `${heading}.`;
           if (cut || heading !== title) heading = "";
         }

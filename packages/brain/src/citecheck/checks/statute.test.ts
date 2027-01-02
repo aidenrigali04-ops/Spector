@@ -1,6 +1,6 @@
 import type { LawSection, LawText } from "@spector/sources";
 import { describe, expect, it } from "vitest";
-import { dayInWords, hasSubsections, quotedFromSection, statuteChecks } from "./statute";
+import { dayInWords, hasSubsections, quotedFromSection, statuteChecks, subsectionStart } from "./statute";
 
 const RELEASE = { corpus: "usc", release: "119-162not155", through: "2026-12-17" };
 const section = (over: Partial<LawSection> = {}): LawSection => ({
@@ -177,6 +177,16 @@ describe("a United States Code citation", () => {
     const old = section({ corpus: "ny", title: "abc", section: "15", heading: "Officers", body: "The old words.", status: "expired", credit: "Effective until July 18, 2027 || " });
     expect((await by("N.Y. Alco. Bev. Cont. Law § 15", [old]))!.treatment!.reason).toContain("has expired, as its publisher notes: “Effective until July 18, 2027”");
     expect((await by("N.Y. Penal Law § 999.99", []))!.existence!.reason).toContain("No section 999.99 in the New York Penal Law as the State Senate publishes it online");
+    // A level ends at the next line of its own kind, not at a deeper "(5)"; a cross-reference is not the level; "PART B" is a level.
+    const nested = "1. First.\n4. Fourth, see paragraphs (c) and (5) of subdivision 9:\n(b) Items:\n(5) Souvenir items.\n(c) The real one.\n5. Fifth.";
+    expect(hasSubsections(nested, ["4", "c"], true)).toBe(true);
+    expect(subsectionStart(nested, ["4", "c"], true)).toBe(nested.indexOf("(c) The real one"));
+    expect(hasSubsections("PART A\n1. Old.\nPART B\n5. Disposition of property.\na. First.\nd. Factors.", ["B", "5", "d"], true)).toBe(true);
+    // "VTL § 1192.2" is section 1192, subdivision 2.
+    const dwi: LawText = { section: async (c) => ({ release: RELEASE, sections: c.section === "1192" ? [section({ corpus: "ny", title: "vat", section: "1192", heading: "Operating a motor vehicle while under the influence", body: "1. Driving while ability impaired.\n2. Driving while intoxicated; per se." })] : [] }), search: async () => null };
+    const pointed = (await statuteChecks(cited("VTL § 1192.2"), dwi))!;
+    expect(pointed.find((r) => r.kind === "existence")!.reason).toContain("N.Y. Veh. & Traf. Law § 1192 is in");
+    expect(pointed.find((r) => r.kind === "pin_cite")).toMatchObject({ outcome: "pass", reason: "The section has a subdivision (2)" });
     // Only a numbered text reads a line that opens "1." as a level.
     expect(hasSubsections("Words.\n1. First.\n2. Second.", ["2"])).toBe(false);
     expect(hasSubsections("Words.\n1. First.\n2. Second.", ["2"], true)).toBe(true);

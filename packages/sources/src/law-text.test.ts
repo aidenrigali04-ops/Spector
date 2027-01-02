@@ -183,6 +183,21 @@ describe("United States Code citations in a text", () => {
     expect(ny("Md. Code Ann., Elec. Law § 1-101. Texas Penal Law § 5. U.C.C. § 2-314. New York Tax Law 2024 changes. CPLR article 78. State Law § 5. MDL 2741. FCA § 3729.")).toEqual([]);
     expect(ny("Labor Law § 190 (NYLL) and Penal Law § 10.00 (West)")).toEqual(["N.Y. Lab. Law § 190", "N.Y. Penal Law § 10.00"]);
     expect(lawCitations("42 U.S.C. § 1983 and Civil Rights Law § 79-n(2)").map((c) => c.corpus)).toEqual(["usc", "ny"]);
+    // Prose that only looks like a citation, and a sentence or a line that ends at the law's name.
+    expect(ny("Under New York state law, section 8 of the lease. New York labor law, section 3 of the agreement. Served under the CPLR. 30 days later. See the CPLR\n12. Plaintiff. ECL 2020 amendments and MHL 2024 rules. Labor Law 240 workers.")).toEqual([]);
+    // "or" before a citation is not Oregon; a letter ends a number; a law's name takes a pointed number or a level without a mark.
+    expect(ny("Labor Law § 200 or Labor Law § 241 (6). CPLR 3211 or CPLR 3212. GOL § 5-1501B (1). NYLL § 195(3). Penal Law 120.05 and Labor Law 240(1). CPLR 2004; SCPA 2110.")).toEqual([
+      "N.Y. Lab. Law § 200",
+      "N.Y. Lab. Law § 241(6)",
+      "N.Y. C.P.L.R. 3211",
+      "N.Y. C.P.L.R. 3212",
+      "N.Y. Gen. Oblig. Law § 5-1501b(1)",
+      "N.Y. Lab. Law § 195(3)",
+      "N.Y. Penal Law § 120.05",
+      "N.Y. Lab. Law § 240(1)",
+      "N.Y. C.P.L.R. 2004",
+      "N.Y. Surr. Ct. Proc. Act § 2110",
+    ]);
   });
 
   it("gives the publisher's page for a section", () => {

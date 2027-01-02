@@ -418,6 +418,10 @@ describe("New York's laws, from the Senate's service", () => {
               sec("57", "Licensing of persons in charge of milk-gathering stations...", "  § 57. Licensing of persons in charge of milk-gathering stations and\\nplants. ** 1. No person shall act.\\n  ** NB Expires June 30, 2028"),
               sec("18", "This act shall take effect immediately", "  § 18. This act shall take effect immediately."),
               sec("1208", "(Reserved)", "  § 1208. (Reserved)."),
+              sec("850*", "Definitions", "  * § 850. Definitions. Words here.\\n  * NB Repealed January 1, 2030"),
+              sec("262", "This article applies only to one church", "  § 262. This article applies only to one church.\\n  * NB Enacted without section heading"),
+              sec("5-1.1", "Right of election by surviving spouse under wills executed after a certain...", "§ 5-1.1 Right of election by surviving spouse under wills executed after a certain day long ago\\n  (a) Where a testator executes a will."),
+              sec("391-a", "A county hospita...", "  § 391-a. A county hospital may also admit patients who are able to pay for care and who wish to be admitted to it though they live elsewhere and the board of managers shall fix the charge for each such patient by a rule of general application after notice to the county legislature and a hearing held in the county seat on a day the board shall name, and no patient shall be refused on account of the place where he or she lives"),
             ],
           },
         },
@@ -439,6 +443,10 @@ describe("New York's laws, from the Senate's service", () => {
       ["57", 0, "Licensing of persons in charge of milk-gathering stations and plants", "noted", "1. No person shall act.\n[Expires June 30, 2028]"],
       ["18", 0, "This act shall take effect immediately", "", "This act shall take effect immediately."],
       ["1208", 0, "(Reserved)", "reserved", ""],
+      ["850", 0, "Definitions", "noted", "Words here."],
+      ["262", 0, "This article applies only to one church", "noted", "This article applies only to one church.\n[Enacted without section heading]"],
+      ["5-1.1", 0, "Right of election by surviving spouse under wills executed after a certain day long ago", "", "(a) Where a testator executes a will."],
+      ["391-a", 0, "A county", "", "hospital may also admit patients who are able to pay for care and who wish to be admitted to it though they live elsewhere and the board of managers shall fix the charge for each such patient by a rule of general application after notice to the county legislature and a hearing held in the county seat on a day the board shall name, and no patient shall be refused on account of the place where he or she lives"],
     ]);
     expect(rows[0]).toMatchObject({ corpus: "ny", title: "pen", chapter: "Article 125. Homicide", titleName: "Penal Law", credit: "" });
     expect(rows[2]!.credit).toBe("Effective until July 18, 2027 || ");

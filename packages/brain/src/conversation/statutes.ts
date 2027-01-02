@@ -136,6 +136,15 @@ export async function findStatutes(question: string, notes: ResearchNotes, sourc
         got = await ask(first);
         c = { ...c, section: first, levels: [] };
       }
+      // "VTL § 1192.2" is section 1192, subdivision 2, as New York's lawyers also write it.
+      const pointed = /^(\d+)\.(\d+)$/.exec(c.section);
+      if (c.corpus === "ny" && got?.sections.length === 0 && pointed) {
+        const base = await ask(pointed[1]!);
+        if (base && base.sections.length > 0) {
+          got = base;
+          c = { ...c, section: pointed[1]!, levels: c.levels.map((l) => [pointed[2]!, ...l]) };
+        }
+      }
       // The text in force: the first the Code prints that has words; a later one is not yet in effect.
       const s: LawSection | undefined = got?.sections.find((x) => x.body !== "" && x.status !== "not_yet" && x.status !== "expired" && x.status !== "repealed") ?? got?.sections.find((x) => x.body !== "") ?? got?.sections[0];
       if (!got || !s) return null;

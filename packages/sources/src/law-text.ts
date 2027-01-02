@@ -165,7 +165,7 @@ export const NY_LAWS: Readonly<Record<string, StateCode>> = {
   ind: ny(["Indian Law", "Indian Law"]),
   isc: ny(["Insurance Law", "Ins. Law"]),
   jud: ny(["Judiciary Law", "Jud. Law"]),
-  lab: ny(["Labor Law", "Lab. Law"]),
+  lab: ny(["Labor Law", "Lab. Law", "NYLL"]),
   leg: ny(["Legislative Law", "Legis. Law"]),
   lfn: ny(["Local Finance Law", "Local Fin. Law"]),
   lie: ny(["Lien Law", "Lien Law"]),
@@ -473,20 +473,19 @@ const nyFormPattern = (form: string): string =>
 const NY_BY_FORM = new Map<string, string>(Object.entries(NY_LAWS).flatMap(([key, law]) => law.forms.map((form) => [norm(form), key] as const)));
 const nyForms = (keep: (law: StateCode, form: string) => boolean): string =>
   [...new Set(Object.values(NY_LAWS).flatMap((law) => law.forms.filter((form) => keep(law, form))))].sort((a, b) => b.length - a.length).map(nyFormPattern).join("|");
-// "125.25", "240", "5-701", "2805-d", "5-1.1", "13-0901", "349-c".
-const NY_NUMBER = String.raw`(\d+(?:[-.](?:\d+|[A-Za-z]{1,5}(?![A-Za-z])))*)(?![A-Za-z0-9])`;
+// "125.25", "240", "5-701", "2805-d", "5-1.1", "13-0901", "349-c", "5-1501B". Never a part of a longer number.
+const NY_NUMBER = String.raw`(\d+[A-Za-z]?(?:[-.](?:\d+[A-Za-z]?|[A-Za-z]{1,5}(?![A-Za-z])))*)(?![A-Za-z0-9]|[-.]\d)`;
 const NY_MARK = String.raw`(§{1,2}|[Ss]ections?|SECTIONS?|[Ss]ecs?\.|R\.|[Rr]ules?|RULES?)`;
-// Initials are cited with a mark or without ("CPLR 3212", "CPL § 440.10"); a law's name always takes one, so that
-// "New York Tax Law 2024 changes" is not read.
 const nyPattern = (keep: (law: StateCode) => boolean): string =>
-  String.raw`(?:(${nyForms((law, form) => keep(law) && isInitials(form))})\s*${NY_MARK}?|(${nyForms((law, form) => keep(law) && !isInitials(form))})\s*(?:\(McKinney\)\s*)?,?\s*${NY_MARK})\s*${NY_NUMBER}`;
+  String.raw`(?:(${nyForms((law, form) => keep(law) && isInitials(form))})|(${nyForms((law, form) => keep(law) && !isInitials(form))})\s*(?:\(McKinney\))?)\s*${NY_MARK}?\s*${NY_NUMBER}`;
 // "N.Y. Penal Law § 125.25(1)(a)", "N.Y. C.P.L.R. 3212(b)", "New York Labor Law § 240(1)", "NY Gen. Bus. Law § 349".
 const NY_NAMED = new RegExp(String.raw`\b(?:N\.\s?Y\.|NY|New\s+York)\s*(?:State\s+)?${nyPattern(() => true)}`, "gi");
 // "Penal Law § 125.25 (1) (a)", "Labor Law § 240 (1)", "CPLR 3211 (a) (7)": the state's own courts name no state.
 const NY_STYLE = new RegExp(String.raw`\b${nyPattern((law) => !law.named)}`, "g");
 // What may stand before a law named without its state when it is another's: a state, or a code it is a part of
 // ("Md. Code Ann., Elec. Law § 1-101").
-const NY_NOT_BEFORE = new RegExp(String.raw`(?:\b(?:${STATES_BEFORE})\.?|\b(?:Code|Ann\.|Stat\.|Laws),?)\s*$`, "i");
+// Read as written: "or" before a citation is not Oregon.
+const NY_NOT_BEFORE = new RegExp(String.raw`(?:\b(?:${STATES_BEFORE})\.?|\b(?:Code|Ann\.|Stat\.|Laws),?)\s*$`);
 // The levels cited below a section, as the Bluebook writes them ("(1)(a)") and as New York's courts do ("(1) (a)",
 // "[1] [a]", ", subd. 1"). A word in parentheses ("(NYLL)", "(West)") is not a level.
 const NY_TAIL = /^(?:,?\s*subd(?:ivision)?s?\.?\s*(\d{1,3}(?:-[a-z])?)?(?![A-Za-z0-9]))?((?:\s?[([](?:\d{1,3}(?:-[a-z])?|[a-z]{1,2}|[ivxl]{2,5}|[A-Z]|[IVXL]{2,5})[)\]])*)/;
@@ -495,18 +494,30 @@ function nyCitationsFound(text: string): RuleCitationFound[] {
   const out: RuleCitationFound[] = [];
   for (const pattern of [NY_NAMED, NY_STYLE]) {
     for (const m of text.matchAll(pattern)) {
-      const key = NY_BY_FORM.get(norm(m[1] ?? m[3] ?? ""));
+      const form = m[1] ?? m[2] ?? "";
+      const key = NY_BY_FORM.get(norm(form));
       if (!key) continue;
-      const mark = m[2] ?? m[4] ?? "";
+      const mark = m[3] ?? "";
+      const number = m[4]!;
+      // A law's name is written with a capital ("under New York labor law, section 3 of the lease" names no section),
+      // and "the CPLR. 30 days later" ends a sentence: initials take all their full stops or none.
+      if (m[1] === undefined ? !/^[A-Z]/.test(form) : /^[A-Za-z-]+\.$/.test(form)) continue;
       if (pattern === NY_STYLE && NY_NOT_BEFORE.test(text.slice(Math.max(0, m.index - 24), m.index))) continue;
       if (out.some((o) => o.start < m.index + m[0].length && m.index < o.end)) continue;
       const end = m.index + m[0].length;
       const tail = NY_TAIL.exec(text.slice(end, end + 80));
       const levels = [...(tail?.[1] ? [tail[1]] : []), ...[...(tail?.[2] ?? "").matchAll(/[([]([a-zA-Z0-9-]{1,6})[)\]]/g)].map((l) => l[1]!)];
+      if (mark === "") {
+        // Without a mark the number must stand on the law's own line, and look like a section: initials are not
+        // followed by a year ("ECL 2020 amendments"; the C.P.L.R. and the S.C.P.A. have sections numbered so), and
+        // a law's name by a number with a point, a hyphen or a level ("Penal Law 120.05", "Labor Law 240(1)").
+        if (/\n/.test(m[0])) continue;
+        if (m[1] !== undefined ? /^(?:19|20)\d\d$/.test(number) && key !== "cvp" && key !== "scp" : !/[.-]/.test(number) && levels.length === 0) continue;
+      }
       out.push({
         start: m.index,
         end: end + (levels.length > 0 ? tail![0].length : 0),
-        cite: { corpus: "ny", title: key, section: m[5]!.toLowerCase(), subsections: levels, ...(/^(?:§§|sections|secs\.?|rules)$/i.test(mark) ? { range: true } : {}) },
+        cite: { corpus: "ny", title: key, section: number.toLowerCase(), subsections: levels, ...(/^(?:§§|sections|secs\.?|rules)$/i.test(mark) ? { range: true } : {}) },
       });
     }
   }

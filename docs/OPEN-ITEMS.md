@@ -1819,7 +1819,10 @@ Built: `case_index_*` tables, the loader (`pnpm --filter @spector/db case-index`
 ### From New York's laws (2027-01-02)
 
 - Initials that mean something else elsewhere are not read without the state: "FCA § 1012" (the False Claims Act's too), "MDL", "SSL", "UCC § 2-314" (no state's law by itself), "State Law § 130".
-- "CPLR article 78" names an article, not a section, and is not read. Of "Labor Law §§ 240 and 241" only the first is read.
+- "CPLR article 78" names an article, not a section, and is not read. Of "Labor Law §§ 200, 240 (1) and 241 (6)" only the first is read.
+- A law's name without a mark is read only before a number with a point, a hyphen or a level ("Penal Law 120.05", "Labor Law 240(1)"), so "Labor Law 240" alone is not. Initials before a bare year ("ECL 2020") are not read, except the C.P.L.R.'s and the S.C.P.A.'s, whose sections are numbered so.
+- "VTL § 1192.2" is read as section 1192, subdivision 2, when the law has no section 1192.2. A made-up "§ 125.99" in a law with a section 125 is then reported as a missing subdivision, not a missing section.
+- California's guard against another state's code before a code named without its state is case-blind, so "or Pen. Code, § 187" is dropped as if "or" were Oregon (found in the New York review, 2027-01-02; New York's own guard reads the case).
 - A table inside a section (the tax tables) loses its columns: each printed line runs on into its paragraph.
 - A section that is one sentence with no heading keeps the sentence as its words; a few very long headings (about 80) may be a first sentence read as the heading.
 - Unconsolidated laws (session laws, the New York City Administrative Code, rent laws), the Constitution, the court rules (22 NYCRR) and the regulations (NYCRR) are not loaded.
