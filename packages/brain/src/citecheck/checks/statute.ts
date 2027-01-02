@@ -1,5 +1,5 @@
 import type { CheckKind, CheckOutcome } from "@spector/core";
-import { lawCitations, lawCitationText, type LawSection, type LawText } from "@spector/sources";
+import { isRuleSet, lawCitationAtStart, lawCitations, lawCitationText, RULE_SETS, type LawSection, type LawText } from "@spector/sources";
 
 /**
  * A citation to the United States Code or the Code of Federal Regulations, checked against our own copy of each
@@ -17,6 +17,7 @@ export interface StatuteCheck {
 }
 
 export const STATUTE_SUPPORT_COPY = "Whether the section says what the sentence says isn't checked yet";
+export const RULE_SUPPORT_COPY = "Whether the rule says what the sentence says isn't checked yet";
 const EVIDENCE_CHARS = 600;
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
@@ -79,13 +80,28 @@ export function quotedFromSection(quoted: string, body: string): boolean {
   return true;
 }
 
-/** Whether the levels cited below a section ("(b)(1)") are in its text, each after the one before. */
+/** The level printed after this one beside it ("b" after "a", "3" after "2"), when that is sure: "(i)" after "(h)" may be a roman numeral below it. */
+function nextLevel(s: string): string | null {
+  if (/^\d+$/.test(s)) return String(Number(s) + 1);
+  if (!/^[a-zA-Z]$/.test(s) || /[zZ]/.test(s)) return null;
+  const next = String.fromCharCode(s.charCodeAt(0) + 1);
+  return /[ivxIVX]/.test(next) || /[ivxIVX]/.test(s) ? null : next;
+}
+
+/**
+ * Whether the levels cited below a section ("(b)(1)") are in its text, each after the one before and before the
+ * line that opens the level beside it: "(a)(7)" is not there when the only "(7)" is under "(b)".
+ */
 export function hasSubsections(body: string, subsections: readonly string[]): boolean {
   let from = 0;
+  let until = body.length;
   for (const s of subsections) {
     const at = body.indexOf(`(${s})`, from);
-    if (at < 0) return false;
+    if (at < 0 || at >= until) return false;
     from = at + s.length + 2;
+    const next = nextLevel(s);
+    const beside = next ? body.indexOf(`\n(${next})`, from) : -1;
+    if (beside >= 0 && beside < until) until = beside;
   }
   return true;
 }
@@ -93,18 +109,28 @@ export function hasSubsections(body: string, subsections: readonly string[]): bo
 const GONE: Readonly<Record<string, string>> = {
   repealed: "was repealed",
   omitted: "was omitted",
-  transferred: "was moved to another section",
+  transferred: "was moved elsewhere",
+  unknown: "has no text now",
   reserved: "is reserved and has no text",
+  abrogated: "was abrogated",
 };
 
 /**
  * The six checks for a citation to the United States Code. Null when the citation names no Code section this
  * reads, or the Code cannot be read now: the caller then says it was not checked.
  */
-export async function statuteChecks(c: { rawText: string; fullText: string; quotedText: string | null }, law: LawText): Promise<StatuteCheck[] | null> {
-  const cite = lawCitations(c.fullText || c.rawText)[0] ?? lawCitations(c.rawText)[0];
+export async function statuteChecks(
+  c: { rawText: string; fullText: string; quotedText: string | null; written?: string },
+  law: LawText,
+): Promise<StatuteCheck[] | null> {
+  // `written` is the document from where the citation starts: the extractor's own text stops at the section's
+  // number ("29 C.F.R. § 1604.11"), before the levels cited and before a number's own parentheses ("1.401(k)-1").
+  const cite = (c.written ? lawCitationAtStart(c.written) : undefined) ?? lawCitations(c.fullText || c.rawText)[0] ?? lawCitations(c.rawText)[0];
   if (!cite) return null;
-  const code = cite.corpus === "cfr" ? "the Code of Federal Regulations" : "the United States Code";
+  const rule = isRuleSet(cite.corpus);
+  const code = isRuleSet(cite.corpus) ? RULE_SETS[cite.corpus].name : cite.corpus === "cfr" ? "the Code of Federal Regulations" : "the United States Code";
+  const unit = rule ? "rule" : "section";
+  const level = rule ? "subdivision" : "subsection";
   let got = await law.section(cite).catch(() => null);
   if (!got) return null;
   // "§§ 1331-1332" reads as one number: when the Code has none by it, the first of the range is the section cited.
@@ -120,12 +146,12 @@ export async function statuteChecks(c: { rawText: string; fullText: string; quot
   }
   const name = lawCitationText({ corpus: cite.corpus, title: cite.title, section: cite.section });
   const asOf = `${code}, current through ${dayInWords(got.release.through)}`;
-  const support: StatuteCheck = { kind: "proposition_support", outcome: "out_of_coverage", reason: STATUTE_SUPPORT_COPY };
+  const support: StatuteCheck = { kind: "proposition_support", outcome: "out_of_coverage", reason: rule ? RULE_SUPPORT_COPY : STATUTE_SUPPORT_COPY };
   if (got.sections.length === 0) {
-    const reason = `No section ${cite.section} in Title ${cite.title} of ${asOf}`;
+    const reason = rule ? `No Rule ${cite.section} in ${asOf}` : `No section ${cite.section} in Title ${cite.title} of ${asOf}`;
     return [
       { kind: "existence", outcome: "fail", reason },
-      ...(["metadata", "pin_cite", "quote_fidelity", "treatment"] as const).map((kind) => ({ kind, outcome: "not_applicable" as const, reason: "Skipped because the section wasn't found" })),
+      ...(["metadata", "pin_cite", "quote_fidelity", "treatment"] as const).map((kind) => ({ kind, outcome: "not_applicable" as const, reason: `Skipped because the ${unit} wasn't found` })),
       support,
     ];
   }
@@ -135,26 +161,26 @@ export async function statuteChecks(c: { rawText: string; fullText: string; quot
   const evidence = `${name}. ${section.heading}\n${section.body}`.slice(0, EVIDENCE_CHARS);
   const results: StatuteCheck[] = [
     { kind: "existence", outcome: "pass", reason: `${name} is in ${asOf}`, evidenceText: evidence },
-    { kind: "metadata", outcome: "pass", reason: section.heading ? `It is headed "${section.heading.replace(/\.$/, "")}"` : "The title and section match" },
+    { kind: "metadata", outcome: "pass", reason: section.heading ? `It is headed "${section.heading.replace(/\.$/, "")}"` : `The ${unit} number matches` },
   ];
-  if (cite.subsections.length === 0) results.push({ kind: "pin_cite", outcome: "not_applicable", reason: "No subsection is cited" });
-  else if (gone) results.push({ kind: "pin_cite", outcome: "not_applicable", reason: "The section has no text now" });
+  if (cite.subsections.length === 0) results.push({ kind: "pin_cite", outcome: "not_applicable", reason: `No ${level} is cited` });
+  else if (gone) results.push({ kind: "pin_cite", outcome: "not_applicable", reason: `The ${unit} has no text now` });
   else {
     const levels = cite.subsections.map((s) => `(${s})`).join("");
     results.push(
       hasSubsections(section.body, cite.subsections)
-        ? { kind: "pin_cite", outcome: "pass", reason: `The section has a subsection ${levels}` }
-        : { kind: "pin_cite", outcome: "fail", reason: `The section has no subsection ${levels} now` },
+        ? { kind: "pin_cite", outcome: "pass", reason: `The ${unit} has a ${level} ${levels}` }
+        : { kind: "pin_cite", outcome: "fail", reason: `The ${unit} has no ${level} ${levels} now` },
     );
   }
   if (!c.quotedText) results.push({ kind: "quote_fidelity", outcome: "not_applicable", reason: "Nothing is quoted" });
-  else if (gone) results.push({ kind: "quote_fidelity", outcome: "uncertain", reason: "The section has no text now, so the quotation can't be compared" });
+  else if (gone) results.push({ kind: "quote_fidelity", outcome: "uncertain", reason: `The ${unit} has no text now, so the quotation can't be compared` });
   else
     results.push(
       quotedFromSection(c.quotedText, `${section.heading} ${section.body.replace(/\n/g, " ")}`)
-        ? { kind: "quote_fidelity", outcome: "pass", reason: "The quoted words are in the section" }
+        ? { kind: "quote_fidelity", outcome: "pass", reason: `The quoted words are in the ${unit}` }
         : // The quotation is the sentence's last, and may be from a case cited beside the statute: a caution, never a failure.
-          { kind: "quote_fidelity", outcome: "warn", reason: "The quoted words are not in this section as it reads now. Check them, unless they quote another source" },
+          { kind: "quote_fidelity", outcome: "warn", reason: `The quoted words are not in this ${unit} as it reads now. Check them, unless they quote another source` },
     );
   results.push(support);
   results.push(
@@ -162,7 +188,7 @@ export async function statuteChecks(c: { rawText: string; fullText: string; quot
       ? { kind: "treatment", outcome: "warn", reason: `${name} ${GONE[section.status] ?? "has no text now"} (${asOf})` }
       : got.sections.length > 1
         ? { kind: "treatment", outcome: "warn", reason: `More than one text of ${name} is printed: an amendment is not yet in effect (${asOf})` }
-        : { kind: "treatment", outcome: "pass", reason: `In force in ${asOf}. Court decisions on the section are not checked` },
+        : { kind: "treatment", outcome: "pass", reason: `In force in ${asOf}. Court decisions on the ${unit} are not checked` },
   );
   return results;
 }

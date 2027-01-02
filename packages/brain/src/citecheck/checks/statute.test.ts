@@ -102,8 +102,45 @@ describe("a United States Code citation", () => {
     expect(got.treatment!.reason).toContain("More than one text");
   });
 
+  it("reads a court rule, in a rule's words", async () => {
+    const rule = section({ corpus: "frcp", title: "rules", section: "12", heading: "Defenses and Objections", body: "(b) How to Present Defenses.\nA party may assert the following defenses by motion:\n(6) failure to state a claim upon which relief can be granted; and" });
+    const got = (await by("Fed. R. Civ. P. 12(b)(6)", [rule], "failure to state a claim upon which relief can be granted"))!;
+    expect(got.existence).toMatchObject({ outcome: "pass", reason: "Fed. R. Civ. P. 12 is in the Federal Rules of Civil Procedure, current through Dec 17, 2026" });
+    expect(got.pin_cite).toMatchObject({ outcome: "pass", reason: "The rule has a subdivision (b)(6)" });
+    expect(got.quote_fidelity).toMatchObject({ outcome: "pass", reason: "The quoted words are in the rule" });
+    expect(got.proposition_support!.reason).toBe("Whether the rule says what the sentence says isn't checked yet");
+    expect((await by("Fed. R. Civ. P. 99", []))!.existence).toMatchObject({ outcome: "fail", reason: "No Rule 99 in the Federal Rules of Civil Procedure, current through Dec 17, 2026" });
+    const gone = (await by("Fed. R. Civ. P. 74", [section({ corpus: "frcp", title: "rules", section: "74", heading: "[Abrogated]", body: "", status: "abrogated" })]))!;
+    expect(gone.treatment!.reason).toContain("Fed. R. Civ. P. 74 was abrogated");
+  });
+
+  it("reads the levels and the number's own parentheses from the document, past where the extractor stopped", async () => {
+    const asked: string[] = [];
+    const law: LawText = {
+      section: async (c) => {
+        asked.push(`${c.corpus} ${c.title} ${c.section}`);
+        return { release: RELEASE, sections: [section({ corpus: "cfr", title: "26", section: "1.401(k)-1", heading: "Certain cash or deferred arrangements.", body: "(a) General rules.\n(2) Rules applicable to cash or deferred arrangements generally." })] };
+      },
+      search: async () => null,
+    };
+    const got = (await statuteChecks({ rawText: "26 C.F.R. § 1.401", fullText: "26 C.F.R. § 1.401", quotedText: null, written: "26 C.F.R. § 1.401(k)-1(a)(2) (2024), and then more of the document" }, law))!;
+    expect(asked).toEqual(["cfr 26 1.401(k)-1"]);
+    expect(got.find((r) => r.kind === "pin_cite")).toMatchObject({ outcome: "pass", reason: "The section has a subsection (a)(2)" });
+  });
+
+  it("does not take a neighbouring citation for its own, or a level from under another level", async () => {
+    const law: LawText = { section: async () => ({ release: RELEASE, sections: [section()] }), search: async () => null };
+    expect(await statuteChecks({ rawText: "Cal. Civ. Proc. Code § 437c", fullText: "Cal. Civ. Proc. Code § 437c", quotedText: null, written: "Cal. Civ. Proc. Code § 437c; see also Fed. R. Civ. P. 56(a)" }, law)).toBeNull();
+    const body = "(a) Time to Serve.\n(1) In General.\n(b) How to Present Defenses.\n(6) failure to state a claim;\n(7) failure to join a party.\n(h) Waiving.\n(i) first;\n(ii) second.";
+    expect(hasSubsections(body, ["a", "7"])).toBe(false);
+    expect(hasSubsections(body, ["a", "1"])).toBe(true);
+    expect(hasSubsections(body, ["b", "7"])).toBe(true);
+    expect(hasSubsections(body, ["h", "ii"])).toBe(true);
+    expect(hasSubsections(body, ["c"])).toBe(false);
+  });
+
   it("answers nothing for a citation that is not to the Code, or when the Code can't be read", async () => {
-    expect(await by("Fed. R. Civ. P. 12(b)(6)", [section()])).toBeNull();
+    expect(await by("Cal. Civ. Proc. Code § 425.16", [section()])).toBeNull();
     expect(await by("42 U.S.C. § 1983", null)).toBeNull();
     expect(await statuteChecks(cited("42 U.S.C. § 1983"), { section: () => Promise.reject(new Error("down")), search: async () => null })).toBeNull();
   });

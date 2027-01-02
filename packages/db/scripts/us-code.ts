@@ -12,7 +12,8 @@
  *
  * load: downloads the release point's file of every title from the Office of the Law Revision Counsel (about
  * 110 MB packed), reads each title, and replaces the Code in one transaction, so readers see the old release
- * until the new one is whole. --release is the release point's name as its file carries it; --through is the
+ * until the new one is whole. The federal court rules (civil, appellate, evidence, criminal, bankruptcy) are
+ * printed in the Code's appendix titles and are loaded with it, each set as its own body of law. --release is the release point's name as its file carries it; --through is the
  * date of the last public law in it (both are on uscode.house.gov's download page). --dir reads titles already
  * unpacked in a folder and downloads nothing; it must hold every title, since the load replaces the whole Code.
  */
@@ -25,7 +26,7 @@ import { pipeline } from "node:stream/promises";
 import { fileURLToPath } from "node:url";
 import { databaseTarget, sameDatabase } from "../src/connection-url";
 import { hostedSql } from "../src/hosted";
-import { lawInsertSql, type LawSectionRow, RELEASE_NAME, releaseInWords, uscReleaseUrl, uscSections } from "./law-text-lib";
+import { courtRules, lawInsertSql, type LawSectionRow, RELEASE_NAME, RULE_CORPORA, releaseInWords, uscReleaseUrl, uscSections } from "./law-text-lib";
 
 const MIGRATION = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "supabase", "migrations", "20270101000100_law_text.sql");
 /** One load at a time on a database. */
@@ -142,10 +143,17 @@ async function main(): Promise<void> {
           console.log(`${file}: ${count} sections.`);
         }
         if (total < 40_000) throw new Error(`Only ${total} sections were read: the Code has over 50,000, so nothing was changed.`);
-        await tx.unsafe(
-          "insert into public.law_text_releases (corpus, release, through, sections) values ('usc', $1, $2::date, $3) on conflict (corpus) do update set release = excluded.release, through = excluded.through, sections = excluded.sections, loaded_at = now()",
-          [release, through, total],
-        );
+        const upsert = "insert into public.law_text_releases (corpus, release, through, sections) values ($1::text, $2::text, $3::date, $4::int) on conflict (corpus) do update set release = excluded.release, through = excluded.through, sections = excluded.sections, loaded_at = now()";
+        await tx.unsafe(upsert, ["usc", release, through, total]);
+        // The federal court rules are printed in the appendices to titles 11, 18 and 28: five sets, each its own body.
+        const rules = files.filter((f) => /^usc(?:11|18|28)a\.xml$/i.test(f)).flatMap((f) => [...courtRules(readFileSync(join(dir, f), "utf8"), f)]).map((row) => ({ ...row, body: row.body.replaceAll("\u0000", "") }));
+        const counts = RULE_CORPORA.map((corpus) => [corpus, rules.filter((r) => r.corpus === corpus).length] as const);
+        const short = counts.filter(([, count]) => count < 40);
+        if (short.length > 0) throw new Error(`Too few court rules were read (${counts.map(([c, count]) => `${c} ${count}`).join(", ")}), so nothing was changed.`);
+        await tx.unsafe("delete from public.law_sections where corpus = any($1::text[])", [[...RULE_CORPORA]]);
+        for (let i = 0; i < rules.length; i += BATCH) await tx.unsafe(lawInsertSql(), [JSON.stringify(rules.slice(i, i + BATCH))]);
+        for (const [corpus, count] of counts) await tx.unsafe(upsert, [corpus, release, through, count]);
+        console.log(`Court rules: ${counts.map(([c, count]) => `${c} ${count}`).join(", ")}.`);
       });
       await sql.unsafe("analyze public.law_sections");
       console.log(`Loaded ${total} sections: ${releaseInWords(release)}, current through ${through}.`);

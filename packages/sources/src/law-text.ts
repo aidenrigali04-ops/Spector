@@ -3,10 +3,24 @@
  * Revision Counsel's bulk files. Implemented outside this package (`PostgresLawText` in `@spector/db`).
  */
 
+/** The federal court rules: civil, appellate, evidence, criminal, bankruptcy. */
+export type RuleSet = "frcp" | "frap" | "fre" | "frcrp" | "frbp";
+
+/** Each set's name in full and as it is cited. Every rule is stored under the title "rules". */
+export const RULE_SETS: Readonly<Record<RuleSet, { name: string; cited: string }>> = {
+  frcp: { name: "the Federal Rules of Civil Procedure", cited: "Fed. R. Civ. P." },
+  frap: { name: "the Federal Rules of Appellate Procedure", cited: "Fed. R. App. P." },
+  fre: { name: "the Federal Rules of Evidence", cited: "Fed. R. Evid." },
+  frcrp: { name: "the Federal Rules of Criminal Procedure", cited: "Fed. R. Crim. P." },
+  frbp: { name: "the Federal Rules of Bankruptcy Procedure", cited: "Fed. R. Bankr. P." },
+};
+export const RULES_TITLE = "rules";
+export const isRuleSet = (corpus: string): corpus is RuleSet => corpus in RULE_SETS;
+
 /** A section named by a citation: "42 U.S.C. § 1983(b)(1)". */
 export interface LawCitation {
-  /** The United States Code, or the Code of Federal Regulations. */
-  corpus: "usc" | "cfr";
+  /** The United States Code, the Code of Federal Regulations, or one of the five sets of federal court rules. */
+  corpus: "usc" | "cfr" | RuleSet;
   /** "42". */
   title: string;
   /** "1983", "2000e-2", "1396a"; for a regulation, its part and section: "1604.11". */
@@ -110,6 +124,11 @@ function cfrFound(text: string): Found[] {
     for (let level = LEVEL.exec(section); level; level = LEVEL.exec(section)) {
       subsections.unshift(level[1]!);
       section = section.slice(0, level.index);
+      // "(a)(1)-(2)" is a run of levels: what follows the hyphen is dropped and the first is read.
+      if (/\)-$/.test(section)) {
+        subsections.length = 0;
+        section = section.slice(0, -1);
+      }
     }
     if (!/\.[A-Za-z0-9]/.test(section)) continue;
     out.push({ at: m.index, cite: { corpus: "cfr", title, section: section.toLowerCase(), subsections, ...(plural(m[2]) ? { range: true } : {}) } });
@@ -136,18 +155,78 @@ export function cfrCitations(text: string): LawCitation[] {
   return cfrFound(text).map((f) => f.cite);
 }
 
-/** The statute and regulation sections a text cites, in the order they appear. */
+// A rule's levels are letters or short numbers: "(2018)" after a rule is a year. A letter straight after the
+// number ("71A") is another rule, which is not read.
+const LEVELS = String.raw`((?:\((?:[a-zA-Z]{1,5}|\d{1,2})\))*)`;
+const RULE_NUMBER = String.raw`(\d{1,4}(?:\.\d{1,2})?)(?![A-Za-z0-9])`;
+// "Fed. R. Civ. P. 12(b)(6)", "Fed.R.Evid. 702", "FRCP 26(f)", "Federal Rule of Civil Procedure 56(a)".
+const RULE_SHORT = new RegExp(String.raw`\bFed\.\s?R\.\s?(Civ|App|Evid|Crim|Bankr)\.(?:\s?P(?:roc)?\.)?\s*(?:Rule\s+)?${RULE_NUMBER}${LEVELS}`, "gi");
+const RULE_INITIALS = new RegExp(String.raw`\b(FRCP|FRAP|FRE|FRCrP|FRBP)\s+(?:Rule\s+)?${RULE_NUMBER}${LEVELS}`, "g");
+const RULE_LONG = new RegExp(String.raw`\bFederal\s+Rules?\s+of\s+(Civil|Appellate|Criminal|Bankruptcy)\s+Procedure\s+${RULE_NUMBER}${LEVELS}|\bFederal\s+Rules?\s+of\s+(Evidence)\s+${RULE_NUMBER}${LEVELS}`, "g");
+const SET_OF: Readonly<Record<string, RuleSet>> = {
+  civ: "frcp", civil: "frcp", frcp: "frcp",
+  app: "frap", appellate: "frap", frap: "frap",
+  evid: "fre", evidence: "fre", fre: "fre",
+  crim: "frcrp", criminal: "frcrp", frcrp: "frcrp",
+  bankr: "frbp", bankruptcy: "frbp", frbp: "frbp",
+};
+
+/** A federal court rule a text cites, with where it is written. */
+export interface RuleCitationFound {
+  start: number;
+  end: number;
+  cite: LawCitation;
+}
+
+/**
+ * The federal court rules a text cites, in order, each with its place in the text. "Rule 12(b)(6)" alone names
+ * no set of rules and is not read.
+ */
+export function ruleCitationsFound(text: string): RuleCitationFound[] {
+  const out: RuleCitationFound[] = [];
+  for (const pattern of [RULE_SHORT, RULE_INITIALS, RULE_LONG]) {
+    for (const m of text.matchAll(pattern)) {
+      const parts = m.slice(1).filter((p) => p !== undefined);
+      const set = SET_OF[parts[0]!.toLowerCase()];
+      if (!set) continue;
+      // Only the bankruptcy rules have four digits: "Federal Rules of Evidence 2011" is a year.
+      if (set !== "frbp" && Number(parts[1]) >= 1000) continue;
+      out.push({
+        start: m.index,
+        end: m.index + m[0].length,
+        cite: { corpus: set, title: RULES_TITLE, section: parts[1]!, subsections: [...(parts[2] ?? "").matchAll(/\(([a-zA-Z0-9]{1,5})\)/g)].map((s) => s[1]!) },
+      });
+    }
+  }
+  return out.sort((a, b) => a.start - b.start);
+}
+
+/** The federal court rules a text cites, in order. */
+export function ruleCitations(text: string): LawCitation[] {
+  return ruleCitationsFound(text).map((f) => f.cite);
+}
+
+/** The citation a text opens with, when it opens with one: a citation further on is another's. */
+export function lawCitationAtStart(text: string): LawCitation | undefined {
+  const first = [...uscFound(text), ...cfrFound(text), ...ruleCitationsFound(text).map((f) => ({ at: f.start, cite: f.cite }))].sort((a, b) => a.at - b.at)[0];
+  return first && first.at === text.search(/\S/) ? first.cite : undefined;
+}
+
+/** The statute, regulation and court-rule citations in a text, in the order they appear. */
 export function lawCitations(text: string): LawCitation[] {
-  return [...uscFound(text), ...cfrFound(text)].sort((a, b) => a.at - b.at).map((f) => f.cite);
+  return [...uscFound(text), ...cfrFound(text), ...ruleCitationsFound(text).map((f) => ({ at: f.start, cite: f.cite }))].sort((a, b) => a.at - b.at).map((f) => f.cite);
 }
 
 /** A citation as lawyers write it: "42 U.S.C. § 1983(b)(1)", "29 C.F.R. § 1604.11(a)". */
 export function lawCitationText(cite: Pick<LawCitation, "title" | "section"> & { corpus?: LawCitation["corpus"]; subsections?: readonly string[] }): string {
-  return `${cite.title} ${cite.corpus === "cfr" ? "C.F.R." : "U.S.C."} § ${cite.section}${(cite.subsections ?? []).map((s) => `(${s})`).join("")}`;
+  const levels = (cite.subsections ?? []).map((s) => `(${s})`).join("");
+  if (cite.corpus && isRuleSet(cite.corpus)) return `${RULE_SETS[cite.corpus].cited} ${cite.section}${levels}`;
+  return `${cite.title} ${cite.corpus === "cfr" ? "C.F.R." : "U.S.C."} § ${cite.section}${levels}`;
 }
 
 /** Where the publisher shows the section, for a reader to open. */
 export function lawSectionUrl(cite: Pick<LawCitation, "title" | "section"> & { corpus?: LawCitation["corpus"] }): string {
+  if (cite.corpus && isRuleSet(cite.corpus)) return "https://www.uscourts.gov/rules-policies/current-rules-practice-procedure";
   if (cite.corpus === "cfr") return `https://www.ecfr.gov/current/title-${encodeURIComponent(cite.title)}/section-${encodeURIComponent(cite.section)}`;
   return `https://uscode.house.gov/view.xhtml?req=granuleid:USC-prelim-title${encodeURIComponent(cite.title)}-section${encodeURIComponent(cite.section)}&num=0&edition=prelim`;
 }

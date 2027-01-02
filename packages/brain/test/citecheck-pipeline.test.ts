@@ -565,7 +565,7 @@ describe("runCiteCheck: coverage", () => {
     expect(statute.proposition_support).toMatchObject({ outcome: "out_of_coverage", reason: "Whether the section says what the sentence says isn't checked yet" });
     // Support is not judged, so the badge is grey and never green.
     expect(badgeOf(events, "c0")).toBe("out_of_coverage");
-    expect(runSummary(reduceRun(events), "2026-12-04T12:00:00Z")).toBe("No case citations found · 1 statute or regulation read against the official text");
+    expect(runSummary(reduceRun(events), "2026-12-04T12:00:00Z")).toBe("No case citations found · 1 statute, regulation or rule read against the official text");
     expect(sources.calls).toEqual([]);
   });
 

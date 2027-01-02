@@ -143,6 +143,15 @@ LAW_TEXT_LOAD_CONFIRMED=yes pnpm --filter @spector/db us-code load --release 119
 
 A new release point appears whenever Congress passes laws the Counsel has classified. Until the loader is rerun, every result says which date the Code is current through.
 
+## The federal court rules
+
+The civil, evidence and appellate rules are in the appendix to title 28 of the Code, the criminal rules in title 18's, the bankruptcy rules in title 11's. `pnpm --filter @spector/db us-code load` reads them from the same download, after the Code, in the same transaction: there is no separate command, and a set that comes out under 40 rules stops the load. Each set is its own `corpus` (`frcp`, `fre`, `frap`, `frcrp`, `frbp`) with `title = 'rules'` and the rule number as `section`, and has its own row in `law_text_releases`, so `us-code status` lists it.
+
+- Only the rule's text is kept. The advisory committee's notes are left out.
+- A set's supplemental rules restart at Rule 1 (the Social Security rules after the civil rules); only the first rule of a number is kept, and lettered rules (admiralty Rule A) are left out.
+- The rules are as current as the Code's release. A rule amended on December 1 shows once the Law Revision Counsel's release includes it.
+- The citation extractor reads no court-rule citation. `ruleCitationsFound` in `packages/sources/src/law-text.ts` does, and `findCitations` adds what it finds.
+
 ## The Code of Federal Regulations
 
 The regulations sit in the same table as the Code (`corpus = 'cfr'`), from the eCFR's bulk XML at GovInfo, one file a title. The tables are the Code's, so `us-code schema` comes first.
