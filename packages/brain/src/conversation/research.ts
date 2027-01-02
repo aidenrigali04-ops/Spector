@@ -1,4 +1,4 @@
-import { courtsForState, foundFromText, getCapOpinionByCitations, getClOpinionText, stateNameOf, MAX_RESEARCH_QUERY_CHARS, MAX_RESEARCH_RESULTS, searchOpinions, type ClFoundCase, type OpinionPage, type SourceDeps } from "@spector/sources";
+import { courtsForState, foundFromText, getCapOpinionByCitations, opinionToRead, getClOpinionText, stateNameOf, MAX_RESEARCH_QUERY_CHARS, MAX_RESEARCH_RESULTS, searchOpinions, type ClFoundCase, type OpinionPage, type SourceDeps } from "@spector/sources";
 import { z } from "zod";
 import { escapeText } from "../citecheck/prompts/escape";
 import { buildSystemLayers, jurisdictionTag } from "../prompt";
@@ -225,11 +225,11 @@ async function freeOpinion(c: ClFoundCase, sources: SourceDeps): Promise<{ text:
   const year = c.dateFiled.slice(0, 4);
   const own = await getCapOpinionByCitations([c.citation], sources, { year });
   // Only the court's own words: the head matter before the opinion (counsel's arguments, the syllabus) is left out.
-  if (own.ok) return { text: own.value.text.slice(own.value.opinionFrom ?? 0), pages: own.value.pages };
+  if (own.ok) return { text: opinionToRead(own.value), pages: own.value.pages };
   const others = c.citations.filter((x) => x !== c.citation);
   if (others.length === 0) return null;
   const parallel = await getCapOpinionByCitations(others, sources, { year });
-  return parallel.ok ? { text: parallel.value.text.slice(parallel.value.opinionFrom ?? 0), pages: null } : null;
+  return parallel.ok ? { text: opinionToRead(parallel.value), pages: null } : null;
 }
 
 /** How long a read of our own opinion text is waited for before the live source is asked instead. */
@@ -535,6 +535,13 @@ export async function findCases(
         cases.push(c);
       }
       return true;
+    }
+    // A plain legal question leaves the live allowance to the checks and to Research: one request at most, and none
+    // when our own copy answered that it holds nothing.
+    if (opts.light && (own !== null || asked > 0)) {
+      if (own !== null) answered += 1;
+      if (own !== null) fromOwn += 1;
+      return own !== null;
     }
     asked += 1;
     const res = await searchOpinions({ query, ...(within ? { courts: within } : {}) }, sources).catch(() => null);

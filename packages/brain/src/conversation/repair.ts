@@ -14,16 +14,16 @@ export interface Problem {
 }
 
 const key = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
-/** The short name a case goes by: its first party's words. */
-const firstParty = (name: string) => name.split(/\s+v\.?\s+/i)[0]!.replace(/,.*$/, "").trim();
 const SAYS_OVERRULED = /\b(?:overrul|abrogat|supersed|no longer good law|no longer stands)/i;
 
-/** Whether the text names the case: by a citation, or by its first party's name as a whole word. */
-function cites(text: string, c: FoundCases["cases"][number]): boolean {
-  const flat = key(text);
-  if ([c.citation, ...(c.citations ?? [])].some((x) => flat.includes(key(x)))) return true;
-  return false;
+/** Every place the text cites the case, by any of its citations however spaced; "5 U.S. 137" is not in "505 U.S. 1379". */
+function citedAt(text: string, c: FoundCases["cases"][number]): number[] {
+  return [c.citation, ...(c.citations ?? [])].filter((x) => key(x)).flatMap((x) => {
+    const spaced = x.match(/\d+|[a-z]/gi)!.join("[^a-z0-9]*");
+    return [...text.matchAll(new RegExp(`(?<!\\d)${spaced}(?!\\d)`, "gi"))].map((m) => m.index);
+  });
 }
+const cites = (text: string, c: FoundCases["cases"][number]): boolean => citedAt(text, c).length > 0;
 
 const failed = (v: CitationView, kind: "existence" | "metadata" | "quote_fidelity" | "proposition_support") => v.checks[kind]?.outcome === "fail";
 
@@ -47,9 +47,7 @@ export function problemsIn(text: string, quotes: readonly QuotedPassage[], check
   for (const c of found.cases) {
     if (!c.overruled || !cites(text, c)) continue;
     // Said beside the case, not anywhere in the answer.
-    const at = text.indexOf(firstParty(c.name));
-    const near = at === -1 ? text : text.slice(Math.max(0, at - 200), at + 500);
-    if (!SAYS_OVERRULED.test(near)) add(`o:${key(c.citation)}`, `${c.name}, ${c.citation} was ${c.standing}. Never rest a point on it: say it was overruled, or leave it out.`, 10);
+    if (!citedAt(text, c).some((at) => SAYS_OVERRULED.test(text.slice(Math.max(0, at - 250), at + 400)))) add(`o:${key(c.citation)}`, `${c.name}, ${c.citation} was ${c.standing}. Never rest a point on it: say it was overruled, or leave it out.`, 10);
   }
   // Contrary authority the search read and the answer leaves out: a lawyer has to meet it, and may have to disclose it.
   const against = found.cases.filter((c) => c.bearing === "cuts_against" && !c.overruled);
@@ -61,3 +59,32 @@ export function problemsIn(text: string, quotes: readonly QuotedPassage[], check
 }
 
 export const totalOf = (problems: readonly Problem[]): number => problems.reduce((n, p) => n + p.weight, 0);
+
+/** An answer as the challenge sees it. */
+export interface Checked {
+  text: string;
+  quotes: readonly QuotedPassage[];
+  checks: readonly CheckEvent[];
+}
+
+/** Citations nobody could look up: every one of them, when the text's citations could not even be found. */
+const unlooked = (checks: readonly CheckEvent[]): number =>
+  checks.some((e) => e.type === "text_unchecked") ? Infinity : checks.filter((e) => e.type === "mention" && !["pass", "fail"].includes(e.citation.checks.existence?.outcome ?? "")).length;
+
+/** The least of the draft's words a rewrite may keep: it puts problems right, it doesn't cut them out with the rest. */
+const KEPT_WORDS = 0.6;
+/** A draft this short has no paragraph to lose. */
+const SHORT_WORDS = 80;
+const words = (s: string) => s.split(/\s+/).filter(Boolean).length;
+
+/**
+ * Whether a rewrite takes the draft's place: less wrong, looked up at least as far (a check that did not run finds
+ * nothing wrong), and still holding what the draft had right, its sound found cases and most of its words.
+ */
+export function isBetter(rewrite: Checked, draft: Checked, found: FoundCases): boolean {
+  if (totalOf(problemsIn(rewrite.text, rewrite.quotes, rewrite.checks, found)) >= totalOf(problemsIn(draft.text, draft.quotes, draft.checks, found))) return false;
+  if (unlooked(rewrite.checks) === Infinity || unlooked(rewrite.checks) > unlooked(draft.checks)) return false;
+  if (words(draft.text) > SHORT_WORDS && words(rewrite.text) < KEPT_WORDS * words(draft.text)) return false;
+  const faulted = draft.checks.flatMap((e) => (e.type === "mention" && Object.values(e.citation.checks).some((c) => c?.outcome === "fail") ? [e.text] : []));
+  return found.cases.filter((c) => !c.overruled && c.bearing !== "off_point" && cites(draft.text, c) && !faulted.some((t) => cites(t, c))).every((c) => cites(rewrite.text, c));
+}

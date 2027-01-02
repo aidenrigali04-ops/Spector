@@ -117,8 +117,8 @@ async function readOne(c: FoundCase, notes: ResearchNotes, queries: string[], mo
   return { ...read, ...(page ? { quotePage: page } : {}) };
 }
 
-/** Texas has two courts of last resort; every other state's is the first court listed for it. */
-const ALSO_HIGHEST = new Set(["texcrimapp"]);
+/** Texas and Oklahoma each have two courts of last resort; every other state's is the first court listed for it. */
+const ALSO_HIGHEST = new Set(["texcrimapp", "oklacrimapp"]);
 
 /**
  * What a court's decision is worth on the question, from the court alone. `state`: the state whose law it is, "" for

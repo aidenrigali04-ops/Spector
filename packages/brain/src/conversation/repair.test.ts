@@ -6,7 +6,7 @@ import { userText, type TextRequest } from "../providers/types";
 import type { CheckEvent } from "./check-answer";
 import type { FoundCases } from "./contracts";
 import { converse, type ConversationModel } from "./converse";
-import { problemsIn, totalOf } from "./repair";
+import { isBetter, problemsIn, totalOf } from "./repair";
 import { context } from "./test-support";
 
 const view = (checks: CitationView["checks"]): CitationView => ({ id: "c", rawText: "1 U.S. 1", authorityKind: "case", checks, badge: "unverified" });
@@ -33,6 +33,30 @@ describe("problemsIn", () => {
     const f = found({ bearing: "states_rule" }, { bearing: "cuts_against", holding: "An exception applies." });
     expect(problemsIn("See Case0 v. Other, 1 N.Y.2d 1.", [], [], f)[0]!.say).toContain("An exception applies.");
     expect(problemsIn("See Case0 v. Other, 1 N.Y.2d 1. But see Case1 v. Other, 2 N.Y.2d 1.", [], [], f)).toHaveLength(0);
+  });
+});
+
+describe("problemsIn: where a case is cited", () => {
+  const f = found({ name: "United States v. Foo", citation: "5 U.S. 137", overruled: true, standing: "overruled by Bar" });
+  it("reads what is said beside the citation, not beside the party's name elsewhere", () => {
+    expect(problemsIn(`The United States Constitution governs. ${"More words here. ".repeat(40)}United States v. Foo, 5 U. S. 137, was overruled.`, [], [], f)).toHaveLength(0);
+  });
+  it("does not take one citation for part of another", () => expect(problemsIn("See A v. B, 505 U.S. 1379.", [], [], f)).toHaveLength(0));
+});
+
+describe("isBetter", () => {
+  const f = found({ bearing: "states_rule" }, { bearing: "applies_rule" });
+  const good = "See Case0 v. Other, 1 N.Y.2d 1, and Case1 v. Other, 2 N.Y.2d 1.";
+  const draft = { text: `${good} See X v. Y, 9 U.S. 9.`, quotes: [], checks: [mention("X v. Y, 9 U.S. 9", "existence", "fail")] };
+  it("takes a rewrite that puts the problem right and keeps the rest", () => expect(isBetter({ text: `${good} No more is cited here.`, quotes: [], checks: [] }, draft, f)).toBe(true));
+  it("refuses one whose citations could not be looked up", () => {
+    expect(isBetter({ text: `${good} And more words.`, quotes: [], checks: [{ type: "text_unchecked", reason: "down" } as unknown as CheckEvent] }, draft, f)).toBe(false);
+    expect(isBetter({ text: `${good} See P v. Q, 8 U.S. 8.`, quotes: [], checks: [mention("P v. Q, 8 U.S. 8", "treatment", "warn")] }, draft, f)).toBe(false);
+  });
+  it("refuses one that drops a sound case, or most of the answer", () => {
+    expect(isBetter({ text: "See Case0 v. Other, 1 N.Y.2d 1, with many other words kept in the answer here.", quotes: [], checks: [] }, draft, f)).toBe(false);
+    const long = { ...draft, text: `${draft.text} ${"Each fact is applied here. ".repeat(30)}` };
+    expect(isBetter({ text: good, quotes: [], checks: [] }, long, f)).toBe(false);
   });
 });
 

@@ -35,7 +35,7 @@ import { generalRequest, holdQuotes, quoteSources } from "./general";
 import { enforceGrounding } from "./grounding";
 import { proposeFacts } from "./propose-facts";
 import { readAuthorities } from "./authorities";
-import { problemsIn, totalOf } from "./repair";
+import { isBetter, problemsIn } from "./repair";
 import { findCases, markUnfound, researchNotes } from "./research";
 import { routeMessage } from "./route";
 import { refersBack } from "./route-guards";
@@ -448,14 +448,15 @@ async function* generalTurn(
       const second = redo?.text.trim() ? await finish(redo.text) : null;
       if (signal.aborted) return;
       if (second) {
-        const rerun = runChecks(second, check, signal, deadline);
+        const dropped = new AbortController();
+        const rerun = runChecks(second, check, AbortSignal.any([signal, dropped.signal]), deadline);
         const after = await within(rerun.done, REVIEW_WAIT_MS);
         if (signal.aborted) return;
-        if (after && totalOf(problemsIn(second.held.text, second.held.quotes, after, found)) < totalOf(problems)) {
+        if (after && isBetter({ text: second.held.text, quotes: second.held.quotes, checks: after }, { text: done.held.text, quotes: done.held.quotes, checks: first! }, found)) {
           done = second;
           running = rerun;
           yield { type: "text_delta", text: second.held.text, reset: true };
-        }
+        } else dropped.abort();
       }
     }
   }

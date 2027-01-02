@@ -62,6 +62,12 @@ export interface OpinionText {
    * source does not mark it, or for text cached before this existed.
    */
   opinionFrom?: number;
+  /**
+   * The opinions in `text` that are not the court's (concurrences and dissents), in order, as the source marks them.
+   * `notesAt` is where the footnotes printed after the opinions begin, and `otherNotesAt` where those that may belong
+   * to a separate opinion do. Absent when there is none, or for text cached before this existed.
+   */
+  separate?: { opinions: { at: number; kind: "concurrence" | "dissent" | "mixed" }[]; notesAt: number; otherNotesAt: number };
   truncated: boolean;
 }
 
@@ -321,7 +327,7 @@ export async function getCapOpinion(
   meta: CapCaseMeta,
   deps: SourceDeps,
 ): Promise<SourceResult<OpinionText>> {
-  return cached(deps, `cap:opinion:${meta.id}`, OPINION_TTL_SECONDS, () =>
+  return cached(deps, `cap:opinion:2:${meta.id}`, OPINION_TTL_SECONDS, () =>
     loadCapOpinion(meta, deps),
   );
 }
@@ -338,10 +344,19 @@ async function loadCapOpinion(meta: CapCaseMeta, deps: SourceDeps): Promise<Sour
   // The first opinion's tag. What precedes it is head matter; its length as text is where the opinion starts.
   const article = raw.search(/<article\b[^>]*\bclass="opinion"/i);
   const opinionFrom = article > 0 ? Math.min(bodyText.length, htmlToText(raw.slice(0, article)).trim().length) : 0;
-  const notes = pages.flatMap((p) =>
-    p.footnoteIds.map((id) => footnotes.get(id)).filter((t): t is string => !!t),
-  );
-  const text = [bodyText, ...notes].filter(Boolean).join("\n");
+  const notesOf = (ps: readonly ParsedPage[]) => ps.flatMap((p) => p.footnoteIds.map((id) => footnotes.get(id)).filter((t): t is string => !!t));
+  const text = [bodyText, ...notesOf(pages)].filter(Boolean).join("\n");
+  const opinions = [...raw.matchAll(/<article\b[^>]*\bdata-type="([^"]*)"[^>]*>/gi)].flatMap((m) => {
+    const concurs = /concur/i.test(m[1]!);
+    const dissents = /dissent/i.test(m[1]!);
+    if (!concurs && !dissents) return [];
+    return [{ raw: m.index, at: Math.min(bodyText.length, htmlToText(raw.slice(0, m.index)).trim().length), kind: concurs && dissents ? ("mixed" as const) : dissents ? ("dissent" as const) : ("concurrence" as const) }];
+  });
+  // A page that a separate opinion begins on may carry either's notes: they are not taken for the court's.
+  let read = 0;
+  const courtPages = opinions.length === 0 ? pages : pages.filter((p) => (read += p.body.length) <= opinions[0]!.raw);
+  const notesAt = Math.min(text.length, bodyText.length + 1);
+  const courtNotes = notesOf(courtPages).join("\n");
   if (!text) return fail("unavailable", "CAP returned an empty opinion");
 
   const value: OpinionText = {
@@ -352,9 +367,30 @@ async function loadCapOpinion(meta: CapCaseMeta, deps: SourceDeps): Promise<Sour
     pages: pages.map((p) => ({ page: p.page, text: pageText(p, footnotes) })),
     layout: pages.map((p) => layoutOf(p, footnotes)),
     ...(opinionFrom > 0 ? { opinionFrom } : {}),
+    ...(opinions.length > 0 ? { separate: { opinions: opinions.map(({ at, kind }) => ({ at, kind })), notesAt, otherNotesAt: Math.min(text.length, notesAt + courtNotes.length) } } : {}),
     truncated: false,
   };
   return ok(value);
+}
+
+const SEPARATE_LABEL = {
+  concurrence: "[Concurring opinion, not the opinion of the court]",
+  dissent: "[Dissenting opinion, not the opinion of the court]",
+  mixed: "[Opinion concurring in part or dissenting in part, not the opinion of the court]",
+} as const;
+
+/**
+ * An opinion to read: without the reporter's head matter, the court's own words and notes first, and each separate
+ * opinion under a line that says it is not the court's (the same line our own copy of the opinions carries).
+ */
+export function opinionToRead(o: Pick<OpinionText, "text" | "opinionFrom" | "separate">): string {
+  const from = o.opinionFrom ?? 0;
+  const s = o.separate;
+  if (!s || s.opinions.length === 0) return o.text.slice(from);
+  const parts = [o.text.slice(from, Math.max(from, s.opinions[0]!.at)).trim(), o.text.slice(s.notesAt, s.otherNotesAt).trim()];
+  s.opinions.forEach((x, i) => parts.push(SEPARATE_LABEL[x.kind], o.text.slice(x.at, s.opinions[i + 1]?.at ?? s.notesAt).trim()));
+  const rest = o.text.slice(s.otherNotesAt).trim();
+  return [...parts, rest].filter(Boolean).join("\n\n");
 }
 
 /**

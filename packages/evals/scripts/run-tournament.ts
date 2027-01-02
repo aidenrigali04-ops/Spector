@@ -8,7 +8,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { AnthropicModel, emptyConversationContext, generalRequest, holdQuotes, ModelRouter, pagesOfPassage, parseSpendCap, passagesOf, quoteSources, readAuthorities, readOpinion, researchNotes, spendFileFromEnv, SpendCapReached, writeSearches } from "@spector/brain";
-import { getCapOpinionByCitations } from "@spector/sources";
+import { getCapOpinionByCitations, opinionToRead } from "@spector/sources";
 import { ObservedLedger } from "../src/run-store";
 import { BOTS } from "../src/tournament/bots";
 import { capSources, loadIssues } from "../src/tournament/issues";
@@ -52,7 +52,7 @@ if (container === "search") {
   await Promise.all(issues.flatMap((i) => [i.rule, i.against]).map(async (c) => {
     const r = await getCapOpinionByCitations([c.citation], src, { year: String(c.year) });
     if (!r.ok) throw new Error(`no opinion for ${c.citation}`);
-    text.set(c.citation, r.value.text.slice(r.value.opinionFrom ?? 0));
+    text.set(c.citation, opinionToRead(r.value));
     if (r.value.pages) pages.set(c.citation, [...r.value.pages]);
   }));
   // The plan the product would have read by, written once for each way of asking.
