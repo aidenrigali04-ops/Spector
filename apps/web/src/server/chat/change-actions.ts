@@ -38,7 +38,7 @@ export async function confirmDocumentEdit(raw: unknown): Promise<ChangeResult> {
   const doc = await asViewer((q, v) => getDocumentOn(q, v, p.documentId));
   if (!doc || doc.removed) return { ok: false, message: DOC_GONE };
   if (doc.role !== "editor") return { ok: false, message: "You can read this document but not edit it." };
-  const content = suggestReplace(doc.content, p.find, p.replace, { id: newSuggestionId(), by: viewer.id, name: viewer.name });
+  const content = suggestReplace(doc.content, p.find, p.replace, { id: newSuggestionId(), by: viewer.id, name: viewer.name }, p.everywhere === true);
   if (!content) return { ok: false, message: "Those words aren't in the document as they were. Open it to make the change." };
   const saved = await saveDocumentText(doc.id, { schema: DOC_SCHEMA, revision: doc.revision, attempt: randomUUID(), content }, { userId: viewer.id });
   if ("revision" in saved) return { ok: true, href: `/docs/${doc.id}` };

@@ -29,7 +29,7 @@ import {
   zonedTime,
   type ChangeProposal,
 } from "@spector/core";
-import { bodyText, editFits, plainPassage } from "@spector/core/docs";
+import { bodyText, editFits, placesInDocument, plainPassage, standingDocument } from "@spector/core/docs";
 import { timesInBody } from "@spector/core/agreements";
 import { runAgreementAction } from "@/server/agreements/run";
 import type { AgreementDetail, AgreementRow } from "@/server/agreements/queries";
@@ -266,12 +266,17 @@ async function proposedEdits(question: string, model: StructuredModel, allowed: 
   if (!asksToEditDocument(question)) return [];
   const found = await allowed(await editableDocuments(question, attached), (d) => ({ id: d.id, says: `${d.title}\n\n${bodyText(d.content)}` }));
   if (found.length === 0) return [];
-  const docs: EditableDocument[] = found.map((d) => ({ id: d.id, title: d.title, text: bodyText(d.content).slice(0, TEXT_MAX) }));
+  const docs: EditableDocument[] = found.map((d) => ({ id: d.id, title: d.title, text: bodyText(standingDocument(d.content)).slice(0, TEXT_MAX) }));
   const byId = new Map(found.map((d) => [d.id, d]));
   const edits = await proposeDocumentEdits(question, docs, model);
   return edits.flatMap((e): ChangeProposal[] => {
     const doc = byId.get(e.id)!;
     // The words as the document holds them, each paragraph's in one run of text and once only: what Confirm will be able to mark.
+    if (e.everywhere) {
+      // Each place the words stand by themselves, clear of suggestions already waiting: one place is an ordinary edit.
+      const places = placesInDocument(doc.content, e.find, e.replace);
+      if (places > 1) return [{ kind: "edit_document", documentId: doc.id, title: doc.title.slice(0, 300), find: e.find, replace: e.replace, everywhere: true, places }];
+    }
     if (!editFits(doc.content, e.find, e.replace)) return [];
     return [{ kind: "edit_document", documentId: doc.id, title: doc.title.slice(0, 300), find: e.find, replace: e.replace }];
   });

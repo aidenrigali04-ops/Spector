@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { bold, bullets, doc, heading, numbered, para } from "./build";
-import { bodyText, snippet } from "./text";
+import { bodyText, snippet, standingDocument } from "./text";
 
 describe("bodyText", () => {
   it("joins block text with newlines and includes chip labels", () => {
@@ -34,5 +34,20 @@ describe("snippet", () => {
     expect(snippet("hello", "zzz")).toBeNull();
     expect(snippet("hello", "  ")).toBeNull();
     expect(snippet("José Álvarez signed", "alvarez")).toBe("José Álvarez signed");
+  });
+});
+
+describe("the document as it stands", () => {
+  it("leaves out what a waiting suggestion would put in, and keeps what one would take out", () => {
+    const at = { id: "s1", by: "u1", name: null };
+    const d = {
+      type: "doc",
+      content: [
+        { type: "paragraph", content: [{ type: "text", text: "for " }, { type: "text", text: "three", marks: [{ type: "deletion", attrs: at }] }, { type: "text", text: "five", marks: [{ type: "insertion", attrs: at }] }, { type: "text", text: " years" }] },
+        { type: "paragraph", marks: [{ type: "insertion", attrs: at }], content: [{ type: "text", text: "A new clause." }] },
+      ],
+    };
+    expect(bodyText(standingDocument(d))).toBe("for three years");
+    expect(bodyText(d)).toBe("for threefive years\nA new clause.");
   });
 });
