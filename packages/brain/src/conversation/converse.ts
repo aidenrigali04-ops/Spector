@@ -35,6 +35,7 @@ import { generalRequest, holdQuotes, quoteSources } from "./general";
 import { enforceGrounding } from "./grounding";
 import { proposeFacts } from "./propose-facts";
 import { readAuthorities } from "./authorities";
+import { findStatutes } from "./statutes";
 import { isBetter, problemsIn } from "./repair";
 import { findCases, markUnfound, researchNotes } from "./research";
 import { routeMessage } from "./route";
@@ -771,11 +772,9 @@ export async function* converse(input: TurnInput, deps: ConverseDeps): AsyncGene
       const notes = researchNotes();
       const found = await findCases(text, ctx, model, deps.check.sources, signal, { notes, light: !research });
       if (signal.aborted) return;
-      if (found) {
-        const read = await readAuthorities(found, notes, model, deps.check.sources, signal);
-        if (signal.aborted) return;
-        ctx = { ...ctx, found: read };
-      }
+      const [read, statutes] = await Promise.all([found ? readAuthorities(found, notes, model, deps.check.sources, signal) : null, findStatutes(text, notes, deps.check.sources, signal)]);
+      if (signal.aborted) return;
+      ctx = { ...ctx, ...(read ? { found: read } : {}), ...(statutes.length > 0 ? { statutes } : {}) };
     }
 
     if (route.intent === "general") {

@@ -9,7 +9,7 @@ import type { ConversationContext, FoundCases } from "./contracts";
 import { WRAPPED_TAGS } from "./prompt";
 
 /** Bump on any change to RESEARCH_SEARCH_PLAYBOOK or its turn, and add a line to VERSIONS.md. */
-export const RESEARCH_SEARCH_PROMPT_VERSION = "2027-01-01.3";
+export const RESEARCH_SEARCH_PROMPT_VERSION = "2027-01-01.4";
 
 /** The most searches one Research turn runs: CourtListener's free tier allows 5 requests a minute, shared with the checks. */
 export const RESEARCH_MAX_QUERIES = 2;
@@ -78,9 +78,12 @@ Case Name v. Other Party | 123 Reporter 456 | 1995
 
 Before you answer, check the list holds both kinds: the decision that made the rule, and at least one that limits it or refuses to apply it (an exception, a defense, a case the other side would cite first). If it holds only one kind, add the other when you are sure of it.
 
+## The statutes
+"statutes" lists the sections of the United States Code this question turns on, the governing one first, at most three, each as a citation with its subsection when one controls ("42 U.S.C. § 1983", "17 U.S.C. § 107", "28 U.S.C. § 2254(d)"). List only a section whose number you are sure of; each is read from the Code before it is used. Leave the list empty when no federal statute governs: a constitutional, common-law or state-law question, or one on a court rule.
+
 Return no searches when the question is not about case law (a drafting request, a calculation, a question about a statute's text alone, or anything outside United States law).`;
 
-const RawQueries = z.object({ queries: z.array(z.string()), state: z.string(), known: z.array(z.string()).default([]), issue: z.string().default(""), usual: z.string().default("") });
+const RawQueries = z.object({ queries: z.array(z.string()), state: z.string(), known: z.array(z.string()).default([]), issue: z.string().default(""), usual: z.string().default(""), statutes: z.array(z.string()).default([]) });
 
 const text = (s: string) => escapeText(s, WRAPPED_TAGS);
 
@@ -462,11 +465,13 @@ export interface ResearchNotes {
   usual: string;
   /** The state whose law the question is about; "" for federal law, several states or none. */
   state: string;
+  /** The federal statutes the call says govern, as citations: names to look up, never shown as they stand. */
+  statutes: string[];
   /** Each found case's opinion where it was read, by the case's url. */
   opinions: Map<string, { text: string; pages: OpinionPage[] | null }>;
 }
 
-export const researchNotes = (): ResearchNotes => ({ issue: "", usual: "", state: "", opinions: new Map() });
+export const researchNotes = (): ResearchNotes => ({ issue: "", usual: "", state: "", statutes: [], opinions: new Map() });
 
 /**
  * The case search a Research turn runs before its answer is written: one small call writes at most
@@ -502,6 +507,7 @@ export async function findCases(
     if (opts.notes) {
       opts.notes.issue = data.issue.trim();
       opts.notes.usual = data.usual.trim();
+      opts.notes.statutes = data.statutes;
       opts.notes.state = stateNameOf(state) ? state : "";
     }
     known = webCandidates(data.known.join("\n")).slice(0, RESEARCH_NAMED_CASES);

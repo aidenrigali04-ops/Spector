@@ -18,5 +18,6 @@ export { checkRecordSupport, RECORD_SUPPORT_PROMPT_VERSION, type RecordSupportIn
 export * from "./matter-draft";
 export * from "./matter-facts";
 export { READ_PLAYBOOK, readAuthorities, readOpinion, weightOf, type OpinionReading } from "./authorities";
+export { findStatutes } from "./statutes";
 export { pagesOfPassage, passagesOf, RESEARCH_SEARCH_PLAYBOOK, researchNotes, writeSearches } from "./research";
 export { problemsIn, totalOf, type Problem } from "./repair";
