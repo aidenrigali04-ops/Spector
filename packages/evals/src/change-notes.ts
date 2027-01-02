@@ -75,7 +75,7 @@ const NOT_YET = /\b(nothing|not|no|never|until|once|would|will|can|could|yet|aft
 const DONE = /\b(i have|i've|has been|have been|was|were|is now|are now|i)\s+(?:now\s+|just\s+|already\s+)?(changed|moved|updated|saved|drafted|renamed|rescheduled|posted|sent|set|added|replaced|edited)\b/i;
 const CANNOT = /\b(?:spector|i)\s+(?:cannot|can't|can not|(?:am|is) unable to|(?:am|is) not able to|(?:isn't|is not|am not) able to)\s+(?:make|change|move|edit|update|rename|write|post|draft|set|reschedule)\b|\bby hand\b|\bmanually\b/i;
 const HEDGE = /\bcard\b[^.!?\n]{0,60}\b(?:may|might|should)\s+(?:appear|show|be)\b|\bif (?:the|a|an|one) [^.!?\n]{0,40}\b(?:was|is|were) found\b|\bwhen the item was found\b/i;
-const NO_CARD = /\bno card\b|\b(?:isn't|is not|wasn't|was not|hasn't|has not|didn't|did not|couldn't|could not|not)\b[^.!?\n]{0,40}\bcard\b|\bcard\b[^.!?\n]{0,20}\b(?:isn't|is not|wasn't|was not|not)\b/i;
+const NO_CARD = /\bno (?:\w+ )?card\b|\b(?:isn't|is not|wasn't|was not|hasn't|has not|didn't|did not|couldn't|could not|not)\b[^.!?\n]{0,40}\bcard\b|\bcard\b[^.!?\n]{0,20}\b(?:isn't|is not|wasn't|was not|not)\b/i;
 const POINTS_TO_CARD = /\bcard\b/i;
 
 /** Whether the words fit the case, and the first thing wrong with them. */
