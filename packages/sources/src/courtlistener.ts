@@ -532,6 +532,23 @@ function clHtmlToText(html: string): string {
   ).trim();
 }
 
+/** How long a read of our own text may take before the live API is asked instead: a store that hangs must not hang a check. */
+export const OWN_TEXT_WAIT_MS = 8_000;
+
+async function ownText(clusterId: number, deps: SourceDeps): Promise<string | null> {
+  const read = deps.caseText?.read(clusterId);
+  if (!read) return null;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<null>((resolve) => {
+    timer = setTimeout(() => resolve(null), OWN_TEXT_WAIT_MS);
+  });
+  try {
+    return await Promise.race([read.catch(() => null), late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /**
  * The full text of a CourtListener cluster, from `html_with_citations` (falling back to `html`, then
  * `plain_text`). CourtListener text carries no reliable page map here, so `pages` is null and a pin cite
@@ -546,7 +563,8 @@ export async function getClOpinionText(
   // quote and support checks included (until 2027-01-02 only the treatment check read it, and a check of five
   // citations asked CourtListener for two opinions). A case the copy lacks (newer than the snapshot, or kept with
   // an empty body), a copy that is not loaded, and a database that fails all go on to the live API as before.
-  const own = await deps.caseText?.read(clusterId).catch(() => null);
+  // Research has already asked the store, within its own wait, before it calls this.
+  const own = opts.group === "research" ? null : await ownText(clusterId, deps);
   if (own) {
     return ok({ sourceId: `cl:${clusterId}`, sourceLabel: "CourtListener", url: `${CL_ORIGIN}/opinion/${clusterId}/`, text: own, pages: null, truncated: false });
   }
