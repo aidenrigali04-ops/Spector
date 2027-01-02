@@ -42,6 +42,23 @@ function raw(
 }
 
 describe("findCitations", () => {
+  it("adds the federal court rules the extractor does not read, in the document's order, and changes no other citation", async () => {
+    const doc =
+      "The complaint states no claim. Fed. R. Civ. P. 12(b)(6). Liability follows. 42 U.S.C. § 1983. " +
+      "The expert may testify under Fed. R. Evid. 702.";
+    const law = raw(doc, "c0", "42 U.S.C. § 1983", { type: "law", section: "1983" });
+    const alone = await findCitations(doc.replace(/Fed\. R\./g, "Xxx. X."), stubClient([law]));
+    const found = await findCitations(doc, stubClient([law]));
+    expect(found.map((c) => [c.id, c.rawText, c.authorityKind])).toEqual([
+      ["r0", "Fed. R. Civ. P. 12(b)(6)", "statute"],
+      ["c0", "42 U.S.C. § 1983", "statute"],
+      ["r1", "Fed. R. Evid. 702", "statute"],
+    ]);
+    expect(doc.slice(found[0]!.span.start, found[0]!.span.end)).toBe("Fed. R. Civ. P. 12(b)(6)");
+    expect(found[0]).toMatchObject({ proposition: null, quotedText: null, resolvesTo: null });
+    expect(found[1]).toEqual(alone[0]);
+  });
+
   it("maps extractor types to authority kinds and builds the case name", async () => {
     const doc =
       "Segregation in public schools is inherently unequal. Brown v. Board of Education, 347 U.S. 483 (1954). " +

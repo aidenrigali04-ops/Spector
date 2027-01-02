@@ -513,7 +513,10 @@ export async function stageFind(
     if (checked.has(c.id)) continue;
     const reason = c.authorityKind === "case" ? overCapCopy(deps.maxCitations) : STATUTE_COPY;
     // A section of the United States Code is read from our own copy of it, when that is loaded.
-    const statute = c.authorityKind === "statute" && deps.sources.lawText ? await statuteChecks(c, deps.sources.lawText) : null;
+    const statute =
+      c.authorityKind === "statute" && deps.sources.lawText
+        ? await statuteChecks({ ...c, written: text.slice(c.span.start, c.span.end + 60) }, deps.sources.lawText)
+        : null;
     const results = statute
       ? statute.map((s) => ({ ...check(s.kind, s.outcome, s.reason), performedBy: "code" as const, ...(s.evidenceText ? { evidenceText: s.evidenceText } : {}) }))
       : CHECK_KINDS.map((kind) => check(kind, "out_of_coverage", reason));

@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { PostgresLawText, serverQueryable } from "../src";
-import { lawBodyText, releaseInWords, uscReleaseUrl, uscSections } from "../scripts/law-text-lib";
+import { courtRules, ecfrDate, ecfrSections, lawBodyText, releaseInWords, uscReleaseUrl, uscSections } from "../scripts/law-text-lib";
 import { asAnon, asUser, createTestDb, createUser, type TestPg, testSpectorDb } from "./harness";
 
 /** The text of the law (migration 20270101000100): public law, the server's alone. */
@@ -93,6 +93,103 @@ describe("a title's XML as rows", () => {
     expect(releaseInWords("119-162not155")).toBe("Public Law 119-162, except Public Law 119-155");
     expect(releaseInWords("119-73")).toBe("Public Law 119-73");
     expect(() => uscReleaseUrl("../etc")).toThrow();
+  });
+});
+
+// A title of the eCFR as GovInfo's XML writes one: constructed, in the file's own shapes.
+const ECFR = `<?xml version="1.0" encoding="UTF-8" ?>
+<DLPSTEXTCLASS><TEXT><BODY><ECFRBRWS>
+<AMDDATE>Dec. 9, 2026
+</AMDDATE>
+<DIV1 N="1" NODE="29:1" TYPE="TITLE">
+<HEAD>Title 29—Labor--Volume 1</HEAD>
+<DIV5 N="1604" NODE="29:4.1.4.1.5" TYPE="PART">
+<HEAD>PART 1604—GUIDELINES ON DISCRIMINATION BECAUSE OF SEX
+</HEAD>
+<AUTH><HED>Authority:</HED><PSPACE>42 U.S.C. 2000e-12.</PSPACE></AUTH>
+<DIV8 N="§ 1604.11" NODE="29:4.1.4.1.5.0.21.11" TYPE="SECTION">
+<HEAD>§ 1604.11   Sexual harassment.</HEAD>
+<P>(a) Harassment on the basis of sex is a violation of section 703 of title VII. 
+<SU>1</SU>
+<FTREF/> Unwelcome sexual advances constitute sexual harassment.
+</P>
+<FTNT>
+<P>
+<SU>1</SU> The principles involved here continue to apply to race.</P></FTNT>
+<P>(b) The Commission will look at the record as a whole &amp; at the totality of the circumstances.
+</P>
+<CITA TYPE="N">[45 FR 74677, Nov. 10, 1980, as amended at 64 FR 58334, Oct. 29, 1999] 
+</CITA>
+</DIV8>
+<DIV8 N="§ 1604.12" NODE="29:4.1.4.1.5.0.21.12" TYPE="SECTION">
+<HEAD>§ 1604.12   [Reserved]</HEAD>
+</DIV8>
+<DIV8 N="§ 1604.21" NODE="29:4.1.4.1.5.0.21.21" TYPE="SECTION">
+<HEAD>§ 1604.21   xxx</HEAD>
+<XREF>See § 1604.11.</XREF>
+</DIV8>
+<DIV8 N="§§ 1604.13-1604.20" NODE="29:4.1.4.1.5.0.21.13" TYPE="SECTION">
+<HEAD>§§ 1604.13-1604.20   [Reserved]</HEAD>
+</DIV8>
+</DIV5>
+</DIV1>
+<AMDDATE>Dec. 29, 2026
+</AMDDATE>
+</ECFRBRWS></BODY></TEXT></DLPSTEXTCLASS>`;
+
+describe("a title of the eCFR as rows", () => {
+  const { through, rows } = ecfrSections(ECFR);
+
+  it("gives each section with its part and the title's name, and the latest date the file is amended through", () => {
+    expect(through).toBe("2026-12-29");
+    expect(rows.map((r) => [r.title, r.section, r.status])).toEqual([["29", "1604.11", ""], ["29", "1604.12", "reserved"], ["29", "1604.21", "transferred"]]);
+    expect(rows[0]).toMatchObject({ heading: "Sexual harassment.", chapter: "PART 1604—GUIDELINES ON DISCRIMINATION BECAUSE OF SEX", titleName: "Labor", credit: "[45 FR 74677, Nov. 10, 1980, as amended at 64 FR 58334, Oct. 29, 1999]" });
+  });
+
+  it("keeps the rule's words a paragraph to a line, without the footnote, its mark or the source note", () => {
+    expect(rows[0]!.body).toBe(
+      ["(a) Harassment on the basis of sex is a violation of section 703 of title VII. Unwelcome sexual advances constitute sexual harassment.", "(b) The Commission will look at the record as a whole & at the totality of the circumstances."].join("\n"),
+    );
+    expect(rows[1]!.body).toBe("");
+  });
+
+  it("reads a date as the eCFR writes one", () => {
+    expect(ecfrDate("Sept. 27, 2019")).toBe("2019-09-27");
+    expect(ecfrDate("May 5, 2026")).toBe("2026-05-05");
+    expect(ecfrDate("soon")).toBe("");
+  });
+});
+
+// An appendix title as the Law Revision Counsel's XML writes the court rules: constructed, in the file's shapes.
+const RULES = `<uscDoc xmlns="http://xml.house.gov/schemas/uslm/1.0" identifier="/us/usc/t28a"><main><appendix identifier="/us/usc/t28a">
+<courtRules identifier="/us/usc/t28a/courtRules/Civil"><heading>FEDERAL RULES OF CIVIL PROCEDURE</heading>
+<courtRule identifier="/us/usc/t28a/courtRules/Civil/rule12"><num value="12">Rule 12.</num><heading> Defenses and Objections</heading>
+<subsection identifier="/us/usc/t28a/courtRules/Civil/rule12/b"><num value="b">(b)</num><heading> How to Present Defenses.</heading><chapeau> A party may assert the following defenses by motion:</chapeau>
+<paragraph><num value="6">(6)</num><content> failure to state a claim upon which relief can be granted; and</content></paragraph></subsection>
+<sourceCredit>(As amended Dec. 27, 1946, eff. Mar. 19, 1948.)</sourceCredit>
+<notes><note><heading>Notes of Advisory Committee</heading><p>A note, not the rule.</p></note></notes>
+</courtRule>
+<courtRule identifier="/us/usc/t28a/courtRules/Civil/rule74"><num value="74">Rule 74.</num><heading> [Abrogated (Apr. 11, 1997, eff. Dec. 1, 1997).]</heading></courtRule>
+<courtRule identifier="/us/usc/t28a/courtRules/Civil/rule12"><num value="12">Rule 12.</num><heading> A supplemental rule of the same number</heading><content>Not the civil rule.</content></courtRule>
+<courtRule identifier="/us/usc/t28a/courtRules/Civil/ruleA"><num value="A">Rule A.</num><heading> Scope of Rules</heading><content>Admiralty.</content></courtRule>
+</courtRules>
+<courtRules identifier="/us/usc/t28a/courtRules/Evid"><heading>FEDERAL RULES OF EVIDENCE</heading>
+<courtRule identifier="/us/usc/t28a/courtRules/Evid/rule702"><num value="702">Rule 702.</num><heading> Testimony by Expert Witnesses</heading><content><p>A witness who is qualified as an expert may testify.</p></content></courtRule>
+</courtRules></appendix></main></uscDoc>`;
+
+describe("the court rules in an appendix title", () => {
+  it("gives each numbered rule once, under its set, without the committee's notes", () => {
+    const rows = [...courtRules(RULES, "usc28a.xml")];
+    expect(rows.map((r) => [r.corpus, r.title, r.section, r.status])).toEqual([["frcp", "rules", "12", ""], ["frcp", "rules", "74", "abrogated"], ["fre", "rules", "702", ""]]);
+    expect(rows[0]).toMatchObject({ heading: "Defenses and Objections", titleName: "FEDERAL RULES OF CIVIL PROCEDURE", credit: "(As amended Dec. 27, 1946, eff. Mar. 19, 1948.)" });
+    expect(rows[0]!.body).toBe(["(b) How to Present Defenses.", "A party may assert the following defenses by motion:", "(6) failure to state a claim upon which relief can be granted; and"].join("\n"));
+    expect(rows[1]!.body).toBe("");
+  });
+
+  it("reads every rule of title 11's appendix as a bankruptcy rule", () => {
+    const xml = '<courtRule identifier="/us/usc/ptVII/rule7001"><num value="7001">Rule 7001.</num><heading> Types of Adversary Proceedings</heading><content>An adversary proceeding is governed by the rules in this Part VII.</content></courtRule>';
+    expect([...courtRules(xml, "usc11a.xml")].map((r) => [r.corpus, r.section, r.titleName])).toEqual([["frbp", "7001", "FEDERAL RULES OF BANKRUPTCY PROCEDURE"]]);
+    expect([...courtRules(xml, "usc28a.xml")]).toEqual([]);
   });
 });
 

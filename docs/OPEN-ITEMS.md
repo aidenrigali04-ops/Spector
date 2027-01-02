@@ -1537,6 +1537,7 @@ Built: `case_index_*` tables, the loader (`pnpm --filter @spector/db case-index`
 - **Up to eight opinions are read from the store in one turn**, each of any length, where three were read from the live API. Passages sent to the model are capped as before.
 - **The treatment check still makes one live request a case** (down from three or four, once the store is loaded): the search for citing opinions filed after the snapshot. A daily top-up of new opinions into the store would remove it. Its date clause, `dateFiled:[<date>T00:00:00Z TO *]` inside the search's `q`, was confirmed against the live API on 2026-12-28 (a word search with the clause, oldest first, began on the clause's date). It has not been sent together with `cites:(…)` for a case known to have later citing opinions; check that in the first production cite check after the load. The search reaches back 120 days before the snapshot date, because the file's date is when it was made and an opinion can be added to CourtListener well after it was filed; an opinion added later than that is missed until the next reload.
 - **The quote check reads opinion text from the store first** (since 2027-01-02), and from the live API only for a case the store lacks. The store's text is converted from the same markup by our own code, so a quote could match one and not the other: `packages/evals/scripts/compare-own-text.ts` ran every cite-check case on both (813 cases, 74 opinions read from the store) and no quote, pin cite, existence or metadata result differed. Run it again after a reload of the text or a change to the loader's conversion. The Caselaw Access Project is still read first where it holds the case: it alone gives page numbers, and it is a static file, not CourtListener's API.
+- **A slip opinion's text keeps its printed page's line ends and running heads** (seen 2027-01-02: Dobbs has 1,654 words broken over two lines, and "Cite as: 597 U. S. ____ (2022) 3 / Syllabus" stands in the middle of sentences). The quote check and the support check's proof now read a word broken with a hyphen (`lineReadings`, `sourceWords`). A quotation that runs across a running head is still not found; cleaning the heads out belongs in the loader's conversion, with a reload.
 - **Counts only grow on a reload of the citation map**: a case the new map no longer shows as cited keeps its old count. Reload the text first, as the runbook says, and the counts start from zero.
 
 ### From O, Slice 5 (closing a matter; 2026-12-25)
@@ -1793,3 +1794,10 @@ Built: `case_index_*` tables, the loader (`pnpm --filter @spector/db case-index`
 - "Tonight" and "the evening" begin at four. "Friday evening at 3" has no hour taken from it.
 - An hour the clocks skip in March (2:30 AM on the 14th) is saved as the one after it, without a word.
 - Tasks and time handed on from a document or the chat still read hours the older way (`packages/core/src/docs/hand-on.ts`): "tonight 8:30" is the morning there. They're shown on a card before anything is made. Recommended: move them to `hours-in-words.ts` too.
+
+### From the federal court rules (2027-01-01)
+
+- Of "Fed. R. Civ. P. 12 and 56" and "12(b)(1), (6)" only the first rule or level is read. "Fed. Rule Civ. Proc. 56" and a bare "Rule 12(b)(6)" are not read at all, and stay unchecked.
+- A lettered rule ("Fed. R. Civ. P. 71A", the admiralty rules A to G) and the supplemental rules are not in our copy, and a citation to one is not read.
+- A footnote mark run into a rule number ("Fed. R. Civ. P. 56.3 The court") reads as Rule 56.3, which fails.
+- A level is looked for before the line that opens the next level beside it. Below a level whose neighbour may be a roman numeral ("(h)" then "(i)"), a level anywhere later in the text still passes.

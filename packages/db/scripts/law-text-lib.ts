@@ -165,3 +165,170 @@ export function releaseInWords(release: string): string {
   const [through, ...except] = release.slice(4).split("not");
   return `Public Law ${congress}-${through}${except.length > 0 ? `, except ${except.map((e) => `Public Law ${congress}-${e}`).join(" and ")}` : ""}`;
 }
+
+// ---------------------------------------------------------------------------------------------
+// The Code of Federal Regulations (the eCFR's bulk XML, one file a title, from GovInfo)
+
+const ECFR_BLOCK = /<(?:P|FP|HD[1-9]|TR|EXTRACT|NOTE|EXAMPLE|DIV|TCAP|BCAP)\b[^>]*>/g;
+const ECFR_MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+
+/** "Dec. 9, 2026" as "2026-12-09"; "" when it is no date. */
+export function ecfrDate(text: string): string {
+  const m = /([A-Za-z]{3})[a-z]*\.?\s+(\d{1,2}),\s*(\d{4})/.exec(text);
+  const month = m ? ECFR_MONTHS.indexOf(m[1]!.toLowerCase()) : -1;
+  return m && month >= 0 ? `${m[3]}-${String(month + 1).padStart(2, "0")}-${m[2]!.padStart(2, "0")}` : "";
+}
+
+/** A regulation's words as plain text, a paragraph to a line; footnotes, authority and source notes left out. */
+export function ecfrBodyText(xml: string): string {
+  return decode(
+    xml
+      // The file wraps its lines anywhere, mid-sentence too: only a tag starts a new line.
+      .replace(/\s+/g, " ")
+      .replace(/<(FTNT|CITA|SECAUTH|EFFDNOT|EDNOTE|APPRO|XREF)\b[\s\S]*?<\/\1>/g, "")
+      .replace(/<SU>[^<]*<\/SU>\s*<FTREF\s*\/>/g, "")
+      .replace(ECFR_BLOCK, "\n")
+      .replace(/<\/(?:TD|TH)>/g, " ")
+      .replace(/<[^>]*>/g, ""),
+  )
+    .split("\n")
+    .map((l) => l.replace(/\s+/g, " ").trim())
+    .filter((l) => l !== "")
+    .join("\n");
+}
+
+/**
+ * The sections of one title's eCFR file, in its order, and the latest date the file says it was amended through.
+ * A run of reserved sections printed as one ("§§ 4.7-4.9 [Reserved]") is left out: it names no one section.
+ */
+export function ecfrSections(xml: string): { through: string; rows: LawSectionRow[] } {
+  const through = [...xml.matchAll(/<AMDDATE>([^<]*)/g)].map((m) => ecfrDate(m[1]!)).sort().at(-1) ?? "";
+  const titleName = inline(/<DIV1\b[^>]*>\s*<HEAD>([\s\S]*?)<\/HEAD>/.exec(xml)?.[1] ?? "").replace(/^Title \d+\s*[—-]+\s*/, "").replace(/\s*-+\s*Volume \d+$/i, "");
+  const rows: LawSectionRow[] = [];
+  const seen = new Map<string, number>();
+  const tag = /<DIV([58])\b([^>]*)>\s*<HEAD>([\s\S]*?)<\/HEAD>/g;
+  let part = "";
+  let m: RegExpExecArray | null;
+  while ((m = tag.exec(xml)) !== null) {
+    if (m[1] === "5") {
+      part = inline(m[3]!);
+      continue;
+    }
+    const node = /\bNODE="(\d+):/.exec(m[2]!);
+    const named = /\bN="§ ([^"\s]+)"/.exec(m[2]!);
+    if (!node || !named) continue;
+    const end = xml.indexOf("</DIV8>", tag.lastIndex);
+    const inner = xml.slice(tag.lastIndex, end < 0 ? xml.length : end);
+    const section = decode(named[1]!).toLowerCase();
+    const heading = inline(m[3]!).replace(/^§+\s*\S+\s*/, "");
+    const reserved = /^\[Reserved\]|\[Reserved\]\.?$/i.test(heading);
+    const body = reserved ? "" : ecfrBodyText(inner);
+    // A section left as a pointer to another ("xxx", with a cross-reference alone) has no words of its own.
+    const status = reserved ? "reserved" : body === "" ? "transferred" : "";
+    const key = `${node[1]}/${section}`;
+    const n = seen.get(key) ?? 0;
+    seen.set(key, n + 1);
+    rows.push({
+      title: node[1]!,
+      section,
+      n,
+      heading,
+      body,
+      credit: inline(/<CITA\b[^>]*>([\s\S]*?)<\/CITA>/.exec(inner)?.[1] ?? ""),
+      status,
+      chapter: part,
+      titleName,
+    });
+  }
+  return { through, rows };
+}
+
+/** Where GovInfo keeps a title of the eCFR. */
+export const ecfrTitleUrl = (title: number): string => `https://www.govinfo.gov/bulkdata/ECFR/title-${title}/ECFR-title${title}.xml`;
+
+/** The rows of one body of law, from a JSON list: shared by each loader. With no body named, each row names its own. */
+export const lawInsertSql = (corpus?: "usc" | "cfr"): string => `
+insert into public.law_sections (corpus, title, section, n, heading, body, credit, status, chapter, title_name)
+select ${corpus ? `'${corpus}'` : "t.corpus"}, t.title, t.section, t.n, t.heading, t.body, t.credit, t.status, t.chapter, t."titleName"
+from jsonb_to_recordset($1::jsonb) as t(corpus text, title text, section text, n smallint, heading text, body text, credit text, status text, chapter text, "titleName" text)`;
+
+// ---------------------------------------------------------------------------------------------
+// The federal court rules, printed in the Code's appendix titles (11a, 18a, 28a)
+
+/** The sets of rules, as the store names them. */
+export const RULE_CORPORA = ["frcp", "frap", "fre", "frcrp", "frbp"] as const;
+export type RuleCorpus = (typeof RULE_CORPORA)[number];
+
+/** Which set a rule belongs to, from its identifier: the appendix to title 11 holds the bankruptcy rules alone. */
+function ruleCorpus(identifier: string): RuleCorpus | null {
+  const set = /\/courtRules\/([A-Za-z]+)\/rule/.exec(identifier)?.[1]?.toLowerCase();
+  if (set === "civil") return "frcp";
+  if (set === "app") return "frap";
+  if (set === "evid") return "fre";
+  if (set === "crim") return "frcrp";
+  return null;
+}
+
+const RULE_TAG = /<(\/?)(courtRule)\b([^>]*)>/g;
+const SET_NAMES: Readonly<Record<RuleCorpus, string>> = {
+  frcp: "FEDERAL RULES OF CIVIL PROCEDURE",
+  frap: "FEDERAL RULES OF APPELLATE PROCEDURE",
+  fre: "FEDERAL RULES OF EVIDENCE",
+  frcrp: "FEDERAL RULES OF CRIMINAL PROCEDURE",
+  frbp: "FEDERAL RULES OF BANKRUPTCY PROCEDURE",
+};
+
+/**
+ * The court rules in one appendix title's XML. `file` is the title's file name: in "usc11a.xml" every rule is a
+ * bankruptcy rule, and elsewhere the rule's identifier names its set. Every rule is stored under the title "rules".
+ */
+export function* courtRules(xml: string, file: string): Generator<LawSectionRow & { corpus: RuleCorpus }> {
+  const bankruptcy = /usc11a\.xml$/i.test(file);
+  const seen = new Map<string, number>();
+  RULE_TAG.lastIndex = 0;
+  let m: RegExpExecArray | null;
+  while ((m = RULE_TAG.exec(xml)) !== null) {
+    if (m[1] === "/") continue;
+    const attrs = m[3]!;
+    const identifier = IDENTIFIER.exec(attrs)?.[1] ?? "";
+    const number = /\/rule([0-9]+(?:\.[0-9]+)?)$/.exec(identifier)?.[1];
+    const corpus = bankruptcy ? "frbp" : ruleCorpus(identifier);
+    if (!number || !corpus) continue;
+    const from = RULE_TAG.lastIndex;
+    let depth = 1;
+    let end = xml.length;
+    let next: RegExpExecArray | null;
+    while ((next = RULE_TAG.exec(xml)) !== null) {
+      depth += next[1] === "/" ? -1 : 1;
+      if (depth === 0) {
+        end = next.index;
+        break;
+      }
+    }
+    const inner = xml.slice(from, end);
+    const headingEnd = inner.indexOf("</heading>");
+    const afterHeading = headingEnd >= 0 ? headingEnd + "</heading>".length : 0;
+    const stops = [inner.indexOf("<sourceCredit", afterHeading), inner.indexOf("<notes", afterHeading)].filter((i) => i >= 0);
+    const bodyEnd = stops.length > 0 ? Math.min(...stops) : inner.length;
+    // A set's supplemental rules start again at Rule 1 (the Social Security rules, after the civil rules): a
+    // citation to "Fed. R. Civ. P. 1" is to the first, so a later rule of the same number is left out.
+    const key = `${corpus}/${number}`;
+    if (seen.has(key)) continue;
+    seen.set(key, 1);
+    const heading = headingEnd >= 0 ? firstOf(inner.slice(0, afterHeading), "heading") : "";
+    const body = lawBodyText(inner.slice(afterHeading, bodyEnd));
+    yield {
+      corpus,
+      title: "rules",
+      section: number,
+      n: 0,
+      heading,
+      body,
+      credit: firstOf(inner, "sourceCredit"),
+      // The heading says what became of an empty rule more exactly than the attribute does ("unknown" on an abrogated one).
+      status: body !== "" ? (/\bstatus="([^"]+)"/.exec(attrs)?.[1] ?? "") : /Abrogated|Rescinded/i.test(heading) ? "abrogated" : /Transferred/i.test(heading) ? "transferred" : (/\bstatus="([^"]+)"/.exec(attrs)?.[1] ?? "reserved"),
+      chapter: "",
+      titleName: SET_NAMES[corpus],
+    };
+  }
+}

@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { MemoryCache, type SourceDeps } from "@spector/sources";
 import { describe, expect, it, vi } from "vitest";
-import { lookUpAll, lookupRetry, type LookupOutcome } from "../src/citecheck/lookup";
+import { lookUpAll, lookupRetry, sameDecision, type LookupOutcome } from "../src/citecheck/lookup";
 import type { FoundCitation } from "../src/citecheck/types";
 
 const fixture = (dir: string, name: string) =>
@@ -905,10 +905,14 @@ describe("lookUpAll: the case index (CourtListener's bulk files in our database)
   });
 
   it("is uncertain, not found, when the index holds two cases at one citation", async () => {
-    const { caseIndex } = indexOf(() => [doe, { ...doe, clusterId: 78 }]);
+    const { caseIndex } = indexOf(() => [doe, { ...doe, clusterId: 78, caseName: "Roe v. Another Party" }]);
     const deps = { ...makeDeps({}), caseIndex };
     expect((await lookUpAll(stateText, [state()], deps)).n0).toMatchObject({ kind: "uncertain" });
     expect(posts(deps)).toEqual([]);
+    // Two records of the same decision are that case: found, the lower-numbered record, with no request.
+    const twice = { ...makeDeps({}), caseIndex: indexOf(() => [{ ...doe, clusterId: 78 }, doe]).caseIndex };
+    expect((await lookUpAll(stateText, [state()], twice)).n0).toMatchObject({ kind: "found", via: "courtlistener" });
+    expect(posts(twice)).toEqual([]);
   });
 
   it("asks CourtListener for everything when the index cannot answer (not loaded, or it fails)", async () => {
@@ -918,5 +922,36 @@ describe("lookUpAll: the case index (CourtListener's bulk files in our database)
       expect(out.c0).toMatchObject({ kind: "found", via: "cap" });
       expect(posts(deps)).toHaveLength(1);
     }
+  });
+});
+
+describe("two records of one decision at one citation (600 U.S. 181, seen live 2027-01-02)", () => {
+  const record = (id: number, over: Partial<{ caseName: string; dateFiled: string; courtId: string }> = {}) => ({
+    id,
+    caseName: "Students for Fair Admissions, Inc. v. President and Fellows of Harvard College",
+    dateFiled: "2023-06-29",
+    courtId: "scotus",
+    citations: ["600 U.S. 181"],
+    absoluteUrl: "",
+    ...over,
+  });
+
+  const CITED = "600 U.S. 181";
+
+  it("are one case when the name, the filing date and the court are the same", () => {
+    expect(sameDecision([record(10049657), record(9410338)], CITED)).toBe(true);
+    expect(sameDecision([record(1), record(2, { caseName: "STUDENTS FOR FAIR ADMISSIONS, INC. v. PRESIDENT AND FELLOWS OF HARVARD COLLEGE" })], CITED)).toBe(true);
+  });
+
+  it("stay more than one case when anything differs, or there is nothing to compare", () => {
+    expect(sameDecision([record(1), record(2, { caseName: "Students for Fair Admissions, Inc. v. University of North Carolina" })], CITED)).toBe(false);
+    expect(sameDecision([record(1), record(2, { dateFiled: "2023-06-30" })], CITED)).toBe(false);
+    expect(sameDecision([record(1), record(2, { courtId: "ca1" })], CITED)).toBe(false);
+    expect(sameDecision([record(1, { dateFiled: "" }), record(2, { dateFiled: "" })], CITED)).toBe(false);
+    expect(sameDecision([record(1)], CITED)).toBe(false);
+    // A record that does not list the citation asked for is another case's.
+    expect(sameDecision([record(1), { ...record(2), citations: ["600 U.S. 999"] }], CITED)).toBe(false);
+    expect(sameDecision([record(1), record(2)], "")).toBe(false);
+    expect(sameDecision([], CITED)).toBe(false);
   });
 });

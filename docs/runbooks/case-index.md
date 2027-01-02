@@ -80,7 +80,7 @@ On the hosted database: run `download`, `prepare` and `push` with the new date. 
 
 ## Known limits
 
-- Some cases have two records at one citation in CourtListener's data (for example 419 F.3d 1058). The index reports both, and the check is uncertain unless the Caselaw Access Project settles it, as with the live API.
+- Some cases have two records at one citation in CourtListener's data (for example 419 F.3d 1058). The index reports both, and the check is uncertain unless the Caselaw Access Project settles it, as with the live API. Since 2027-01-02, records with the same name, filing date and court that each list the citation are one decision and are found (600 U.S. 181 is held twice: the slip opinion and the preliminary print); the lower-numbered record is read.
 - Reporters are matched by their letters and digits only, so "F. 3d" finds "F.3d". A variant spelling ("F.3rd") is not found in the index and goes to the live API.
 - A case newer than the snapshot, or one CourtListener has no citation for, is not in the index and goes to the live API.
 
@@ -142,3 +142,23 @@ LAW_TEXT_LOAD_CONFIRMED=yes pnpm --filter @spector/db us-code load --release 119
 `--release` is the release point's name and `--through` the date of its last public law; both are on the download page at uscode.house.gov. The load downloads about 110 MB and takes about ten minutes. It refuses the firm database, and it changes nothing when fewer than 40,000 sections were read.
 
 A new release point appears whenever Congress passes laws the Counsel has classified. Until the loader is rerun, every result says which date the Code is current through.
+
+## The federal court rules
+
+The civil, evidence and appellate rules are in the appendix to title 28 of the Code, the criminal rules in title 18's, the bankruptcy rules in title 11's. `pnpm --filter @spector/db us-code load` reads them from the same download, after the Code, in the same transaction: there is no separate command, and a set that comes out under 40 rules stops the load. Each set is its own `corpus` (`frcp`, `fre`, `frap`, `frcrp`, `frbp`) with `title = 'rules'` and the rule number as `section`, and has its own row in `law_text_releases`, so `us-code status` lists it.
+
+- Only the rule's text is kept. The advisory committee's notes are left out.
+- A set's supplemental rules restart at Rule 1 (the Social Security rules after the civil rules); only the first rule of a number is kept, and lettered rules (admiralty Rule A) are left out.
+- The rules are as current as the Code's release. A rule amended on December 1 shows once the Law Revision Counsel's release includes it.
+- The citation extractor reads no court-rule citation. `ruleCitationsFound` in `packages/sources/src/law-text.ts` does, and `findCitations` adds what it finds.
+
+## The Code of Federal Regulations
+
+The regulations sit in the same table as the Code (`corpus = 'cfr'`), from the eCFR's bulk XML at GovInfo, one file a title. The tables are the Code's, so `us-code schema` comes first.
+
+```
+pnpm --filter @spector/db ecfr status
+LAW_TEXT_LOAD_CONFIRMED=yes pnpm --filter @spector/db ecfr load
+```
+
+The load downloads about 1 GB and takes about ten minutes. It replaces the regulations in one transaction and changes nothing when fewer than 150,000 sections were read. `--titles 29,40` replaces only those titles and leaves the rest. A title that downloads empty, or is missing (other than the reserved title 35), stops the load with nothing changed. The date shown to readers is the latest date any title says it was amended through; GovInfo updates titles as rules take effect, so rerun the load to stay current.

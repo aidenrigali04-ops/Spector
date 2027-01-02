@@ -76,7 +76,7 @@ describe("runSummary", () => {
 
   it("says a statute was read against the Code, apart from what was not checked at all", () => {
     const view = runWith([{ badge: "unverified", kind: "statute", failed: "existence" }, { badge: "out_of_coverage", kind: "statute" }, "verified"]);
-    expect(runSummary(view, AT)).toBe("1 citation: 1 verified · 1 statute read against the U.S. Code · 1 other citation unchecked · checked Dec 4, 2026");
+    expect(runSummary(view, AT)).toBe("1 citation: 1 verified · 1 statute, regulation or rule read against the official text · 1 other citation unchecked · checked Dec 4, 2026");
   });
 
   it("is empty while the run is idle or running", () => {
