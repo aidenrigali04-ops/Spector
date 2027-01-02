@@ -1801,3 +1801,10 @@ Built: `case_index_*` tables, the loader (`pnpm --filter @spector/db case-index`
 - A lettered rule ("Fed. R. Civ. P. 71A", the admiralty rules A to G) and the supplemental rules are not in our copy, and a citation to one is not read.
 - A footnote mark run into a rule number ("Fed. R. Civ. P. 56.3 The court") reads as Rule 56.3, which fails.
 - A level is looked for before the line that opens the next level beside it. Below a level whose neighbour may be a roman numeral ("(h)" then "(i)"), a level anywhere later in the text still passes.
+
+### From California's codes (2027-01-01)
+
+- Of "Gov. Code, §§ 815, 815.2" and "subds. (a), (b)" only the first section or subdivision is read.
+- A code named in full without the state ("Penal Code section 187", "Civil Code, § 51") is not read: other states have codes by the same names.
+- A section's texts are put in order by the day its history says it is operative. A text that stops applying on a date ("repealed as of") is not told from one that goes on.
+- The California Constitution, the Rules of Court and the Code of Regulations are not loaded, and citations to them stay unchecked.

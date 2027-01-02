@@ -128,9 +128,19 @@ describe("a United States Code citation", () => {
     expect(got.find((r) => r.kind === "pin_cite")).toMatchObject({ outcome: "pass", reason: "The section has a subsection (a)(2)" });
   });
 
+  it("reads a California section, in California's words", async () => {
+    const slapp = section({ corpus: "ca", title: "ccp", section: "425.16", heading: "", titleName: "Code of Civil Procedure", chapter: "ARTICLE 1. General Provisions", body: "(a) The Legislature finds and declares.\n(b) (1) A cause of action against a person arising from any act of that person in furtherance of the person’s right of petition or free speech shall be subject to a special motion to strike.\n(2) In making its determination, the court shall consider the pleadings." });
+    const got = (await by("Code Civ. Proc., § 425.16, subd. (b)(1)", [slapp], "shall be subject to a special motion to strike"))!;
+    expect(got.existence).toMatchObject({ outcome: "pass", reason: "Cal. Civ. Proc. Code § 425.16 is in the California Code of Civil Procedure, current through Dec 17, 2026" });
+    expect(got.metadata).toMatchObject({ outcome: "pass", reason: 'It is under "ARTICLE 1. General Provisions"' });
+    expect(got.pin_cite).toMatchObject({ outcome: "pass", reason: "The section has a subdivision (b)(1)" });
+    expect(got.quote_fidelity!.outcome).toBe("pass");
+    expect((await by("Cal. Penal Code § 99999", []))!.existence).toMatchObject({ outcome: "fail", reason: "No section 99999 in the California Penal Code, current through Dec 17, 2026" });
+  });
+
   it("does not take a neighbouring citation for its own, or a level from under another level", async () => {
     const law: LawText = { section: async () => ({ release: RELEASE, sections: [section()] }), search: async () => null };
-    expect(await statuteChecks({ rawText: "Cal. Civ. Proc. Code § 437c", fullText: "Cal. Civ. Proc. Code § 437c", quotedText: null, written: "Cal. Civ. Proc. Code § 437c; see also Fed. R. Civ. P. 56(a)" }, law)).toBeNull();
+    expect(await statuteChecks({ rawText: "Fla. Stat. § 768.28", fullText: "Fla. Stat. § 768.28", quotedText: null, written: "Fla. Stat. § 768.28; see also Fed. R. Civ. P. 56(a)" }, law)).toBeNull();
     const body = "(a) Time to Serve.\n(1) In General.\n(b) How to Present Defenses.\n(6) failure to state a claim;\n(7) failure to join a party.\n(h) Waiving.\n(i) first;\n(ii) second.";
     expect(hasSubsections(body, ["a", "7"])).toBe(false);
     expect(hasSubsections(body, ["a", "1"])).toBe(true);
@@ -140,7 +150,7 @@ describe("a United States Code citation", () => {
   });
 
   it("answers nothing for a citation that is not to the Code, or when the Code can't be read", async () => {
-    expect(await by("Cal. Civ. Proc. Code § 425.16", [section()])).toBeNull();
+    expect(await by("Fla. Stat. § 768.28", [section()])).toBeNull();
     expect(await by("42 U.S.C. § 1983", null)).toBeNull();
     expect(await statuteChecks(cited("42 U.S.C. § 1983"), { section: () => Promise.reject(new Error("down")), search: async () => null })).toBeNull();
   });
