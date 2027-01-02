@@ -211,3 +211,15 @@ LAW_TEXT_LOAD_CONFIRMED=yes pnpm --filter @spector/db ecfr load
 ```
 
 The load downloads about 1 GB and takes about ten minutes. It replaces the regulations in one transaction and changes nothing when fewer than 150,000 sections were read. `--titles 29,40` replaces only those titles and leaves the rest. A title that downloads empty, or is missing (other than the reserved title 35), stops the load with nothing changed. The date shown to readers is the latest date any title says it was amended through; GovInfo updates titles as rules take effect, so rerun the load to stay current.
+
+## Keeping the law current
+
+`.github/workflows/law-reload.yml` reloads the law on GitHub's machines every Monday at 09:00 UTC, and by hand from the Actions page ("Law reload", "Run workflow", where one body of law can be picked). It runs the loaders above one after another: the United States Code with the federal court rules, the regulations, California, Texas and New York. Each replaces its text in one transaction and changes nothing when what it read is short, so a failed run leaves the last good text and shows red in Actions.
+
+- It needs two repository secrets (Settings, Secrets and variables, Actions), which only the owner sets: `SPECTOR_CASE_TEXT_DATABASE_URL` and `NY_OPENLEG_API_KEY`. Without the first the run says so and does nothing.
+- The database address must be the **session pooler** one (Supabase, Connect, "Session pooler"): GitHub's machines have no IPv6 and cannot reach the direct address a laptop uses. Not the transaction pooler: the loaders hold a lock for the whole load.
+- The Code is reloaded only when the Law Revision Counsel's site names a newer release point (`us-code load --latest` reads uscode.house.gov/currency.html: "current through Public Law 119-162 (December 17, 2026), except for Public Law 119-155"). When the site words that line another way the step fails and nothing changes: load by hand with `--release` and `--through`.
+- Florida is never reloaded on the schedule: its pages are read by permission, a chapter at a time. Pick "fl" by hand after a session's laws are folded in.
+- A run ends by printing what is loaded (`state-codes status`).
+- The regulations and the three states are replaced whole each week even when nothing changed (a few GB of write-ahead log a week). A download that stalls is ended by the run's 90-minute limit. A connection that fails prints the database's host, never its password.
+- The workflow has not yet run: its first run through the session pooler is the test of the lock and the long transaction there. Watch it.

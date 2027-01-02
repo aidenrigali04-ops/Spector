@@ -4,6 +4,7 @@
  *   pnpm --filter @spector/db us-code status
  *   pnpm --filter @spector/db us-code schema
  *   LAW_TEXT_LOAD_CONFIRMED=yes pnpm --filter @spector/db us-code load --release 119-162not155 --through 2026-12-17
+ *   LAW_TEXT_LOAD_CONFIRMED=yes pnpm --filter @spector/db us-code load --latest
  *
  * SPECTOR_CASE_TEXT_DATABASE_URL names the database. `schema` and `load` refuse the firm database: its disk is
  * for the firm's own records.
@@ -16,6 +17,8 @@
  * printed in the Code's appendix titles and are loaded with it, each set as its own body of law. --release is the release point's name as its file carries it; --through is the
  * date of the last public law in it (both are on uscode.house.gov's download page). --dir reads titles already
  * unpacked in a folder and downloads nothing; it must hold every title, since the load replaces the whole Code.
+ * --latest reads the release and its date from the site's own pages, and does nothing when that release is the
+ * one loaded: a scheduled run uses it.
  */
 import { spawn } from "node:child_process";
 import { createWriteStream, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
@@ -26,7 +29,7 @@ import { pipeline } from "node:stream/promises";
 import { fileURLToPath } from "node:url";
 import { databaseTarget, sameDatabase } from "../src/connection-url";
 import { hostedSql } from "../src/hosted";
-import { courtRules, lawInsertSql, type LawSectionRow, RELEASE_NAME, RULE_CORPORA, releaseInWords, uscReleaseUrl, uscSections } from "./law-text-lib";
+import { courtRules, lawInsertSql, type LawSectionRow, RELEASE_NAME, RULE_CORPORA, releaseInWords, uscCurrentRelease, uscReleaseUrl, uscSections } from "./law-text-lib";
 
 const MIGRATION = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "supabase", "migrations", "20270101000100_law_text.sql");
 /** One load at a time on a database. */
@@ -49,6 +52,8 @@ function notTheFirm(url: string): void {
   const firm = env.SPECTOR_DATABASE_URL?.trim();
   if (firm && sameDatabase(databaseTarget(url), databaseTarget(firm))) throw new Error("That is the firm database: the Code goes in the case-law database.");
 }
+/** The site's "Currency and Updating" page, which says which release point the Code is current through. */
+const USC_HOME = "https://uscode.house.gov/currency.html";
 const connect = (url: string) => hostedSql(url, { max: 1, idleTimeoutSeconds: 0, maxLifetimeSeconds: null });
 
 function run(cmd: string, argv: string[]): Promise<number> {
@@ -109,8 +114,26 @@ async function main(): Promise<void> {
     if (env.LAW_TEXT_LOAD_CONFIRMED !== "yes") throw new Error('LAW_TEXT_LOAD_CONFIRMED is not "yes".');
     const url = need("SPECTOR_CASE_TEXT_DATABASE_URL");
     notTheFirm(url);
-    const release = valueOf("--release") ?? "";
-    const through = valueOf("--through") ?? "";
+    let release = valueOf("--release") ?? "";
+    let through = valueOf("--through") ?? "";
+    if (args.includes("--latest")) {
+      // The site's own pages say which release point the Code is current through.
+      const res = await fetch(USC_HOME, { headers: { "user-agent": "us-code-loader" } }).catch(() => null);
+      const current = res?.ok ? uscCurrentRelease(await res.text()) : null;
+      if (!current) throw new Error(`The Law Revision Counsel's site did not say which release the Code is current through (HTTP ${res?.status ?? "none"}), so nothing was changed.`);
+      const sql = connect(url);
+      try {
+        const rows = await sql.unsafe("select release from public.law_text_releases where corpus = 'usc'");
+        if ((rows[0] as unknown as { release: string } | undefined)?.release === current.release) {
+          console.log(`Already loaded: ${releaseInWords(current.release)}, current through ${current.through}.`);
+          return;
+        }
+      } finally {
+        await sql.end({ timeout: 5 });
+      }
+      ({ release, through } = current);
+      console.log(`The Code is now at ${releaseInWords(release)}, current through ${through}.`);
+    }
     if (!RELEASE_NAME.test(release)) throw new Error('--release must be a release point\'s name, such as "119-162not155".');
     if (!/^\d{4}-\d{2}-\d{2}$/.test(through)) throw new Error("--through must be YYYY-MM-DD, the date of the last public law in the release.");
     const given = valueOf("--dir");
@@ -158,6 +181,8 @@ async function main(): Promise<void> {
       await sql.unsafe("analyze public.law_sections");
       console.log(`Loaded ${total} sections: ${releaseInWords(release)}, current through ${through}.`);
     } finally {
+      // A pooled connection goes back to its pool alive: the lock is let go by name, not left to the connection's end.
+      await sql.unsafe("select pg_advisory_unlock_all()").catch(() => undefined);
       await sql.end({ timeout: 5 });
       if (!given) rmSync(dir, { recursive: true, force: true });
     }

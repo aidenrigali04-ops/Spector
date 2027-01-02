@@ -158,6 +158,26 @@ export function uscReleaseUrl(release: string): string {
   return `https://uscode.house.gov/download/releasepoints/us/pl/${congress}/${rest}/xml_uscAll@${release}.zip`;
 }
 
+const USC_MONTHS = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"];
+/**
+ * The release point the Law Revision Counsel's site says the Code is current through, from the line its pages
+ * carry: "current through Public Law 119-162 (December 17, 2026), except for Public Law 119-155" is release
+ * "119-162not155", through 2026-12-17. Null when the page does not say it in those words.
+ */
+export function uscCurrentRelease(page: string): { release: string; through: string } | null {
+  const text = decode(page.replace(/<[^>]*>/g, " ")).replace(/\s+/g, " ");
+  // The line must end where the pattern does: a list of exceptions worded another way is not read as none.
+  const m = /[Cc]urrent through Public Law (\d{3})-(\d{1,3}) \(([A-Z][a-z]+) (\d{1,2}), (\d{4})\)((?:,? except(?: for)? Public Laws? \d{3}-\d{1,3}(?:(?:,| and|, and) (?:Public Laws? )?\d{3}-\d{1,3})*)?)\s*(?:\.|$)/.exec(text);
+  if (!m) return null;
+  const month = USC_MONTHS.indexOf(m[3]!.toLowerCase());
+  const congress = m[1]!;
+  // Only laws of the same Congress can be left out of a release point's name.
+  const except = [...m[6]!.matchAll(/(\d{3})-(\d{1,3})/g)];
+  if (month < 0 || except.some((e) => e[1] !== congress)) return null;
+  const release = `${congress}-${m[2]}${except.map((e) => `not${e[2]}`).join("")}`;
+  return RELEASE_NAME.test(release) ? { release, through: `${m[5]}-${String(month + 1).padStart(2, "0")}-${m[4]!.padStart(2, "0")}` } : null;
+}
+
 /** A release in words: "Public Law 119-162, except Public Law 119-155". */
 export function releaseInWords(release: string): string {
   if (!RELEASE_NAME.test(release)) return release;

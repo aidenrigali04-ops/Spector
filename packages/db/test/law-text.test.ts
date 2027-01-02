@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { PostgresLawText, serverQueryable } from "../src";
 import { type NyNode, nyLawName, nyNoteStatus, nySections, TX_CHAPTER_FILE, txNoteStatus, txSections } from "../scripts/law-text-lib";
-import { caHeadings, camlBodyText, caOperative, caRows, caSectionListed, courtRules, datFields, ecfrDate, ecfrSections, lawBodyText, releaseInWords, uscReleaseUrl, uscSections } from "../scripts/law-text-lib";
+import { caHeadings, camlBodyText, caOperative, caRows, caSectionListed, courtRules, datFields, ecfrDate, ecfrSections, lawBodyText, releaseInWords, uscCurrentRelease, uscReleaseUrl, uscSections } from "../scripts/law-text-lib";
 import { asAnon, asUser, createTestDb, createUser, type TestPg, testSpectorDb } from "./harness";
 
 /** The text of the law (migration 20270101000100): public law, the server's alone. */
@@ -93,6 +93,17 @@ describe("a title's XML as rows", () => {
     expect(uscReleaseUrl("119-162not155")).toBe("https://uscode.house.gov/download/releasepoints/us/pl/119/162not155/xml_uscAll@119-162not155.zip");
     expect(releaseInWords("119-162not155")).toBe("Public Law 119-162, except Public Law 119-155");
     expect(releaseInWords("119-73")).toBe("Public Law 119-73");
+    // The release the site says the Code is current through, as its pages word it.
+    expect(uscCurrentRelease("<div>The United States Code Online is current through Public Law 119-162 (December 17, 2026), except for Public Law 119-155. </div>")).toEqual({ release: "119-162not155", through: "2026-12-17" });
+    expect(uscCurrentRelease("current through Public Law 119-73&nbsp;(January 5, 2027).")).toEqual({ release: "119-73", through: "2027-01-05" });
+    expect(uscCurrentRelease("current through Public Law 119-170 (March 3, 2027), except for Public Laws 119-155 and 119-166.")).toEqual({ release: "119-170not155not166", through: "2027-03-03" });
+    expect(uscCurrentRelease("Current through Public Law 119-170 (March 3, 2027), except for Public Law 119-155 and Public Law 119-166. More.")).toEqual({ release: "119-170not155not166", through: "2027-03-03" });
+    // Exceptions worded another way are not read as none.
+    expect(uscCurrentRelease("current through Public Law 119-170 (March 3, 2027), except 119-155.")).toBeNull();
+    expect(uscCurrentRelease("current through Public Law 119-170 (March 3, 2027), other than Public Law 119-155.")).toBeNull();
+    expect(uscCurrentRelease("The site is being rebuilt.")).toBeNull();
+    expect(uscCurrentRelease("current through Public Law 119-170 (Smarch 3, 2027)")).toBeNull();
+    expect(uscCurrentRelease("current through Public Law 120-2 (March 3, 2027), except for Public Law 119-155.")).toBeNull();
     expect(() => uscReleaseUrl("../etc")).toThrow();
   });
 });
