@@ -155,6 +155,15 @@ async function standingOf(c: FoundCase, sources: SourceDeps, signal?: AbortSigna
   return by ? { standing: `may no longer stand: ${by.caseName} (${by.dateFiled.slice(0, 4)}) speaks of overruling beside its name; not confirmed` } : {};
 }
 
+/** How an opinion says at its head that no majority joined all of it: a plurality, or parts that are not the Court's. */
+const SPLIT = /announced the judgment of the Court|\ban opinion (?:with respect to|as to) Parts?\b/i;
+const HEAD_CHARS = 8_000;
+/** A Supreme Court case in which part, or all, of the opinion read had no majority does not bind in that part. */
+function splitWeight(c: FoundCase, notes: ResearchNotes): string {
+  const text = c.court === "scotus" ? notes.opinions.get(c.url)?.text : undefined;
+  return text && SPLIT.test(text.slice(0, HEAD_CHARS)) ? "; but no majority joined all of this opinion: call it a plurality, and binding only in a part said to be the opinion of the Court" : "";
+}
+
 const BEARING_RANK = { states_rule: 0, cuts_against: 0, applies_rule: 1, off_point: 3 } as const;
 
 /**
@@ -171,7 +180,7 @@ export async function readAuthorities(found: FoundCases, notes: ResearchNotes, m
         standingOf(c, sources, signal).catch(() => ({})),
       ]);
       const { weight, rank } = weightOf(c.court, notes.state);
-      const merged: FoundCase = { ...c, ...reading, ...standing, weight };
+      const merged: FoundCase = { ...c, ...reading, ...standing, weight: `${weight}${splitWeight(c, notes)}` };
       return { c: merged, order: (merged.overruled ? 20 : 0) + (merged.bearing ? BEARING_RANK[merged.bearing] : 2) * 4 + rank };
     }),
   );
