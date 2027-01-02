@@ -86,7 +86,7 @@ On the hosted database: run `download`, `prepare` and `push` with the new date. 
 
 ## Opinion text (its own database)
 
-The opinions file is 55 GB packed, about 12 million opinions and 118 GB as plain text. It does not fit the firm database, so it lives in a second database, named by `SPECTOR_CASE_TEXT_DATABASE_URL`. Research searches and reads it before CourtListener's live API. It holds public case law only.
+The opinions file is 55 GB packed, about 12 million opinions and 118 GB as plain text. It does not fit the firm database, so it lives in a second database, named by `SPECTOR_CASE_TEXT_DATABASE_URL`. Research searches and reads it before CourtListener's live API, and since 2027-01-02 so do the cite check's quote and support checks (after the Caselaw Access Project, which has the page numbers). It holds public case law only.
 
 That database needs the case index too, because a search joins it for names and citations. Since 2026-12-31 the cite check reads the case index there as well whenever `SPECTOR_CASE_TEXT_DATABASE_URL` is set, so the firm database's copy is no longer read (it is deleted only with the owner's yes).
 

@@ -1,8 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { MemoryCache } from "./cache";
 import type { CaseText, CaseTextCiter, CaseTextCiting } from "./case-text";
 import { COURTS_ABOVE } from "./cl-courts";
-import { findCitingOpinions, getClOpinionText } from "./courtlistener";
+import { findCitingOpinions, getClOpinionText, OWN_TEXT_WAIT_MS } from "./courtlistener";
 import type { SourceDeps } from "./http";
 
 /** The treatment check's reading list from our own citation map, with one live search for what came after it. */
@@ -101,7 +101,7 @@ describe("findCitingOpinions with our own citation map", () => {
   });
 });
 
-describe("getClOpinionText for the treatment check", () => {
+describe("getClOpinionText with our own text", () => {
   const live = () => json({ results: [{ id: 5, plain_text: "live text" }] });
 
   it("reads a later opinion from our own text with no request, and from CourtListener when we hold none", async () => {
@@ -114,8 +114,32 @@ describe("getClOpinionText for the treatment check", () => {
     }
   });
 
-  it("leaves the quote check's read on the live source", async () => {
+  it("reads the quote check's opinion from our own text too, and from CourtListener when we hold none", async () => {
+    // Switched on 2027-01-02 after scripts/compare-own-text.ts in @spector/evals: 813 cases, 74 opinions read from
+    // the store, no quote, pin cite, existence or metadata result differed from the recorded CourtListener text.
     const own = setup({ read: async () => "our own text" }, live);
-    expect(await getClOpinionText(5, own.deps)).toMatchObject({ ok: true, value: { text: "live text" } });
+    expect(await getClOpinionText(5, own.deps)).toMatchObject({ ok: true, value: { text: "our own text", sourceId: "cl:5", pages: null } });
+    expect(own.urls).toEqual([]);
+    // Research asks the store itself, within its own wait, before it calls this: it is not asked twice.
+    const read = vi.fn(async () => "our own text");
+    expect(await getClOpinionText(5, setup({ read }, live).deps, { group: "research" })).toMatchObject({ ok: true, value: { text: "live text" } });
+    expect(read).not.toHaveBeenCalled();
+    for (const read of [async () => "", async () => null, async () => Promise.reject(new Error("down"))]) {
+      const missing = setup({ read }, live);
+      expect(await getClOpinionText(5, missing.deps)).toMatchObject({ ok: true, value: { text: "live text" } });
+      expect(missing.urls).toHaveLength(1);
+    }
+    // A store that never answers does not hang the check: after the wait, the live source.
+    vi.useFakeTimers();
+    try {
+      const hung = setup({ read: () => new Promise<never>(() => {}) }, live);
+      const pending = getClOpinionText(5, hung.deps);
+      await vi.advanceTimersByTimeAsync(OWN_TEXT_WAIT_MS + 1);
+      expect(await pending).toMatchObject({ ok: true, value: { text: "live text" } });
+    } finally {
+      vi.useRealTimers();
+    }
+    // No store at all: the live source, as before.
+    expect(await getClOpinionText(5, setup(null, live).deps)).toMatchObject({ ok: true, value: { text: "live text" } });
   });
 });
