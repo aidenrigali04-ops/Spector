@@ -172,6 +172,17 @@ One state at a time, each from its legislature's own bulk file, each its own `co
 - A section printed more than once keeps each text in the file's order: two texts of an amendment, or separate sections given one number (Penal Code § 32.56 is four). The cite check reads the one that holds the quotation or the level cited.
 - The statuses are worked out on the day of the load: a repeal or a text with a later day turns over only at the next load.
 
+**New York** (`LAW_TEXT_LOAD_CONFIRMED=yes pnpm --filter @spector/db state-codes load ny`, about three minutes of requests and then the insert, which took about twelve minutes from a laptop): asks the State Senate's Open Legislation service (legislation.nysenate.gov/api/3/laws) for its list of laws and then for each consolidated law and court act whole, one request a second (about 103 in all), and replaces New York in one transaction. Fewer than 95 laws or 35,000 sections, or a law that comes back without its text, changes nothing.
+
+- The key is `NY_OPENLEG_API_KEY` (a free account at legislation.nysenate.gov, in the owner's name). It goes in the request's address, so the loader never prints an address. `--dir <folder>` reads `laws.json` and `<LAWID>.json` files already saved and asks the service for nothing.
+- The service's terms allow any use, commercial included, and say it "isn't an official source itself": the cite check and chat say "as the State Senate publishes it online (not an official source)". Keep that wording.
+- "Current through" is the newest law's own date in the service (`lawVersion.activeDate`).
+- `title` is the service's three-letter id in lower case (`pen`, `cvp` for the C.P.L.R., `gbs`); a C.P.L.R. rule is a section like any other (`3212`). `chapter` is the article (or title or part) the section sits in.
+- The text comes in printed lines of a set width. A line that opens with a space begins a paragraph and the rest run on, so `body` has a paragraph to a line. The section's number and heading are taken off its first line.
+- An asterisk marks text with a note ("* NB Effective until July 18, 2027"). On a section's opening the note is on the whole section: it goes first in `credit`, before " || ", and sets `status`: `not_yet` (effective on a later day than the load's), `expired` (its last day has passed), `repealed` (its repeal's day has passed), else `noted`. On a subdivision the note stays in the words in square brackets and the section is `noted`.
+- A section printed twice (the text in force and the text to come) becomes two, and two sections given one number ("There are 2 § 260.31's") share it: the text in force is `n = 0`.
+- The statuses are worked out on the day of the load and turn over only at the next load.
+
 ## The federal courts' dockets
 
 The list of federal cases (`court_dockets`, migration `20270102000100`) comes from CourtListener's quarterly bulk files (Free Law Project, public domain). It holds one row a docket: court, number, name, judge, dates, nature of suit, PACER's case number. It does not hold a case's filings, parties or lawyers: the bulk files leave them out.

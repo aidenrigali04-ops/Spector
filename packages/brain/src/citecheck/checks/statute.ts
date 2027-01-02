@@ -88,22 +88,69 @@ function nextLevel(s: string): string | null {
   return /[ivxIVX]/.test(next) || /[ivxIVX]/.test(s) ? null : next;
 }
 
+type LevelForm = "paren" | "line" | "part";
 /**
- * Whether the levels cited below a section ("(b)(1)") are in its text, each after the one before and before the
- * line that opens the level beside it: "(a)(7)" is not there when the only "(7)" is under "(b)".
+ * The first line at or after a place that opens with a level's label, as New York prints one: "(b)", "1." or, in a
+ * few long sections, "PART B". `only` keeps to one of the three.
  */
-export function hasSubsections(body: string, subsections: readonly string[]): boolean {
+function linesOpening(body: string, s: string, from: number): { at: number; end: number; form: LevelForm }[] {
+  const forms: [LevelForm, string][] = [["paren", `\\(${s}\\)`]];
+  if (/^(?:\d{1,3}(?:-[a-z])?|[a-zA-Z])$/.test(s)) forms.push(["line", `${s}\\.\\s`]);
+  if (/^[A-Z]$/.test(s)) forms.push(["part", `PART ${s}\\b`]);
+  return forms
+    .flatMap(([form, label]) => {
+      const line = new RegExp(`(^|\\n)[^\\S\\n]*${label}`, "g");
+      line.lastIndex = from;
+      const m = line.exec(body);
+      return m ? [{ at: m.index + m[1]!.length, end: m.index + m[0].length, form }] : [];
+    })
+    .sort((x, y) => x.at - y.at);
+}
+
+/** A numbered text's levels from a place, before another: each way a level may be printed is tried, the earliest first. */
+function numberedStart(body: string, levels: readonly string[], from: number, until: number): number {
+  const [s, ...rest] = levels;
+  if (s === undefined) return -1;
+  const opening = linesOpening(body, s, from).filter((l) => l.at < until);
+  // A label that opens no line may follow another on its line: "(a) (i) The defendant…".
+  const inline = body.indexOf(`(${s})`, from);
+  const tries = [...opening, ...(inline >= 0 && inline < until && !opening.some((l) => l.form === "paren") ? [{ at: inline, end: inline + s.length + 2, form: "paren" as const }] : [])];
+  const next = nextLevel(s);
+  for (const found of tries) {
+    if (rest.length === 0) return found.at;
+    // The level ends at the next line of its own kind: "5." after "4.", not a "(5)" nested under it.
+    const beside = next ? linesOpening(body, next, found.end).find((l) => l.form === found.form) : undefined;
+    const at = numberedStart(body, rest, found.end, beside && beside.at < until ? beside.at : until);
+    if (at >= 0) return at;
+  }
+  return -1;
+}
+
+/**
+ * Where the last of the levels cited below a section ("(b)(1)") stands in its text, each after the one before and
+ * before the line that opens the level beside it: "(a)(7)" is not there when the only "(7)" is under "(b)". -1
+ * when it is not there. `numbered` reads a text as New York prints one: a level is the line it opens ("1.", "(a)"),
+ * so that a cross-reference earlier in the text is not taken for it, and ends at the next line of its own kind.
+ */
+export function subsectionStart(body: string, subsections: readonly string[], numbered = false): number {
+  if (numbered) return numberedStart(body, subsections, 0, body.length);
   let from = 0;
   let until = body.length;
+  let at = -1;
   for (const s of subsections) {
-    const at = body.indexOf(`(${s})`, from);
-    if (at < 0 || at >= until) return false;
-    from = at + s.length + 2;
     const next = nextLevel(s);
+    at = body.indexOf(`(${s})`, from);
+    if (at < 0 || at >= until) return -1;
+    from = at + s.length + 2;
     const beside = next ? body.indexOf(`\n(${next})`, from) : -1;
     if (beside >= 0 && beside < until) until = beside;
   }
-  return true;
+  return at;
+}
+
+/** Whether the levels cited below a section are in its text. */
+export function hasSubsections(body: string, subsections: readonly string[], numbered = false): boolean {
+  return subsections.length === 0 || subsectionStart(body, subsections, numbered) >= 0;
 }
 
 const GONE: Readonly<Record<string, string>> = {
@@ -116,6 +163,7 @@ const GONE: Readonly<Record<string, string>> = {
   unconstitutional: "was declared unconstitutional, as its publisher notes",
   amended: "was amended, and its publisher has not yet printed the new text",
   not_yet: "is not yet in effect",
+  expired: "has expired, as its publisher notes",
   noted: "carries a note from its publisher",
 };
 
@@ -135,8 +183,10 @@ export async function statuteChecks(
   const state = isStateCorpus(cite.corpus);
   const code = isRuleSet(cite.corpus) ? RULE_SETS[cite.corpus].name : (stateCode(cite.corpus, cite.title)?.name ?? (cite.corpus === "cfr" ? "the Code of Federal Regulations" : "the United States Code"));
   const unit = rule ? "rule" : "section";
-  // California calls the first level below a section a subdivision, as the federal rules do.
-  const level = rule || cite.corpus === "ca" ? "subdivision" : "subsection";
+  // California and New York call the first level below a section a subdivision, as the federal rules do.
+  const level = rule || cite.corpus === "ca" || cite.corpus === "ny" ? "subdivision" : "subsection";
+  // New York prints a subdivision as a line that opens "1.", and lawyers cite it "(1)".
+  const numbered = cite.corpus === "ny";
   let got = await law.section(cite).catch(() => null);
   if (!got) return null;
   // "§§ 1331-1332" reads as one number: when the Code has none by it, the first of the range is the section cited.
@@ -150,9 +200,25 @@ export async function statuteChecks(
       cite.subsections = [];
     }
   }
+  // New York's lawyers also write a subdivision after a point: "VTL § 1192.2" is section 1192, subdivision 2.
+  const pointed = /^(\d+)\.(\d+)$/.exec(cite.section);
+  if (cite.corpus === "ny" && got.sections.length === 0 && pointed) {
+    const base = await law.section({ ...cite, section: pointed[1]! }).catch(() => null);
+    if (base && base.sections.length > 0) {
+      got = base;
+      cite.section = pointed[1]!;
+      cite.subsections = [pointed[2]!, ...cite.subsections];
+    }
+  }
   const name = lawCitationText({ corpus: cite.corpus, title: cite.title, section: cite.section });
-  // Texas says its online text does not replace the official versions, so the result says which text was read.
-  const asOf = cite.corpus === "tx" ? `${code} as the Legislature publishes it online (not the official version), files of ${dayInWords(got.release.through)}` : `${code}, current through ${dayInWords(got.release.through)}`;
+  // Texas says its online text does not replace the official versions, and New York's Senate that its service is
+  // not an official source, so the result says which text was read.
+  const asOf =
+    cite.corpus === "tx"
+      ? `${code} as the Legislature publishes it online (not the official version), files of ${dayInWords(got.release.through)}`
+      : cite.corpus === "ny"
+        ? `${code} as the State Senate publishes it online (not an official source), current through ${dayInWords(got.release.through)}`
+        : `${code}, current through ${dayInWords(got.release.through)}`;
   const support: StatuteCheck = { kind: "proposition_support", outcome: "out_of_coverage", reason: rule ? RULE_SUPPORT_COPY : STATUTE_SUPPORT_COPY };
   if (got.sections.length === 0) {
     const reason = rule ? `No Rule ${cite.section} in ${asOf}` : state ? `No section ${cite.section} in ${asOf}` : `No section ${cite.section} in Title ${cite.title} of ${asOf}`;
@@ -167,7 +233,7 @@ export async function statuteChecks(
   const worded = got.sections.filter((s) => s.body !== "");
   const section: LawSection =
     (c.quotedText ? worded.find((s) => quotedFromSection(c.quotedText!, `${s.heading} ${s.body.replace(/\n/g, " ")}`)) : undefined) ??
-    (cite.subsections.length > 0 ? worded.find((s) => hasSubsections(s.body, cite.subsections)) : undefined) ??
+    (cite.subsections.length > 0 ? worded.find((s) => hasSubsections(s.body, cite.subsections, numbered)) : undefined) ??
     worded[0] ??
     got.sections[0]!;
   // What the publisher says of this text, when it says anything: it stands first in the credit, before " || ".
@@ -187,7 +253,7 @@ export async function statuteChecks(
   else {
     const levels = cite.subsections.map((s) => `(${s})`).join("");
     results.push(
-      hasSubsections(section.body, cite.subsections)
+      hasSubsections(section.body, cite.subsections, numbered)
         ? { kind: "pin_cite", outcome: "pass", reason: `The ${unit} has a ${level} ${levels}` }
         : { kind: "pin_cite", outcome: "fail", reason: `The ${unit} has no ${level} ${levels} now` },
     );

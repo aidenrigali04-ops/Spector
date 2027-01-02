@@ -1,6 +1,6 @@
 import type { LawSection, LawText } from "@spector/sources";
 import { describe, expect, it } from "vitest";
-import { dayInWords, hasSubsections, quotedFromSection, statuteChecks } from "./statute";
+import { dayInWords, hasSubsections, quotedFromSection, statuteChecks, subsectionStart } from "./statute";
 
 const RELEASE = { corpus: "usc", release: "119-162not155", through: "2026-12-17" };
 const section = (over: Partial<LawSection> = {}): LawSection => ({
@@ -160,6 +160,41 @@ describe("a United States Code citation", () => {
     expect(noted.treatment).toMatchObject({ outcome: "warn" });
     expect(noted.treatment!.reason).toContain("carries a note from its publisher: “The proviso in this article was repealed.”");
     expect((await by("Tex. Code Crim. Proc. art. 99.99", []))!.existence!.reason).toContain("No section 99.99 in the Texas Code of Criminal Procedure");
+  });
+
+  it("reads a New York section, finds a subdivision printed as a numbered line, and says the text is not official", async () => {
+    const murder = section({ corpus: "ny", title: "pen", section: "125.25", heading: "Murder in the second degree", titleName: "Penal Law", chapter: "Article 125. Homicide", body: "A person is guilty of murder in the second degree when:\n1. With intent to cause the death of another person, he causes the death of such person; except that it is an affirmative defense that:\n(a) (i) The defendant acted under the influence of extreme emotional disturbance.\n(b) The defendant's conduct consisted of causing or aiding a suicide.\n2. Under circumstances evincing a depraved indifference to human life.\n3. Acting alone, he commits robbery." });
+    const got = (await by("Penal Law § 125.25 (1) (a)", [murder], "acted under the influence of extreme emotional disturbance"))!;
+    expect(got.existence).toMatchObject({ outcome: "pass", reason: "N.Y. Penal Law § 125.25 is in the New York Penal Law as the State Senate publishes it online (not an official source), current through Dec 17, 2026" });
+    expect(got.pin_cite).toMatchObject({ outcome: "pass", reason: "The section has a subdivision (1)(a)" });
+    expect(got.quote_fidelity!.outcome).toBe("pass");
+    expect((await by("N.Y. Penal Law § 125.25(2)(a)", [murder]))!.pin_cite).toMatchObject({ outcome: "fail", reason: "The section has no subdivision (2)(a) now" });
+    expect((await by("N.Y. Penal Law § 125.25(4)", [murder]))!.pin_cite!.outcome).toBe("fail");
+    const dismiss = section({ corpus: "ny", title: "cvp", section: "3211", heading: "Motion to dismiss", body: "(a) Motion to dismiss cause of action. A party may move on the ground that:\n1. a defense is founded upon documentary evidence; or\n7. the pleading fails to state a cause of action.\n(b) Motion to dismiss defense.\n(e) Number, time and waiver of objections." });
+    expect((await by("CPLR 3211 (a) (7)", [dismiss]))!.pin_cite).toMatchObject({ outcome: "pass" });
+    expect((await by("CPLR 3211 (b) (7)", [dismiss]))!.pin_cite).toMatchObject({ outcome: "fail" });
+    expect((await by("N.Y. C.P.L.R. 3211(e)", [dismiss]))!.existence!.reason).toContain("N.Y. C.P.L.R. 3211 is in the New York Civil Practice Law and Rules");
+    const old = section({ corpus: "ny", title: "abc", section: "15", heading: "Officers", body: "The old words.", status: "expired", credit: "Effective until July 18, 2027 || " });
+    expect((await by("N.Y. Alco. Bev. Cont. Law § 15", [old]))!.treatment!.reason).toContain("has expired, as its publisher notes: “Effective until July 18, 2027”");
+    expect((await by("N.Y. Penal Law § 999.99", []))!.existence!.reason).toContain("No section 999.99 in the New York Penal Law as the State Senate publishes it online");
+    // A level ends at the next line of its own kind, not at a deeper "(5)"; a cross-reference is not the level; "PART B" is a level.
+    const nested = "1. First.\n4. Fourth, see paragraphs (c) and (5) of subdivision 9:\n(b) Items:\n(5) Souvenir items.\n(c) The real one.\n5. Fifth.";
+    expect(hasSubsections(nested, ["4", "c"], true)).toBe(true);
+    expect(subsectionStart(nested, ["4", "c"], true)).toBe(nested.indexOf("(c) The real one"));
+    expect(hasSubsections("PART A\n1. Old.\nPART B\n5. Disposition of property.\na. First.\nd. Factors.", ["B", "5", "d"], true)).toBe(true);
+    // A "(5)" nested under an earlier subdivision is not subdivision 5.
+    expect(hasSubsections("PART B\n1. Definitions:\nd. Separate property:\n(5) other property.\n5. Disposition of property.\nd. Factors.\n6. Maintenance.", ["B", "5", "d"], true)).toBe(true);
+    expect(hasSubsections("1. Definitions:\nd. Separate property.\n6. Maintenance.\nd. Factors.", ["5", "d"], true)).toBe(false);
+    // "VTL § 1192.2" is section 1192, subdivision 2.
+    const dwi: LawText = { section: async (c) => ({ release: RELEASE, sections: c.section === "1192" ? [section({ corpus: "ny", title: "vat", section: "1192", heading: "Operating a motor vehicle while under the influence", body: "1. Driving while ability impaired.\n2. Driving while intoxicated; per se." })] : [] }), search: async () => null };
+    const pointed = (await statuteChecks(cited("VTL § 1192.2"), dwi))!;
+    expect(pointed.find((r) => r.kind === "existence")!.reason).toContain("N.Y. Veh. & Traf. Law § 1192 is in");
+    expect(pointed.find((r) => r.kind === "pin_cite")).toMatchObject({ outcome: "pass", reason: "The section has a subdivision (2)" });
+    // Only a numbered text reads a line that opens "1." as a level.
+    expect(hasSubsections("Words.\n1. First.\n2. Second.", ["2"])).toBe(false);
+    expect(hasSubsections("Words.\n1. First.\n2. Second.", ["2"], true)).toBe(true);
+    expect(hasSubsections("1. First.\na. Inner.\n2. Second.", ["1", "a"], true)).toBe(true);
+    expect(hasSubsections("1. First.\n2. Second.\na. Inner.", ["1", "a"], true)).toBe(false);
   });
 
   it("does not take a neighbouring citation for its own, or a level from under another level", async () => {

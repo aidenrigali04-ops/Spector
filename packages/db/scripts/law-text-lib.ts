@@ -588,3 +588,155 @@ export function txSections(html: string, code: string, codeName: string, today: 
   }
   return out;
 }
+
+/** One part of a New York law as the Senate's Open Legislation service gives it: a chapter, article or section. */
+export interface NyNode {
+  locationId: string;
+  docType: string;
+  docLevelId?: string | null;
+  title?: string | null;
+  text?: string | null;
+  repealed?: boolean | null;
+  documents?: { items?: NyNode[] | null } | null;
+}
+
+export const NY_API = "https://legislation.nysenate.gov/api/3/laws";
+/** The kinds of law read: the consolidated laws and the court acts. Unconsolidated session laws are not. */
+export const NY_LAW_TYPES: readonly string[] = ["CONSOLIDATED", "COURT_ACTS"];
+/** A law's name as it is said: "Penal" is the Penal Law; "Family Court Act" is whole as it is. */
+export const nyLawName = (name: string): string => {
+  const said = name.replace(/&/g, "and").replace(/\s+/g, " ").trim();
+  return /(?:Law|Act|Rules|Code|Governments)$/.test(said) ? said : `${said} Law`;
+};
+
+const NY_MONTHS = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"];
+function nyDay(words: string): string | null {
+  const m = /\b([A-Z][a-z]+)\.?\s+(\d{1,2}),\s*(\d{4})\b/.exec(words);
+  const month = m ? NY_MONTHS.findIndex((name) => name.startsWith(m[1]!.toLowerCase().slice(0, 3))) : -1;
+  return m && month >= 0 ? `${m[3]}-${String(month + 1).padStart(2, "0")}-${m[2]!.padStart(2, "0")}` : null;
+}
+/** What a note on a whole section says of it: "Effective July 18, 2027", "Repealed January 1, 2030", "There are 2 § 260.31's". */
+export function nyNoteStatus(note: string, today: string): string {
+  const day = nyDay(note);
+  if (/^Effective until/i.test(note)) return day && day < today ? "expired" : "noted";
+  if (/^Effective\b/i.test(note)) return day ? (day > today ? "not_yet" : "") : "noted";
+  if (/^Repealed/i.test(note)) return day && day <= today ? "repealed" : "noted";
+  if (/^Expire[sd]/i.test(note)) return day && day <= today ? "expired" : "noted";
+  return "noted";
+}
+// The text in force goes first: then one with a note, one not yet in effect, and one that has ended.
+const NY_RANK = ["", "noted", "not_yet", "expired", "repealed", "reserved"];
+const NY_OPEN = /^(\*+\s*)?(?:(?:§+|Rule\.?|Section\.?|Sec\.)\s*)?(\d[0-9A-Za-z.-]*?)\.?(\*+)?(?:\s+|$)/i;
+const NY_LEVEL_NAME: Readonly<Record<string, string>> = { ARTICLE: "Article", TITLE: "Title", PART: "Part", SUBPART: "Subpart", SUBARTICLE: "Subarticle", SUBTITLE: "Subtitle" };
+
+/**
+ * The sections of one New York law, from the Senate's tree of it. The text is printed in lines of a set width: a
+ * line that opens with a space begins a paragraph, and the others run on. A section opens with its number and its
+ * heading, which are kept apart from its words. An asterisk or two marks text with a note ("* NB Effective until July 18,
+ * 2027"): where it marks the section's opening the note is on the whole section and goes first in the credit,
+ * before " || "; where it marks a subdivision the note stays in the words, in square brackets. A section printed
+ * twice (one text in force, one to come) becomes two, the text in force first.
+ */
+export function nySections(root: NyNode, law: string, lawName: string, today: string): (LawSectionRow & { corpus: "ny" })[] {
+  const out: (LawSectionRow & { corpus: "ny" })[] = [];
+  const walk = (node: NyNode, under: string) => {
+    if (node.docType === "SECTION") {
+      const section = node.locationId.replace(/\*\d*$/, "").toLowerCase();
+      const paras: string[] = [];
+      for (const raw of (node.text ?? "").replace(/\\n/g, "\n").replaceAll("\u0000", "").split("\n")) {
+        const line = raw.replace(/[^\S\n]+/g, " ").trimEnd();
+        if (line.trim() === "") continue;
+        const last = paras.at(-1);
+        if (last === undefined || line.startsWith(" ") || /^\*+\s/.test(line)) paras.push(line.trim());
+        else paras[paras.length - 1] = `${last}${/[A-Za-z]-$/.test(last) ? "" : " "}${line.trim()}`;
+      }
+      const title = (node.title ?? "").replace(/\s+/g, " ").trim();
+      const number = NY_OPEN.exec(paras[0] ?? "")?.[2]?.toLowerCase();
+      // Where each text of the section begins: the first paragraph, and a later one marked and numbered as it is.
+      const starts = paras.flatMap((para, i) => (i === 0 || (number !== undefined && /^\*+\s*(?:§|Rule|Section)/i.test(para) && NY_OPEN.exec(para)?.[2]?.toLowerCase() === number) ? [i] : []));
+      const texts = starts.length > 0 ? starts.map((at, k) => paras.slice(at, starts[k + 1] ?? paras.length)) : [[]];
+      for (const text of texts) {
+        const open = NY_OPEN.exec(text[0] ?? "");
+        const marked = open?.[1] !== undefined || open?.[3] !== undefined;
+        let rest = (text[0] ?? "").slice(open?.[0].length ?? 0);
+        let heading = title.replace(/\.{3}$/, "").trim();
+        const cut = /\.{3}$/.test(title);
+        if (heading !== "" && rest.toLowerCase().startsWith(heading.toLowerCase())) {
+          rest = rest.slice(heading.length);
+          if (cut) {
+            // The tree's heading was cut short: the text has the rest of it, to its full stop.
+            const stop = rest.search(/\.(?:\s|$)/);
+            if (stop >= 0 && stop < 300) {
+              heading += rest.slice(0, stop);
+              rest = rest.slice(stop);
+            } else if (text.length > 1 && rest.length < 300) {
+              // A heading printed on lines of its own, without a full stop: the paragraph is the heading.
+              heading += rest;
+              rest = "";
+            } else {
+              // No telling where the heading ends: the words begin at the word the tree's heading was cut in.
+              const word = heading.lastIndexOf(" ");
+              rest = `${heading.slice(word + 1)}${rest}`;
+              heading = heading.slice(0, Math.max(word, 0));
+            }
+          }
+          rest = rest.replace(/^\.?\s*(?:--\s*)?/, "");
+        } else if (open) {
+          const stop = rest.search(/\.(?:\s|$)/);
+          if (stop >= 0 && stop < 300) {
+            if (heading === "" || cut) heading = rest.slice(0, stop).trim();
+            rest = rest.slice(stop + 1).replace(/^\s*(?:--\s*)?/, "");
+          }
+        }
+        // A section that is one sentence has no heading: the sentence is its words.
+        if (rest.trim() === "" && text.slice(1).every((para) => /^\*+\s*NB\s/.test(para)) && heading !== "" && !/^\(?(?:reserved|repealed|expired|renumbered|omitted)\b/i.test(heading)) {
+          rest = `${heading}.`;
+          if (cut || heading !== title) heading = "";
+        }
+        // A mark straight after the heading is on the first subdivision.
+        let within = /^\*+\s/.test(rest.trim());
+        const body: string[] = rest.trim() === "" ? [] : [rest.trim().replace(/^\*+\s*/, "")];
+        const notes: string[] = [];
+        let inner = false;
+        for (const para of text.slice(1)) {
+          const note = /^\*+\s*NB\s+(.*)$/.exec(para)?.[1]?.trim();
+          if (note !== undefined) {
+            // A note after a marked subdivision is on that subdivision; any other is on the section.
+            if (within || !marked) {
+              body.push(`[${note}]`);
+              inner = true;
+            } else notes.push(note);
+            within = false;
+          } else if (/^\*+\s/.test(para)) {
+            body.push(para.replace(/^\*+\s*/, ""));
+            within = true;
+          } else body.push(para);
+        }
+        const words = body.filter((l) => !/^\[.*\]$/.test(l));
+        const noted = notes.map((t) => nyNoteStatus(t, today)).sort((x, y) => NY_RANK.indexOf(y) - NY_RANK.indexOf(x))[0];
+        out.push({
+          corpus: "ny",
+          title: law,
+          section,
+          n: 0,
+          heading: heading.replace(/\.$/, ""),
+          body: words.length === 0 ? "" : body.join("\n"),
+          credit: notes.length > 0 ? `${notes.join(" ")} || ` : "",
+          status: node.repealed ? "repealed" : words.length === 0 ? "reserved" : noted !== undefined && noted !== "" ? noted : inner ? "noted" : "",
+          chapter: under,
+          titleName: lawName,
+        });
+      }
+      return;
+    }
+    const kind = NY_LEVEL_NAME[node.docType];
+    const here = kind ? `${kind} ${node.docLevelId ?? ""}`.trim() + (node.title ? `. ${node.title.replace(/\s+/g, " ").trim()}` : "") : under;
+    for (const child of node.documents?.items ?? []) walk(child, here);
+  };
+  walk(root, "");
+  // A number printed more than once (two texts, or two sections given one number): the text in force is first.
+  const byNumber = new Map<string, (LawSectionRow & { corpus: "ny" })[]>();
+  for (const row of out) byNumber.set(row.section, [...(byNumber.get(row.section) ?? []), row]);
+  for (const rows of byNumber.values()) [...rows].sort((a, b) => NY_RANK.indexOf(a.status) - NY_RANK.indexOf(b.status)).forEach((row, n) => (row.n = n));
+  return out;
+}
