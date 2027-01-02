@@ -13,19 +13,21 @@
  * Only the file is read: leginfo.legislature.ca.gov's pages are never crawled.
  */
 import { spawn } from "node:child_process";
-import { createWriteStream, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { createWriteStream, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { databaseTarget, sameDatabase } from "../src/connection-url";
 import { hostedSql } from "../src/hosted";
-import { CA_DATA_URL, caHeadings, caRows, caSectionListed, type CaSectionListed, datFields, lawInsertSql } from "./law-text-lib";
+import { CA_DATA_URL, caHeadings, caRows, caSectionListed, type CaSectionListed, datFields, lawInsertSql, type LawSectionRow, TX_CHAPTER_FILE, TX_CODE_KEYS, TX_INDEX_URL, txCodeUrl, txSections } from "./law-text-lib";
 
 /** One load of the law at a time on a database: the same lock as the Code's loader. */
 const LOAD_LOCK = 20270101100;
 const BATCH = 200;
-const STATES: Readonly<Record<string, string>> = { ca: "California" };
+/** Texas's codes have far more sections than this: fewer means the files were not whole. */
+const TX_FLOOR = 100_000;
+const STATES: Readonly<Record<string, string>> = { ca: "California", tx: "Texas" };
 
 const env = process.env;
 const [command, ...args] = process.argv.slice(2);
@@ -129,7 +131,76 @@ async function main(): Promise<void> {
     }
     return;
   }
-  throw new Error("Usage: state-codes status | load ca [--year YYYY] [--zip file --through YYYY-MM-DD]");
+  if (command === "load" && args[0] === "tx") {
+    if (env.LAW_TEXT_LOAD_CONFIRMED !== "yes") throw new Error('LAW_TEXT_LOAD_CONFIRMED is not "yes".');
+    const url = need("SPECTOR_CASE_TEXT_DATABASE_URL");
+    const firm = env.SPECTOR_DATABASE_URL?.trim();
+    if (firm && sameDatabase(databaseTarget(url), databaseTarget(firm))) throw new Error("That is the firm database: the codes go in the case-law database.");
+    const dir = mkdtempSync(join(tmpdir(), "tx-codes-"));
+    try {
+      const index = await fetch(TX_INDEX_URL, { headers: { "user-agent": "state-codes-loader" } });
+      if (!index.ok) throw new Error(`The Legislature's list of codes could not be read (HTTP ${index.status}).`);
+      const listed = ((await index.json()) as { StatuteCode?: { code?: string; CodeName?: string }[] }).StatuteCode ?? [];
+      const names = new Map(listed.map((c) => [String(c.code ?? "").toLowerCase(), String(c.CodeName ?? "").replace(/&/g, "and")]));
+      const rows: (LawSectionRow & { corpus: "tx" })[] = [];
+      const today = new Date().toISOString().slice(0, 10);
+      // The law is as current as the newest of the codes' files.
+      let through = "";
+      for (const key of TX_CODE_KEYS) {
+        const name = names.get(key);
+        if (!name) throw new Error(`The Legislature's list has no code "${key.toUpperCase()}", so nothing was changed.`);
+        const res = await fetch(txCodeUrl(key), { headers: { "user-agent": "state-codes-loader" } });
+        if (!res.ok || !res.body) throw new Error(`The ${name} could not be read (HTTP ${res.status}), so nothing was changed.`);
+        const built = new Date(res.headers.get("last-modified") ?? "");
+        if (!Number.isNaN(built.getTime()) && built.toISOString().slice(0, 10) > through) through = built.toISOString().slice(0, 10);
+        const into = join(dir, key);
+        mkdirSync(into);
+        const zip = join(dir, `${key}.zip`);
+        await pipeline(Readable.fromWeb(res.body as never), createWriteStream(zip));
+        if ((await run("unzip", ["-oq", zip, "-d", into])) !== 0) throw new Error(`The ${name}'s file could not be unpacked.`);
+        rmSync(zip);
+        let count = 0;
+        // Only a chapter's own file, "pe.22.htm": "pe.22_old.htm" and "cr.17 - Copy.htm" are earlier copies left in the zip.
+        for (const file of readdirSync(into).filter((f) => TX_CHAPTER_FILE.test(f)).sort()) {
+          const found = txSections(readFileSync(join(into, file), "utf8"), key, name, today);
+          // A section two chapter files print is numbered on across them.
+          for (const row of found) rows.push(row);
+          count += found.length;
+        }
+        if (count === 0) throw new Error(`No sections were read from the ${name}, so nothing was changed.`);
+        console.log(`${name}: ${count} sections.`);
+      }
+      if (!through) throw new Error("The files do not say when they were built, so nothing was changed.");
+      const seen = new Map<string, number>();
+      for (const row of rows) {
+        const key = `${row.title}|${row.section}`;
+        row.n = seen.get(key) ?? 0;
+        seen.set(key, row.n + 1);
+      }
+      if (rows.length < TX_FLOOR) throw new Error(`Only ${rows.length} sections were read, so nothing was changed.`);
+      const sql = connect(url);
+      try {
+        const lock = await sql.unsafe(`select pg_try_advisory_lock(${LOAD_LOCK}) as got`);
+        if (!(lock[0] as unknown as { got: boolean }).got) throw new Error("Another load is running on this database.");
+        await sql.begin(async (tx) => {
+          await tx.unsafe("delete from public.law_sections where corpus = 'tx'");
+          for (let i = 0; i < rows.length; i += BATCH) await tx.unsafe(lawInsertSql(), [JSON.stringify(rows.slice(i, i + BATCH))]);
+          await tx.unsafe(
+            "insert into public.law_text_releases (corpus, release, through, sections) values ('tx', $1::text, $2::date, $3::int) on conflict (corpus) do update set release = excluded.release, through = excluded.through, sections = excluded.sections, loaded_at = now()",
+            [`tcss ${through}`, through, rows.length],
+          );
+        });
+        await sql.unsafe("analyze public.law_sections");
+        console.log(`Texas: ${rows.length} sections of ${TX_CODE_KEYS.length} codes (${rows.filter((r) => r.body === "").length} without words), files as of ${through}.`);
+      } finally {
+        await sql.end({ timeout: 5 });
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+    return;
+  }
+  throw new Error("Usage: state-codes status | load ca [--year YYYY] [--zip file --through YYYY-MM-DD] | load tx");
 }
 
 main().catch((e: unknown) => {

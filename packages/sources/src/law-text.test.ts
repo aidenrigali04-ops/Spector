@@ -118,14 +118,31 @@ describe("United States Code citations in a text", () => {
   });
 
   it("reads no California section from another state's code or a code named without its state", () => {
-    expect(stateCitationsFound("Tex. Gov. Code, § 311.005. Tex. Penal Code § 19.02. Fla. Stat. § 768.28. Family Code section 3011. Civil Code, § 51. Penal Code § 187.")).toEqual([]);
-    expect(stateCitationsFound("Tex. Bus. & Com. Code, § 17.46(b); Texas Ins. Code, § 541.060; Illinois Veh. Code, § 11-501; Nevada Code Civ. Proc., § 12; Cal. Com. Code § 2-314")).toEqual([]);
+    const california = (t: string) => stateCitationsFound(t).filter((f) => f.cite.corpus === "ca");
+    expect(california("Tex. Gov. Code, § 311.005. Tex. Penal Code § 19.02. Fla. Stat. § 768.28. Family Code section 3011. Civil Code, § 51. Penal Code § 187.")).toEqual([]);
+    expect(california("Tex. Bus. & Com. Code, § 17.46(b); Texas Ins. Code, § 541.060; Illinois Veh. Code, § 11-501; Nevada Code Civ. Proc., § 12; Cal. Com. Code § 2-314")).toEqual([]);
+    expect(stateCitationsFound("Illinois Veh. Code, § 11-501; Nevada Code Civ. Proc., § 12; Fla. Stat. § 768.28")).toEqual([]);
   });
 
   it("reads two-letter sections, West's spacing, a cite after a signal and a spelled-out subdivision", () => {
     const ca = (t: string) => stateCitationsFound(t).map((f) => lawCitationText(f.cite));
     expect(ca("Cal. Penal Code § 1203.1ab; Cal.Civ.Code § 1542; Cal. Govt. Code § 12940(a)")).toEqual(["Cal. Penal Code § 1203.1ab", "Cal. Civ. Code § 1542", "Cal. Gov't Code § 12940(a)"]);
     expect(ca("It is settled. Cf. Pen. Code, § 187, subdivision (a). Evid. Code, § 1101, subd. (b).")).toEqual(["Cal. Penal Code § 187(a)", "Cal. Evid. Code § 1101(b)"]);
+  });
+
+  it("reads Texas's codes, always with the state, and the Code of Criminal Procedure's articles", () => {
+    const tx = (t: string) => stateCitationsFound(t).map((f) => lawCitationText(f.cite));
+    expect(tx("Tex. Civ. Prac. & Rem. Code § 16.003(a); TEX. PENAL CODE ANN. § 19.02(b)(1); Tex. Code Crim. Proc. Ann. art. 42A.001; Texas Family Code section 6.001; Tex. Gov’t Code § 311.005(2)")).toEqual([
+      "Tex. Civ. Prac. & Rem. Code § 16.003(a)",
+      "Tex. Penal Code § 19.02(b)(1)",
+      "Tex. Code Crim. Proc. art. 42A.001",
+      "Tex. Fam. Code § 6.001",
+      "Tex. Gov't Code § 311.005(2)",
+    ]);
+    expect(stateCitationsFound("Tex. Tax Code § 11.13")[0]!.cite).toEqual({ corpus: "tx", title: "tx", section: "11.13", subsections: [] });
+    expect(tx("Penal Code § 19.02. Tex. R. Civ. P. 166a. Tex. Const. art. I, § 8. Family Code section 6.001. Tex. Ins. Code art. 21.21.")).toEqual([]);
+    expect(tx("Tex. Penal Code § 46.02(a-1); Tex. Fam. Code § 154.125(a-1)(2); Tex. Bus. & Comm. Code § 17.50(a)")).toEqual(["Tex. Penal Code § 46.02(a-1)", "Tex. Fam. Code § 154.125(a-1)(2)", "Tex. Bus. & Com. Code § 17.50(a)"]);
+    expect(lawSectionUrl({ corpus: "tx", title: "cr", section: "42a.001" })).toBe("https://statutes.capitol.texas.gov/Docs/CR/htm/CR.42A.htm#42A.001");
   });
 
   it("gives the publisher's page for a section", () => {

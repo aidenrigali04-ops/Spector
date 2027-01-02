@@ -138,6 +138,30 @@ describe("a United States Code citation", () => {
     expect((await by("Cal. Penal Code § 99999", []))!.existence).toMatchObject({ outcome: "fail", reason: "No section 99999 in the California Penal Code, current through Dec 17, 2026" });
   });
 
+  it("reads a Texas section and says which text was read, and flags one its publisher notes is unconstitutional", async () => {
+    const murder = section({ corpus: "tx", title: "pe", section: "19.02", heading: "MURDER", titleName: "Penal Code", chapter: "CHAPTER 19. CRIMINAL HOMICIDE", body: "(a) In this section:\n(1) \"Adequate cause\" means cause.\n(b) A person commits an offense if the person:\n(1) intentionally or knowingly causes the death of an individual;" });
+    const got = (await by("Tex. Penal Code Ann. § 19.02(b)(1)", [murder], "intentionally or knowingly causes the death of an individual"))!;
+    expect(got.existence).toMatchObject({ outcome: "pass", reason: "Tex. Penal Code § 19.02 is in the Texas Penal Code as the Legislature publishes it online (not the official version), files of Dec 17, 2026" });
+    expect(got.metadata!.reason).toBe('It is headed "MURDER"');
+    expect(got.pin_cite).toMatchObject({ outcome: "pass", reason: "The section has a subsection (b)(1)" });
+    expect(got.quote_fidelity!.outcome).toBe("pass");
+    const struck = (await by("Tex. Penal Code § 21.06", [section({ corpus: "tx", title: "pe", section: "21.06", heading: "HOMOSEXUAL CONDUCT", body: "(a) A person commits an offense.", status: "unconstitutional" })], "A person commits an offense"))!;
+    expect(struck.quote_fidelity!.outcome).toBe("pass");
+    expect(struck.treatment).toMatchObject({ outcome: "warn" });
+    expect(struck.treatment!.reason).toContain("Tex. Penal Code § 21.06 was declared unconstitutional, as its publisher notes");
+    // Separate sections given one number: the one that holds the quotation is the one read.
+    const card = section({ corpus: "tx", title: "pe", section: "32.56", heading: "FRAUDULENT USE OF GIFT CARD", body: "(a) A person commits an offense if the person uses a gift card." });
+    const deed = section({ corpus: "tx", title: "pe", section: "32.56", heading: "FALSE DEED", body: "(a) A person commits an offense if the person files a false deed." });
+    const two = (await by("Tex. Penal Code § 32.56(a)", [card, deed], "files a false deed"))!;
+    expect(two.metadata!.reason).toBe('It is headed "FALSE DEED"');
+    expect(two.quote_fidelity!.outcome).toBe("pass");
+    expect(two.treatment!.reason).toContain("separate sections given one number");
+    const noted = (await by("Tex. Code Crim. Proc. art. 44.02", [section({ corpus: "tx", title: "cr", section: "44.02", heading: "DEFENDANT MAY APPEAL", body: "A defendant has the right of appeal.", status: "noted", credit: "The proviso in this article was repealed. || Acts 1965." })]))!;
+    expect(noted.treatment).toMatchObject({ outcome: "warn" });
+    expect(noted.treatment!.reason).toContain("carries a note from its publisher: “The proviso in this article was repealed.”");
+    expect((await by("Tex. Code Crim. Proc. art. 99.99", []))!.existence!.reason).toContain("No section 99.99 in the Texas Code of Criminal Procedure");
+  });
+
   it("does not take a neighbouring citation for its own, or a level from under another level", async () => {
     const law: LawText = { section: async () => ({ release: RELEASE, sections: [section()] }), search: async () => null };
     expect(await statuteChecks({ rawText: "Fla. Stat. § 768.28", fullText: "Fla. Stat. § 768.28", quotedText: null, written: "Fla. Stat. § 768.28; see also Fed. R. Civ. P. 56(a)" }, law)).toBeNull();

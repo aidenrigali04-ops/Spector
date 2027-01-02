@@ -468,3 +468,123 @@ export function caRows(listed: readonly CaSectionListed[], headings: ReadonlyMap
 }
 
 export const CA_DATA_URL = (year: number): string => `https://downloads.leginfo.legislature.ca.gov/pubinfo_${year}.zip`;
+
+// ---------------------------------------------------------------------------------------------
+// Texas's codes, from the Legislature's per-code files (tcss.legis.texas.gov/resources/Zips/PE.htm.zip): one
+// HTML file to a chapter, each section opened by an anchor of its number and a bold "Sec. 19.02.  MURDER." link.
+
+/** The codes loaded, by the Legislature's key, and the files' index. The Constitution, uncodified laws and Vernon's Civil Statutes are left out. */
+export const TX_CODE_KEYS = ["ag", "al", "bc", "bo", "cp", "cr", "ed", "el", "es", "fa", "fi", "gv", "hs", "hr", "in", "la", "lg", "nr", "oc", "pw", "pe", "pr", "sd", "tx", "tn", "ut", "wa"] as const;
+export const TX_INDEX_URL = "https://statutes.capitol.texas.gov/assets/StatuteCodeDownloads.json";
+export const txCodeUrl = (key: string): string => `https://tcss.legis.texas.gov/resources/Zips/${key.toUpperCase()}.htm.zip`;
+
+/** A chapter's own file in a code's zip: "pe.19.htm", "CR.42A.htm". */
+export const TX_CHAPTER_FILE = /^[a-z0-9]{2}\.[0-9a-z]+\.htm$/i;
+const TX_ANCHOR = /<a name="[^"]+"><\/a><a name="[\d.]+"><\/a>/g;
+// The section's own bold link. Centred notes may stand before it: "Text of article effective until April 01, 2027".
+const TX_HEAD = /<a target="_blank"[^>]*font-weight:bold[^>]*>\s*(?:Sec|Art)\.\s+([0-9][0-9A-Za-z.]*?)\.(?:\s+([^<]*))?<\/a>/;
+const txText = (html: string): string => decode(html.replace(/<[^>]*>/g, " ")).replace(/\s+/g, " ").replace(/ ([,.;:)])/g, "$1").trim();
+const TX_CREDIT = /^(?:Acts? \d{4}|Added (?:as|by)\b|Amended by|(?:Subsecs?|Secs?|Arts?)\.? [^.]{0,40}\b(?:amended|added|repealed) by|Transferred|Redesignated|Renumbered|Reenacted|Repealed by)/;
+const TX_MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+const NOTE = "\u0001";
+
+/** The latest day a note names, "YYYY-MM-DD": "effective on April 01, 2027", "eff. Sept. 1, 2027". "" when it names none. */
+function txNoteDay(note: string): string {
+  let latest = "";
+  for (const m of note.matchAll(/\b([A-Z][a-z]{2})[a-z]*\.?\s+(\d{1,2}),\s+(\d{4})/g)) {
+    const month = TX_MONTHS.indexOf(m[1]!.toLowerCase());
+    if (month < 0) continue;
+    const day = `${m[3]}-${String(month + 1).padStart(2, "0")}-${m[2]!.padStart(2, "0")}`;
+    if (day > latest) latest = day;
+  }
+  return latest;
+}
+
+/**
+ * What a note before a section says of it, as a status: "" for a note that only names the act a text comes from
+ * or says the text applies until a day. `today` is "YYYY-MM-DD": a repeal or a text with a later day has not happened yet.
+ */
+export function txNoteStatus(note: string, today: string): string {
+  if (/declared unconstitutional/i.test(note)) return "unconstitutional";
+  if (/Pending publication of the current statutes/i.test(note)) return "amended";
+  const later = txNoteDay(note) > today;
+  if (/^Text of (?:section|article|chapter|subchapter) effective on\b/i.test(note)) return later ? "not_yet" : "";
+  if (/^Text of (?:section|article|chapter|subchapter) effective until\b/i.test(note)) return later ? "" : "noted";
+  // "…, this section was repealed by…": the whole section. "The proviso in this article was repealed" is a part.
+  if (/(?:^|,\s)this (?:section|article) was repealed\b/i.test(note) && !later) return "repealed";
+  if (/^(?:Text of (?:section|article) as |For text of |For expiration of )/i.test(note)) return "";
+  return "noted";
+}
+
+const TX_RANK = ["", "noted", "amended", "not_yet", "repealed", "unconstitutional"];
+
+/**
+ * One chapter file's sections as rows. A section printed more than once (two texts of an amendment, or separate
+ * sections given one number) keeps each in the file's order. The lines of acts under a section are its credit,
+ * not its words. A publisher's note before a section goes first in the credit, before " || "; a note inside a
+ * section ("Text of subsection effective until…") stays in its words, in square brackets.
+ */
+export function txSections(html: string, code: string, codeName: string, today: string): (LawSectionRow & { corpus: "tx" })[] {
+  const title = /<title>([^<]*)<\/title>/.exec(html)?.[1] ?? "";
+  // "PENAL CODE  CHAPTER 19. CRIMINAL HOMICIDE": the chapter is what follows the code's name.
+  const chapter = decode(title).replace(/\s+/g, " ").trim().replace(new RegExp(`^${codeName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*`, "i"), "");
+  const out: (LawSectionRow & { corpus: "tx" })[] = [];
+  const seen = new Map<string, number>();
+  const starts = [...html.matchAll(TX_ANCHOR)].map((m) => m.index + m[0].length);
+  for (let i = 0; i < starts.length; i++) {
+    const chunk = html.slice(starts[i]!, i + 1 < starts.length ? starts[i + 1]! : html.length);
+    const head = TX_HEAD.exec(chunk);
+    if (!head) continue;
+    const section = head[1]!.toLowerCase();
+    // What the publisher says of this text before it: when it applies, that it was repealed or held unconstitutional.
+    const notes = [...chunk.slice(0, head.index).matchAll(/<p class="center"[^>]*>([\s\S]*?)<\/p>/g)].map((m) => txText(m[1]!)).filter((t) => t !== "");
+    const lines = decode(
+      chunk
+        .slice(head.index + head[0].length)
+        // A centred line is a note on what follows, or the next subchapter's heading: marked, and told apart below.
+        .replace(/<p class="center"[^>]*>([\s\S]*?)<\/p>/g, (_, inner: string) => `\n${NOTE}${inner.replace(/<[^>]*>/g, " ")}\n`)
+        .replace(/<(?:p|br|tr|table)\b[^>]*>/g, "\n")
+        .replace(/<\/(?:td|th)>/g, " ")
+        .replace(/<[^>]*>/g, ""),
+    )
+      .split("\n")
+      .map((l) => l.replace(/\s+/g, " ").trim())
+      .filter((l) => l !== "" && l !== NOTE);
+    const body: string[] = [];
+    const credit: string[] = [];
+    let inner = false;
+    for (const line of lines) {
+      if (line.startsWith(NOTE)) {
+        const note = line.slice(1).trim().replace(/ ([,.;:)])/g, "$1");
+        // A heading is in capitals ("SUBCHAPTER B. ..."); a note is a sentence.
+        if (/[a-z]{3}/.test(note)) {
+          body.push(`[${note}]`);
+          inner = true;
+        }
+      } else if (TX_CREDIT.test(line)) credit.push(line);
+      else body.push(line);
+    }
+    // A note after the section's last words is about what comes next, not this section.
+    while (body.length > 0 && /^\[.*\]$/.test(body.at(-1)!)) body.pop();
+    if (!body.some((l) => /^\[.*\]$/.test(l))) inner = false;
+    const words = body.filter((l) => !/^\[.*\]$/.test(l));
+    const n = seen.get(section) ?? 0;
+    seen.set(section, n + 1);
+    const heading = decode(head[2] ?? "").replace(/\s+/g, " ").trim().replace(/\.$/, "");
+    const acts = credit.join(" ");
+    const noted = notes.map((t) => txNoteStatus(t, today)).sort((x, y) => TX_RANK.indexOf(y) - TX_RANK.indexOf(x))[0] ?? "";
+    out.push({
+      corpus: "tx",
+      title: code,
+      section,
+      n,
+      heading,
+      body: (words.length === 0 ? "" : body.join("\n")).replaceAll("\u0000", ""),
+      credit: notes.length > 0 ? `${notes.join(" ")} || ${acts}` : acts,
+      status: noted !== "" ? noted : words.length === 0 ? (/Repealed/i.test(acts) ? "repealed" : /Transferred|Redesignated|Renumbered/i.test(acts) ? "transferred" : "reserved") : inner ? "noted" : "",
+      chapter,
+      titleName: codeName,
+    });
+  }
+  return out;
+}

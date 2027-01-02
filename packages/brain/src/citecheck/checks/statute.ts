@@ -113,6 +113,10 @@ const GONE: Readonly<Record<string, string>> = {
   unknown: "has no text now",
   reserved: "is reserved and has no text",
   abrogated: "was abrogated",
+  unconstitutional: "was declared unconstitutional, as its publisher notes",
+  amended: "was amended, and its publisher has not yet printed the new text",
+  not_yet: "is not yet in effect",
+  noted: "carries a note from its publisher",
 };
 
 /**
@@ -147,7 +151,8 @@ export async function statuteChecks(
     }
   }
   const name = lawCitationText({ corpus: cite.corpus, title: cite.title, section: cite.section });
-  const asOf = `${code}, current through ${dayInWords(got.release.through)}`;
+  // Texas says its online text does not replace the official versions, so the result says which text was read.
+  const asOf = cite.corpus === "tx" ? `${code} as the Legislature publishes it online (not the official version), files of ${dayInWords(got.release.through)}` : `${code}, current through ${dayInWords(got.release.through)}`;
   const support: StatuteCheck = { kind: "proposition_support", outcome: "out_of_coverage", reason: rule ? RULE_SUPPORT_COPY : STATUTE_SUPPORT_COPY };
   if (got.sections.length === 0) {
     const reason = rule ? `No Rule ${cite.section} in ${asOf}` : state ? `No section ${cite.section} in ${asOf}` : `No section ${cite.section} in Title ${cite.title} of ${asOf}`;
@@ -157,9 +162,20 @@ export async function statuteChecks(
       support,
     ];
   }
-  // The text in force: the first the Code prints that has words; a later one is a version not yet in effect.
-  const section: LawSection = got.sections.find((s) => s.body !== "") ?? got.sections[0]!;
-  const gone = section.body === "" || section.status !== "";
+  // The text meant: of those with words, the one that holds the quotation, else the one with the levels cited, else
+  // the first printed (a later one is a version not yet in effect, or another section given the same number).
+  const worded = got.sections.filter((s) => s.body !== "");
+  const section: LawSection =
+    (c.quotedText ? worded.find((s) => quotedFromSection(c.quotedText!, `${s.heading} ${s.body.replace(/\n/g, " ")}`)) : undefined) ??
+    (cite.subsections.length > 0 ? worded.find((s) => hasSubsections(s.body, cite.subsections)) : undefined) ??
+    worded[0] ??
+    got.sections[0]!;
+  // What the publisher says of this text, when it says anything: it stands first in the credit, before " || ".
+  const noteAt = section.credit.indexOf(" || ");
+  const note = noteAt > 0 ? `: “${section.credit.slice(0, noteAt).slice(0, 240)}”` : "";
+  // No words to read a level or a quotation against; a section with a status may still print its words.
+  const gone = section.body === "";
+  const flagged = gone || section.status !== "";
   const evidence = `${name}. ${section.heading}\n${section.body}`.slice(0, EVIDENCE_CHARS);
   const results: StatuteCheck[] = [
     { kind: "existence", outcome: "pass", reason: `${name} is in ${asOf}`, evidenceText: evidence },
@@ -187,10 +203,10 @@ export async function statuteChecks(
     );
   results.push(support);
   results.push(
-    gone
-      ? { kind: "treatment", outcome: "warn", reason: `${name} ${GONE[section.status] ?? "has no text now"} (${asOf})` }
+    flagged
+      ? { kind: "treatment", outcome: "warn", reason: `${name} ${GONE[section.status] ?? "has no text now"}${note} (${asOf})` }
       : got.sections.length > 1
-        ? { kind: "treatment", outcome: "warn", reason: `More than one text of ${name} is printed: an amendment is not yet in effect (${asOf})` }
+        ? { kind: "treatment", outcome: "warn", reason: state ? `More than one text of ${name} is printed (an amendment not yet in effect, or separate sections given one number): check which is meant (${asOf})` : `More than one text of ${name} is printed: an amendment is not yet in effect (${asOf})` }
         : { kind: "treatment", outcome: "pass", reason: `In force in ${asOf}. Court decisions on the ${unit} are not checked` },
   );
   return results;

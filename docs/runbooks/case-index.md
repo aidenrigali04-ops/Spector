@@ -163,6 +163,15 @@ One state at a time, each from its legislature's own bulk file, each its own `co
 - A section has no heading of its own; the heading it sits under is kept as `chapter`. A section printed twice (an amendment not yet operative) keeps both texts, the earlier first, and the cite check says so.
 - The Constitution and uncodified acts are in the file and are not loaded.
 
+**Texas** (`LAW_TEXT_LOAD_CONFIRMED=yes pnpm --filter @spector/db state-codes load tx`, about ten minutes): reads the Legislature's list of codes (statutes.capitol.texas.gov), downloads each of 27 codes' HTML zip from tcss.legis.texas.gov (one request a code, 27 in all) and replaces Texas in one transaction. A code that is missing or empty, or under 100,000 sections in all, changes nothing.
+
+- The state says the online text is "not intended to replace official versions": the cite check's wording says which text was read. Keep that wording.
+- One file is a chapter; only a chapter's own file is read (`pe.19.htm`), not the earlier copies some zips carry (`pe.22_old.htm`, `cr.17 - Copy.htm`).
+- The date shown is the newest file's date, not a "current through" the state gives.
+- A centred note before a section goes first in `credit`, before " || ", and sets `status`: `unconstitutional`, `repealed`, `amended` (the new text is not yet printed), `not_yet` (its text takes effect on a later day than the load's), or `noted` for any other note. A note inside a section ("Text of subsection effective until…") stays in its words in square brackets and makes the section `noted`. The cite check quotes the note in its caution.
+- A section printed more than once keeps each text in the file's order: two texts of an amendment, or separate sections given one number (Penal Code § 32.56 is four). The cite check reads the one that holds the quotation or the level cited.
+- The statuses are worked out on the day of the load: a repeal or a text with a later day turns over only at the next load.
+
 ## The Code of Federal Regulations
 
 The regulations sit in the same table as the Code (`corpus = 'cfr'`), from the eCFR's bulk XML at GovInfo, one file a title. The tables are the Code's, so `us-code schema` comes first.
