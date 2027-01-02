@@ -1,5 +1,6 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { PostgresLawText, serverQueryable } from "../src";
+import { TX_CHAPTER_FILE, txNoteStatus, txSections } from "../scripts/law-text-lib";
 import { caHeadings, camlBodyText, caOperative, caRows, caSectionListed, courtRules, datFields, ecfrDate, ecfrSections, lawBodyText, releaseInWords, uscReleaseUrl, uscSections } from "../scripts/law-text-lib";
 import { asAnon, asUser, createTestDb, createUser, type TestPg, testSpectorDb } from "./harness";
 
@@ -235,6 +236,48 @@ describe("California's codes from the Legislature's data file", () => {
       ["ca", "pen", "1203.1ab", 0, "two.lob"],
     ]);
     expect(rows[0]).toMatchObject({ chapter: "ARTICLE 1. General Provisions", titleName: "Code of Civil Procedure", heading: "", credit: "Amended by Stats. 2024, Ch. 444, Sec. 1. (SB 577)" });
+  });
+});
+
+describe("Texas's codes from the Legislature's chapter files", () => {
+  // A constructed chapter in the shape of the Legislature's files.
+  const link = (n: string, rest: string) => `<a target="_blank" href="https://statutes.capitol.texas.gov/Docs/PE/htm/PE.19.htm#${n}" style="color:inherit;font-weight:bold;">Sec. ${n}.  ${rest}</a>`;
+  const anchor = (n: string) => `<p class="left"><a name="${n}"></a><a name="62070.53391"></a></p>`;
+  const html = `<html><head><title>PENAL CODE  CHAPTER 19. CRIMINAL HOMICIDE</title></head><body><pre>
+<p class="center">PENAL CODE</p><br /><p class="center">CHAPTER 19. CRIMINAL HOMICIDE</p><br />${anchor("19.01")}<p style="text-indent:7ex;" class="left">${link("19.01", "TYPES OF CRIMINAL HOMICIDE.")}  (a)  A person commits criminal homicide.</p><p style="text-indent:7ex;" class="left">(b)  Criminal homicide is murder, see Section <a target="_blank" href="x">19.02</a>.</p>
+<p class="left">Acts 1973, 63rd Leg., p. 883, ch. 399, Sec. 1, eff. Jan. 1, 1974.</p>
+<p class="center">SUBCHAPTER B. MORE</p>${anchor("19.06")}<p class="center">Section 19.06 was declared unconstitutional by a court.</p><br /><p style="text-indent:7ex;" class="left">${link("19.06", "AN OFFENSE.")}  A person commits an offense.</p>
+<p class="left">Added by Acts 2003, 78th Leg., ch. 822, Sec. 2.03, eff. Sept. 1, 2003.</p>
+${anchor("19.07")}<p class="center">Text of section effective until April 01, 2027</p><br /><p style="text-indent:7ex;" class="left">${link("19.07", "FIRST TEXT.")}  Now.</p>
+${anchor("19.07")}<p class="center">Text of section effective on April 01, 2027</p><br /><p style="text-indent:7ex;" class="left">${link("19.07", "SECOND TEXT.")}  Later.</p></pre></body></html>`;
+
+  it("gives each section its number, heading, words and credit, and keeps a publisher's note", () => {
+    const rows = txSections(html, "pe", "Penal Code", "2027-01-02");
+    expect(rows.map((r) => [r.section, r.n, r.heading, r.status, r.body])).toEqual([
+      ["19.01", 0, "TYPES OF CRIMINAL HOMICIDE", "", "(a) A person commits criminal homicide.\n(b) Criminal homicide is murder, see Section 19.02."],
+      ["19.06", 0, "AN OFFENSE", "unconstitutional", "A person commits an offense."],
+      ["19.07", 0, "FIRST TEXT", "", "Now."],
+      ["19.07", 1, "SECOND TEXT", "not_yet", "Later."],
+    ]);
+    expect(rows[0]).toMatchObject({ corpus: "tx", title: "pe", chapter: "CHAPTER 19. CRIMINAL HOMICIDE", titleName: "Penal Code", credit: "Acts 1973, 63rd Leg., p. 883, ch. 399, Sec. 1, eff. Jan. 1, 1974." });
+    expect(rows[1]!.credit).toBe("Section 19.06 was declared unconstitutional by a court. || Added by Acts 2003, 78th Leg., ch. 822, Sec. 2.03, eff. Sept. 1, 2003.");
+  });
+
+  it("reads what a note says, and keeps a note inside a section with its words", () => {
+    expect(txNoteStatus("Without reference to the amendment of this section, this section was repealed by Acts 2021, 87th Leg., R.S., Ch. 809, Sec. 26(10), eff. September 1, 2021.", "2027-01-02")).toBe("repealed");
+    expect(txNoteStatus("Without reference to the amendment of this article, the proviso in this article was repealed by Acts 1981.", "2027-01-02")).toBe("noted");
+    expect(txNoteStatus("Without reference to the amendment of this article, this article was repealed by Acts 2025, eff. April 1, 2027.", "2027-01-02")).toBe("noted");
+    expect(txNoteStatus("Text of article effective until April 01, 2027", "2027-01-02")).toBe("");
+    expect(txNoteStatus("Text of article effective on April 01, 2027", "2027-04-02")).toBe("");
+    expect(txNoteStatus("Text of section as added by Acts 2025, 89th Leg., R.S., Ch. 19 (S.B. 1809), Sec. 1", "2027-01-02")).toBe("");
+    const inner = `${anchor("19.08")}<p style="text-indent:7ex;" class="left">${link("19.08", "TWO TEXTS OF ONE LEVEL.")}  (a)  First.</p><p class="center">Text of subsection effective until April 01, 2027</p><p style="text-indent:7ex;" class="left">(b)  Old.</p><p class="center">Text of subsection effective on April 01, 2027</p><p style="text-indent:7ex;" class="left">(b)  New.</p>
+<p class="left">Subsec. (b) amended by Acts 2025, 89th Leg., ch. 1.</p><p class="center">SUBCHAPTER C. NEXT</p>`;
+    const [row] = txSections(inner, "pe", "Penal Code", "2027-01-02");
+    expect(row).toMatchObject({ status: "noted", credit: "Subsec. (b) amended by Acts 2025, 89th Leg., ch. 1.", body: "(a) First.\n[Text of subsection effective until April 01, 2027]\n(b) Old.\n[Text of subsection effective on April 01, 2027]\n(b) New." });
+  });
+
+  it("reads a chapter's own file and no earlier copy left beside it", () => {
+    expect(["pe.19.htm", "CR.42A.htm", "pe.22_old.htm", "cr.17 - Copy.htm", "cr.17-old.htm"].filter((f) => TX_CHAPTER_FILE.test(f))).toEqual(["pe.19.htm", "CR.42A.htm"]);
   });
 });
 

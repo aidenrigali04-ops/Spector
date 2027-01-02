@@ -18,13 +18,15 @@ export const RULES_TITLE = "rules";
 export const isRuleSet = (corpus: string): corpus is RuleSet => corpus in RULE_SETS;
 
 /** The states whose codes are loaded. */
-export type StateCorpus = "ca";
+export type StateCorpus = "ca" | "tx";
 
 /** One code of a state: its name in a sentence, how it is cited, and the ways its name is written before "Code". */
 export interface StateCode {
   name: string;
   cited: string;
   forms: readonly string[];
+  /** What stands before the number when it is not "§": the Texas Code of Criminal Procedure has articles, "art.". */
+  mark?: string;
 }
 
 const ca = (full: string, bluebook: string, ...more: string[]): StateCode => ({
@@ -68,7 +70,43 @@ export const CA_CODES: Readonly<Record<string, StateCode>> = {
   wat: ca("Water", "Water", "Wat."),
   wic: ca("Welfare and Institutions", "Welf. & Inst."),
 };
-export const STATE_CODES: Readonly<Record<StateCorpus, Readonly<Record<string, StateCode>>>> = { ca: CA_CODES };
+const tx = (full: string, bluebook: string, ...more: string[]): StateCode => ({
+  name: `the Texas ${full} Code`,
+  cited: `Tex. ${bluebook} Code`,
+  forms: [bluebook, full, ...more],
+});
+
+/** Texas's codes, keyed as the Legislature's files name them (lower case). The forms are the Bluebook's and the full name. */
+export const TX_CODES: Readonly<Record<string, StateCode>> = {
+  ag: tx("Agriculture", "Agric.", "Agr."),
+  al: tx("Alcoholic Beverage", "Alco. Bev."),
+  bc: tx("Business and Commerce", "Bus. & Com.", "Business & Commerce", "Bus. & Comm."),
+  bo: tx("Business Organizations", "Bus. Orgs.", "Bus. Org."),
+  cp: tx("Civil Practice and Remedies", "Civ. Prac. & Rem.", "Civil Practice & Remedies"),
+  cr: { name: "the Texas Code of Criminal Procedure", cited: "Tex. Code Crim. Proc.", forms: ["Crim. Proc.", "Criminal Procedure"], mark: "art." },
+  ed: tx("Education", "Educ.", "Ed."),
+  el: tx("Election", "Elec."),
+  es: tx("Estates", "Est."),
+  fa: tx("Family", "Fam."),
+  fi: tx("Finance", "Fin."),
+  gv: tx("Government", "Gov't", "Gov.", "Govt."),
+  hs: tx("Health and Safety", "Health & Safety", "Health & Saf."),
+  hr: tx("Human Resources", "Hum. Res."),
+  in: tx("Insurance", "Ins."),
+  la: tx("Labor", "Lab."),
+  lg: tx("Local Government", "Loc. Gov't", "Loc. Gov.", "Loc. Govt.", "Local Gov't"),
+  nr: tx("Natural Resources", "Nat. Res."),
+  oc: tx("Occupations", "Occ."),
+  pw: tx("Parks and Wildlife", "Parks & Wild.", "Parks & Wildlife"),
+  pe: tx("Penal", "Penal", "Pen."),
+  pr: tx("Property", "Prop."),
+  sd: tx("Special District Local Laws", "Spec. Dist.", "Spec. Dist. Local Laws"),
+  tx: tx("Tax", "Tax"),
+  tn: tx("Transportation", "Transp."),
+  ut: tx("Utilities", "Util."),
+  wa: tx("Water", "Water", "Wat."),
+};
+export const STATE_CODES: Readonly<Record<StateCorpus, Readonly<Record<string, StateCode>>>> = { ca: CA_CODES, tx: TX_CODES };
 export const isStateCorpus = (corpus: string): corpus is StateCorpus => corpus in STATE_CODES;
 /** A state's code by its key, when the state has one by it. */
 export const stateCode = (corpus: string, title: string): StateCode | undefined => (isStateCorpus(corpus) ? STATE_CODES[corpus][title] : undefined);
@@ -213,7 +251,8 @@ export function cfrCitations(text: string): LawCitation[] {
 
 // A rule's levels are letters or short numbers: "(2018)" after a rule is a year. A letter straight after the
 // number ("71A") is another rule, which is not read.
-const LEVELS = String.raw`((?:\((?:[a-zA-Z]{1,5}|\d{1,2})\))*)`;
+// Texas adds levels between two others with a hyphen: "(a-1)", "(b-2)".
+const LEVELS = String.raw`((?:\((?:[a-zA-Z]{1,5}|\d{1,2}|[a-zA-Z]{1,2}-\d{1,2})\))*)`;
 const RULE_NUMBER = String.raw`(\d{1,4}(?:\.\d{1,2})?)(?![A-Za-z0-9])`;
 // "Fed. R. Civ. P. 12(b)(6)", "Fed.R.Evid. 702", "FRCP 26(f)", "Federal Rule of Civil Procedure 56(a)".
 const RULE_SHORT = new RegExp(String.raw`\bFed\.\s?R\.\s?(Civ|App|Evid|Crim|Bankr)\.(?:\s?P(?:roc)?\.)?\s*(?:Rule\s+)?${RULE_NUMBER}${LEVELS}`, "gi");
@@ -286,6 +325,17 @@ const CA_NAMED = new RegExp(
 // only with its comma and its short form, and never after another state's abbreviation ("Tex. Gov. Code").
 const CA_STYLE = new RegExp(String.raw`\b(?:Code\s+(Civ\.\s+Proc\.)|(${CA_SHORT})\s+Code),\s*§{1,2}\s*${STATE_NUMBER}${STATE_LEVELS}`, "g");
 
+const TX_BY_FORM = new Map<string, string>(Object.entries(TX_CODES).flatMap(([key, code]) => code.forms.map((form) => [norm(form), key] as const)));
+const TX_FORMS = [...new Set(Object.values(TX_CODES).flatMap((c) => c.forms))].sort((a, b) => b.length - a.length).map(formPattern).join("|");
+// "16.003", "311.005", "42A.001", "17.46", "411.0765".
+const TX_NUMBER = String.raw`(\d+[A-Za-z]?\.\d+[A-Za-z]?)(?![A-Za-z0-9]|-\d)`;
+// "Tex. Civ. Prac. & Rem. Code § 16.003(a)", "TEX. PENAL CODE ANN. § 19.02(b)(1)", "Tex. Code Crim. Proc. art. 38.23(a)",
+// "Texas Family Code section 6.001". Always with the state: Texas's code names are other states' too.
+const TX_NAMED = new RegExp(
+  String.raw`\bTex(?:\.\s*|as\s+)(?:Code\s+(?:of\s+)?(Crim\.?\s*Proc\.?|Criminal\s+Procedure)|(${TX_FORMS})\s*Code)(?:\s+Ann\.)?,?\s*(§{1,2}|sec(?:tion|s)?\.?|arts?\.|articles?)\s*${TX_NUMBER}${LEVELS}`,
+  "gi",
+);
+
 // What may stand before a code named without its state when the code is another state's, or a longer code's
 // name ("Tex. Bus. & Com. Code", "Texas Gov. Code", "Nevada Code Civ. Proc."): a state, or "&" or "and".
 const OTHER_STATE = new RegExp(
@@ -298,16 +348,21 @@ const OTHER_STATE = new RegExp(
 /** A state-code section a text cites, with where it is written. */
 export function stateCitationsFound(text: string): RuleCitationFound[] {
   const out: RuleCitationFound[] = [];
-  for (const pattern of [CA_NAMED, CA_STYLE]) {
+  for (const pattern of [CA_NAMED, CA_STYLE, TX_NAMED]) {
+    const corpus: StateCorpus = pattern === TX_NAMED ? "tx" : "ca";
     for (const m of text.matchAll(pattern)) {
-      const key = m[1] ? "ccp" : CA_BY_FORM.get(norm(m[2] ?? ""));
+      const key = corpus === "tx" ? (m[1] ? "cr" : TX_BY_FORM.get(norm(m[2] ?? ""))) : m[1] ? "ccp" : CA_BY_FORM.get(norm(m[2] ?? ""));
       if (!key) continue;
+      // Texas's pattern has the mark before the number as a group of its own. Only the Code of Criminal Procedure
+      // has articles: "Tex. Ins. Code art. 21.21" is an old law outside the codes.
+      const [number, levels] = corpus === "tx" ? [m[4]!, m[5] ?? ""] : [m[3]!, m[4] ?? ""];
+      if (corpus === "tx" && /^art/i.test(m[3]!) !== (key === "cr")) continue;
       if (pattern === CA_STYLE && OTHER_STATE.test(text.slice(Math.max(0, m.index - 24), m.index))) continue;
       if (out.some((o) => o.start < m.index + m[0].length && m.index < o.end)) continue;
       out.push({
         start: m.index,
         end: m.index + m[0].length,
-        cite: { corpus: "ca", title: key, section: m[3]!.toLowerCase(), subsections: [...(m[4] ?? "").matchAll(/\(([a-zA-Z0-9]{1,5})\)/g)].map((s) => s[1]!) },
+        cite: { corpus, title: key, section: number.toLowerCase(), subsections: [...levels.matchAll(/\(([a-zA-Z0-9-]{1,6})\)/g)].map((l) => l[1]!) },
       });
     }
   }
@@ -337,13 +392,18 @@ export function lawCitationText(cite: Pick<LawCitation, "title" | "section"> & {
   const levels = (cite.subsections ?? []).map((s) => `(${s})`).join("");
   if (cite.corpus && isRuleSet(cite.corpus)) return `${RULE_SETS[cite.corpus].cited} ${cite.section}${levels}`;
   const code = cite.corpus ? stateCode(cite.corpus, cite.title) : undefined;
-  if (code) return `${code.cited} § ${cite.section}${levels}`;
+  // Texas writes a chapter's letter in capitals: "art. 42A.001".
+  if (code) return `${code.cited} ${code.mark ?? "§"} ${cite.corpus === "tx" ? cite.section.toUpperCase() : cite.section}${levels}`;
   return `${cite.title} ${cite.corpus === "cfr" ? "C.F.R." : "U.S.C."} § ${cite.section}${levels}`;
 }
 
 /** Where the publisher shows the section, for a reader to open. */
 export function lawSectionUrl(cite: Pick<LawCitation, "title" | "section"> & { corpus?: LawCitation["corpus"] }): string {
   if (cite.corpus && isRuleSet(cite.corpus)) return "https://www.uscourts.gov/rules-policies/current-rules-practice-procedure";
+  if (cite.corpus === "tx") {
+    const code = encodeURIComponent(cite.title.toUpperCase());
+    return `https://statutes.capitol.texas.gov/Docs/${code}/htm/${code}.${encodeURIComponent(cite.section.split(".")[0]!.toUpperCase())}.htm#${encodeURIComponent(cite.section.toUpperCase())}`;
+  }
   if (cite.corpus === "ca") return `https://leginfo.legislature.ca.gov/faces/codes_displaySection.xhtml?lawCode=${encodeURIComponent(cite.title.toUpperCase())}&sectionNum=${encodeURIComponent(cite.section)}`;
   if (cite.corpus === "cfr") return `https://www.ecfr.gov/current/title-${encodeURIComponent(cite.title)}/section-${encodeURIComponent(cite.section)}`;
   return `https://uscode.house.gov/view.xhtml?req=granuleid:USC-prelim-title${encodeURIComponent(cite.title)}-section${encodeURIComponent(cite.section)}&num=0&edition=prelim`;

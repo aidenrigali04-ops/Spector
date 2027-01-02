@@ -1808,3 +1808,10 @@ Built: `case_index_*` tables, the loader (`pnpm --filter @spector/db case-index`
 - A code named in full without the state ("Penal Code section 187", "Civil Code, § 51") is not read: other states have codes by the same names.
 - A section's texts are put in order by the day its history says it is operative. A text that stops applying on a date ("repealed as of") is not told from one that goes on.
 - The California Constitution, the Rules of Court and the Code of Regulations are not loaded, and citations to them stay unchecked.
+
+### From Texas's codes (2027-01-01)
+
+- A Texas code named without the state ("Penal Code § 19.02", as Texas courts often write inside an opinion) is not read.
+- The Texas Constitution, the rules of procedure and evidence, uncodified laws and Vernon's Civil Statutes are not loaded.
+- A Texas section's status ("not yet in effect", a repeal on a later day) is worked out on the day of the load and does not turn over until the next load.
+- Of "Texas Penal Code sections 19.02 and 19.03" only the first is read.
