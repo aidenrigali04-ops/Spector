@@ -1,0 +1,31 @@
+import { describe, expect, it } from "vitest";
+import { lawCitationText, lawSectionUrl, uscCitations } from "./law-text";
+
+describe("United States Code citations in a text", () => {
+  it("reads the title, the section and the levels below it", () => {
+    expect(uscCitations("Plaintiff sues under 42 U.S.C. § 1983 and 42 U.S.C. § 2000e-2(a)(1).")).toEqual([
+      { corpus: "usc", title: "42", section: "1983", subsections: [] },
+      { corpus: "usc", title: "42", section: "2000e-2", subsections: ["a", "1"] },
+    ]);
+  });
+
+  it("reads the ways the Code is abbreviated", () => {
+    const sections = (t: string) => uscCitations(t).map((c) => lawCitationText(c));
+    expect(sections("15 USC 78j(b)")).toEqual(["15 U.S.C. § 78j(b)"]);
+    expect(sections("28 U.S.C.A. § 1331")).toEqual(["28 U.S.C. § 1331"]);
+    expect(sections("28 U. S. C. §1332(a)")).toEqual(["28 U.S.C. § 1332(a)"]);
+    expect(sections("42 U.S.C. § 2000e–2")).toEqual(["42 U.S.C. § 2000e-2"]);
+    expect(sections("18 U.S.C. Section 1962(c)")).toEqual(["18 U.S.C. § 1962(c)"]);
+    expect(sections("42 U.S.C. §§ 1981, 1983")).toEqual(["42 U.S.C. § 1981"]);
+  });
+
+  it("reads nothing from a reporter citation or a title the Code does not have", () => {
+    expect(uscCitations("Harlow v. Fitzgerald, 457 U.S. 800 (1982)")).toEqual([]);
+    expect(uscCitations("99 U.S.C. § 1")).toEqual([]);
+    expect(uscCitations("29 C.F.R. § 1604.11")).toEqual([]);
+  });
+
+  it("gives the publisher's page for a section", () => {
+    expect(lawSectionUrl({ title: "42", section: "1983" })).toBe("https://uscode.house.gov/view.xhtml?req=granuleid:USC-prelim-title42-section1983&num=0&edition=prelim");
+  });
+});

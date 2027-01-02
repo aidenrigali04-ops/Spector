@@ -1,0 +1,198 @@
+import { beforeAll, describe, expect, it } from "vitest";
+import { PostgresLawText, serverQueryable } from "../src";
+import { lawBodyText, releaseInWords, uscReleaseUrl, uscSections } from "../scripts/law-text-lib";
+import { asAnon, asUser, createTestDb, createUser, type TestPg, testSpectorDb } from "./harness";
+
+/** The text of the law (migration 20270101000100): public law, the server's alone. */
+
+const TABLES = ["law_sections", "law_text_releases"] as const;
+const USER = "0000ee14-0000-4000-8000-000000000001";
+const INSERTS: Record<(typeof TABLES)[number], string> = {
+  law_sections: "insert into public.law_sections (corpus, title, section, body) values ('usc', '99', '1', 'x')",
+  law_text_releases: "insert into public.law_text_releases (corpus, release, through, sections) values ('cfr', 'x', '2026-01-01', 0)",
+};
+const code = (p: Promise<unknown>) =>
+  p.then(
+    () => null,
+    (e: { code?: string }) => e.code ?? "error",
+  );
+
+// A title as the Law Revision Counsel's XML writes one: constructed, in the file's own shapes.
+const TITLE = `<?xml version="1.0" encoding="UTF-8"?>
+<uscDoc xmlns="http://xml.house.gov/schemas/uslm/1.0" identifier="/us/usc/t42">
+<main>
+<title id="t" identifier="/us/usc/t42"><num value="42">Title 42—</num><heading>THE PUBLIC HEALTH AND WELFARE</heading>
+<chapter id="c" identifier="/us/usc/t42/ch21"><num value="21">CHAPTER 21—</num><heading>CIVIL RIGHTS</heading>
+<section id="a" identifier="/us/usc/t42/s1983"><num value="1983">§ 1983.</num><heading> Civil action for deprivation of rights</heading><content>
+<p class="indent0">Every person who, under color of any statute, subjects any citizen to the deprivation of any rights secured by the Constitution &amp; laws, shall be liable to the party injured.</p>
+</content><sourceCredit id="sc">(R.S. § 1979; <ref href="/us/pl/96/170/s1">Pub. L. 96–170, § 1</ref>, <date date="1979-12-29">Dec. 29, 1979</date>, 93 Stat. 1284.)</sourceCredit>
+<notes type="uscNote"><note topic="amendments"><heading>Amendments</heading><p>1996—Pub. L. 104–317 inserted words.</p>
+<quotedContent><section><num>SEC. 2.</num><heading>A section of the act, quoted in a note</heading><content>It is not a section of the Code.</content></section></quotedContent></note></notes>
+</section>
+<section id="b" identifier="/us/usc/t42/s2000e–2"><num value="2000e–2">§ 2000e–2.</num><heading> Unlawful employment practices</heading>
+<subsection id="b1" identifier="/us/usc/t42/s2000e–2/a"><num value="a">(a)</num><heading> Employer practices</heading><chapeau> It shall be an unlawful employment practice for an employer—</chapeau>
+<paragraph id="b2"><num value="1">(1)</num><content> to fail or refuse to hire any individual because of race;<ref class="footnoteRef" idref="fn1">1</ref><footnote id="fn1"><num>1</num> So in original.</footnote> or</content></paragraph>
+<paragraph id="b3"><num value="2">(2)</num><content> to limit, segregate, or classify his employees.</content></paragraph>
+</subsection>
+<sourceCredit>(Pub. L. 88–352, title VII, § 703, July 2, 1964, 78 Stat. 255.)</sourceCredit>
+</section>
+<section id="d" identifier="/us/usc/t42/s1984" status="omitted"><num value="1984">§ 1984.</num><heading> Omitted</heading>
+<notes type="uscNote"><note topic="codification"><p>Section was omitted from the Code.</p></note></notes>
+</section>
+</chapter>
+</title>
+</main>
+</uscDoc>`;
+
+describe("a title's XML as rows", () => {
+  const rows = [...uscSections(TITLE)];
+
+  it("gives each section of the Code, and not a section an act's note quotes", () => {
+    expect(rows.map((r) => `${r.title} § ${r.section}`)).toEqual(["42 § 1983", "42 § 2000e-2", "42 § 1984"]);
+    expect(rows.every((r) => r.n === 0 && r.chapter === "CHAPTER 21—CIVIL RIGHTS" && r.titleName === "THE PUBLIC HEALTH AND WELFARE")).toBe(true);
+  });
+
+  it("keeps the law's words and the credit, and leaves the notes out", () => {
+    expect(rows[0]).toMatchObject({
+      heading: "Civil action for deprivation of rights",
+      body: "Every person who, under color of any statute, subjects any citizen to the deprivation of any rights secured by the Constitution & laws, shall be liable to the party injured.",
+      credit: "(R.S. § 1979; Pub. L. 96–170, § 1, Dec. 29, 1979, 93 Stat. 1284.)",
+      status: "",
+    });
+  });
+
+  it("writes one provision to a line with its number, and drops a footnote's mark", () => {
+    expect(rows[1]!.body).toBe(
+      ["(a) Employer practices It shall be an unlawful employment practice for an employer—", "(1) to fail or refuse to hire any individual because of race; or", "(2) to limit, segregate, or classify his employees."].join("\n"),
+    );
+  });
+
+  it("keeps a section that is no longer there, with its status and no words", () => {
+    expect(rows[2]).toMatchObject({ section: "1984", heading: "Omitted", status: "omitted", body: "" });
+  });
+
+  it("numbers a second text of one section", () => {
+    const twice = TITLE.replace("</chapter>", '<section identifier="/us/usc/t42/s1983"><num value="1983">§ 1983.</num><heading> Later text</heading><content><p>From 2028.</p></content></section></chapter>');
+    expect([...uscSections(twice)].filter((r) => r.section === "1983").map((r) => [r.n, r.heading])).toEqual([[0, "Civil action for deprivation of rights"], [1, "Later text"]]);
+  });
+
+  it("reads a table's rows and a numbered entity", () => {
+    expect(lawBodyText("<p>Rate&#8212;</p><table><tr><td>First</td><td>10%</td></tr><tr><td>Then</td><td>20%</td></tr></table>")).toBe("Rate—\nFirst 10%\nThen 20%");
+  });
+
+  it("names a release point's file and says it in words", () => {
+    expect(uscReleaseUrl("119-162not155")).toBe("https://uscode.house.gov/download/releasepoints/us/pl/119/162not155/xml_uscAll@119-162not155.zip");
+    expect(releaseInWords("119-162not155")).toBe("Public Law 119-162, except Public Law 119-155");
+    expect(releaseInWords("119-73")).toBe("Public Law 119-73");
+    expect(() => uscReleaseUrl("../etc")).toThrow();
+  });
+});
+
+let pg: TestPg;
+let law: PostgresLawText;
+
+beforeAll(async () => {
+  pg = await createTestDb();
+  await createUser(pg, USER, "law-text@example.com");
+  law = new PostgresLawText(serverQueryable(testSpectorDb(pg)));
+  const rows = [
+    ...uscSections(TITLE),
+    { title: "42", section: "1988", n: 0, heading: "Proceedings in vindication of civil rights", body: "(b) Attorney’s fees\nIn any action to enforce section 1983 of this title, the court may allow the prevailing party a reasonable attorney’s fee.", credit: "", status: "", chapter: "CHAPTER 21—CIVIL RIGHTS", titleName: "THE PUBLIC HEALTH AND WELFARE" },
+    { title: "28", section: "1331", n: 0, heading: "Federal question", body: "The district courts shall have original jurisdiction of all civil actions arising under the Constitution, laws, or treaties of the United States.", credit: "", status: "", chapter: "CHAPTER 85—DISTRICT COURTS; JURISDICTION", titleName: "JUDICIARY AND JUDICIAL PROCEDURE" },
+    { title: "28", section: "1332", n: 0, heading: "Later text of a section", body: "First text about civil actions.", credit: "", status: "", chapter: "", titleName: "JUDICIARY AND JUDICIAL PROCEDURE" },
+    { title: "28", section: "1332", n: 1, heading: "Later text of a section", body: "Second text about civil actions.", credit: "", status: "", chapter: "", titleName: "JUDICIARY AND JUDICIAL PROCEDURE" },
+  ];
+  for (const r of rows)
+    await pg.query("insert into public.law_sections (corpus, title, section, n, heading, body, credit, status, chapter, title_name) values ('usc', $1, $2, $3, $4, $5, $6, $7, $8, $9)", [
+      r.title,
+      r.section,
+      r.n,
+      r.heading,
+      r.body,
+      r.credit,
+      r.status,
+      r.chapter,
+      r.titleName,
+    ]);
+}, 180_000);
+
+describe("the Code before its release row is written", () => {
+  it("answers nothing, so a caller asks elsewhere", async () => {
+    expect(await law.section({ corpus: "usc", title: "42", section: "1983" })).toBeNull();
+    expect(await law.search({ query: "deprivation of rights" })).toBeNull();
+  });
+});
+
+describe("PostgresLawText", () => {
+  beforeAll(async () => {
+    await pg.query("insert into public.law_text_releases (corpus, release, through, sections) values ('usc', '119-162not155', '2026-12-17', 7)");
+  });
+
+  it("reads a section by its citation, with the release it is current through", async () => {
+    const got = (await law.section({ corpus: "usc", title: "42", section: "1983" }))!;
+    expect(got.release).toEqual({ corpus: "usc", release: "119-162not155", through: "2026-12-17" });
+    expect(got.sections).toHaveLength(1);
+    expect(got.sections[0]).toMatchObject({ title: "42", section: "1983", heading: "Civil action for deprivation of rights", chapter: "CHAPTER 21—CIVIL RIGHTS", status: "" });
+    expect(got.sections[0]!.body).toContain("shall be liable to the party injured");
+  });
+
+  it("reads a section whatever the case of its letters", async () => {
+    expect((await law.section({ corpus: "usc", title: "42", section: "2000E-2" }))!.sections[0]!.heading).toBe("Unlawful employment practices");
+  });
+
+  it("says a section is not in the Code by an empty list, and not by null", async () => {
+    expect(await law.section({ corpus: "usc", title: "42", section: "9999" })).toEqual({ release: { corpus: "usc", release: "119-162not155", through: "2026-12-17" }, sections: [] });
+  });
+
+  it("gives an omitted section with its status and no words", async () => {
+    expect((await law.section({ corpus: "usc", title: "42", section: "1984" }))!.sections[0]).toMatchObject({ status: "omitted", body: "" });
+  });
+
+  it("gives both texts of a section printed twice, in the Code's order", async () => {
+    expect((await law.section({ corpus: "usc", title: "28", section: "1332" }))!.sections.map((s) => s.body)).toEqual(["First text about civil actions.", "Second text about civil actions."]);
+  });
+
+  it("finds sections by their words, the heading counting for more", async () => {
+    const got = (await law.search({ query: "civil action deprivation of rights" }))!;
+    expect(got.release.through).toBe("2026-12-17");
+    expect(got.hits[0]).toMatchObject({ title: "42", section: "1983", titleName: "THE PUBLIC HEALTH AND WELFARE" });
+    expect(got.hits[0]!.snippet).toContain("deprivation");
+  });
+
+  it("keeps to one title when asked, leaves out what is no longer in force, and lists a twice-printed section once", async () => {
+    expect((await law.search({ query: "civil actions", title: "28" }))!.hits.map((h) => h.section).sort()).toEqual(["1331", "1332"]);
+    expect((await law.search({ query: "omitted" }))!.hits).toEqual([]);
+  });
+
+  it("answers an empty list for words no section holds or a search of nothing", async () => {
+    expect((await law.search({ query: "maritime salvage" }))!.hits).toEqual([]);
+    expect((await law.search({ query: "the of" }))!.hits).toEqual([]);
+  });
+
+  it("answers null for a body of law that is not loaded, and when the database fails", async () => {
+    expect(await law.section({ corpus: "cfr", title: "29", section: "1604.11" })).toBeNull();
+    expect(await law.search({ query: "harassment", corpus: "cfr" })).toBeNull();
+    const down = new PostgresLawText({ query: () => Promise.reject(new Error("down")) });
+    expect(await down.section({ corpus: "usc", title: "42", section: "1983" })).toBeNull();
+    expect(await down.search({ query: "rights" })).toBeNull();
+  });
+});
+
+describe("who can touch the text of the law", () => {
+  it("row-level security is on for every table, and no policy names them", async () => {
+    const { rows } = await pg.query<{ relname: string; relrowsecurity: boolean }>("select relname, relrowsecurity from pg_class where relname = any($1) and relkind = 'r'", [[...TABLES]]);
+    expect(rows.map((r) => r.relname).sort()).toEqual([...TABLES].sort());
+    expect(rows.every((r) => r.relrowsecurity)).toBe(true);
+    expect((await pg.query("select policyname from pg_policies where tablename = any($1)", [[...TABLES]])).rows).toEqual([]);
+  });
+
+  it("a signed-in or anonymous person can neither read nor insert a row", async () => {
+    for (const t of TABLES) {
+      expect((await pg.query(`select * from public.${t}`)).rows.length, t).toBeGreaterThan(0);
+      expect(await asUser(pg, USER, (tx) => code(tx.query(`select * from public.${t}`))), t).toBe("42501");
+      expect(await asAnon(pg, (tx) => code(tx.query(`select * from public.${t}`))), t).toBe("42501");
+      expect(await asUser(pg, USER, (tx) => code(tx.query(INSERTS[t]))), t).toBe("42501");
+      expect(await asAnon(pg, (tx) => code(tx.query(INSERTS[t]))), t).toBe("42501");
+    }
+  });
+});

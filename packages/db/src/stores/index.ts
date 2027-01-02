@@ -48,4 +48,5 @@ export {
   type CaseTextHit,
   type CaseTextSnapshot,
 } from "./case-text";
+export { LAW_TEXT_MAX_RESULTS, LAW_TEXT_SEARCH_SQL, LAW_TEXT_SECTION_SQL, PostgresLawText, type LawRelease, type LawSection, type LawTextHit } from "./law-text";
 export { PostgresConnectorLinks, type ConnectorLink, type ConnectorLinkKind } from "./connector-links";

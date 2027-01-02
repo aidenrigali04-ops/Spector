@@ -1,0 +1,167 @@
+/**
+ * Loads the United States Code into the case-law database (docs/PLAN.md §6, "Our own legal sources", step 8).
+ *
+ *   pnpm --filter @spector/db us-code status
+ *   pnpm --filter @spector/db us-code schema
+ *   LAW_TEXT_LOAD_CONFIRMED=yes pnpm --filter @spector/db us-code load --release 119-162not155 --through 2026-12-17
+ *
+ * SPECTOR_CASE_TEXT_DATABASE_URL names the database. `schema` and `load` refuse the firm database: its disk is
+ * for the firm's own records.
+ *
+ * schema: creates the tables when they are missing.
+ *
+ * load: downloads the release point's file of every title from the Office of the Law Revision Counsel (about
+ * 110 MB packed), reads each title, and replaces the Code in one transaction, so readers see the old release
+ * until the new one is whole. --release is the release point's name as its file carries it; --through is the
+ * date of the last public law in it (both are on uscode.house.gov's download page). --dir reads titles already
+ * unpacked in a folder and downloads nothing.
+ */
+import { spawn } from "node:child_process";
+import { createWriteStream, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
+import { fileURLToPath } from "node:url";
+import { databaseTarget, sameDatabase } from "../src/connection-url";
+import { hostedSql } from "../src/hosted";
+import { type LawSectionRow, RELEASE_NAME, releaseInWords, uscReleaseUrl, uscSections } from "./law-text-lib";
+
+const MIGRATION = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "supabase", "migrations", "20270101000100_law_text.sql");
+/** One load at a time on a database. */
+const LOAD_LOCK = 20270101100;
+const BATCH = 200;
+const INSERT_SQL = `
+insert into public.law_sections (corpus, title, section, n, heading, body, credit, status, chapter, title_name)
+select 'usc', t.title, t.section, t.n, t.heading, t.body, t.credit, t.status, t.chapter, t."titleName"
+from jsonb_to_recordset($1::jsonb) as t(title text, section text, n smallint, heading text, body text, credit text, status text, chapter text, "titleName" text)`;
+
+const env = process.env;
+const [command, ...args] = process.argv.slice(2);
+const valueOf = (name: string) => {
+  const i = args.indexOf(name);
+  return i >= 0 ? args[i + 1] : undefined;
+};
+function need(name: string): string {
+  const v = env[name]?.trim();
+  if (!v) throw new Error(`${name} is not set.`);
+  return v;
+}
+function notTheFirm(url: string): void {
+  const firm = env.SPECTOR_DATABASE_URL?.trim();
+  if (firm && sameDatabase(databaseTarget(url), databaseTarget(firm))) throw new Error("That is the firm database: the Code goes in the case-law database.");
+}
+const connect = (url: string) => hostedSql(url, { max: 1, idleTimeoutSeconds: 0, maxLifetimeSeconds: null });
+
+function run(cmd: string, argv: string[]): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(cmd, argv, { stdio: "ignore" });
+    child.on("error", reject);
+    child.on("exit", (code) => resolve(code ?? 1));
+  });
+}
+
+/** The release's titles, unpacked into a new folder. */
+async function download(release: string): Promise<string> {
+  const url = uscReleaseUrl(release);
+  const dir = mkdtempSync(join(tmpdir(), "us-code-"));
+  const zip = join(dir, "all.zip");
+  const res = await fetch(url, { headers: { "user-agent": "us-code-loader" } });
+  if (!res.ok || !res.body) throw new Error(`The release point's file could not be read (HTTP ${res.status}): ${url}`);
+  await pipeline(Readable.fromWeb(res.body as never), createWriteStream(zip));
+  if ((await run("unzip", ["-oq", zip, "-d", dir])) !== 0) throw new Error("The release point's file could not be unpacked.");
+  rmSync(zip);
+  return dir;
+}
+
+async function main(): Promise<void> {
+  if (command === "status") {
+    const sql = connect(need("SPECTOR_CASE_TEXT_DATABASE_URL"));
+    try {
+      const there = await sql.unsafe("select to_regclass('public.law_text_releases') is not null as there");
+      if (!(there[0] as unknown as { there: boolean }).there) {
+        console.log("No tables yet: run `us-code schema`.");
+        return;
+      }
+      const rows = await sql.unsafe("select release, through::text as through, sections, loaded_at::text as loaded_at from public.law_text_releases where corpus = 'usc'");
+      const r = rows[0] as unknown as { release: string; through: string; sections: number; loaded_at: string } | undefined;
+      console.log(r ? `Loaded: ${releaseInWords(r.release)}, current through ${r.through}, ${r.sections} sections (loaded ${r.loaded_at.slice(0, 10)}).` : "Not loaded.");
+    } finally {
+      await sql.end({ timeout: 5 });
+    }
+    return;
+  }
+  if (command === "schema") {
+    const url = need("SPECTOR_CASE_TEXT_DATABASE_URL");
+    notTheFirm(url);
+    const sql = connect(url);
+    try {
+      const there = await sql.unsafe("select to_regclass('public.law_sections') is not null as there");
+      if ((there[0] as unknown as { there: boolean }).there) console.log("law_sections: already there.");
+      else {
+        await sql.unsafe(readFileSync(MIGRATION, "utf8"));
+        console.log("law_sections: created.");
+      }
+    } finally {
+      await sql.end({ timeout: 5 });
+    }
+    return;
+  }
+  if (command === "load") {
+    if (env.LAW_TEXT_LOAD_CONFIRMED !== "yes") throw new Error('LAW_TEXT_LOAD_CONFIRMED is not "yes".');
+    const url = need("SPECTOR_CASE_TEXT_DATABASE_URL");
+    notTheFirm(url);
+    const release = valueOf("--release") ?? "";
+    const through = valueOf("--through") ?? "";
+    if (!RELEASE_NAME.test(release)) throw new Error('--release must be a release point\'s name, such as "119-162not155".');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(through)) throw new Error("--through must be YYYY-MM-DD, the date of the last public law in the release.");
+    const given = valueOf("--dir");
+    const dir = given ?? (await download(release));
+    const files = readdirSync(dir).filter((f) => /^usc\d+[a-z]?\.xml$/i.test(f)).sort();
+    if (files.length === 0) throw new Error(`No title files (usc*.xml) in ${dir}.`);
+    const sql = connect(url);
+    try {
+      const lock = await sql.unsafe(`select pg_try_advisory_lock(${LOAD_LOCK}) as got`);
+      if (!(lock[0] as unknown as { got: boolean }).got) throw new Error("Another load is running on this database.");
+      let total = 0;
+      await sql.begin(async (tx) => {
+        await tx.unsafe("delete from public.law_sections where corpus = 'usc'");
+        for (const file of files) {
+          let batch: LawSectionRow[] = [];
+          let count = 0;
+          const flush = async () => {
+            if (batch.length === 0) return;
+            await tx.unsafe(INSERT_SQL, [JSON.stringify(batch)]);
+            count += batch.length;
+            batch = [];
+          };
+          for (const row of uscSections(readFileSync(join(dir, file), "utf8"))) {
+            // Postgres text holds no NUL.
+            batch.push({ ...row, body: row.body.replaceAll("\u0000", "") });
+            if (batch.length >= BATCH) await flush();
+          }
+          await flush();
+          total += count;
+          console.log(`${file}: ${count} sections.`);
+        }
+        if (total < 40_000 && !given) throw new Error(`Only ${total} sections were read: the Code has over 50,000, so nothing was changed.`);
+        await tx.unsafe(
+          "insert into public.law_text_releases (corpus, release, through, sections) values ('usc', $1, $2::date, $3) on conflict (corpus) do update set release = excluded.release, through = excluded.through, sections = excluded.sections, loaded_at = now()",
+          [release, through, total],
+        );
+      });
+      await sql.unsafe("analyze public.law_sections");
+      console.log(`Loaded ${total} sections: ${releaseInWords(release)}, current through ${through}.`);
+    } finally {
+      await sql.end({ timeout: 5 });
+      if (!given) rmSync(dir, { recursive: true, force: true });
+    }
+    return;
+  }
+  throw new Error("Usage: us-code status|schema|load (see the top of scripts/us-code.ts).");
+}
+
+main().catch((e: unknown) => {
+  console.error(e instanceof Error ? e.message : e);
+  process.exit(1);
+});

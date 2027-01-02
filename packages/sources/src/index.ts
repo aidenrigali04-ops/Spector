@@ -6,6 +6,7 @@ export * from "./disk-cache";
 export * from "./cap";
 export * from "./case-index";
 export * from "./case-text";
+export * from "./law-text";
 export * from "./cap-index";
 export * from "./cl-courts";
 export * from "./courtlistener";
