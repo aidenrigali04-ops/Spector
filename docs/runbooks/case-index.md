@@ -129,3 +129,16 @@ pnpm --filter @spector/db case-text status
 - The treatment check reads a case's later opinions from the map and their text from the store, then asks CourtListener once for opinions filed after the snapshot date (a quarterly file cannot show last month's overruling). That one search failing fails the read, as before.
 - Each opinion carries `signals`, set by the loader from its text: whether it holds a word of negative treatment or an appeal's word. If the word lists in `case-text-lib.ts` change, the text must be loaded again for the change to reach rows already loaded.
 
+## The United States Code
+
+The Code sits beside the opinions in the case-law database, a section to a row (`law_sections`), from the Office of the Law Revision Counsel's release points. It is small (about 126 MB) and is replaced whole, in one transaction, so readers see the old release until the new one is complete.
+
+```
+pnpm --filter @spector/db us-code status
+pnpm --filter @spector/db us-code schema      # once per database
+LAW_TEXT_LOAD_CONFIRMED=yes pnpm --filter @spector/db us-code load --release 119-162not155 --through 2026-12-17
+```
+
+`--release` is the release point's name and `--through` the date of its last public law; both are on the download page at uscode.house.gov. The load downloads about 110 MB and takes about ten minutes. It refuses the firm database, and it changes nothing when fewer than 40,000 sections were read.
+
+A new release point appears whenever Congress passes laws the Counsel has classified. Until the loader is rerun, every result says which date the Code is current through.

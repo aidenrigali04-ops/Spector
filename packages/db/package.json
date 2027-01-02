@@ -16,6 +16,7 @@
     "owner": "tsx scripts/owner.ts",
     "case-index": "tsx scripts/case-index.ts",
     "case-text": "tsx scripts/case-text.ts",
+    "us-code": "tsx scripts/us-code.ts",
     "seed": "tsx --env-file-if-exists=../../apps/web/.env.local scripts/seed.ts"
   },
   "dependencies": {

@@ -540,6 +540,35 @@ describe("runCiteCheck: coverage", () => {
     expect(sources.calls).toEqual([]);
   });
 
+  it("a United States Code citation is read in our copy of the Code when there is one", async () => {
+    const text = "Every person who deprives another of a federal right “shall be liable to the party injured.” 42 U.S.C. § 1983.";
+    const raws: FoundCitationRaw[] = [raw(text, "42 U.S.C. § 1983", "42 U.S.C. § 1983", { id: "c0", type: "law", section: "1983" })];
+    const { deps, sources } = makeDeps(text, { raws });
+    const body = "Every person who, under color of any statute, subjects any citizen to the deprivation of any rights, shall be liable to the party injured in an action at law.";
+    const asked: unknown[] = [];
+    const lawText = {
+      section: async (cite: unknown) => {
+        asked.push(cite);
+        return {
+          release: { corpus: "usc", release: "119-162not155", through: "2026-12-17" },
+          sections: [{ corpus: "usc", title: "42", section: "1983", heading: "Civil action for deprivation of rights", body, credit: "", status: "", chapter: "", titleName: "" }],
+        };
+      },
+      search: async () => null,
+    };
+    const events = await run({ ...deps, sources: { ...deps.sources, lawText } }, text);
+    expect(events.at(-1)!.type).toBe("run_completed");
+    expect(asked).toEqual([expect.objectContaining({ corpus: "usc", title: "42", section: "1983" })]);
+    const statute = checks(events, "c0");
+    expect(statute.existence).toMatchObject({ outcome: "pass", reason: "42 U.S.C. § 1983 is in the United States Code, current through Dec 17, 2026" });
+    expect(statute.treatment).toMatchObject({ outcome: "pass" });
+    expect(statute.proposition_support).toMatchObject({ outcome: "out_of_coverage", reason: "Whether the section says what the sentence says isn't checked yet" });
+    // Support is not judged, so the badge is grey and never green.
+    expect(badgeOf(events, "c0")).toBe("out_of_coverage");
+    expect(runSummary(reduceRun(events), "2026-12-04T12:00:00Z")).toBe("No case citations found · 1 statute read against the U.S. Code");
+    expect(sources.calls).toEqual([]);
+  });
+
   it("citation cap marks the rest unchecked", async () => {
     const { deps, verify } = makeDeps(BRIEF, { maxCitations: 2 });
     const events = await run(deps);

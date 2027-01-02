@@ -1,0 +1,165 @@
+import type { CheckKind, CheckOutcome } from "@spector/core";
+import { lawCitationText, uscCitations, type LawSection, type LawText } from "@spector/sources";
+
+/**
+ * A United States Code citation, checked against our own copy of the Code (code only, no model): whether the
+ * section is in the Code, whether it is still in force, whether the levels cited are in it, and whether words
+ * quoted from it are its words. Whether it supports the sentence is not judged here. A real statute must never
+ * read as failed, so anything this cannot be sure of is a caution.
+ */
+
+export interface StatuteCheck {
+  kind: CheckKind;
+  outcome: CheckOutcome;
+  reason: string;
+  evidenceText?: string;
+}
+
+export const STATUTE_SUPPORT_COPY = "Whether the section says what the sentence says isn't checked yet";
+const EVIDENCE_CHARS = 600;
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/** "2026-12-17" as "Dec 17, 2026". */
+export function dayInWords(iso: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
+  return m ? `${MONTHS[Number(m[2]) - 1] ?? m[2]} ${Number(m[3])}, ${m[1]}` : iso;
+}
+
+/**
+ * Words for comparing: one case, one kind of quotation mark (a brief nests the Code's double marks as single
+ * ones), plain hyphens, and no spaces at all, so words quoted across two provisions ("an employer—(1) to fail")
+ * match text stored a provision to a line.
+ */
+function plain(text: string): string {
+  return text
+    .toLowerCase()
+    .replace(/[“”„‟«»"‘’‚‛`]/g, "'")
+    .replace(/[–—‑]/g, "-")
+    .replace(/\s+/g, "");
+}
+
+/** The most characters a bracketed alteration may stand for. */
+const ALTERED = 40;
+
+/** Where `parts` end in `text` when they follow one another from `from`, each within `ALTERED` of the last; -1 when they don't. */
+function endOf(text: string, parts: readonly string[], from: number): number {
+  for (let start = text.indexOf(parts[0]!, from); start >= 0; start = text.indexOf(parts[0]!, start + 1)) {
+    let at = start + parts[0]!.length;
+    let whole = true;
+    for (const part of parts.slice(1)) {
+      const next = text.indexOf(part, at);
+      if (next < 0 || next - at > ALTERED) {
+        whole = false;
+        break;
+      }
+      at = next + part.length;
+    }
+    if (whole) return at;
+  }
+  return -1;
+}
+
+/**
+ * Whether a quotation is the section's words. An ellipsis stands for words left out, so each piece must be
+ * there, in order; a bracketed alteration ("[the] court") matches any word or none.
+ */
+export function quotedFromSection(quoted: string, body: string): boolean {
+  const text = plain(body);
+  const pieces = quoted
+    .split(/(?:\.\s?\.\s?\.\s?\.?|…)/)
+    .map((p) => p.split(/\[[^\]]*\]/).map((part) => plain(part).replace(/^'+|['.,;:]+$/g, "")).filter((part) => part !== ""))
+    .filter((parts) => parts.length > 0);
+  if (pieces.length === 0) return false;
+  let from = 0;
+  for (const parts of pieces) {
+    from = endOf(text, parts, from);
+    if (from < 0) return false;
+  }
+  return true;
+}
+
+/** Whether the levels cited below a section ("(b)(1)") are in its text, each after the one before. */
+export function hasSubsections(body: string, subsections: readonly string[]): boolean {
+  let from = 0;
+  for (const s of subsections) {
+    const at = body.indexOf(`(${s})`, from);
+    if (at < 0) return false;
+    from = at + s.length + 2;
+  }
+  return true;
+}
+
+const GONE: Readonly<Record<string, string>> = {
+  repealed: "was repealed",
+  omitted: "was omitted from the Code",
+  transferred: "was moved to another section",
+  reserved: "is reserved and has no text",
+};
+
+/**
+ * The six checks for a citation to the United States Code. Null when the citation names no Code section this
+ * reads, or the Code cannot be read now: the caller then says it was not checked.
+ */
+export async function statuteChecks(c: { rawText: string; fullText: string; quotedText: string | null }, law: LawText): Promise<StatuteCheck[] | null> {
+  const cite = uscCitations(c.fullText || c.rawText)[0] ?? uscCitations(c.rawText)[0];
+  if (!cite) return null;
+  let got = await law.section(cite).catch(() => null);
+  if (!got) return null;
+  // "§§ 1331-1332" reads as one number: when the Code has none by it, the first of the range is the section cited.
+  const first = cite.section.split("-")[0]!;
+  if (got.sections.length === 0 && first !== cite.section) {
+    const range = await law.section({ ...cite, section: first }).catch(() => null);
+    if (range && range.sections.length > 0) {
+      got = range;
+      cite.section = first;
+      cite.subsections = [];
+    }
+  }
+  const name = lawCitationText({ title: cite.title, section: cite.section });
+  const asOf = `the United States Code, current through ${dayInWords(got.release.through)}`;
+  const support: StatuteCheck = { kind: "proposition_support", outcome: "out_of_coverage", reason: STATUTE_SUPPORT_COPY };
+  if (got.sections.length === 0) {
+    const reason = `No section ${cite.section} in Title ${cite.title} of ${asOf}`;
+    return [
+      { kind: "existence", outcome: "fail", reason },
+      ...(["metadata", "pin_cite", "quote_fidelity", "treatment"] as const).map((kind) => ({ kind, outcome: "not_applicable" as const, reason: "Skipped because the section wasn't found" })),
+      support,
+    ];
+  }
+  // The text in force: the first the Code prints that has words; a later one is a version not yet in effect.
+  const section: LawSection = got.sections.find((s) => s.body !== "") ?? got.sections[0]!;
+  const gone = section.body === "" || section.status !== "";
+  const evidence = `${name}. ${section.heading}\n${section.body}`.slice(0, EVIDENCE_CHARS);
+  const results: StatuteCheck[] = [
+    { kind: "existence", outcome: "pass", reason: `${name} is in ${asOf}`, evidenceText: evidence },
+    { kind: "metadata", outcome: "pass", reason: section.heading ? `The Code heads it "${section.heading}"` : "The title and section match the Code" },
+  ];
+  if (cite.subsections.length === 0) results.push({ kind: "pin_cite", outcome: "not_applicable", reason: "No subsection is cited" });
+  else if (gone) results.push({ kind: "pin_cite", outcome: "not_applicable", reason: "The section has no text in the Code now" });
+  else {
+    const levels = cite.subsections.map((s) => `(${s})`).join("");
+    results.push(
+      hasSubsections(section.body, cite.subsections)
+        ? { kind: "pin_cite", outcome: "pass", reason: `The section has a subsection ${levels}` }
+        : { kind: "pin_cite", outcome: "fail", reason: `The section has no subsection ${levels} in the Code now` },
+    );
+  }
+  if (!c.quotedText) results.push({ kind: "quote_fidelity", outcome: "not_applicable", reason: "Nothing is quoted" });
+  else if (gone) results.push({ kind: "quote_fidelity", outcome: "uncertain", reason: "The section has no text in the Code now, so the quotation can't be compared" });
+  else
+    results.push(
+      quotedFromSection(c.quotedText, `${section.heading} ${section.body.replace(/\n/g, " ")}`)
+        ? { kind: "quote_fidelity", outcome: "pass", reason: "The quoted words are in the section" }
+        : // The quotation is the sentence's last, and may be from a case cited beside the statute: a caution, never a failure.
+          { kind: "quote_fidelity", outcome: "warn", reason: "The quoted words are not in this section as the Code prints it now. Check them, unless they quote another source" },
+    );
+  results.push(support);
+  results.push(
+    gone
+      ? { kind: "treatment", outcome: "warn", reason: `${name} ${GONE[section.status] ?? "has no text in the Code now"} (${asOf})` }
+      : got.sections.length > 1
+        ? { kind: "treatment", outcome: "warn", reason: `The Code prints more than one text of ${name}: an amendment is not yet in effect (${asOf})` }
+        : { kind: "treatment", outcome: "pass", reason: `In force in ${asOf}. Court decisions on the section are not checked` },
+  );
+  return results;
+}

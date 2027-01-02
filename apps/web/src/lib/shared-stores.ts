@@ -8,7 +8,7 @@ import {
   type SpendStore,
 } from "@spector/brain";
 import { PostgresCaseIndex,
-  hostedSql, PostgresCaseText, PostgresDailyRunCounter, PostgresSourceCache, PostgresSpendLedger, serverQueryable, type Queryable } from "@spector/db";
+  hostedSql, PostgresCaseText, PostgresDailyRunCounter, PostgresLawText, PostgresSourceCache, PostgresSpendLedger, serverQueryable, type Queryable } from "@spector/db";
 import { LayeredCache, SOURCE_CACHE_SCHEMA, type SourceCache } from "@spector/sources";
 import { chatLiveConfigured, isProductionDeployment, memoryDailyRunCounter, type DailyRunCounter } from "./checks-server";
 import { firmDbFromEnv } from "./db";
@@ -234,6 +234,16 @@ function caseTextQueryable(env: Env): Queryable | null {
 export function appCaseText(env: Env = process.env): PostgresCaseText | null {
   const q = caseTextQueryable(env) ?? sourceCacheQueryable(env);
   return q ? new PostgresCaseText(q) : null;
+}
+
+/**
+ * The text of the law (`law_sections`: the United States Code) for the cite check, in the case-law database
+ * when SPECTOR_CASE_TEXT_DATABASE_URL names one, else in the same database as the source cache, or none. A
+ * body of law that is not loaded answers nothing and a statute citation is left unchecked, as before.
+ */
+export function appLawText(env: Env = process.env): PostgresLawText | null {
+  const q = caseTextQueryable(env) ?? sourceCacheQueryable(env);
+  return q ? new PostgresLawText(q) : null;
 }
 
 // ---------------------------------------------------------------------------------------------

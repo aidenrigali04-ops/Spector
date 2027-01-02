@@ -48,7 +48,8 @@ export function statusCounts(view: RunView): StatusCounts {
 
 /**
  * One line over a finished run: "30 citations: 1 not found, 1 mismatch, 3 need review, 1 unchecked, 24 verified · checked Dec 4, 2026".
- * Counts cover case citations only; statutes and other authorities are appended as "N other citations unchecked".
+ * Counts cover case citations only; other authorities are appended as "N other citations unchecked", and a
+ * statute read in our copy of the Code as "N statutes read against the U.S. Code" (its own row says what was found).
  * Wording (R49): what Spector didn't check is "unchecked"; what a run never got to is "not finished".
  * The words are the status words (Not found, Mismatch, Needs review, Unchecked, Verified).
  * The "not a citator" statement is not part of this text: the UI shows `NOT_A_CITATOR` next to it.
@@ -60,8 +61,17 @@ export function runSummary(view: RunView, checkedAt: string): string {
   if (view.status === "idle" || view.status === "running") return "";
 
   const cases = view.citations.filter(isCase);
-  const others = view.citations.length - cases.length;
-  const otherPart = others > 0 ? `${plural(others, "other citation", "other citations")} unchecked` : null;
+  // A statute read in our copy of the Code has an existence result; any other authority was not checked at all.
+  const others = view.citations.filter((c) => !isCase(c));
+  const read = others.filter((c) => c.checks.existence !== undefined && c.checks.existence.outcome !== "out_of_coverage").length;
+  const unread = others.length - read;
+  const otherPart =
+    [
+      read > 0 ? `${plural(read, "statute", "statutes")} read against the U.S. Code` : null,
+      unread > 0 ? `${plural(unread, "other citation", "other citations")} unchecked` : null,
+    ]
+      .filter((p) => p !== null)
+      .join(" · ") || null;
 
   if (cases.length === 0) {
     // A failed or stopped run never claims there were no case citations: it may have ended before finding them.
