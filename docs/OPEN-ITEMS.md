@@ -1793,3 +1793,10 @@ Built: `case_index_*` tables, the loader (`pnpm --filter @spector/db case-index`
 - "Tonight" and "the evening" begin at four. "Friday evening at 3" has no hour taken from it.
 - An hour the clocks skip in March (2:30 AM on the 14th) is saved as the one after it, without a word.
 - Tasks and time handed on from a document or the chat still read hours the older way (`packages/core/src/docs/hand-on.ts`): "tonight 8:30" is the morning there. They're shown on a card before anything is made. Recommended: move them to `hours-in-words.ts` too.
+
+### From the federal court rules (2027-01-01)
+
+- Of "Fed. R. Civ. P. 12 and 56" and "12(b)(1), (6)" only the first rule or level is read. "Fed. Rule Civ. Proc. 56" and a bare "Rule 12(b)(6)" are not read at all, and stay unchecked.
+- A lettered rule ("Fed. R. Civ. P. 71A", the admiralty rules A to G) and the supplemental rules are not in our copy, and a citation to one is not read.
+- A footnote mark run into a rule number ("Fed. R. Civ. P. 56.3 The court") reads as Rule 56.3, which fails.
+- A level is looked for before the line that opens the next level beside it. Below a level whose neighbour may be a roman numeral ("(h)" then "(i)"), a level anywhere later in the text still passes.

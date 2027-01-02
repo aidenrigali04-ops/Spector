@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { PostgresLawText, serverQueryable } from "../src";
-import { ecfrDate, ecfrSections, lawBodyText, releaseInWords, uscReleaseUrl, uscSections } from "../scripts/law-text-lib";
+import { courtRules, ecfrDate, ecfrSections, lawBodyText, releaseInWords, uscReleaseUrl, uscSections } from "../scripts/law-text-lib";
 import { asAnon, asUser, createTestDb, createUser, type TestPg, testSpectorDb } from "./harness";
 
 /** The text of the law (migration 20270101000100): public law, the server's alone. */
@@ -157,6 +157,39 @@ describe("a title of the eCFR as rows", () => {
     expect(ecfrDate("Sept. 27, 2019")).toBe("2019-09-27");
     expect(ecfrDate("May 5, 2026")).toBe("2026-05-05");
     expect(ecfrDate("soon")).toBe("");
+  });
+});
+
+// An appendix title as the Law Revision Counsel's XML writes the court rules: constructed, in the file's shapes.
+const RULES = `<uscDoc xmlns="http://xml.house.gov/schemas/uslm/1.0" identifier="/us/usc/t28a"><main><appendix identifier="/us/usc/t28a">
+<courtRules identifier="/us/usc/t28a/courtRules/Civil"><heading>FEDERAL RULES OF CIVIL PROCEDURE</heading>
+<courtRule identifier="/us/usc/t28a/courtRules/Civil/rule12"><num value="12">Rule 12.</num><heading> Defenses and Objections</heading>
+<subsection identifier="/us/usc/t28a/courtRules/Civil/rule12/b"><num value="b">(b)</num><heading> How to Present Defenses.</heading><chapeau> A party may assert the following defenses by motion:</chapeau>
+<paragraph><num value="6">(6)</num><content> failure to state a claim upon which relief can be granted; and</content></paragraph></subsection>
+<sourceCredit>(As amended Dec. 27, 1946, eff. Mar. 19, 1948.)</sourceCredit>
+<notes><note><heading>Notes of Advisory Committee</heading><p>A note, not the rule.</p></note></notes>
+</courtRule>
+<courtRule identifier="/us/usc/t28a/courtRules/Civil/rule74"><num value="74">Rule 74.</num><heading> [Abrogated (Apr. 11, 1997, eff. Dec. 1, 1997).]</heading></courtRule>
+<courtRule identifier="/us/usc/t28a/courtRules/Civil/rule12"><num value="12">Rule 12.</num><heading> A supplemental rule of the same number</heading><content>Not the civil rule.</content></courtRule>
+<courtRule identifier="/us/usc/t28a/courtRules/Civil/ruleA"><num value="A">Rule A.</num><heading> Scope of Rules</heading><content>Admiralty.</content></courtRule>
+</courtRules>
+<courtRules identifier="/us/usc/t28a/courtRules/Evid"><heading>FEDERAL RULES OF EVIDENCE</heading>
+<courtRule identifier="/us/usc/t28a/courtRules/Evid/rule702"><num value="702">Rule 702.</num><heading> Testimony by Expert Witnesses</heading><content><p>A witness who is qualified as an expert may testify.</p></content></courtRule>
+</courtRules></appendix></main></uscDoc>`;
+
+describe("the court rules in an appendix title", () => {
+  it("gives each numbered rule once, under its set, without the committee's notes", () => {
+    const rows = [...courtRules(RULES, "usc28a.xml")];
+    expect(rows.map((r) => [r.corpus, r.title, r.section, r.status])).toEqual([["frcp", "rules", "12", ""], ["frcp", "rules", "74", "abrogated"], ["fre", "rules", "702", ""]]);
+    expect(rows[0]).toMatchObject({ heading: "Defenses and Objections", titleName: "FEDERAL RULES OF CIVIL PROCEDURE", credit: "(As amended Dec. 27, 1946, eff. Mar. 19, 1948.)" });
+    expect(rows[0]!.body).toBe(["(b) How to Present Defenses.", "A party may assert the following defenses by motion:", "(6) failure to state a claim upon which relief can be granted; and"].join("\n"));
+    expect(rows[1]!.body).toBe("");
+  });
+
+  it("reads every rule of title 11's appendix as a bankruptcy rule", () => {
+    const xml = '<courtRule identifier="/us/usc/ptVII/rule7001"><num value="7001">Rule 7001.</num><heading> Types of Adversary Proceedings</heading><content>An adversary proceeding is governed by the rules in this Part VII.</content></courtRule>';
+    expect([...courtRules(xml, "usc11a.xml")].map((r) => [r.corpus, r.section, r.titleName])).toEqual([["frbp", "7001", "FEDERAL RULES OF BANKRUPTCY PROCEDURE"]]);
+    expect([...courtRules(xml, "usc28a.xml")]).toEqual([]);
   });
 });
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cfrCitations, lawCitations, lawCitationText, lawSectionUrl, uscCitations } from "./law-text";
+import { cfrCitations, lawCitationAtStart, lawCitations, lawCitationText, lawSectionUrl, ruleCitations, ruleCitationsFound, uscCitations } from "./law-text";
 
 describe("United States Code citations in a text", () => {
   it("reads the title, the section and the levels below it", () => {
@@ -56,6 +56,48 @@ describe("United States Code citations in a text", () => {
     expect(lawCitations("Under 29 C.F.R. § 1604.11 and 42 U.S.C. § 2000e-2(a).").map((c) => lawCitationText(c))).toEqual(["29 C.F.R. § 1604.11", "42 U.S.C. § 2000e-2(a)"]);
     expect(lawCitations("People v. X, 29 Cal.4th 1; 42 U.S.C. § 1983; 29 C.F.R. § 1604.11").map((c) => lawCitationText(c))).toEqual(["42 U.S.C. § 1983", "29 C.F.R. § 1604.11"]);
     expect(lawSectionUrl({ corpus: "cfr", title: "29", section: "1604.11" })).toBe("https://www.ecfr.gov/current/title-29/section-1604.11");
+  });
+
+  it("reads the federal court rules in the ways they are cited", () => {
+    const rules = (t: string) => ruleCitations(t).map((c) => lawCitationText(c));
+    expect(rules("Dismissal is proper under Fed. R. Civ. P. 12(b)(6). See Fed. R. Evid. 702; Fed. R. App. P. 4(a)(1)(A); Fed. R. Crim. P. 11(b); Fed. R. Bankr. P. 7001.")).toEqual([
+      "Fed. R. Civ. P. 12(b)(6)",
+      "Fed. R. Evid. 702",
+      "Fed. R. App. P. 4(a)(1)(A)",
+      "Fed. R. Crim. P. 11(b)",
+      "Fed. R. Bankr. P. 7001",
+    ]);
+    expect(rules("Fed.R.Civ.P. 56(a)")).toEqual(["Fed. R. Civ. P. 56(a)"]);
+    expect(rules("FRCP 26(f) and FRE 403")).toEqual(["Fed. R. Civ. P. 26(f)", "Fed. R. Evid. 403"]);
+    expect(rules("Federal Rule of Civil Procedure 23(b)(3) and Federal Rule of Evidence 801(d)(2)")).toEqual(["Fed. R. Civ. P. 23(b)(3)", "Fed. R. Evid. 801(d)(2)"]);
+    expect(rules("Fed. R. Civ. P. 4.1")).toEqual(["Fed. R. Civ. P. 4.1"]);
+    expect(ruleCitations("Fed. R. Civ. P. 12(b)(6)")[0]).toEqual({ corpus: "frcp", title: "rules", section: "12", subsections: ["b", "6"] });
+  });
+
+  it("reads no rule from a bare \"Rule 12\", a state's rules or a year after the rule", () => {
+    expect(ruleCitations("Rule 12(b)(6) requires more.")).toEqual([]);
+    expect(ruleCitations("Cal. R. Ct. 8.204")).toEqual([]);
+    expect(ruleCitations("Fed. R. Civ. P. 56 (2010)")[0]!.subsections).toEqual([]);
+    expect(ruleCitations("Fed. R. Civ. P. 60(b)(6)(2018)")[0]!.subsections).toEqual(["b", "6"]);
+    expect(ruleCitations("Fed. R. Civ. P. 71A and the Federal Rules of Evidence 2011 restyling")).toEqual([]);
+  });
+
+  it("reads a rule in capitals and after the word Rule, and a run of levels as its first", () => {
+    expect(ruleCitations("FED. R. CIV. P. 12(b)(6); FRCP Rule 12").map((c) => lawCitationText(c))).toEqual(["Fed. R. Civ. P. 12(b)(6)", "Fed. R. Civ. P. 12"]);
+    expect(cfrCitations("29 C.F.R. § 825.220(a)(1)-(2) and 29 C.F.R. § 1604.11(a)-(c)").map((c) => lawCitationText(c))).toEqual(["29 C.F.R. § 825.220(a)(1)", "29 C.F.R. § 1604.11(a)"]);
+    expect(cfrCitations("26 C.F.R. § 1.401(k)-1(a)(2)").map((c) => lawCitationText(c))).toEqual(["26 C.F.R. § 1.401(k)-1(a)(2)"]);
+  });
+
+  it("reads the citation a text opens with, and not one further on", () => {
+    expect(lawCitationAtStart("Cal. Civ. Proc. Code § 437c; see also Fed. R. Civ. P. 56(a)")).toBeUndefined();
+    expect(lawCitationAtStart(" 28 U.S.C. § 1331; 42 U.S.C. § 1983")).toMatchObject({ title: "28", section: "1331" });
+  });
+
+  it("says where each rule is written, and orders rules among statutes", () => {
+    const text = "Under 42 U.S.C. § 1983 and Fed. R. Civ. P. 12(b)(6).";
+    const [found] = ruleCitationsFound(text);
+    expect(text.slice(found!.start, found!.end)).toBe("Fed. R. Civ. P. 12(b)(6)");
+    expect(lawCitations(text).map((c) => lawCitationText(c))).toEqual(["42 U.S.C. § 1983", "Fed. R. Civ. P. 12(b)(6)"]);
   });
 
   it("gives the publisher's page for a section", () => {

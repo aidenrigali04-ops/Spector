@@ -49,7 +49,7 @@ export function statusCounts(view: RunView): StatusCounts {
 /**
  * One line over a finished run: "30 citations: 1 not found, 1 mismatch, 3 need review, 1 unchecked, 24 verified · checked Dec 4, 2026".
  * Counts cover case citations only; other authorities are appended as "N other citations unchecked", and a
- * statute or regulation read in our copy as "N statutes and regulations read against the official text" (its own row says what was found).
+ * statute, regulation or court rule read in our copy as "N statutes, regulations and rules read against the official text" (its own row says what was found).
  * Wording (R49): what Spector didn't check is "unchecked"; what a run never got to is "not finished".
  * The words are the status words (Not found, Mismatch, Needs review, Unchecked, Verified).
  * The "not a citator" statement is not part of this text: the UI shows `NOT_A_CITATOR` next to it.
@@ -67,7 +67,7 @@ export function runSummary(view: RunView, checkedAt: string): string {
   const unread = others.length - read;
   const otherPart =
     [
-      read > 0 ? `${read} ${read === 1 ? "statute or regulation" : "statutes and regulations"} read against the official text` : null,
+      read > 0 ? `${read} ${read === 1 ? "statute, regulation or rule" : "statutes, regulations and rules"} read against the official text` : null,
       unread > 0 ? `${plural(unread, "other citation", "other citations")} unchecked` : null,
     ]
       .filter((p) => p !== null)

@@ -1,4 +1,5 @@
 import type { AuthorityKind } from "@spector/core";
+import { ruleCitationsFound } from "@spector/sources";
 import { bluebookCourtKey, courtIdFor } from "./checks/court";
 import { CONTEXT_WINDOW, caseNameBefore, citationContext, claimAfterCitation, claimAfterLeadIn, isLeadInRun } from "./context";
 import type { FoundCitation, FoundCitationRaw, Span, VerifyClient } from "./types";
@@ -267,7 +268,7 @@ export async function findCitations(text: string, verify: VerifyClient): Promise
         .map((o) => (o.fullSpan.end <= raw.span.start ? o.fullSpan.end : o.span.end <= raw.span.start ? o.span.end : 0)),
     );
 
-  return raws.map((rawCitation): FoundCitation => {
+  const found = raws.map((rawCitation): FoundCitation => {
     const own = named.get(rawCitation.id);
     const raw: FoundCitationRaw = own
       ? {
@@ -326,4 +327,22 @@ export async function findCitations(text: string, verify: VerifyClient): Promise
       quotedText: hasClaim ? context.quotedText : null,
     };
   });
+  return withCourtRules(text, found);
+}
+
+/**
+ * The federal court rules the text cites ("Fed. R. Civ. P. 12(b)(6)"), which the extractor does not read, added
+ * in the document's order. They are added after every other citation has its claim, so no other citation's
+ * claim changes; a rule carries no claim or quotation of its own yet.
+ */
+function withCourtRules(text: string, found: FoundCitation[]): FoundCitation[] {
+  const rules = ruleCitationsFound(text)
+    .filter((r) => !found.some((c) => c.span.start < r.end && r.start < c.span.end))
+    .map((r, i): FoundCitation => {
+      const span = { start: r.start, end: r.end };
+      const written = text.slice(r.start, r.end);
+      return { id: `r${i}`, rawText: written, fullText: written, span, fullSpan: span, authorityKind: "statute", resolvesTo: null, proposition: null, quotedText: null };
+    });
+  if (rules.length === 0) return found;
+  return [...found, ...rules].sort((a, b) => a.span.start - b.span.start);
 }
