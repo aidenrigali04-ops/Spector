@@ -333,7 +333,7 @@ describe("getCapOpinion", () => {
 
 describe("opinionToRead", () => {
   const page = (n: number, body: string) => `<a class="page-label">*${n}</a>${body}`;
-  const html = `<section class="casebody"><section class="head-matter"><p>Syllabus.</p></section><article class="opinion" data-type="majority"><p>The court holds the rule.<a class="footnotemark" href="#footnote_1_1" id="ref_footnote_1_1">1</a></p>${page(484, "<p>Affirmed.</p>")}</article><article class="opinion" data-type="dissent"><p>I would hold otherwise.<a class="footnotemark" href="#footnote_2_1" id="ref_footnote_2_1">1</a></p></article><aside data-label="1" class="footnote" id="footnote_1_1"><p>A note of the court.</p></aside><aside data-label="1" class="footnote" id="footnote_2_1"><p>A note of the dissent.</p></aside></section>`;
+  const html = `<section class="casebody"><section class="head-matter"><p>Syllabus.</p></section><article class="opinion" data-type="majority"><p>The court holds the rule.<a class="footnotemark" href="#footnote_1_1" id="ref_footnote_1_1">1</a></p>${page(484, "<p>Affirmed.</p>")}</article><article class="opinion" data-type="dissent"><p>I would hold otherwise.<a class="footnotemark" href="#footnote_2_1" id="ref_footnote_2_1">1</a></p></article><article class="opinion" data-type="rehearing"><p>On rehearing, the court adheres.</p></article><aside data-label="1" class="footnote" id="footnote_1_1"><p>A note of the court.</p></aside><aside data-label="1" class="footnote" id="footnote_2_1"><p>A note of the dissent.</p></aside></section>`;
 
   it("leaves out the head matter and puts a dissent, with its notes, under a line that says it is not the court's", async () => {
     const deps = makeDeps({ ...FILES, "https://static.case.law/us/347/html/0483-01.html": html });
@@ -342,7 +342,7 @@ describe("opinionToRead", () => {
     const text = opinionToRead(res.value);
     const label = text.indexOf("[Dissenting opinion, not the opinion of the court]");
     expect(text).not.toContain("Syllabus");
-    for (const own of ["The court holds the rule.", "Affirmed.", "A note of the court."]) expect(text.slice(0, label)).toContain(own);
+    for (const own of ["The court holds the rule.", "Affirmed.", "On rehearing, the court adheres.", "A note of the court."]) expect(text.slice(0, label)).toContain(own);
     for (const theirs of ["I would hold otherwise.", "A note of the dissent."]) expect(text.slice(label)).toContain(theirs);
   });
 

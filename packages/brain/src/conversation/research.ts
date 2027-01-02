@@ -559,9 +559,11 @@ export async function findCases(
     }
     return true;
   };
+  /** The searches that answered: only these are said to have been run. */
+  const ran: string[] = [];
   for (const query of queries) {
     if (signal?.aborted) break;
-    await search(query, courts);
+    if (await search(query, courts)) ran.push(query);
   }
   // Too little there: the state's own cases stay first, and the rest of the country's follow.
   const inState = answered > 0;
@@ -643,7 +645,7 @@ export async function findCases(
   if (discovery) return { status: "found", queries: [], cases: found, discovery };
   // What is said of the source is what answered: the answer doesn't name CourtListener for a search our own copy ran.
   const source = fromOwn === 0 ? null : fromOwn === answered ? ("own" as const) : ("both" as const);
-  return { status: found.length > 0 ? "found" : "none", queries, cases: found, ...(source ? { source } : {}), ...(within ? { within } : {}) };
+  return { status: found.length > 0 ? "found" : "none", queries: ran.length > 0 ? ran : queries.slice(0, 1), cases: found, ...(source ? { source } : {}), ...(within ? { within } : {}) };
 }
 
 /** A reporter citation as it is compared: letters and digits only, lower case ("104 A.D.3d 513" and "104 AD3d 513" are one). */
