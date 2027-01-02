@@ -1231,3 +1231,17 @@ describe("check copy", () => {
     }
   });
 });
+
+describe("lineReadings: text that kept a printed page's line ends", () => {
+  it("offers the text as it stands, then with every broken word closed, then with every hyphen kept", async () => {
+    const { lineReadings } = await import("../src/citecheck/checks/quote");
+    const text = "rights that are not men-\ntioned in the Constitution. The Act satisfies rational-\nbasis review.";
+    expect(lineReadings(text)).toEqual([
+      text,
+      "rights that are not mentioned in the Constitution. The Act satisfies rationalbasis review.",
+      "rights that are not men-tioned in the Constitution. The Act satisfies rational-basis review.",
+    ]);
+    // Nothing to read twice: an ordinary hyphen, a dash at a line end before a capital, a list.
+    for (const plain of ["a well-known rule", "the rule -\nThe Court held", "one\n- two"]) expect(lineReadings(plain)).toEqual([plain]);
+  });
+});

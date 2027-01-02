@@ -80,7 +80,7 @@ On the hosted database: run `download`, `prepare` and `push` with the new date. 
 
 ## Known limits
 
-- Some cases have two records at one citation in CourtListener's data (for example 419 F.3d 1058). The index reports both, and the check is uncertain unless the Caselaw Access Project settles it, as with the live API.
+- Some cases have two records at one citation in CourtListener's data (for example 419 F.3d 1058). The index reports both, and the check is uncertain unless the Caselaw Access Project settles it, as with the live API. Since 2027-01-02, records with the same name, filing date and court that each list the citation are one decision and are found (600 U.S. 181 is held twice: the slip opinion and the preliminary print); the lower-numbered record is read.
 - Reporters are matched by their letters and digits only, so "F. 3d" finds "F.3d". A variant spelling ("F.3rd") is not found in the index and goes to the live API.
 - A case newer than the snapshot, or one CourtListener has no citation for, is not in the index and goes to the live API.
 
