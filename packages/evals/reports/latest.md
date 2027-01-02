@@ -1,6 +1,6 @@
 # Cite-check gate report
 
-Generated 2026-12-22T01:46:36.959Z · mode: **fixtures** · gates enforced: **no (until milestone 4)**
+Generated 2027-01-02T01:08:47.139Z · mode: **fixtures** · gates enforced: **no (until milestone 4)**
 
 Cases: 813 (695 count toward gates, 100 provisional, 18 not counted).
 Fabricated citations shown green: **0**.
@@ -29,7 +29,7 @@ All cases, including unreviewed seed cases that count toward nothing.
 | fabricated | 0 | 3 | 222 | 0 | 0 | 0 |
 | misquote | 0 | 1 | 100 | 0 | 0 | 0 |
 | negative_treatment | 0 | 55 | 0 | 0 | 0 | 0 |
-| real | 9 | 19 | 0 | 216 | 0 | 0 |
+| real | 9 | 18 | 0 | 217 | 0 | 0 |
 | unsupported_proposition | 0 | 3 | 98 | 0 | 0 | 0 |
 | wrong_metadata | 0 | 0 | 87 | 0 | 0 | 0 |
 
@@ -60,7 +60,7 @@ Requests with no recording, answered as "unavailable" (never as "not found"): 18
 
 ## Real citations, treatment aside
 
-227 of 239 counted real citations passed existence, metadata, quote, pin cite and support (quote and pin cite pass or don't apply). Their badge then turns on treatment alone.
+228 of 239 counted real citations passed existence, metadata, quote, pin cite and support (quote and pin cite pass or don't apply). Their badge then turns on treatment alone.
 
 ## Cases that differ from the expected badge
 
@@ -68,9 +68,9 @@ Grouped by category and the first non-passing check. Expected badges are what a 
 
 | Category → badge: first reason | Cases | Examples |
 |---|---|---|
-| real → out_of_coverage: treatment: out_of_coverage: Treatment couldn't be checked: CourtListener isn't available right now | 83 | real-us-309-157, real-us-309-590, real-us-252-286 |
+| real → out_of_coverage: treatment: out_of_coverage: Treatment couldn't be checked: CourtListener isn't available right now | 84 | real-us-309-157, real-us-309-590, real-us-252-286 |
 | real → out_of_coverage: treatment: out_of_coverage: Treatment couldn't be checked: this case isn't in CourtListener's citation index | 22 | real-us-101-37, real-f2d-971-999, real-f2d-971-26 |
-| real → caution: proposition_support: uncertain: Couldn't tell what point this citation supports | 12 | real-pa-459-201, real-wash-2d-112-19, regress-lead-in-the-court-in-f2d-474-887 |
+| real → caution: proposition_support: uncertain: Couldn't tell what point this citation supports | 11 | real-pa-459-201, real-wash-2d-112-19, regress-lead-in-the-court-in-f2d-474-887 |
 | real → caution: existence: uncertain: The Caselaw Access Project could not be read. | 5 | real-palsgraf, real-miranda, real-intl-shoe |
 | fabricated → caution: existence: uncertain: The Caselaw Access Project could not be read. | 2 | fab-mutation-palsgraf-volume, fab-mutation-brown-page |
 | unsupported_proposition → caution: proposition_support: uncertain: Couldn't tell what point this citation supports | 2 | unsupported-pa-459-201, unsupported-wash-2d-112-19 |

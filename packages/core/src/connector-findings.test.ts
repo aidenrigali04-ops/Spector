@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { CONNECTOR_INSTRUCTION, connectorFindings } from "./connector-findings";
+import { CONNECTOR_INSTRUCTION, connectorFindings, spectorWording } from "./connector-findings";
 import type { CitationView, RunView } from "./run-view";
 
 const view = (status: RunView["status"], citations: CitationView[]): RunView => ({
@@ -109,4 +109,20 @@ describe("connectorFindings", () => {
     const source = readFileSync(new URL("./connector-findings.ts", import.meta.url), "utf8");
     expect(source).not.toMatch(/chatgpt|claude|cursor|openai|anthropic/i);
   });
+
+  it("speaks as Spector: no supplier of case law is named in a reason, a source or the summary", () => {
+    expect(spectorWording("Found in CourtListener")).toBe("Found in Spector's case law");
+    expect(spectorWording("Found in Caselaw Access Project")).toBe("Found in Spector's case law");
+    expect(spectorWording("No negative treatment found in CourtListener as of 2027-01-02")).toBe("No negative treatment found in Spector's case law as of 2027-01-02");
+    expect(spectorWording("Treatment couldn't be checked: this case isn't in CourtListener's citation index")).toBe("Treatment couldn't be checked: this case isn't in Spector's citation index");
+    expect(spectorWording("2 later opinions that cite this case couldn't be read in full. Read them in CourtListener")).toBe("2 later opinions that cite this case couldn't be read in full. Read them before relying on this case");
+    expect(spectorWording("Spector's hourly allowance of CourtListener requests for this check is used up")).toBe("Spector's hourly allowance of case-law lookups for this check is used up");
+    expect(spectorWording("CourtListener and the Caselaw Access Project did not answer")).toBe("Spector's case law and Spector's case law did not answer");
+    expect(spectorWording("The quote matches the opinion word for word")).toBe("The quote matches the opinion word for word");
+    const found = { ...verified, sourceLabel: "CourtListener", checks: { existence: { outcome: "pass" as const, reason: "Found in CourtListener" } } };
+    const out = connectorFindings(view("done", [found]), AT);
+    expect(JSON.stringify(out)).not.toMatch(/CourtListener|Caselaw Access/);
+    expect(out.findings[0]!.source).toBe("Spector's case law");
+  });
+
 });

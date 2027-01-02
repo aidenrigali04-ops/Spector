@@ -96,6 +96,14 @@ describe("opening a matter", () => {
     expect(answer).toMatchObject({ kind: "context", context: { sample: true } });
     expect(s.read).toHaveBeenCalledWith("coastline", null);
     expect(d.member).not.toHaveBeenCalled();
+    // The sample's made-up facts are never passed off as the matter that was asked for.
+    const gaps = (answer as { context: { gaps: string[] } }).context.gaps;
+    expect(gaps[0]).toBe(`"Pier 4 warehouse lease": not opened. A free link opens only Spector's sample matter, which is what is shown here. Sign in at Spector to open your own matters.`);
+    // Asked for by nothing, or by the sample's own name, there is nothing to say.
+    for (const asked of [undefined, "Coastline"]) {
+      const plain = await matterContext(deps().d, DEMO, asked, undefined);
+      expect((plain as { context: { gaps: string[] } }).context.gaps.some((g) => g.includes("not opened"))).toBe(false);
+    }
   });
   it("says so plainly when there are no matters, the matter is gone, or the read fails", async () => {
     expect(await matterContext(deps({ list: async () => [] }).d, MEMBER, "x", undefined)).toEqual({ kind: "message", text: NO_MATTERS_COPY });
