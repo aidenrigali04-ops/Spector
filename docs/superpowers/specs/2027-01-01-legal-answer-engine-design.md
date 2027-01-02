@@ -34,9 +34,13 @@ A legal question outside Research was answered from the model's general knowledg
 
 The written-answer score rewards opening with the answer, which the old request forbade: that accounts for 20 points of the gap. Both versions were given the same three cases, so it does not measure search. The rewrite step is covered by tests, not by the tournament.
 
-## Not in this slice
+## Later slices
 
-- Statutes: the United States Code now in the case-law database (`sources.lawText`) is not yet read for an answer.
-- The challenge step on answers in the fixed order (those written over a document).
+- **Statutes (built).** The search call names the United States Code sections a question turns on; code reads each from `sources.lawText` and shows the cited subsection, its date, and whether it is repealed or has an amendment pending.
+- **Answers over a document (built).** They get the same challenge and one rewrite. A rewrite may not lose a point that rests on the member's papers.
+
+## Not done yet
+
+- State codes and federal regulations.
 - Briefs and drafts.
 - A dissent in CourtListener's own text is not marked, so step 3 cannot refuse it there. Our copy and the Caselaw Access Project's are marked.
