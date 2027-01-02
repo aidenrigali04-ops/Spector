@@ -6,7 +6,7 @@ import { BrainError, type StructuredModel } from "../providers/types";
 import type { ConversationContext } from "./contracts";
 import { ROUTE_PLAYBOOK, routeUserTurn } from "./prompt";
 import { CHANGE_NOTE_NAME } from "./propose-changes";
-import { asksForWork, asksOfficeTask, namesJurisdiction, pastedMaterial, recallAbout, refersBack, refersToDocument } from "./route-guards";
+import { asksLegalEffect, asksForWork, asksOfficeTask, namesJurisdiction, pastedMaterial, recallAbout, refersBack, refersToDocument } from "./route-guards";
 import { writesText } from "./writing";
 
 /** Earlier work the message refers to (chat recall): in this chat or another, `about` in a few words, `last` for "last chat". */
@@ -23,8 +23,12 @@ export const RouteDecision = z.object({
   /** Required of the model (null when nothing is referred to); a recorded decision without it reads as null. */
   recall: RouteRecall.nullable().default(null),
 });
-/** `recall` is left out when there is none (`guardRoute`). */
-export type RouteDecision = z.input<typeof RouteDecision>;
+/**
+ * `recall` is left out when there is none (`guardRoute`). `law`: code's own mark on a question the router read as
+ * one about the law that is answered on the general path, having nothing to read, and on a question about a document
+ * that turns on the law (`asksLegalEffect`): the case search runs first for both.
+ */
+export type RouteDecision = z.input<typeof RouteDecision> & { law?: true };
 
 const ROUTE_MAX_TOKENS = 4_000;
 
@@ -115,5 +119,7 @@ export function guardRoute(decision: RouteDecision, text: string, ctx: Conversat
     if (named || pasted || asksForWork(text) || intent === "general") missing = null;
   }
   if (intent === "document_question" && nothingToRead) missing = "document";
-  return recall ? { intent, missing, recall } : { intent, missing };
+  // A question about a document that turns on the law gets its authority looked up too, and is still answered from the document.
+  const law = !writing && ((decision.intent === "case_law_question" && intent === "general") || (intent === "document_question" && asksLegalEffect(text))) ? { law: true as const } : {};
+  return recall ? { intent, missing, recall, ...law } : { intent, missing, ...law };
 }

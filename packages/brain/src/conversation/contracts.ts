@@ -32,7 +32,14 @@ export interface FoundCases {
    * case index holds it at that citation under that name and year; its opinion was read like the others' where a
    * passage is given.
    */
-  cases: { name: string; citation: string; citations?: string[]; court: string; decided: string; snippet: string; url: string; named?: true; passages?: string[]; passagePages?: (string | null)[] }[];
+  cases: { name: string; citation: string; citations?: string[]; court: string; decided: string; snippet: string; url: string; named?: true; passages?: string[]; passagePages?: (string | null)[]; bearing?: "states_rule" | "cuts_against" | "applies_rule" | "off_point"; holding?: string; quote?: string; quotePage?: string; weight?: string; standing?: string; overruled?: true }[];
+  /**
+   * Each case was read on the issue, weighed and checked for a later overruling before the answer (`readAuthorities`).
+   * On a case: `bearing`, `holding` and `quote` (the court's own words, held to the opinion in code; `quotePage` their
+   * printed page) where its reading stood up; `weight`, what its court's word is worth on this question; `standing`,
+   * only when a later decision took it down or may have; `overruled`, when the whole decision was.
+   */
+  read?: true;
   /**
    * The searches were run in one state's appellate courts and the federal courts there. `widened`: they found too
    * little, so the first search was run again over every court. Absent: every court was searched.

@@ -95,6 +95,20 @@ describe("findCases", () => {
     expect(src.asked).toEqual([]);
   });
 
+  it("a plain legal question makes one live request, none when our own copy answered, and claims only the searches that ran", async () => {
+    let asked = 0;
+    const live = sources(() => {
+      asked += 1;
+      return page([]);
+    });
+    const two = () => searcher(["duty to mitigate", "waiver of surrender"]);
+    expect(await findCases(QUESTION, NY, two(), live, undefined, { light: true })).toMatchObject({ status: "none", queries: ["duty to mitigate"] });
+    expect(asked).toBe(1);
+    const own = { ...live, caseText: { search: async () => [], read: async () => null } };
+    expect(await findCases(QUESTION, NY, two(), own, undefined, { light: true })).toMatchObject({ status: "none", source: "own", queries: ["duty to mitigate", "waiver of surrender"] });
+    expect(asked).toBe(1);
+  });
+
   it("a search that matches nothing is `none`; one that can't be run is `unavailable`; neither throws", async () => {
     expect(await findCases(QUESTION, NY, searcher(["duty to mitigate"]), sources(() => page([])))).toEqual({ status: "none", queries: ["duty to mitigate"], cases: [] });
     expect(await findCases(QUESTION, NY, searcher(["duty to mitigate"]), sources(() => new Response("down", { status: 503 })))).toEqual({ status: "unavailable", queries: ["duty to mitigate"], cases: [] });

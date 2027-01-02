@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { guardRoute, routeMessage, type RouteDecision } from "./route";
-import { asksForWork, namesJurisdiction, pastedMaterial, refersToDocument } from "./route-guards";
+import { asksForWork, asksLegalEffect, namesJurisdiction, pastedMaterial, refersToDocument } from "./route-guards";
 import { SAMPLE_PROMPTS as P } from "./sample-prompts.test-data";
 import { context, matterContext, recordingModel } from "./test-support";
 
@@ -23,13 +23,13 @@ describe("the owner's sample prompts (2026-12-08), as the router routed them in 
   it("a stated jurisdiction is never asked for: \"New York\" in the indemnification review", async () => {
     expect(namesJurisdiction(P.indemnity)).toBe(true);
     const { model } = recordingModel(() => ASKED_FOR_JURISDICTION);
-    expect(await routeMessage(P.indemnity, context(), model)).toEqual(GENERAL);
+    expect(await routeMessage(P.indemnity, context(), model)).toEqual({ ...GENERAL, law: true });
   });
 
   it("strategy on facts in the message is answered, not blocked on a jurisdiction (owner: answer with a label)", async () => {
     expect(namesJurisdiction(P.opposingCounsel)).toBe(false);
     const { model } = recordingModel(() => ASKED_FOR_JURISDICTION);
-    expect(await routeMessage(P.opposingCounsel, context(), model)).toEqual(GENERAL);
+    expect(await routeMessage(P.opposingCounsel, context(), model)).toEqual({ ...GENERAL, law: true });
   });
 
   it("the drafting prompts that worked still route general, with nothing missing", () => {
@@ -180,8 +180,17 @@ describe("a case-law question with nothing to read (owner, 2026-12-09)", () => {
       "Is a non-compete agreement enforceable against an employee in California?",
       "What notice is needed to end a month-to-month residential lease?",
     ]) {
-      expect(guardRoute({ intent: "case_law_question", missing: null }, text, context()), text).toEqual(GENERAL);
-      expect(guardRoute(ASKED_FOR_JURISDICTION, text, context()), text).toEqual(GENERAL);
+      expect(guardRoute({ intent: "case_law_question", missing: null }, text, context()), text).toEqual({ ...GENERAL, law: true });
+      expect(guardRoute(ASKED_FOR_JURISDICTION, text, context()), text).toEqual({ ...GENERAL, law: true });
     }
+  });
+});
+
+describe("asksLegalEffect", () => {
+  it.each(["Under Texas law, can the tenant use this clause to withhold rent?", "Is the noncompete in here any good in California?", "is this liquidated damages clause enforceable", "Would a court enforce clause 4?", "Can the landlord legally do this?"])("looks the law up: %s", (q) => expect(asksLegalEffect(q)).toBe(true));
+  it.each(["What law does this say applies?", "Does the lease say New York law governs?", "Who pays for repairs under this lease?", "When can the tenant leave early under this?", "Summarize the California addendum.", "Which party is in Texas?", "Pull out the names and dates."])("the paper answers it: %s", (q) => expect(asksLegalEffect(q)).toBe(false));
+  it("marks the document question, which is still answered from the document", () => {
+    const d = guardRoute({ intent: "document_question", missing: null, recall: null }, "Under Texas law, can the tenant use this clause to withhold rent?", context({ documents: [{ name: "Lease.pdf", text: "Rent." }] }));
+    expect(d).toMatchObject({ intent: "document_question", law: true });
   });
 });

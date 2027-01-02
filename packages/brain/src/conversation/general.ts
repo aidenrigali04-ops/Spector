@@ -5,7 +5,7 @@ import type { ModelBinding } from "../profiles";
 import type { TextRequest } from "../providers/types";
 import type { ConversationContext } from "./contracts";
 import { MIN_QUOTE_WORDS } from "./grounding";
-import { GENERAL_PLAYBOOK, generalPreferencesLayer, generalUserTurn, todayIn, WRITING_PLAYBOOK, writingUserTurn } from "./prompt";
+import { GENERAL_PLAYBOOK, generalPreferencesLayer, generalUserTurn, todayIn, WRITING_PLAYBOOK, writingUserTurn, type Fix } from "./prompt";
 import { writingOf } from "./writing";
 
 /**
@@ -35,7 +35,7 @@ export function chatComposer(binding: ModelBinding): ModelBinding {
  * document goes with any other, whatever the context holds. With `partial` (the answer so far, stopped at the output
  * budget), the request continues it from where it stops.
  */
-export function generalRequest(question: string, ctx: ConversationContext, mode: RunMode, partial?: string): TextRequest {
+export function generalRequest(question: string, ctx: ConversationContext, mode: RunMode, partial?: string, fix?: Fix): TextRequest {
   const profile = BRAIN_PROFILES[profileForMode(mode)];
   const today = todayIn(ctx.timezone);
   const writing = writingOf(question, ctx);
@@ -44,7 +44,7 @@ export function generalRequest(question: string, ctx: ConversationContext, mode:
     binding: chatComposer(profile.composer),
     ...(writing && writing.from.length > 0
       ? { system: generalSystemLayers(ctx, mode, WRITING_PLAYBOOK), user: writingUserTurn(question, ctx, today, writing.drafts, partial) }
-      : { system: generalSystemLayers(own, mode), user: generalUserTurn(question, own, today, partial) }),
+      : { system: generalSystemLayers(own, mode), user: generalUserTurn(question, own, today, partial, fix) }),
     maxTokens: profile.composerMaxTokens,
     context: { purpose: "chat_general" },
   };
@@ -198,7 +198,7 @@ export function quoteSources(question: string, ctx: ConversationContext): string
     ...ctx.memories,
     ...ctx.history.turns.filter((t) => t.role === "user").map((t) => t.text),
     // A Research answer may quote what its case search read: the searches, and each found case's name, excerpt and passages.
-    ...(ctx.found ? [...ctx.found.queries, ...ctx.found.cases.flatMap((c) => [c.name, c.snippet, ...(c.passages ?? [])])] : []),
+    ...(ctx.found ? [...ctx.found.queries, ...ctx.found.cases.flatMap((c) => [c.name, c.snippet, ...(c.quote ? [c.quote] : []), ...(c.passages ?? [])])] : []),
   ];
   const writing = writingOf(question, ctx);
   if (!writing) return own;

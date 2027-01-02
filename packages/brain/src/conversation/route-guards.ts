@@ -240,3 +240,19 @@ const HOW_TO = /^\s*(?:how|what|which|why|where|who)\b/i;
 export function asksOfficeTask(text: string): boolean {
   return OFFICE_TASK.test(text) && OFFICE_THING.test(text) && !HARM_WORD.test(text) && !HOW_TO.test(text);
 }
+
+/** Words that ask what the law makes of something, not what a paper says. */
+const LEGAL_EFFECT = /\b(?:(?:un)?enforce(?:able|d)?|(?:in)?valid|void(?:able)?|(?:un|il)?lawful(?:ly)?|(?:il)?legal(?:ly)?|allowed|permitted|binding|liable|entitled|hold\s+up|stand\s+up|any\s+good|courts?|can|may|must|required)\b/i;
+/** The same, strong enough with no place named. */
+const LEGAL_EFFECT_ALONE = /\b(?:(?:un)?enforceable|(?:un)?lawful(?:ly)?|legally|illegal|case\s*law|(?:hold|stand)\s+up\s+in\s+court|would\s+(?:a|the)\s+court|(?:do|will|would)\s+courts)\b/i;
+/** A question the paper itself answers: what it says, or which law it chooses. */
+const WHAT_IT_SAYS = /\b(?:(?:do|does|did)\s+(?:this|that|it|the|our|my|their)\b[^.?!]*\b(?:say|says|mention|state|choose|specify|provide|name|cite)\b|(?:what|which|whose|where)\b[^.?!]*\b(?:say|says|law\s+(?:appl|govern)|governing\s+law|choice\s+of\s+law|venue)|summar\w+|translate|rewrite)/i;
+
+/**
+ * Whether a question about a document also asks what the law makes of it: "Under Texas law, can the tenant use this
+ * clause to withhold rent?", "Is this noncompete enforceable?". Its answer then needs authority, not the paper alone.
+ */
+export function asksLegalEffect(text: string): boolean {
+  if (WHAT_IT_SAYS.test(text)) return false;
+  return LEGAL_EFFECT_ALONE.test(text) || (namesJurisdiction(text) && LEGAL_EFFECT.test(text));
+}
