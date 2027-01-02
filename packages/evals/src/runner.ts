@@ -33,6 +33,11 @@ export interface RunCasesOptions {
   spectorModel?: SpectorModelId;
   /** The pipeline; tests replace it. */
   run?: (input: { runId: string; documentName: string; text: string }, deps: CiteCheckDeps) => Promise<RunEvent[]>;
+  /**
+   * Fixture mode: sources added to the recorded ones, such as our own copy of the opinion text, to compare a
+   * check read from it with the same check read from the recordings (scripts/compare-own-text.ts).
+   */
+  fixtureSources?: Pick<SourceDeps, "caseText">;
   /** Fixture mode: requests with no recording are added here ("METHOD url"). */
   misses?: string[];
   onProgress?: (done: number, total: number) => void;
@@ -179,7 +184,7 @@ function depsFor(
       // Nothing is waited for in fixture runs: a rate limit can't happen, and if it did it would be final.
       treatmentWaitCapSeconds: 0,
       model: opts.modelFor?.(c) ?? new FixtureModel(c),
-      sources: { fetch: fixtureFetch.fetch as typeof fetch, cache: new MemoryCache(), courtListenerToken: FIXTURE_TOKEN },
+      sources: { fetch: fixtureFetch.fetch as typeof fetch, cache: new MemoryCache(), courtListenerToken: FIXTURE_TOKEN, ...opts.fixtureSources },
     };
   }
   if (!opts.live) throw new Error("Live mode needs real sources and a model.");

@@ -101,7 +101,7 @@ describe("findCitingOpinions with our own citation map", () => {
   });
 });
 
-describe("getClOpinionText for the treatment check", () => {
+describe("getClOpinionText with our own text", () => {
   const live = () => json({ results: [{ id: 5, plain_text: "live text" }] });
 
   it("reads a later opinion from our own text with no request, and from CourtListener when we hold none", async () => {
@@ -114,8 +114,20 @@ describe("getClOpinionText for the treatment check", () => {
     }
   });
 
-  it("leaves the quote check's read on the live source", async () => {
-    const own = setup({ read: async () => "our own text" }, live);
-    expect(await getClOpinionText(5, own.deps)).toMatchObject({ ok: true, value: { text: "live text" } });
+  it("reads the quote check's opinion from our own text too, and from CourtListener when we hold none", async () => {
+    // Switched on 2027-01-02 after scripts/compare-own-text.ts in @spector/evals: 813 cases, 74 opinions read from
+    // the store, no quote, pin cite, existence or metadata result differed from the recorded CourtListener text.
+    for (const opts of [undefined, { group: "research" as const }]) {
+      const own = setup({ read: async () => "our own text" }, live);
+      expect(await getClOpinionText(5, own.deps, opts)).toMatchObject({ ok: true, value: { text: "our own text", sourceId: "cl:5", pages: null } });
+      expect(own.urls).toEqual([]);
+    }
+    for (const read of [async () => "", async () => null, async () => Promise.reject(new Error("down"))]) {
+      const missing = setup({ read }, live);
+      expect(await getClOpinionText(5, missing.deps)).toMatchObject({ ok: true, value: { text: "live text" } });
+      expect(missing.urls).toHaveLength(1);
+    }
+    // No store at all: the live source, as before.
+    expect(await getClOpinionText(5, setup(null, live).deps)).toMatchObject({ ok: true, value: { text: "live text" } });
   });
 });

@@ -542,12 +542,13 @@ export async function getClOpinionText(
   deps: SourceDeps,
   opts: { group?: ClRequestGroup } = {},
 ): Promise<SourceResult<OpinionText>> {
-  // The treatment check reads later opinions from our own copy of the text when it holds them: no request.
-  if (opts.group === "treatment") {
-    const own = await deps.caseText?.read(clusterId).catch(() => null);
-    if (own) {
-      return ok({ sourceId: `cl:${clusterId}`, sourceLabel: "CourtListener", url: `${CL_ORIGIN}/opinion/${clusterId}/`, text: own, pages: null, truncated: false });
-    }
+  // Our own copy of the text answers when it holds the case: no request. That is every caller, the cite check's
+  // quote and support checks included (until 2027-01-02 only the treatment check read it, and a check of five
+  // citations asked CourtListener for two opinions). A case the copy lacks (newer than the snapshot, or kept with
+  // an empty body), a copy that is not loaded, and a database that fails all go on to the live API as before.
+  const own = await deps.caseText?.read(clusterId).catch(() => null);
+  if (own) {
+    return ok({ sourceId: `cl:${clusterId}`, sourceLabel: "CourtListener", url: `${CL_ORIGIN}/opinion/${clusterId}/`, text: own, pages: null, truncated: false });
   }
   const a = auth(deps);
   if (!a.ok) return a.failure;
