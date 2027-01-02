@@ -36,7 +36,7 @@ describe("a United States Code citation", () => {
     expect(Object.keys(got)).toHaveLength(6);
     expect(got.existence).toMatchObject({ outcome: "pass", reason: "42 U.S.C. § 1983 is in the United States Code, current through Dec 17, 2026" });
     expect(got.existence!.evidenceText).toContain("Every person who, under color of any statute");
-    expect(got.metadata).toMatchObject({ outcome: "pass", reason: 'The Code heads it "Civil action for deprivation of rights"' });
+    expect(got.metadata).toMatchObject({ outcome: "pass", reason: 'It is headed "Civil action for deprivation of rights"' });
     expect(got.pin_cite!.outcome).toBe("not_applicable");
     expect(got.quote_fidelity!.outcome).toBe("not_applicable");
     expect(got.proposition_support).toMatchObject({ outcome: "out_of_coverage" });
@@ -81,13 +81,25 @@ describe("a United States Code citation", () => {
     };
     const got = (await statuteChecks(cited("28 U.S.C. §§ 1331–1332"), ranged))!;
     expect(asked).toEqual(["1331-1332", "1331"]);
+    // Without "§§" a hyphen is the number's own: a made-up section must not pass as the one before the hyphen.
+    expect((await statuteChecks(cited("28 U.S.C. § 1331-9"), ranged))!.find((r) => r.kind === "existence")!.outcome).toBe("fail");
     expect(got.find((r) => r.kind === "existence")).toMatchObject({ outcome: "pass", reason: "28 U.S.C. § 1331 is in the United States Code, current through Dec 17, 2026" });
+  });
+
+  it("reads a regulation the same way, and names the Code of Federal Regulations", async () => {
+    const reg = section({ corpus: "cfr", title: "29", section: "1604.11", heading: "Sexual harassment.", body: "(a) Harassment on the basis of sex is a violation of section 703 of title VII.\n(b) The Commission will look at the record as a whole." });
+    const got = (await by("29 C.F.R. § 1604.11(a)", [reg], "Harassment on the basis of sex is a violation"))!;
+    expect(got.existence).toMatchObject({ outcome: "pass", reason: "29 C.F.R. § 1604.11 is in the Code of Federal Regulations, current through Dec 17, 2026" });
+    expect(got.metadata!.reason).toBe('It is headed "Sexual harassment"');
+    expect(got.pin_cite!.outcome).toBe("pass");
+    expect(got.quote_fidelity!.outcome).toBe("pass");
+    expect((await by("29 C.F.R. § 1604.11", [section({ corpus: "cfr", title: "29", section: "1604.11", heading: "[Reserved]", body: "", status: "reserved" })]))!.treatment!.reason).toContain("is reserved and has no text");
   });
 
   it("says when an amendment is printed beside the text in force", async () => {
     const got = (await by("42 U.S.C. § 1983", [section(), section({ body: "A later text." })]))!;
     expect(got.treatment).toMatchObject({ outcome: "warn" });
-    expect(got.treatment!.reason).toContain("more than one text");
+    expect(got.treatment!.reason).toContain("More than one text");
   });
 
   it("answers nothing for a citation that is not to the Code, or when the Code can't be read", async () => {

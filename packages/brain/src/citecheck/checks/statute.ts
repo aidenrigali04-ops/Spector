@@ -1,8 +1,9 @@
 import type { CheckKind, CheckOutcome } from "@spector/core";
-import { lawCitationText, uscCitations, type LawSection, type LawText } from "@spector/sources";
+import { lawCitations, lawCitationText, type LawSection, type LawText } from "@spector/sources";
 
 /**
- * A United States Code citation, checked against our own copy of the Code (code only, no model): whether the
+ * A citation to the United States Code or the Code of Federal Regulations, checked against our own copy of each
+ * (code only, no model): whether the
  * section is in the Code, whether it is still in force, whether the levels cited are in it, and whether words
  * quoted from it are its words. Whether it supports the sentence is not judged here. A real statute must never
  * read as failed, so anything this cannot be sure of is a caution.
@@ -91,7 +92,7 @@ export function hasSubsections(body: string, subsections: readonly string[]): bo
 
 const GONE: Readonly<Record<string, string>> = {
   repealed: "was repealed",
-  omitted: "was omitted from the Code",
+  omitted: "was omitted",
   transferred: "was moved to another section",
   reserved: "is reserved and has no text",
 };
@@ -101,13 +102,15 @@ const GONE: Readonly<Record<string, string>> = {
  * reads, or the Code cannot be read now: the caller then says it was not checked.
  */
 export async function statuteChecks(c: { rawText: string; fullText: string; quotedText: string | null }, law: LawText): Promise<StatuteCheck[] | null> {
-  const cite = uscCitations(c.fullText || c.rawText)[0] ?? uscCitations(c.rawText)[0];
+  const cite = lawCitations(c.fullText || c.rawText)[0] ?? lawCitations(c.rawText)[0];
   if (!cite) return null;
+  const code = cite.corpus === "cfr" ? "the Code of Federal Regulations" : "the United States Code";
   let got = await law.section(cite).catch(() => null);
   if (!got) return null;
   // "§§ 1331-1332" reads as one number: when the Code has none by it, the first of the range is the section cited.
+  // Only for "§§": a single section's number may have a hyphen of its own, and a made-up one must not pass as its base.
   const first = cite.section.split("-")[0]!;
-  if (got.sections.length === 0 && first !== cite.section) {
+  if (cite.range && got.sections.length === 0 && first !== cite.section) {
     const range = await law.section({ ...cite, section: first }).catch(() => null);
     if (range && range.sections.length > 0) {
       got = range;
@@ -115,8 +118,8 @@ export async function statuteChecks(c: { rawText: string; fullText: string; quot
       cite.subsections = [];
     }
   }
-  const name = lawCitationText({ title: cite.title, section: cite.section });
-  const asOf = `the United States Code, current through ${dayInWords(got.release.through)}`;
+  const name = lawCitationText({ corpus: cite.corpus, title: cite.title, section: cite.section });
+  const asOf = `${code}, current through ${dayInWords(got.release.through)}`;
   const support: StatuteCheck = { kind: "proposition_support", outcome: "out_of_coverage", reason: STATUTE_SUPPORT_COPY };
   if (got.sections.length === 0) {
     const reason = `No section ${cite.section} in Title ${cite.title} of ${asOf}`;
@@ -132,33 +135,33 @@ export async function statuteChecks(c: { rawText: string; fullText: string; quot
   const evidence = `${name}. ${section.heading}\n${section.body}`.slice(0, EVIDENCE_CHARS);
   const results: StatuteCheck[] = [
     { kind: "existence", outcome: "pass", reason: `${name} is in ${asOf}`, evidenceText: evidence },
-    { kind: "metadata", outcome: "pass", reason: section.heading ? `The Code heads it "${section.heading}"` : "The title and section match the Code" },
+    { kind: "metadata", outcome: "pass", reason: section.heading ? `It is headed "${section.heading.replace(/\.$/, "")}"` : "The title and section match" },
   ];
   if (cite.subsections.length === 0) results.push({ kind: "pin_cite", outcome: "not_applicable", reason: "No subsection is cited" });
-  else if (gone) results.push({ kind: "pin_cite", outcome: "not_applicable", reason: "The section has no text in the Code now" });
+  else if (gone) results.push({ kind: "pin_cite", outcome: "not_applicable", reason: "The section has no text now" });
   else {
     const levels = cite.subsections.map((s) => `(${s})`).join("");
     results.push(
       hasSubsections(section.body, cite.subsections)
         ? { kind: "pin_cite", outcome: "pass", reason: `The section has a subsection ${levels}` }
-        : { kind: "pin_cite", outcome: "fail", reason: `The section has no subsection ${levels} in the Code now` },
+        : { kind: "pin_cite", outcome: "fail", reason: `The section has no subsection ${levels} now` },
     );
   }
   if (!c.quotedText) results.push({ kind: "quote_fidelity", outcome: "not_applicable", reason: "Nothing is quoted" });
-  else if (gone) results.push({ kind: "quote_fidelity", outcome: "uncertain", reason: "The section has no text in the Code now, so the quotation can't be compared" });
+  else if (gone) results.push({ kind: "quote_fidelity", outcome: "uncertain", reason: "The section has no text now, so the quotation can't be compared" });
   else
     results.push(
       quotedFromSection(c.quotedText, `${section.heading} ${section.body.replace(/\n/g, " ")}`)
         ? { kind: "quote_fidelity", outcome: "pass", reason: "The quoted words are in the section" }
         : // The quotation is the sentence's last, and may be from a case cited beside the statute: a caution, never a failure.
-          { kind: "quote_fidelity", outcome: "warn", reason: "The quoted words are not in this section as the Code prints it now. Check them, unless they quote another source" },
+          { kind: "quote_fidelity", outcome: "warn", reason: "The quoted words are not in this section as it reads now. Check them, unless they quote another source" },
     );
   results.push(support);
   results.push(
     gone
-      ? { kind: "treatment", outcome: "warn", reason: `${name} ${GONE[section.status] ?? "has no text in the Code now"} (${asOf})` }
+      ? { kind: "treatment", outcome: "warn", reason: `${name} ${GONE[section.status] ?? "has no text now"} (${asOf})` }
       : got.sections.length > 1
-        ? { kind: "treatment", outcome: "warn", reason: `The Code prints more than one text of ${name}: an amendment is not yet in effect (${asOf})` }
+        ? { kind: "treatment", outcome: "warn", reason: `More than one text of ${name} is printed: an amendment is not yet in effect (${asOf})` }
         : { kind: "treatment", outcome: "pass", reason: `In force in ${asOf}. Court decisions on the section are not checked` },
   );
   return results;
