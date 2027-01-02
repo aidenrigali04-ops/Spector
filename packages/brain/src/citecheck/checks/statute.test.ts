@@ -162,6 +162,24 @@ describe("a United States Code citation", () => {
     expect((await by("Tex. Code Crim. Proc. art. 99.99", []))!.existence!.reason).toContain("No section 99.99 in the Texas Code of Criminal Procedure");
   });
 
+  it("reads a Florida section, its levels each on a line, and says whose text it is", async () => {
+    const body = "(1) SHORT TITLE.—This section may be cited as the Act.\n(2) LIMITS.—\n(a)\n1. An action founded on negligence must be begun within 2 years, as subsection (5) provides.\n2. An action on a contract within 5 years.\n(b) An action for libel within 2 years.\n(3) No other limit applies.";
+    const limits = section({ corpus: "fl", title: "fs", section: "95.11", heading: "Limitations other than for the recovery of real property", titleName: "Florida Statutes", chapter: "CHAPTER 95. LIMITATIONS OF ACTIONS", body });
+    const got = (await by("§ 95.11(2)(a)1., Fla. Stat.", [limits], "An action founded on negligence must be begun within 2 years"))!;
+    expect(got.existence).toMatchObject({ outcome: "pass", reason: "Fla. Stat. § 95.11 is in the Florida Statutes as the Legislature publishes them online, read Dec 17, 2026" });
+    expect(got.pin_cite).toMatchObject({ outcome: "pass", reason: "The section has a subsection (2)(a)(1)" });
+    expect(got.quote_fidelity!.outcome).toBe("pass");
+    expect(got.treatment!.outcome).toBe("pass");
+    expect((await by("Fla. Stat. § 95.11(2)(b)", [limits]))!.pin_cite!.outcome).toBe("pass");
+    // A level named only in a cross-reference, or under another level, is not there.
+    expect((await by("Fla. Stat. § 95.11(5)", [limits]))!.pin_cite!.outcome).toBe("fail");
+    expect((await by("Fla. Stat. § 95.11(3)(a)", [limits]))!.pin_cite!.outcome).toBe("fail");
+    expect((await by("Fla. Stat. § 95.99", []))!.existence!.reason).toBe("No section 95.99 in the Florida Statutes as the Legislature publishes them online, read Dec 17, 2026");
+    const ended = section({ corpus: "fl", title: "fs", section: "290.001", heading: "Popular name", body: "It may be cited as the Act.", status: "repealed", credit: "Repealed December 31, 2015, by s. 11, ch. 2005-287. || s. 1, ch. 82-119." });
+    expect((await by("section 290.001, Florida Statutes", [ended]))!.treatment).toMatchObject({ outcome: "warn" });
+    expect((await by("section 290.001, Florida Statutes", [ended]))!.treatment!.reason).toContain("was repealed: “Repealed December 31, 2015, by s. 11, ch. 2005-287.”");
+  });
+
   it("reads a New York section, finds a subdivision printed as a numbered line, and says the text is not official", async () => {
     const murder = section({ corpus: "ny", title: "pen", section: "125.25", heading: "Murder in the second degree", titleName: "Penal Law", chapter: "Article 125. Homicide", body: "A person is guilty of murder in the second degree when:\n1. With intent to cause the death of another person, he causes the death of such person; except that it is an affirmative defense that:\n(a) (i) The defendant acted under the influence of extreme emotional disturbance.\n(b) The defendant's conduct consisted of causing or aiding a suicide.\n2. Under circumstances evincing a depraved indifference to human life.\n3. Acting alone, he commits robbery." });
     const got = (await by("Penal Law § 125.25 (1) (a)", [murder], "acted under the influence of extreme emotional disturbance"))!;
@@ -199,7 +217,7 @@ describe("a United States Code citation", () => {
 
   it("does not take a neighbouring citation for its own, or a level from under another level", async () => {
     const law: LawText = { section: async () => ({ release: RELEASE, sections: [section()] }), search: async () => null };
-    expect(await statuteChecks({ rawText: "Fla. Stat. § 768.28", fullText: "Fla. Stat. § 768.28", quotedText: null, written: "Fla. Stat. § 768.28; see also Fed. R. Civ. P. 56(a)" }, law)).toBeNull();
+    expect(await statuteChecks({ rawText: "Ga. Code Ann. § 51-1-2", fullText: "Ga. Code Ann. § 51-1-2", quotedText: null, written: "Ga. Code Ann. § 51-1-2; see also Fed. R. Civ. P. 56(a)" }, law)).toBeNull();
     const body = "(a) Time to Serve.\n(1) In General.\n(b) How to Present Defenses.\n(6) failure to state a claim;\n(7) failure to join a party.\n(h) Waiving.\n(i) first;\n(ii) second.";
     expect(hasSubsections(body, ["a", "7"])).toBe(false);
     expect(hasSubsections(body, ["a", "1"])).toBe(true);
@@ -209,7 +227,7 @@ describe("a United States Code citation", () => {
   });
 
   it("answers nothing for a citation that is not to the Code, or when the Code can't be read", async () => {
-    expect(await by("Fla. Stat. § 768.28", [section()])).toBeNull();
+    expect(await by("Ga. Code Ann. § 51-1-2", [section()])).toBeNull();
     expect(await by("42 U.S.C. § 1983", null)).toBeNull();
     expect(await statuteChecks(cited("42 U.S.C. § 1983"), { section: () => Promise.reject(new Error("down")), search: async () => null })).toBeNull();
   });

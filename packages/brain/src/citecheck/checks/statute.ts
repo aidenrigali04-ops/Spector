@@ -108,23 +108,26 @@ function linesOpening(body: string, s: string, from: number): { at: number; end:
 }
 
 /** A numbered text's levels from a place, before another: each way a level may be printed is tried, the earliest first. */
-function numberedStart(body: string, levels: readonly string[], from: number, until: number): number {
+function numberedStart(body: string, levels: readonly string[], from: number, until: number, inlineToo: boolean): number {
   const [s, ...rest] = levels;
   if (s === undefined) return -1;
   const opening = linesOpening(body, s, from).filter((l) => l.at < until);
   // A label that opens no line may follow another on its line: "(a) (i) The defendant…".
-  const inline = body.indexOf(`(${s})`, from);
+  const inline = inlineToo ? body.indexOf(`(${s})`, from) : -1;
   const tries = [...opening, ...(inline >= 0 && inline < until && !opening.some((l) => l.form === "paren") ? [{ at: inline, end: inline + s.length + 2, form: "paren" as const }] : [])];
   const next = nextLevel(s);
   for (const found of tries) {
     if (rest.length === 0) return found.at;
     // The level ends at the next line of its own kind: "5." after "4.", not a "(5)" nested under it.
     const beside = next ? linesOpening(body, next, found.end).find((l) => l.form === found.form) : undefined;
-    const at = numberedStart(body, rest, found.end, beside && beside.at < until ? beside.at : until);
+    const at = numberedStart(body, rest, found.end, beside && beside.at < until ? beside.at : until, inlineToo);
     if (at >= 0) return at;
   }
   return -1;
 }
+
+/** How a text prints its levels: true as New York does; "lines" when every level opens a line of its own, as Florida's do, so a label inside a line is only a cross-reference. */
+export type Numbered = boolean | "lines";
 
 /**
  * Where the last of the levels cited below a section ("(b)(1)") stands in its text, each after the one before and
@@ -132,8 +135,8 @@ function numberedStart(body: string, levels: readonly string[], from: number, un
  * when it is not there. `numbered` reads a text as New York prints one: a level is the line it opens ("1.", "(a)"),
  * so that a cross-reference earlier in the text is not taken for it, and ends at the next line of its own kind.
  */
-export function subsectionStart(body: string, subsections: readonly string[], numbered = false): number {
-  if (numbered) return numberedStart(body, subsections, 0, body.length);
+export function subsectionStart(body: string, subsections: readonly string[], numbered: Numbered = false): number {
+  if (numbered) return numberedStart(body, subsections, 0, body.length, numbered !== "lines");
   let from = 0;
   let until = body.length;
   let at = -1;
@@ -149,7 +152,7 @@ export function subsectionStart(body: string, subsections: readonly string[], nu
 }
 
 /** Whether the levels cited below a section are in its text. */
-export function hasSubsections(body: string, subsections: readonly string[], numbered = false): boolean {
+export function hasSubsections(body: string, subsections: readonly string[], numbered: Numbered = false): boolean {
   return subsections.length === 0 || subsectionStart(body, subsections, numbered) >= 0;
 }
 
@@ -185,8 +188,9 @@ export async function statuteChecks(
   const unit = rule ? "rule" : "section";
   // California and New York call the first level below a section a subdivision, as the federal rules do.
   const level = rule || cite.corpus === "ca" || cite.corpus === "ny" ? "subdivision" : "subsection";
-  // New York prints a subdivision as a line that opens "1.", and lawyers cite it "(1)".
-  const numbered = cite.corpus === "ny";
+  // New York prints a subdivision as a line that opens "1.", and lawyers cite it "(1)". Florida prints each level
+  // on a line of its own, its third as "1.".
+  const numbered: Numbered = cite.corpus === "fl" ? "lines" : cite.corpus === "ny";
   let got = await law.section(cite).catch(() => null);
   if (!got) return null;
   // "§§ 1331-1332" reads as one number: when the Code has none by it, the first of the range is the section cited.
@@ -218,6 +222,8 @@ export async function statuteChecks(
       ? `${code} as the Legislature publishes it online (not the official version), files of ${dayInWords(got.release.through)}`
       : cite.corpus === "ny"
         ? `${code} as the State Senate publishes it online (not an official source), current through ${dayInWords(got.release.through)}`
+        : cite.corpus === "fl"
+          ? `the ${/^\d{4} Florida Statutes$/.test(got.release.release) ? got.release.release : "Florida Statutes"} as the Legislature publishes them online, read ${dayInWords(got.release.through)}`
         : `${code}, current through ${dayInWords(got.release.through)}`;
   const support: StatuteCheck = { kind: "proposition_support", outcome: "out_of_coverage", reason: rule ? RULE_SUPPORT_COPY : STATUTE_SUPPORT_COPY };
   if (got.sections.length === 0) {
