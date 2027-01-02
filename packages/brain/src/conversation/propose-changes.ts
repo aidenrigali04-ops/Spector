@@ -497,7 +497,7 @@ export async function proposeMessageDrafts(question: string, channels: readonly 
 }
 
 /** The version of the words `changeNoteFor` gives the answer. Change it with the words, and run `evals:change-notes`. */
-export const CHANGE_NOTE_VERSION = "2026-12-31.5";
+export const CHANGE_NOTE_VERSION = "2027-01-01.1";
 
 /** The name the note goes by in the `named` block. `guardRoute` reads it: such a message is never out of scope. */
 export const CHANGE_NOTE_NAME = "Changes in Spector";
@@ -514,7 +514,7 @@ export function changeNoteFor(offered: boolean | null): { name: string; is: stri
     offered === true
       ? "For this message a card IS shown under this answer, offering the change. Say in a sentence what the change would be and that the card below is there to confirm it. Do not say the card may, might or should appear, or that it depends on anything being found: it is there. The card cannot be edited: never tell the member to adjust or change anything on it. If they want something different, they ask again in the chat."
       : offered === false
-        ? "This note applies only if the message asks Spector to make one of these changes; if it only asks a question, or asks for something else to be created (a document, the text of a draft), ignore this note and answer the message as usual. For this message NO card is shown: Spector did not find the one event, document, draft agreement, record or channel the member means, or the message did not state the new value (for something new: the one client or matter it is for, an event's day, or how long the work took). Say so plainly, and ask the member to name it more exactly or state the new value. Do not say a card appears, and do not say a change listed above is one Spector cannot make."
+        ? "This note applies only if the message asks Spector to make one of these changes; if it only asks a question, or asks for something else to be created (a document, the text of a draft), ignore this note and answer the message as usual. For this message NO card is shown: Spector did not find the one event, document, draft agreement, record or channel the member means, or the message did not state the new value (for something new: the one client or matter it is for, an event's day, or how long the work took). Say so plainly, and ask the member to name it more exactly or state the new value. Do not say a card appears, and do not say a change listed above is one Spector cannot make: never write that Spector \"can't\" or \"cannot\" do it, not even \"yet\" or \"until\". Write what was not found or not stated instead (\"Spector did not find one draft that matches\")."
         : "Say in a sentence what the change would be, and that a card to confirm it appears below when the item was found.";
   return { name: CHANGE_NOTE_NAME, is: `${can} ${card}` };
 }
