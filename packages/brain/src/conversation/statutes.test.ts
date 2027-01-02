@@ -25,6 +25,11 @@ describe("findStatutes", () => {
     const out = await findStatutes("Does 42 U.S.C. § 1983 reach a city?", notes("42 U.S.C. § 1983", "42 U.S.C. § 99999"), deps(law));
     expect(out).toEqual([{ citation: "42 U.S.C. § 1983", heading: "Civil action", text: BODY, through: "2026-12-17", url: expect.stringContaining("uscode.house.gov") }]);
   });
+  it("reads the first section of a range, and says when an amendment is pending", async () => {
+    expect((await findStatutes("See 42 U.S.C. §§ 1983-1985.", notes(), deps(law)))[0]).toMatchObject({ citation: "42 U.S.C. § 1983" });
+    const two: LawText = { ...law, section: async (c) => { const r = (await law.section(c))!; return { ...r, sections: [...r.sections, ...r.sections] }; } };
+    expect((await findStatutes("42 U.S.C. § 1983", notes(), deps(two)))[0]).toMatchObject({ pending: true });
+  });
   it("says a repealed section is gone", async () => expect((await findStatutes("q", notes("42 U.S.C. § 1"), deps(law)))[0]).toMatchObject({ gone: "repealed", text: "" }));
   it("is empty without the Code, when it fails, and reads no more than the limit", async () => {
     expect(await findStatutes("42 U.S.C. § 1983", notes(), deps())).toEqual([]);
@@ -38,6 +43,12 @@ describe("findStatutes", () => {
 describe("sectionToShow", () => {
   const long = `(a) General.\n${"Plain words go on here. ".repeat(150)}\n(b) Limits.\n(1) The cap is ten dollars.\n${"Other words follow after. ".repeat(100)}`;
   it("shows the subsection cited of a long section", () => expect(sectionToShow(long, [["b", "1"]], [])).toContain("The cap is ten dollars."));
+  it("is not misled by a cross-reference, and shows the level above when a deeper one isn't there", () => {
+    const gun = `(a)(1) Except as provided in subsection (b), (c), or (d), no one may do this.\n${"Plain words go on here. ".repeat(150)}\n(b) Limits.\n(c)(1)(A) Carrying adds five years.\n(B) Brandishing adds seven.\n(d) Forfeiture.\n(9) Not in c.`;
+    expect(sectionToShow(gun, [["c"]], []).split("\n")[1]).toMatch(/^\(c\)\(1\)\(A\) Carrying/);
+    expect(sectionToShow(gun, [["c", "1", "B"]], []).split("\n")[1]).toMatch(/^\(B\) Brandishing/);
+    expect(sectionToShow(gun, [["c", "9"]], []).split("\n")[1]).toMatch(/^\(c\)\(1\)/);
+  });
   it("shows each subsection cited, not only the first", () => {
     const shown = sectionToShow(`${long}\n(c) Waiver is allowed.`, [["c"], ["b"]], []);
     expect(shown.indexOf("The cap is ten dollars.")).toBeGreaterThan(0);

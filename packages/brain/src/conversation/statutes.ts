@@ -23,12 +23,29 @@ const oneLine = (s: string) => s.replace(/\s+/g, " ").trim();
 /** A stretch of the body, one line, cut at a whole word and marked only where words follow it. */
 const stretch = (body: string, at: number, chars: number) => (at + chars >= body.length ? oneLine(body.slice(at)) : oneLine(body.slice(at, at + chars)).replace(/\s\S*$/, " …"));
 
-/** Where the cited subsection's own line begins, each level after the one before; -1 when the section has no such level. */
+/**
+ * Where the cited subsection's own line begins; -1 when the section has no such level. The Code is held a provision to
+ * a line, so the first level is one that opens a line: "(c)" inside another subsection's words is a cross-reference.
+ */
 function subsectionAt(body: string, levels: readonly string[]): number {
-  let at = -1;
-  for (const l of levels) {
-    at = body.indexOf(`(${l})`, at + 1);
-    if (at === -1) return -1;
+  if (levels.length === 0) return -1;
+  const lineOpening = (label: string, from: number, to: number) => {
+    for (let at = body.indexOf(`(${label})`, from); at !== -1 && at < to; at = body.indexOf(`(${label})`, at + 1)) {
+      // A line may open with several levels at once: "(c)(1)(A) Except to the extent…".
+      if (/^\s*(?:\([a-zA-Z0-9]{1,5}\)\s*)*$/.test(body.slice(body.lastIndexOf("\n", at - 1) + 1, at))) return at;
+    }
+    return -1;
+  };
+  const first = lineOpening(levels[0]!, 0, body.length);
+  if (first === -1) return -1;
+  // A deeper level is looked for before the next subsection, and the level above stands when it isn't found.
+  const following = String.fromCharCode(levels[0]!.charCodeAt(0) + 1);
+  const next = /^[a-z]$/.test(levels[0]!) ? lineOpening(following, first + 1, body.length) : -1;
+  let at = first;
+  for (const l of levels.slice(1)) {
+    const deeper = lineOpening(l, at + 1, next === -1 ? body.length : next);
+    if (deeper === -1) break;
+    at = deeper;
   }
   return at;
 }
@@ -57,7 +74,14 @@ export async function findStatutes(question: string, notes: ResearchNotes, sourc
   const terms = [notes.issue, notes.usual, question].filter(Boolean);
   const read = await Promise.all(
     [...cites.values()].slice(0, STATUTES_MAX).map(async (c): Promise<FoundStatute | null> => {
-      const got = await soon(law.section(c).catch(() => null), signal, READ_MS);
+      const ask = (section: string) => soon(law.section({ ...c, section }).catch(() => null), signal, READ_MS);
+      let got = await ask(c.section);
+      // "§§ 1331-1332" reads as one number: when the Code has none by it, the first of the range is the section cited.
+      const first = c.section.split("-")[0]!;
+      if (got?.sections.length === 0 && first !== c.section) {
+        got = await ask(first);
+        c = { ...c, section: first };
+      }
       // The text in force: the first the Code prints that has words; a later one is not yet in effect.
       const s: LawSection | undefined = got?.sections.find((x) => x.body !== "") ?? got?.sections[0];
       if (!got || !s) return null;
@@ -66,6 +90,7 @@ export async function findStatutes(question: string, notes: ResearchNotes, sourc
         heading: s.heading,
         text: s.body === "" ? "" : sectionToShow(s.body, c.levels, terms),
         through: got.release.through,
+        ...(got.sections.length > 1 ? { pending: true as const } : {}),
         url: lawSectionUrl(c),
         ...(s.status || s.body === "" ? { gone: s.status || "no text" } : {}),
       };

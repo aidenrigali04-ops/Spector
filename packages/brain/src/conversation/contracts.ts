@@ -156,4 +156,6 @@ export interface FoundStatute {
   url: string;
   /** Why it has no force now: "repealed", "omitted", "transferred", "reserved" or "no text". */
   gone?: string;
+  /** The Code prints another text of it too: an amendment not yet in effect. */
+  pending?: true;
 }
