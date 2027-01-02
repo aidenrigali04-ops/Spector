@@ -49,4 +49,5 @@ export {
   type CaseTextSnapshot,
 } from "./case-text";
 export { LAW_TEXT_MAX_RESULTS, LAW_TEXT_SEARCH_SQL, LAW_TEXT_SECTION_SQL, PostgresLawText, type LawRelease, type LawSection, type LawTextHit } from "./law-text";
+export { DOCKET_MAX_RESULTS, DOCKET_NAME_POOL, DOCKET_NAME_SQL, DOCKET_NUMBER_SQL, DOCKET_SQL, docketNameWords, docketNumberKey, PostgresCourtDockets, type CourtDocket, type DocketRelease } from "./court-dockets";
 export { PostgresConnectorLinks, type ConnectorLink, type ConnectorLinkKind } from "./connector-links";

@@ -19,6 +19,7 @@
     "us-code": "tsx scripts/us-code.ts",
     "ecfr": "tsx scripts/ecfr.ts",
     "state-codes": "tsx scripts/state-codes.ts",
+    "dockets": "tsx scripts/dockets.ts",
     "seed": "tsx --env-file-if-exists=../../apps/web/.env.local scripts/seed.ts"
   },
   "dependencies": {
