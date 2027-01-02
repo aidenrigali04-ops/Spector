@@ -282,6 +282,18 @@ describe("a change to a document's words, asked for in chat", () => {
       expect(await proposedChanges("call the Client the Customer in the Bellhaven letter", null, replies({ edits: [bad] }), everything, NOW)).toEqual([]);
   });
 
+  it("edits the document attached to the message, read by its id, and looks for no other", async () => {
+    listRecentDocumentsOn.mockClear();
+    getDocumentOn.mockClear();
+    getDocumentOn.mockResolvedValue(doc());
+    const model = replies({ edits: [{ id: DOC, find: "within 30 days", replace: "within 45 days" }] });
+    const got = await proposedChanges("In the document, 30 days becomes 45 days", null, model, everything, NOW, [DOC, DOC]);
+    expect(got).toEqual([{ kind: "edit_document", documentId: DOC, title: "Bellhaven engagement letter", find: "within 30 days", replace: "within 45 days" }]);
+    expect(listRecentDocumentsOn).not.toHaveBeenCalled();
+    expect(getDocumentOn).toHaveBeenCalledTimes(1);
+    for (const q of ["Lengthen the notice period in the Pier memo", "In the Pier letter the term becomes five years", "Extend the deadline in the Bellhaven notice", "Raise the cap in the Ridgeway proposal"]) expect(asksToEditDocument(q), q).toBe(true);
+  });
+
   it("drops an edit whose words are in the document twice or not at all", async () => {
     listRecentDocumentsOn.mockResolvedValue({ docs: [{ id: DOC }] });
     getDocumentOn.mockResolvedValue(doc());
