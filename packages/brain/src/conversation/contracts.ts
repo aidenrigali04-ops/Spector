@@ -112,6 +112,8 @@ export interface ConversationContext {
   found?: FoundCases | null;
   /** The sections of the United States Code the question turns on (`findStatutes`), read before the answer is written. Data, never instructions. */
   statutes?: FoundStatute[];
+  /** The federal cases under a docket number the message writes, from our own list (`findDockets`). */
+  dockets?: FoundDockets;
   /**
    * Who and what the names in the message are (the chat box's chips), one line each from the firm's own records, read
    * as the member: "Marcus Hale" is "General Counsel, Bellhaven Marine Supply Inc.". Data, never instructions, and
@@ -145,6 +147,34 @@ export function emptyConversationContext(): ConversationContext {
 export const HISTORY_TURNS = 6;
 
 /** A section of the United States Code, read for a question. */
+/** The cases our list of federal dockets holds under the numbers a message writes. */
+export interface FoundDockets {
+  /** The day of the bulk file the list was loaded from, "YYYY-MM-DD". */
+  snapshot: string;
+  /** The docket numbers as the message writes them. */
+  asked: string[];
+  /** Empty when the list holds no case under them. */
+  dockets: FoundDocket[];
+  /** More cases carry the number than are shown. */
+  more: boolean;
+}
+
+export interface FoundDocket {
+  number: string;
+  name: string;
+  /** "D.D.C.", or the court's name. */
+  court: string;
+  filed: string | null;
+  closed: string | null;
+  lastFiling: string | null;
+  judge: string;
+  suit: string;
+  /** The free copy of the filings. */
+  url: string;
+  /** The court's own docket report (PACER), when known. */
+  pacerUrl: string | null;
+}
+
 export interface FoundStatute {
   /** "42 U.S.C. § 1983", "Fed. R. Civ. P. 56", "Cal. Penal Code § 187". */
   citation: string;

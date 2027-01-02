@@ -36,6 +36,7 @@ import { generalRequest, holdQuotes, quoteSources } from "./general";
 import { enforceGrounding } from "./grounding";
 import { proposeFacts } from "./propose-facts";
 import { readAuthorities } from "./authorities";
+import { findDockets } from "./dockets";
 import { findStatutes } from "./statutes";
 import { isBetter, problemsIn } from "./repair";
 import { findCases, markUnfound, researchNotes } from "./research";
@@ -760,6 +761,10 @@ export async function* converse(input: TurnInput, deps: ConverseDeps): AsyncGene
     // held unread until the route says general; any other route stops it reaching the reader, and out of scope
     // stops it outright. Every way out of this turn stops it too (`stop`, in `finally`). Its log entry waits for
     // the route: one the turn doesn't use is logged as discarded, before the turn ends (`finally`).
+    // A docket number written in the message is looked up in our own list first (nothing is asked when none is
+    // written), so every answer below, the early one too, has the case's record in front of it.
+    const dockets = await findDockets(text, deps.check.sources, signal);
+    if (dockets) ctx = { ...ctx, dockets };
     if (startsGeneralEarly(text, ctx, mode, model, picked)) {
       const stopEarly = new AbortController();
       let decide!: (used: boolean) => void;
