@@ -88,22 +88,45 @@ function nextLevel(s: string): string | null {
   return /[ivxIVX]/.test(next) || /[ivxIVX]/.test(s) ? null : next;
 }
 
+/** Where a level's label stands at or after a place: "(b)", or for a numbered text a line that opens "1." (New York's subdivisions). */
+function levelAt(body: string, s: string, from: number, numbered: boolean, opensLine = false): { at: number; end: number } | null {
+  const label = `${opensLine ? "\n" : ""}(${s})`;
+  const paren = body.indexOf(label, from);
+  let best = paren >= 0 ? { at: paren + (opensLine ? 1 : 0), end: paren + label.length } : null;
+  if (numbered && /^(?:\d{1,3}(?:-[a-z])?|[a-zA-Z])$/.test(s)) {
+    const line = new RegExp(`(${opensLine ? "" : "^|"}\\n)[^\\S\\n]*${s}\\.\\s`, "g");
+    line.lastIndex = from;
+    const m = line.exec(body);
+    const at = m ? m.index + m[1]!.length : -1;
+    if (m && (best === null || at < best.at)) best = { at, end: m.index + m[0].length };
+  }
+  return best;
+}
+
 /**
- * Whether the levels cited below a section ("(b)(1)") are in its text, each after the one before and before the
- * line that opens the level beside it: "(a)(7)" is not there when the only "(7)" is under "(b)".
+ * Where the last of the levels cited below a section ("(b)(1)") stands in its text, each after the one before and
+ * before the line that opens the level beside it: "(a)(7)" is not there when the only "(7)" is under "(b)". -1
+ * when it is not there. `numbered` also reads a line that opens "1." as the level "(1)", as New York prints them.
  */
-export function hasSubsections(body: string, subsections: readonly string[]): boolean {
+export function subsectionStart(body: string, subsections: readonly string[], numbered = false): number {
   let from = 0;
   let until = body.length;
+  let at = -1;
   for (const s of subsections) {
-    const at = body.indexOf(`(${s})`, from);
-    if (at < 0 || at >= until) return false;
-    from = at + s.length + 2;
+    const found = levelAt(body, s, from, numbered);
+    if (!found || found.at >= until) return -1;
+    at = found.at;
+    from = found.end;
     const next = nextLevel(s);
-    const beside = next ? body.indexOf(`\n(${next})`, from) : -1;
-    if (beside >= 0 && beside < until) until = beside;
+    const beside = next ? levelAt(body, next, from, numbered, true) : null;
+    if (beside && beside.at < until) until = beside.at;
   }
-  return true;
+  return at;
+}
+
+/** Whether the levels cited below a section are in its text. */
+export function hasSubsections(body: string, subsections: readonly string[], numbered = false): boolean {
+  return subsections.length === 0 || subsectionStart(body, subsections, numbered) >= 0;
 }
 
 const GONE: Readonly<Record<string, string>> = {
@@ -116,6 +139,7 @@ const GONE: Readonly<Record<string, string>> = {
   unconstitutional: "was declared unconstitutional, as its publisher notes",
   amended: "was amended, and its publisher has not yet printed the new text",
   not_yet: "is not yet in effect",
+  expired: "has expired, as its publisher notes",
   noted: "carries a note from its publisher",
 };
 
@@ -135,8 +159,10 @@ export async function statuteChecks(
   const state = isStateCorpus(cite.corpus);
   const code = isRuleSet(cite.corpus) ? RULE_SETS[cite.corpus].name : (stateCode(cite.corpus, cite.title)?.name ?? (cite.corpus === "cfr" ? "the Code of Federal Regulations" : "the United States Code"));
   const unit = rule ? "rule" : "section";
-  // California calls the first level below a section a subdivision, as the federal rules do.
-  const level = rule || cite.corpus === "ca" ? "subdivision" : "subsection";
+  // California and New York call the first level below a section a subdivision, as the federal rules do.
+  const level = rule || cite.corpus === "ca" || cite.corpus === "ny" ? "subdivision" : "subsection";
+  // New York prints a subdivision as a line that opens "1.", and lawyers cite it "(1)".
+  const numbered = cite.corpus === "ny";
   let got = await law.section(cite).catch(() => null);
   if (!got) return null;
   // "§§ 1331-1332" reads as one number: when the Code has none by it, the first of the range is the section cited.
@@ -151,8 +177,14 @@ export async function statuteChecks(
     }
   }
   const name = lawCitationText({ corpus: cite.corpus, title: cite.title, section: cite.section });
-  // Texas says its online text does not replace the official versions, so the result says which text was read.
-  const asOf = cite.corpus === "tx" ? `${code} as the Legislature publishes it online (not the official version), files of ${dayInWords(got.release.through)}` : `${code}, current through ${dayInWords(got.release.through)}`;
+  // Texas says its online text does not replace the official versions, and New York's Senate that its service is
+  // not an official source, so the result says which text was read.
+  const asOf =
+    cite.corpus === "tx"
+      ? `${code} as the Legislature publishes it online (not the official version), files of ${dayInWords(got.release.through)}`
+      : cite.corpus === "ny"
+        ? `${code} as the State Senate publishes it online (not an official source), current through ${dayInWords(got.release.through)}`
+        : `${code}, current through ${dayInWords(got.release.through)}`;
   const support: StatuteCheck = { kind: "proposition_support", outcome: "out_of_coverage", reason: rule ? RULE_SUPPORT_COPY : STATUTE_SUPPORT_COPY };
   if (got.sections.length === 0) {
     const reason = rule ? `No Rule ${cite.section} in ${asOf}` : state ? `No section ${cite.section} in ${asOf}` : `No section ${cite.section} in Title ${cite.title} of ${asOf}`;
@@ -167,7 +199,7 @@ export async function statuteChecks(
   const worded = got.sections.filter((s) => s.body !== "");
   const section: LawSection =
     (c.quotedText ? worded.find((s) => quotedFromSection(c.quotedText!, `${s.heading} ${s.body.replace(/\n/g, " ")}`)) : undefined) ??
-    (cite.subsections.length > 0 ? worded.find((s) => hasSubsections(s.body, cite.subsections)) : undefined) ??
+    (cite.subsections.length > 0 ? worded.find((s) => hasSubsections(s.body, cite.subsections, numbered)) : undefined) ??
     worded[0] ??
     got.sections[0]!;
   // What the publisher says of this text, when it says anything: it stands first in the credit, before " || ".
@@ -187,7 +219,7 @@ export async function statuteChecks(
   else {
     const levels = cite.subsections.map((s) => `(${s})`).join("");
     results.push(
-      hasSubsections(section.body, cite.subsections)
+      hasSubsections(section.body, cite.subsections, numbered)
         ? { kind: "pin_cite", outcome: "pass", reason: `The ${unit} has a ${level} ${levels}` }
         : { kind: "pin_cite", outcome: "fail", reason: `The ${unit} has no ${level} ${levels} now` },
     );

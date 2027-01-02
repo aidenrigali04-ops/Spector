@@ -145,6 +145,46 @@ describe("United States Code citations in a text", () => {
     expect(lawSectionUrl({ corpus: "tx", title: "cr", section: "42a.001" })).toBe("https://statutes.capitol.texas.gov/Docs/CR/htm/CR.42A.htm#42A.001");
   });
 
+  it("reads New York's laws as the Bluebook, the state's own courts and lawyers' initials write them", () => {
+    const ny = (t: string) => stateCitationsFound(t).map((f) => lawCitationText(f.cite));
+    expect(ny("N.Y. Penal Law § 125.25(1)(a) (McKinney 2020); N.Y. C.P.L.R. 3212(b); N.Y. Gen. Bus. Law § 349(h); N.Y. Fam. Ct. Act § 1012(f)(i); N.Y. U.C.C. Law § 2-314; New York Labor Law § 240(1); NY Gen. Oblig. Law § 5-701(a)(1); N.Y. PUB. HEALTH LAW § 2805-d")).toEqual([
+      "N.Y. Penal Law § 125.25(1)(a)",
+      "N.Y. C.P.L.R. 3212(b)",
+      "N.Y. Gen. Bus. Law § 349(h)",
+      "N.Y. Fam. Ct. Act § 1012(f)(i)",
+      "N.Y. U.C.C. Law § 2-314",
+      "N.Y. Lab. Law § 240(1)",
+      "N.Y. Gen. Oblig. Law § 5-701(a)(1)",
+      "N.Y. Pub. Health Law § 2805-d",
+    ]);
+    // The state's courts name no state, space the levels or bracket them, and write initials without a mark.
+    expect(ny("Penal Law § 125.25 (1) (a). Labor Law § 240 (1) and Labor Law § 241 (6). CPLR 3211 (a) (7); CPLR § 213(2); CPL 440.10 [1] [h]; General Business Law § 349; Executive Law § 296, subd. 1 (a); EPTL 5-1.1-A; RPAPL 1501; Family Ct. Act § 1046.")).toEqual([
+      "N.Y. Penal Law § 125.25(1)(a)",
+      "N.Y. Lab. Law § 240(1)",
+      "N.Y. Lab. Law § 241(6)",
+      "N.Y. C.P.L.R. 3211(a)(7)",
+      "N.Y. C.P.L.R. 213(2)",
+      "N.Y. Crim. Proc. Law § 440.10(1)(h)",
+      "N.Y. Gen. Bus. Law § 349",
+      "N.Y. Exec. Law § 296(1)(a)",
+      "N.Y. Est. Powers & Trusts Law § 5-1.1-a",
+      "N.Y. Real Prop. Acts. Law § 1501",
+      "N.Y. Fam. Ct. Act § 1046",
+    ]);
+    expect(stateCitationsFound("N.Y. Real Prop. Tax Law § 420-a")[0]!.cite).toEqual({ corpus: "ny", title: "rpt", section: "420-a", subsections: [] });
+    expect(stateCitationsFound("Labor Law §§ 240-241")[0]!.cite).toEqual({ corpus: "ny", title: "lab", section: "240-241", subsections: [], range: true });
+    const found = stateCitationsFound("See Labor Law § 240 (1) here.")[0]!;
+    expect("See Labor Law § 240 (1) here.".slice(found.start, found.end)).toBe("Labor Law § 240 (1)");
+    expect(lawSectionUrl({ corpus: "ny", title: "pbh", section: "2805-d" })).toBe("https://www.nysenate.gov/legislation/laws/PBH/2805-D");
+  });
+
+  it("reads no New York law from another state's, a law named without a section mark, or a word in parentheses", () => {
+    const ny = (t: string) => stateCitationsFound(t).map((f) => lawCitationText(f.cite));
+    expect(ny("Md. Code Ann., Elec. Law § 1-101. Texas Penal Law § 5. U.C.C. § 2-314. New York Tax Law 2024 changes. CPLR article 78. State Law § 5. MDL 2741. FCA § 3729.")).toEqual([]);
+    expect(ny("Labor Law § 190 (NYLL) and Penal Law § 10.00 (West)")).toEqual(["N.Y. Lab. Law § 190", "N.Y. Penal Law § 10.00"]);
+    expect(lawCitations("42 U.S.C. § 1983 and Civil Rights Law § 79-n(2)").map((c) => c.corpus)).toEqual(["usc", "ny"]);
+  });
+
   it("gives the publisher's page for a section", () => {
     expect(lawSectionUrl({ title: "42", section: "1983" })).toBe("https://uscode.house.gov/view.xhtml?req=granuleid:USC-prelim-title42-section1983&num=0&edition=prelim");
   });

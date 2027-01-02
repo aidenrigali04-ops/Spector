@@ -18,15 +18,17 @@ export const RULES_TITLE = "rules";
 export const isRuleSet = (corpus: string): corpus is RuleSet => corpus in RULE_SETS;
 
 /** The states whose codes are loaded. */
-export type StateCorpus = "ca" | "tx";
+export type StateCorpus = "ca" | "tx" | "ny";
 
 /** One code of a state: its name in a sentence, how it is cited, and the ways its name is written before "Code". */
 export interface StateCode {
   name: string;
   cited: string;
   forms: readonly string[];
-  /** What stands before the number when it is not "§": the Texas Code of Criminal Procedure has articles, "art.". */
+  /** What stands before the number when it is not "§": the Texas Code of Criminal Procedure has articles, "art."; New York's C.P.L.R. takes nothing. */
   mark?: string;
+  /** Read only with its state's name before it: "U.C.C. § 2-314" alone is no state's law. */
+  named?: true;
 }
 
 const ca = (full: string, bluebook: string, ...more: string[]): StateCode => ({
@@ -106,7 +108,124 @@ export const TX_CODES: Readonly<Record<string, StateCode>> = {
   ut: tx("Utilities", "Util."),
   wa: tx("Water", "Water", "Wat."),
 };
-export const STATE_CODES: Readonly<Record<StateCorpus, Readonly<Record<string, StateCode>>>> = { ca: CA_CODES, tx: TX_CODES };
+const ny = ([full, bluebook, ...more]: string[], extra: Pick<StateCode, "mark" | "named"> = {}): StateCode => ({
+  name: `the New York ${full}`,
+  cited: `N.Y. ${bluebook}`,
+  forms: [bluebook!, full!, ...more],
+  ...extra,
+});
+
+/**
+ * New York's consolidated laws and court acts, keyed as the Senate's data names them (lower case). The forms are
+ * the Bluebook's ("N.Y. Gen. Bus. Law"), the full name the state's own courts write ("General Business Law") and
+ * the initials lawyers use ("CPLR", "GBL"). Initials that mean something else elsewhere ("FCA", "MDL") are left out.
+ */
+export const NY_LAWS: Readonly<Record<string, StateCode>> = {
+  abc: ny(["Alcoholic Beverage Control Law", "Alco. Bev. Cont. Law"]),
+  abp: ny(["Abandoned Property Law", "Aband. Prop. Law"]),
+  aca: ny(["Arts and Cultural Affairs Law", "Arts & Cult. Aff. Law"]),
+  acg: ny(["Alternative County Government Law", "Alt. County Gov't Law"]),
+  agm: ny(["Agriculture and Markets Law", "Agric. & Mkts. Law"]),
+  bnk: ny(["Banking Law", "Banking Law"]),
+  bsc: ny(["Business Corporation Law", "Bus. Corp. Law", "BCL"]),
+  bvo: ny(["Benevolent Orders Law", "Ben. Ord. Law"]),
+  cal: ny(["Canal Law", "Canal Law"]),
+  can: ny(["Cannabis Law", "Cannabis Law"]),
+  cca: ny(["City Civil Court Act", "City Civ. Ct. Act"]),
+  cco: ny(["Cooperative Corporations Law", "Coop. Corp. Law"]),
+  cnt: ny(["County Law", "County Law"]),
+  com: ny(["Economic Development Law", "Econ. Dev. Law"]),
+  cor: ny(["Correction Law", "Correct. Law"]),
+  cpl: ny(["Criminal Procedure Law", "Crim. Proc. Law", "CPL"]),
+  crc: ny(["City Criminal Court Act", "City Crim. Ct. Act"]),
+  ctc: ny(["Court of Claims Act", "Ct. Cl. Act"]),
+  cvp: ny(["Civil Practice Law and Rules", "C.P.L.R."], { mark: "" }),
+  cvr: ny(["Civil Rights Law", "Civ. Rights Law"]),
+  cvs: ny(["Civil Service Law", "Civ. Serv. Law"]),
+  dcd: ny(["Debtor and Creditor Law", "Debt. & Cred. Law", "DCL"]),
+  dom: ny(["Domestic Relations Law", "Dom. Rel. Law", "DRL"]),
+  edn: ny(["Education Law", "Educ. Law"]),
+  edp: ny(["Eminent Domain Procedure Law", "Em. Dom. Proc. Law", "EDPL"]),
+  eld: ny(["Elder Law", "Elder Law"]),
+  eln: ny(["Election Law", "Elec. Law"]),
+  eml: ny(["Employers' Liability Law", "Empl'rs Liab. Law"]),
+  eng: ny(["Energy Law", "Energy Law"]),
+  env: ny(["Environmental Conservation Law", "Envtl. Conserv. Law", "ECL"]),
+  ept: ny(["Estates, Powers and Trusts Law", "Est. Powers & Trusts Law", "EPTL"]),
+  exc: ny(["Executive Law", "Exec. Law"]),
+  fct: ny(["Family Court Act", "Fam. Ct. Act", "Family Ct. Act"]),
+  fis: ny(["Financial Services Law", "Fin. Serv. Law"]),
+  gas: ny(["General Associations Law", "Gen. Ass'ns Law"]),
+  gbs: ny(["General Business Law", "Gen. Bus. Law", "GBL"]),
+  gcn: ny(["General Construction Law", "Gen. Constr. Law"]),
+  gct: ny(["General City Law", "Gen. City Law"]),
+  gmu: ny(["General Municipal Law", "Gen. Mun. Law", "GML"]),
+  gob: ny(["General Obligations Law", "Gen. Oblig. Law", "GOL"]),
+  hay: ny(["Highway Law", "High. Law"]),
+  ind: ny(["Indian Law", "Indian Law"]),
+  isc: ny(["Insurance Law", "Ins. Law"]),
+  jud: ny(["Judiciary Law", "Jud. Law"]),
+  lab: ny(["Labor Law", "Lab. Law"]),
+  leg: ny(["Legislative Law", "Legis. Law"]),
+  lfn: ny(["Local Finance Law", "Local Fin. Law"]),
+  lie: ny(["Lien Law", "Lien Law"]),
+  llc: ny(["Limited Liability Company Law", "Ltd. Liab. Co. Law", "LLCL"]),
+  mdw: ny(["Multiple Dwelling Law", "Mult. Dwell. Law"]),
+  mha: ny(["Municipal Housing Authorities Law", "Mun. Hous. Auth. Law"]),
+  mhr: ny(["Municipal Home Rule Law", "Mun. Home Rule Law"]),
+  mhy: ny(["Mental Hygiene Law", "Mental Hyg. Law", "MHL"]),
+  mil: ny(["Military Law", "Mil. Law"]),
+  mre: ny(["Multiple Residence Law", "Mult. Resid. Law"]),
+  nav: ny(["Navigation Law", "Nav. Law"]),
+  npc: ny(["Not-for-Profit Corporation Law", "Not-for-Profit Corp. Law", "N-PCL"]),
+  par: ny(["Parks, Recreation and Historic Preservation Law", "Parks Rec. & Hist. Preserv. Law"]),
+  pba: ny(["Public Authorities Law", "Pub. Auth. Law"]),
+  pbb: ny(["Public Buildings Law", "Pub. Bldgs. Law"]),
+  pbg: ny(["Public Housing Law", "Pub. Hous. Law"]),
+  pbh: ny(["Public Health Law", "Pub. Health Law", "PHL"]),
+  pbl: ny(["Public Lands Law", "Pub. Lands Law"]),
+  pbo: ny(["Public Officers Law", "Pub. Off. Law"]),
+  pbs: ny(["Public Service Law", "Pub. Serv. Law"]),
+  pen: ny(["Penal Law", "Penal Law"]),
+  pep: ny(["Personal Property Law", "Pers. Prop. Law"]),
+  pml: ny(["Racing, Pari-Mutuel Wagering and Breeding Law", "Rac. Pari-Mut. Wag. & Breed. Law"]),
+  ppd: ny(["State Printing and Public Documents Law", "Print. & Pub. Doc. Law"]),
+  ptr: ny(["Partnership Law", "P'ship Law"]),
+  pvh: ny(["Private Housing Finance Law", "Priv. Hous. Fin. Law"]),
+  rat: ny(["Rapid Transit Law", "Rapid Trans. Law"]),
+  rco: ny(["Religious Corporations Law", "Relig. Corp. Law"]),
+  rel: ny(["Rural Electric Cooperative Law", "Rural Elec. Coop. Law"]),
+  rpa: ny(["Real Property Actions and Proceedings Law", "Real Prop. Acts. Law", "RPAPL"]),
+  rpp: ny(["Real Property Law", "Real Prop. Law", "RPL"]),
+  rpt: ny(["Real Property Tax Law", "Real Prop. Tax Law", "RPTL"]),
+  rrd: ny(["Railroad Law", "R.R. Law"]),
+  rss: ny(["Retirement and Social Security Law", "Retire. & Soc. Sec. Law", "RSSL"]),
+  sap: ny(["State Administrative Procedure Act", "A.P.A. Law", "SAPA"]),
+  scc: ny(["Second Class Cities Law", "Second Class Cities Law"]),
+  scp: ny(["Surrogate's Court Procedure Act", "Surr. Ct. Proc. Act", "SCPA"]),
+  slg: ny(["Statute of Local Governments", "Stat. Local Gov'ts Law"]),
+  sos: ny(["Social Services Law", "Soc. Serv. Law"]),
+  stf: ny(["State Finance Law", "State Fin. Law"]),
+  stl: ny(["State Law", "State Law"], { named: true }),
+  stt: ny(["State Technology Law", "State Tech. Law"]),
+  swc: ny(["Soil and Water Conservation Districts Law", "Soil & Water Conserv. Dist. Law"]),
+  tax: ny(["Tax Law", "Tax Law"]),
+  tcp: ny(["Transportation Corporations Law", "Transp. Corp. Law"]),
+  tra: ny(["Transportation Law", "Transp. Law"]),
+  twn: ny(["Town Law", "Town Law"]),
+  ucc: ny(["Uniform Commercial Code", "U.C.C. Law", "U.C.C."], { named: true }),
+  uct: ny(["Uniform City Court Act", "Uniform City Ct. Act", "UCCA"]),
+  udc: ny(["Uniform District Court Act", "Uniform Dist. Ct. Act", "UDCA"]),
+  ujc: ny(["Uniform Justice Court Act", "Uniform Just. Ct. Act", "UJCA"]),
+  vat: ny(["Vehicle and Traffic Law", "Veh. & Traf. Law", "VTL"]),
+  vaw: ny(["Volunteer Ambulance Workers' Benefit Law", "Vol. Ambul. Workers' Ben. Law"]),
+  vet: ny(["Veterans' Services Law", "Vet. Serv. Law"]),
+  vil: ny(["Village Law", "Village Law"]),
+  vol: ny(["Volunteer Firefighters' Benefit Law", "Vol. Fire. Ben. Law"]),
+  wkc: ny(["Workers' Compensation Law", "Workers' Comp. Law", "WCL"]),
+};
+
+export const STATE_CODES: Readonly<Record<StateCorpus, Readonly<Record<string, StateCode>>>> = { ca: CA_CODES, tx: TX_CODES, ny: NY_LAWS };
 export const isStateCorpus = (corpus: string): corpus is StateCorpus => corpus in STATE_CODES;
 /** A state's code by its key, when the state has one by it. */
 export const stateCode = (corpus: string, title: string): StateCode | undefined => (isStateCorpus(corpus) ? STATE_CODES[corpus][title] : undefined);
@@ -338,12 +457,61 @@ const TX_NAMED = new RegExp(
 
 // What may stand before a code named without its state when the code is another state's, or a longer code's
 // name ("Tex. Bus. & Com. Code", "Texas Gov. Code", "Nevada Code Civ. Proc."): a state, or "&" or "and".
-const OTHER_STATE = new RegExp(
-  String.raw`(?:&|\band|\b(?:` +
-    "Alabama|Ala|Alaska|Arizona|Ariz|Arkansas|Ark|Colorado|Colo|Connecticut|Conn|Delaware|Del|D\\.?C|Florida|Fla|Georgia|Ga|Hawaii|Haw|Idaho|Illinois|Ill|Indiana|Ind|Iowa|Kansas|Kan|Kentucky|Ky|Louisiana|La|Maine|Me|Maryland|Md|Massachusetts|Mass|Michigan|Mich|Minnesota|Minn|Mississippi|Miss|Missouri|Mo|Montana|Mont|Nebraska|Neb|Nevada|Nev|New\\s+Hampshire|N\\.?H|New\\s+Jersey|N\\.?J|New\\s+Mexico|N\\.?M|New\\s+York|N\\.?Y|North\\s+Carolina|N\\.?C|North\\s+Dakota|N\\.?D|Ohio|Oklahoma|Okla|Oregon|Or|Pennsylvania|Pa|Rhode\\s+Island|R\\.?I|South\\s+Carolina|S\\.?C|South\\s+Dakota|S\\.?D|Tennessee|Tenn|Texas|Tex|Utah|Vermont|Vt|Virginia|Va|Washington|Wash|West\\s+Virginia|W\\.?\\s?Va|Wisconsin|Wis|Wyoming|Wyo|U\\.?S|United\\s+States|Federal|Fed|Model|Uniform|Unif" +
-    String.raw`)\.?)\s*$`,
-  "i",
-);
+const STATES_BEFORE =
+  "Alabama|Ala|Alaska|Arizona|Ariz|Arkansas|Ark|Colorado|Colo|Connecticut|Conn|Delaware|Del|D\\.?C|Florida|Fla|Georgia|Ga|Hawaii|Haw|Idaho|Illinois|Ill|Indiana|Ind|Iowa|Kansas|Kan|Kentucky|Ky|Louisiana|La|Maine|Me|Maryland|Md|Massachusetts|Mass|Michigan|Mich|Minnesota|Minn|Mississippi|Miss|Missouri|Mo|Montana|Mont|Nebraska|Neb|Nevada|Nev|New\\s+Hampshire|N\\.?H|New\\s+Jersey|N\\.?J|New\\s+Mexico|N\\.?M|New\\s+York|N\\.?Y|North\\s+Carolina|N\\.?C|North\\s+Dakota|N\\.?D|Ohio|Oklahoma|Okla|Oregon|Or|Pennsylvania|Pa|Rhode\\s+Island|R\\.?I|South\\s+Carolina|S\\.?C|South\\s+Dakota|S\\.?D|Tennessee|Tenn|Texas|Tex|Utah|Vermont|Vt|Virginia|Va|Washington|Wash|West\\s+Virginia|W\\.?\\s?Va|Wisconsin|Wis|Wyoming|Wyo|U\\.?S|United\\s+States|Federal|Fed|Model|Uniform|Unif";
+const OTHER_STATE = new RegExp(String.raw`(?:&|\band|\b(?:${STATES_BEFORE})\.?)\s*$`, "i");
+
+// A New York law's name as a pattern. Initials take their full stops or leave them ("C.P.L.R.", "CPLR", "N-PCL").
+const isInitials = (form: string): boolean => /^[A-Z-]+$/.test(form.replace(/\./g, ""));
+const nyFormPattern = (form: string): string =>
+  isInitials(form)
+    ? [...form.replace(/\./g, "")].map((ch) => (ch === "-" ? "-?" : String.raw`${ch}\.?`)).join("")
+    : form
+        .split(/\s+/)
+        .map((word) => (word === "&" || word === "and" ? "(?:&|and)" : word.replace(/\./g, String.raw`\.?`).replace(/['’]/g, "['’]?").replace(/,/g, ",?")))
+        .join(String.raw`\s*`);
+const NY_BY_FORM = new Map<string, string>(Object.entries(NY_LAWS).flatMap(([key, law]) => law.forms.map((form) => [norm(form), key] as const)));
+const nyForms = (keep: (law: StateCode, form: string) => boolean): string =>
+  [...new Set(Object.values(NY_LAWS).flatMap((law) => law.forms.filter((form) => keep(law, form))))].sort((a, b) => b.length - a.length).map(nyFormPattern).join("|");
+// "125.25", "240", "5-701", "2805-d", "5-1.1", "13-0901", "349-c".
+const NY_NUMBER = String.raw`(\d+(?:[-.](?:\d+|[A-Za-z]{1,5}(?![A-Za-z])))*)(?![A-Za-z0-9])`;
+const NY_MARK = String.raw`(§{1,2}|[Ss]ections?|SECTIONS?|[Ss]ecs?\.|R\.|[Rr]ules?|RULES?)`;
+// Initials are cited with a mark or without ("CPLR 3212", "CPL § 440.10"); a law's name always takes one, so that
+// "New York Tax Law 2024 changes" is not read.
+const nyPattern = (keep: (law: StateCode) => boolean): string =>
+  String.raw`(?:(${nyForms((law, form) => keep(law) && isInitials(form))})\s*${NY_MARK}?|(${nyForms((law, form) => keep(law) && !isInitials(form))})\s*(?:\(McKinney\)\s*)?,?\s*${NY_MARK})\s*${NY_NUMBER}`;
+// "N.Y. Penal Law § 125.25(1)(a)", "N.Y. C.P.L.R. 3212(b)", "New York Labor Law § 240(1)", "NY Gen. Bus. Law § 349".
+const NY_NAMED = new RegExp(String.raw`\b(?:N\.\s?Y\.|NY|New\s+York)\s*(?:State\s+)?${nyPattern(() => true)}`, "gi");
+// "Penal Law § 125.25 (1) (a)", "Labor Law § 240 (1)", "CPLR 3211 (a) (7)": the state's own courts name no state.
+const NY_STYLE = new RegExp(String.raw`\b${nyPattern((law) => !law.named)}`, "g");
+// What may stand before a law named without its state when it is another's: a state, or a code it is a part of
+// ("Md. Code Ann., Elec. Law § 1-101").
+const NY_NOT_BEFORE = new RegExp(String.raw`(?:\b(?:${STATES_BEFORE})\.?|\b(?:Code|Ann\.|Stat\.|Laws),?)\s*$`, "i");
+// The levels cited below a section, as the Bluebook writes them ("(1)(a)") and as New York's courts do ("(1) (a)",
+// "[1] [a]", ", subd. 1"). A word in parentheses ("(NYLL)", "(West)") is not a level.
+const NY_TAIL = /^(?:,?\s*subd(?:ivision)?s?\.?\s*(\d{1,3}(?:-[a-z])?)?(?![A-Za-z0-9]))?((?:\s?[([](?:\d{1,3}(?:-[a-z])?|[a-z]{1,2}|[ivxl]{2,5}|[A-Z]|[IVXL]{2,5})[)\]])*)/;
+
+function nyCitationsFound(text: string): RuleCitationFound[] {
+  const out: RuleCitationFound[] = [];
+  for (const pattern of [NY_NAMED, NY_STYLE]) {
+    for (const m of text.matchAll(pattern)) {
+      const key = NY_BY_FORM.get(norm(m[1] ?? m[3] ?? ""));
+      if (!key) continue;
+      const mark = m[2] ?? m[4] ?? "";
+      if (pattern === NY_STYLE && NY_NOT_BEFORE.test(text.slice(Math.max(0, m.index - 24), m.index))) continue;
+      if (out.some((o) => o.start < m.index + m[0].length && m.index < o.end)) continue;
+      const end = m.index + m[0].length;
+      const tail = NY_TAIL.exec(text.slice(end, end + 80));
+      const levels = [...(tail?.[1] ? [tail[1]] : []), ...[...(tail?.[2] ?? "").matchAll(/[([]([a-zA-Z0-9-]{1,6})[)\]]/g)].map((l) => l[1]!)];
+      out.push({
+        start: m.index,
+        end: end + (levels.length > 0 ? tail![0].length : 0),
+        cite: { corpus: "ny", title: key, section: m[5]!.toLowerCase(), subsections: levels, ...(/^(?:§§|sections|secs\.?|rules)$/i.test(mark) ? { range: true } : {}) },
+      });
+    }
+  }
+  return out;
+}
 
 /** A state-code section a text cites, with where it is written. */
 export function stateCitationsFound(text: string): RuleCitationFound[] {
@@ -366,7 +534,7 @@ export function stateCitationsFound(text: string): RuleCitationFound[] {
       });
     }
   }
-  return out.sort((a, b) => a.start - b.start);
+  return [...out, ...nyCitationsFound(text)].sort((a, b) => a.start - b.start);
 }
 
 /** The court rules and state-code sections a text cites, which the citation extractor reads in part or not at all. */
@@ -393,7 +561,7 @@ export function lawCitationText(cite: Pick<LawCitation, "title" | "section"> & {
   if (cite.corpus && isRuleSet(cite.corpus)) return `${RULE_SETS[cite.corpus].cited} ${cite.section}${levels}`;
   const code = cite.corpus ? stateCode(cite.corpus, cite.title) : undefined;
   // Texas writes a chapter's letter in capitals: "art. 42A.001".
-  if (code) return `${code.cited} ${code.mark ?? "§"} ${cite.corpus === "tx" ? cite.section.toUpperCase() : cite.section}${levels}`;
+  if (code) return `${[code.cited, code.mark ?? "§"].filter((part) => part !== "").join(" ")} ${cite.corpus === "tx" ? cite.section.toUpperCase() : cite.section}${levels}`;
   return `${cite.title} ${cite.corpus === "cfr" ? "C.F.R." : "U.S.C."} § ${cite.section}${levels}`;
 }
 
@@ -404,6 +572,7 @@ export function lawSectionUrl(cite: Pick<LawCitation, "title" | "section"> & { c
     const code = encodeURIComponent(cite.title.toUpperCase());
     return `https://statutes.capitol.texas.gov/Docs/${code}/htm/${code}.${encodeURIComponent(cite.section.split(".")[0]!.toUpperCase())}.htm#${encodeURIComponent(cite.section.toUpperCase())}`;
   }
+  if (cite.corpus === "ny") return `https://www.nysenate.gov/legislation/laws/${encodeURIComponent(cite.title.toUpperCase())}/${encodeURIComponent(cite.section.toUpperCase())}`;
   if (cite.corpus === "ca") return `https://leginfo.legislature.ca.gov/faces/codes_displaySection.xhtml?lawCode=${encodeURIComponent(cite.title.toUpperCase())}&sectionNum=${encodeURIComponent(cite.section)}`;
   if (cite.corpus === "cfr") return `https://www.ecfr.gov/current/title-${encodeURIComponent(cite.title)}/section-${encodeURIComponent(cite.section)}`;
   return `https://uscode.house.gov/view.xhtml?req=granuleid:USC-prelim-title${encodeURIComponent(cite.title)}-section${encodeURIComponent(cite.section)}&num=0&edition=prelim`;

@@ -11,6 +11,11 @@
  * row, and replaces California in one transaction. The law is current through the day the file was built.
  * --year names another session's file; --zip reads a file already downloaded, with --through YYYY-MM-DD.
  * Only the file is read: leginfo.legislature.ca.gov's pages are never crawled.
+ *
+ * load ny: asks the New York Senate's Open Legislation service for each consolidated law and court act, whole,
+ * one request a second (NY_OPENLEG_API_KEY names the key; the service's terms allow any use, and say it is not
+ * itself an official source), and replaces New York in one transaction. The law is current through the newest
+ * law's own date. --dir reads laws.json (the list) and <LAWID>.json files already saved, and asks for nothing.
  */
 import { spawn } from "node:child_process";
 import { createWriteStream, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
@@ -20,14 +25,17 @@ import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { databaseTarget, sameDatabase } from "../src/connection-url";
 import { hostedSql } from "../src/hosted";
-import { CA_DATA_URL, caHeadings, caRows, caSectionListed, type CaSectionListed, datFields, lawInsertSql, type LawSectionRow, TX_CHAPTER_FILE, TX_CODE_KEYS, TX_INDEX_URL, txCodeUrl, txSections } from "./law-text-lib";
+import { CA_DATA_URL, caHeadings, caRows, caSectionListed, type CaSectionListed, datFields, lawInsertSql, type LawSectionRow, NY_API, NY_LAW_TYPES, type NyNode, nyLawName, nySections, TX_CHAPTER_FILE, TX_CODE_KEYS, TX_INDEX_URL, txCodeUrl, txSections } from "./law-text-lib";
 
 /** One load of the law at a time on a database: the same lock as the Code's loader. */
 const LOAD_LOCK = 20270101100;
 const BATCH = 200;
 /** Texas's codes have far more sections than this: fewer means the files were not whole. */
 const TX_FLOOR = 100_000;
-const STATES: Readonly<Record<string, string>> = { ca: "California", tx: "Texas" };
+/** New York's laws have about 39,000 sections in about 100 laws: far fewer means the answers were not whole. */
+const NY_FLOOR = 35_000;
+const NY_LAWS_FLOOR = 95;
+const STATES: Readonly<Record<string, string>> = { ca: "California", tx: "Texas", ny: "New York" };
 
 const env = process.env;
 const [command, ...args] = process.argv.slice(2);
@@ -200,7 +208,60 @@ async function main(): Promise<void> {
     }
     return;
   }
-  throw new Error("Usage: state-codes status | load ca [--year YYYY] [--zip file --through YYYY-MM-DD] | load tx");
+  if (command === "load" && args[0] === "ny") {
+    if (env.LAW_TEXT_LOAD_CONFIRMED !== "yes") throw new Error('LAW_TEXT_LOAD_CONFIRMED is not "yes".');
+    const url = need("SPECTOR_CASE_TEXT_DATABASE_URL");
+    const firm = env.SPECTOR_DATABASE_URL?.trim();
+    if (firm && sameDatabase(databaseTarget(url), databaseTarget(firm))) throw new Error("That is the firm database: the codes go in the case-law database.");
+    const dir = valueOf("--dir");
+    const key = dir ? "" : need("NY_OPENLEG_API_KEY");
+    // The key goes in the address, so an address is never printed: only what was asked for and the answer's status.
+    const ask = async (path: string, what: string): Promise<unknown> => {
+      if (dir) return JSON.parse(readFileSync(join(dir, `${path === "" ? "laws" : path}.json`), "utf8"));
+      const res = await fetch(`${NY_API}${path === "" ? "?limit=1000&" : `/${encodeURIComponent(path)}?full=true&`}key=${encodeURIComponent(key)}`, { headers: { "user-agent": "state-codes-loader" } }).catch(() => null);
+      if (!res?.ok) throw new Error(`${what} could not be read (HTTP ${res?.status ?? "none"}), so nothing was changed.`);
+      await new Promise((done) => setTimeout(done, 1_000));
+      return res.json();
+    };
+    const listed = ((await ask("", "The Senate's list of laws")) as { result?: { items?: { lawId?: string; name?: string; lawType?: string }[] } }).result?.items ?? [];
+    const laws = listed.filter((l) => NY_LAW_TYPES.includes(l.lawType ?? "") && /^[A-Z]{3}$/.test(l.lawId ?? ""));
+    if (laws.length < NY_LAWS_FLOOR) throw new Error(`The Senate's list names ${laws.length} laws, so nothing was changed.`);
+    const today = new Date().toISOString().slice(0, 10);
+    const rows: (LawSectionRow & { corpus: "ny" })[] = [];
+    let through = "";
+    for (const l of laws) {
+      const name = nyLawName(l.name ?? "");
+      const got = (await ask(l.lawId!, `The ${name}`)) as { success?: boolean; result?: { lawVersion?: { activeDate?: string }; documents?: NyNode } };
+      if (!got.success || !got.result?.documents) throw new Error(`The ${name} came back without its text, so nothing was changed.`);
+      const day = got.result.lawVersion?.activeDate ?? "";
+      if (/^\d{4}-\d{2}-\d{2}$/.test(day) && day > through && day <= today) through = day;
+      const found = nySections(got.result.documents, l.lawId!.toLowerCase(), name, today);
+      if (found.length === 0) throw new Error(`No sections were read from the ${name}, so nothing was changed.`);
+      for (const row of found) rows.push(row);
+      console.log(`${name}: ${found.length} sections.`);
+    }
+    if (!through) throw new Error("The laws do not say when they were last changed, so nothing was changed.");
+    if (rows.length < NY_FLOOR) throw new Error(`Only ${rows.length} sections were read, so nothing was changed.`);
+    const sql = connect(url);
+    try {
+      const lock = await sql.unsafe(`select pg_try_advisory_lock(${LOAD_LOCK}) as got`);
+      if (!(lock[0] as unknown as { got: boolean }).got) throw new Error("Another load is running on this database.");
+      await sql.begin(async (tx) => {
+        await tx.unsafe("delete from public.law_sections where corpus = 'ny'");
+        for (let i = 0; i < rows.length; i += BATCH) await tx.unsafe(lawInsertSql(), [JSON.stringify(rows.slice(i, i + BATCH))]);
+        await tx.unsafe(
+          "insert into public.law_text_releases (corpus, release, through, sections) values ('ny', $1::text, $2::date, $3::int) on conflict (corpus) do update set release = excluded.release, through = excluded.through, sections = excluded.sections, loaded_at = now()",
+          [`openleg ${through}`, through, rows.length],
+        );
+      });
+      await sql.unsafe("analyze public.law_sections");
+      console.log(`New York: ${rows.length} sections of ${laws.length} laws (${rows.filter((r) => r.body === "").length} without words), current through ${through}.`);
+    } finally {
+      await sql.end({ timeout: 5 });
+    }
+    return;
+  }
+  throw new Error("Usage: state-codes status | load ca [--year YYYY] [--zip file --through YYYY-MM-DD] | load tx | load ny [--dir folder]");
 }
 
 main().catch((e: unknown) => {

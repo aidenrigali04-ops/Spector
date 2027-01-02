@@ -162,6 +162,28 @@ describe("a United States Code citation", () => {
     expect((await by("Tex. Code Crim. Proc. art. 99.99", []))!.existence!.reason).toContain("No section 99.99 in the Texas Code of Criminal Procedure");
   });
 
+  it("reads a New York section, finds a subdivision printed as a numbered line, and says the text is not official", async () => {
+    const murder = section({ corpus: "ny", title: "pen", section: "125.25", heading: "Murder in the second degree", titleName: "Penal Law", chapter: "Article 125. Homicide", body: "A person is guilty of murder in the second degree when:\n1. With intent to cause the death of another person, he causes the death of such person; except that it is an affirmative defense that:\n(a) (i) The defendant acted under the influence of extreme emotional disturbance.\n(b) The defendant's conduct consisted of causing or aiding a suicide.\n2. Under circumstances evincing a depraved indifference to human life.\n3. Acting alone, he commits robbery." });
+    const got = (await by("Penal Law § 125.25 (1) (a)", [murder], "acted under the influence of extreme emotional disturbance"))!;
+    expect(got.existence).toMatchObject({ outcome: "pass", reason: "N.Y. Penal Law § 125.25 is in the New York Penal Law as the State Senate publishes it online (not an official source), current through Dec 17, 2026" });
+    expect(got.pin_cite).toMatchObject({ outcome: "pass", reason: "The section has a subdivision (1)(a)" });
+    expect(got.quote_fidelity!.outcome).toBe("pass");
+    expect((await by("N.Y. Penal Law § 125.25(2)(a)", [murder]))!.pin_cite).toMatchObject({ outcome: "fail", reason: "The section has no subdivision (2)(a) now" });
+    expect((await by("N.Y. Penal Law § 125.25(4)", [murder]))!.pin_cite!.outcome).toBe("fail");
+    const dismiss = section({ corpus: "ny", title: "cvp", section: "3211", heading: "Motion to dismiss", body: "(a) Motion to dismiss cause of action. A party may move on the ground that:\n1. a defense is founded upon documentary evidence; or\n7. the pleading fails to state a cause of action.\n(b) Motion to dismiss defense.\n(e) Number, time and waiver of objections." });
+    expect((await by("CPLR 3211 (a) (7)", [dismiss]))!.pin_cite).toMatchObject({ outcome: "pass" });
+    expect((await by("CPLR 3211 (b) (7)", [dismiss]))!.pin_cite).toMatchObject({ outcome: "fail" });
+    expect((await by("N.Y. C.P.L.R. 3211(e)", [dismiss]))!.existence!.reason).toContain("N.Y. C.P.L.R. 3211 is in the New York Civil Practice Law and Rules");
+    const old = section({ corpus: "ny", title: "abc", section: "15", heading: "Officers", body: "The old words.", status: "expired", credit: "Effective until July 18, 2027 || " });
+    expect((await by("N.Y. Alco. Bev. Cont. Law § 15", [old]))!.treatment!.reason).toContain("has expired, as its publisher notes: “Effective until July 18, 2027”");
+    expect((await by("N.Y. Penal Law § 999.99", []))!.existence!.reason).toContain("No section 999.99 in the New York Penal Law as the State Senate publishes it online");
+    // Only a numbered text reads a line that opens "1." as a level.
+    expect(hasSubsections("Words.\n1. First.\n2. Second.", ["2"])).toBe(false);
+    expect(hasSubsections("Words.\n1. First.\n2. Second.", ["2"], true)).toBe(true);
+    expect(hasSubsections("1. First.\na. Inner.\n2. Second.", ["1", "a"], true)).toBe(true);
+    expect(hasSubsections("1. First.\n2. Second.\na. Inner.", ["1", "a"], true)).toBe(false);
+  });
+
   it("does not take a neighbouring citation for its own, or a level from under another level", async () => {
     const law: LawText = { section: async () => ({ release: RELEASE, sections: [section()] }), search: async () => null };
     expect(await statuteChecks({ rawText: "Fla. Stat. § 768.28", fullText: "Fla. Stat. § 768.28", quotedText: null, written: "Fla. Stat. § 768.28; see also Fed. R. Civ. P. 56(a)" }, law)).toBeNull();

@@ -1,20 +1,21 @@
 import "server-only";
 import { isRuleSet, lawCitations, lawCitationText, lawSectionUrl, RULE_SETS, stateCode, type LawCitation, type LawSection, type SourceDeps } from "@spector/sources";
+import { subsectionStart } from "../citecheck/checks/statute";
 import type { FoundStatute } from "./contracts";
 import { passagesOf, soon, type ResearchNotes } from "./research";
 
 /**
  * The statutes, regulations and court rules a legal question turns on, read from our own copy of each before the
  * answer is written: the United States Code, the Code of Federal Regulations, the federal court rules, and the
- * codes of California and Texas. The member's own citations come first, then those the search-writing call named;
+ * codes of California and Texas and the laws of New York. The member's own citations come first, then those the search-writing call named;
  * code reads each one, so a section that does not exist is never shown. Another state's code is not held.
  */
 
-/** The body of law a citation is to, as the answer is told it. Texas says its online text is not the official version. */
+/** The body of law a citation is to, as the answer is told it. Texas says its online text is not the official version; New York's Senate, that its service is not an official source. */
 export function lawSourceName(cite: Pick<LawCitation, "corpus" | "title">): string {
   if (isRuleSet(cite.corpus)) return RULE_SETS[cite.corpus].name;
   const code = stateCode(cite.corpus, cite.title)?.name;
-  if (code) return cite.corpus === "tx" ? `${code} as the Legislature publishes it online (not the official version)` : code;
+  if (code) return cite.corpus === "tx" ? `${code} as the Legislature publishes it online (not the official version)` : cite.corpus === "ny" ? `${code} as the State Senate publishes it online (not an official source)` : code;
   return cite.corpus === "cfr" ? "the Code of Federal Regulations" : "the United States Code";
 }
 
@@ -91,12 +92,22 @@ function subsectionText(body: string, all: readonly Provision[], levels: readonl
   return null;
 }
 
-/** What of a section the answer is shown: `cited`, the levels of each citation to it. */
-export function sectionToShow(body: string, citedLevels: readonly (readonly string[])[], terms: string[]): string {
+/**
+ * What of a section the answer is shown: `cited`, the levels of each citation to it. `numbered` is New York's way
+ * of printing a subdivision, a line that opens "1.": a cited level is then found where it stands, and shown from there.
+ */
+export function sectionToShow(body: string, citedLevels: readonly (readonly string[])[], terms: string[], numbered = false): string {
   const whole = oneLine(body);
   if (whole.length <= WHOLE_CHARS) return whole;
   const all = provisions(body);
-  const found = new Map(citedLevels.flatMap((l) => subsectionText(body, all, l) ?? []).map((f) => [f.at, f.text]));
+  const numberedText = (levels: readonly string[]) => {
+    for (let n = levels.length; n > 0; n--) {
+      const at = subsectionStart(body, levels.slice(0, n), true);
+      if (at >= 0) return { at, text: stretch(body, at, SUBSECTION_CHARS) };
+    }
+    return null;
+  };
+  const found = new Map(citedLevels.flatMap((l) => (numbered ? numberedText(l) : subsectionText(body, all, l)) ?? []).map((f) => [f.at, f.text]));
   const cited = [...found].sort(([a], [b]) => a - b).map(([, text]) => text);
   const near = cited.length > 0 ? [] : passagesOf(whole.slice(OPENING_CHARS), terms, STRETCH);
   return [stretch(whole, 0, OPENING_CHARS), ...cited, ...near].join("\n");
@@ -126,13 +137,13 @@ export async function findStatutes(question: string, notes: ResearchNotes, sourc
         c = { ...c, section: first, levels: [] };
       }
       // The text in force: the first the Code prints that has words; a later one is not yet in effect.
-      const s: LawSection | undefined = got?.sections.find((x) => x.body !== "" && x.status !== "not_yet") ?? got?.sections.find((x) => x.body !== "") ?? got?.sections[0];
+      const s: LawSection | undefined = got?.sections.find((x) => x.body !== "" && x.status !== "not_yet" && x.status !== "expired" && x.status !== "repealed") ?? got?.sections.find((x) => x.body !== "") ?? got?.sections[0];
       if (!got || !s) return null;
       return {
         citation: lawCitationText({ corpus: c.corpus, title: c.title, section: c.section }),
         source: lawSourceName(c),
         heading: s.heading,
-        text: s.body === "" ? "" : sectionToShow(s.body, c.levels, terms),
+        text: s.body === "" ? "" : sectionToShow(s.body, c.levels, terms, c.corpus === "ny"),
         through: got.release.through,
         ...(got.sections.length > 1 ? { pending: true as const } : {}),
         url: lawSectionUrl(c),

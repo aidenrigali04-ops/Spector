@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { PostgresLawText, serverQueryable } from "../src";
-import { TX_CHAPTER_FILE, txNoteStatus, txSections } from "../scripts/law-text-lib";
+import { type NyNode, nyLawName, nyNoteStatus, nySections, TX_CHAPTER_FILE, txNoteStatus, txSections } from "../scripts/law-text-lib";
 import { caHeadings, camlBodyText, caOperative, caRows, caSectionListed, courtRules, datFields, ecfrDate, ecfrSections, lawBodyText, releaseInWords, uscReleaseUrl, uscSections } from "../scripts/law-text-lib";
 import { asAnon, asUser, createTestDb, createUser, type TestPg, testSpectorDb } from "./harness";
 
@@ -387,5 +387,72 @@ describe("who can touch the text of the law", () => {
       expect(await asUser(pg, USER, (tx) => code(tx.query(INSERTS[t]))), t).toBe("42501");
       expect(await asAnon(pg, (tx) => code(tx.query(INSERTS[t]))), t).toBe("42501");
     }
+  });
+});
+
+// A law as New York's Open Legislation service gives one: constructed, in the service's own shapes (lines of a
+// set width joined by a written "\n", a paragraph opening with spaces, asterisks on text that carries a note).
+describe("New York's laws, from the Senate's service", () => {
+  const sec = (locationId: string, title: string, text: string, more: Partial<NyNode> = {}): NyNode => ({ locationId, docType: "SECTION", docLevelId: locationId, title, text, ...more });
+  const law: NyNode = {
+    locationId: "-CH40",
+    docType: "CHAPTER",
+    docLevelId: "40",
+    title: "Penal",
+    documents: {
+      items: [
+        {
+          locationId: "A125",
+          docType: "ARTICLE",
+          docLevelId: "125",
+          title: "Homicide",
+          documents: {
+            items: [
+              sec("125.25", "Murder in the second degree", "§ 125.25 Murder in the second degree.\\n  A person is guilty of murder when:\\n  1. With intent to cause the death of another person, he causes the\\ndeath of such person; or\\n  (a) a non-\\nresident acts.\\n  2. Under circumstances evincing a depraved indifference."),
+              sec("240", "Scaffolding and other devices for use of employees", "  § 240. Scaffolding and other devices for use of employees. 1.  All\\ncontractors shall furnish scaffolding.\\n  * 2. Scaffolding shall be safe.\\n  * NB Effective until July 18, 2027\\n  3. More."),
+              sec("15", "Officers; employees", "  * § 15. Officers; employees. The old words.\\n  * NB Effective until July 18, 2027\\n  * § 15. Officers; employees. The new words.\\n  * NB Effective July 18, 2027"),
+              sec("260.31", "Vulnerable elderly persons; definitions", "* § 260.31 Vulnerable elderly persons; definitions.\\n  The first.\\n  * NB There are 2 § 260.31's"),
+              sec("260.31*2", "Misrepresentation by a child day care provider", "* § 260.31 Misrepresentation by a child day care provider.\\n  The second.\\n  * NB There are 2 § 260.31's"),
+              sec("3212", "Motion for summary judgment", "  Rule 3212. Motion for summary judgment. (a) Time; kind of action.\\nAny party may move."),
+              sec("139", "Gone", "  * § 139. Gone. Old words.\\n  * NB Repealed July 1, 2024"),
+              sec("57", "Licensing of persons in charge of milk-gathering stations...", "  § 57. Licensing of persons in charge of milk-gathering stations and\\nplants. ** 1. No person shall act.\\n  ** NB Expires June 30, 2028"),
+              sec("18", "This act shall take effect immediately", "  § 18. This act shall take effect immediately."),
+              sec("1208", "(Reserved)", "  § 1208. (Reserved)."),
+            ],
+          },
+        },
+      ],
+    },
+  };
+
+  it("gives each section its number, heading and words, a paragraph to a line, without the printed line breaks", () => {
+    const rows = nySections(law, "pen", "Penal Law", "2027-01-02");
+    expect(rows.map((r) => [r.section, r.n, r.heading, r.status, r.body])).toEqual([
+      ["125.25", 0, "Murder in the second degree", "", "A person is guilty of murder when:\n1. With intent to cause the death of another person, he causes the death of such person; or\n(a) a non-resident acts.\n2. Under circumstances evincing a depraved indifference."],
+      ["240", 0, "Scaffolding and other devices for use of employees", "noted", "1. All contractors shall furnish scaffolding.\n2. Scaffolding shall be safe.\n[Effective until July 18, 2027]\n3. More."],
+      ["15", 0, "Officers; employees", "noted", "The old words."],
+      ["15", 1, "Officers; employees", "not_yet", "The new words."],
+      ["260.31", 0, "Vulnerable elderly persons; definitions", "noted", "The first."],
+      ["260.31", 1, "Misrepresentation by a child day care provider", "noted", "The second."],
+      ["3212", 0, "Motion for summary judgment", "", "(a) Time; kind of action. Any party may move."],
+      ["139", 0, "Gone", "repealed", "Old words."],
+      ["57", 0, "Licensing of persons in charge of milk-gathering stations and plants", "noted", "1. No person shall act.\n[Expires June 30, 2028]"],
+      ["18", 0, "This act shall take effect immediately", "", "This act shall take effect immediately."],
+      ["1208", 0, "(Reserved)", "reserved", ""],
+    ]);
+    expect(rows[0]).toMatchObject({ corpus: "ny", title: "pen", chapter: "Article 125. Homicide", titleName: "Penal Law", credit: "" });
+    expect(rows[2]!.credit).toBe("Effective until July 18, 2027 || ");
+    expect(rows[4]!.credit).toBe("There are 2 § 260.31's || ");
+  });
+
+  it("puts the text in force first once the later text's day has come, and reads what a note says", () => {
+    const later = nySections(law, "pen", "Penal Law", "2027-07-19").filter((r) => r.section === "15");
+    expect(later.map((r) => [r.n, r.status, r.body])).toEqual([[1, "expired", "The old words."], [0, "", "The new words."]]);
+    expect(nyNoteStatus("Effective until July 18, 2027", "2027-07-18")).toBe("noted");
+    expect(nyNoteStatus("Repealed January 1, 2030", "2027-01-02")).toBe("noted");
+    expect(nyNoteStatus("Expired March 31, 1982", "2027-01-02")).toBe("expired");
+    expect(nyNoteStatus("Effective upon the adoption of an amendment", "2027-01-02")).toBe("noted");
+    expect(nyNoteStatus("There are 2 § 260.31's", "2027-01-02")).toBe("noted");
+    expect([nyLawName("Penal"), nyLawName("Agriculture & Markets"), nyLawName("Family Court Act"), nyLawName("Civil Practice Law & Rules")]).toEqual(["Penal Law", "Agriculture and Markets Law", "Family Court Act", "Civil Practice Law and Rules"]);
   });
 });

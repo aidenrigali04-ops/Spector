@@ -1816,6 +1816,16 @@ Built: `case_index_*` tables, the loader (`pnpm --filter @spector/db case-index`
 - A Texas section's status ("not yet in effect", a repeal on a later day) is worked out on the day of the load and does not turn over until the next load.
 - Of "Texas Penal Code sections 19.02 and 19.03" only the first is read.
 
+### From New York's laws (2027-01-02)
+
+- Initials that mean something else elsewhere are not read without the state: "FCA § 1012" (the False Claims Act's too), "MDL", "SSL", "UCC § 2-314" (no state's law by itself), "State Law § 130".
+- "CPLR article 78" names an article, not a section, and is not read. Of "Labor Law §§ 240 and 241" only the first is read.
+- A table inside a section (the tax tables) loses its columns: each printed line runs on into its paragraph.
+- A section that is one sentence with no heading keeps the sentence as its words; a few very long headings (about 80) may be a first sentence read as the heading.
+- Unconsolidated laws (session laws, the New York City Administrative Code, rent laws), the Constitution, the court rules (22 NYCRR) and the regulations (NYCRR) are not loaded.
+- A New York section's status is worked out on the day of the load and does not turn over until the next load. Nothing reloads New York on a schedule yet.
+- Chat shows a cited New York subdivision from where it starts, without the opening words of the level above it (the federal scheme's reader does not know New York's "1." / "(a)" / "(i)" order).
+
 ### From the federal dockets (2027-01-01)
 
 - Chat looks up a docket number written in a message (`findDockets`, 2027-01-01). A case asked for by name only ("the Google antitrust case") is not looked up, and no screen searches the list.
