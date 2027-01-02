@@ -57,62 +57,98 @@ export function timesInDocument(doc: DocJSON, find: string): number {
   return n;
 }
 
+/** One paragraph's part of an edit: the words to find in it, and what takes their place ("" to take them out). */
+export interface EditLine {
+  find: string;
+  replace: string;
+}
+
 /**
- * The document with `find` replaced by `replace` as one suggestion, or null when it can't be: the words aren't
- * there exactly once, they are the same, or they touch text that is already a suggestion. The document given is
- * left as it was.
+ * An edit as its paragraphs: `find` with each paragraph's words on a line of its own, and `replace` with a line for
+ * each (or empty, to take them all out). Lines that change nothing are left out. Null when the two don't pair up, or
+ * nothing would change: an edit never adds a paragraph or takes one away.
  */
-export function suggestReplace(doc: DocJSON, find: string, replace: string, author: SuggestionAuthor): DocJSON | null {
-  if (!find || find === replace || timesInDocument(doc, find) !== 1) return null;
-  const copy = structuredClone(doc);
-  const attrs = { id: author.id, by: author.by, name: author.name };
+export function editLines(find: string, replace: string): EditLine[] | null {
+  const finds = find.split("\n").filter((l) => l.trim() !== "");
+  if (finds.length === 0) return null;
+  if (finds.length === 1) return find === replace || replace.includes("\n") ? null : [{ find: finds[0]!, replace }];
+  let puts = replace === "" ? finds.map(() => "") : replace.split("\n");
+  if (puts.length !== finds.length) puts = puts.filter((l) => l.trim() !== "");
+  if (puts.length !== finds.length) return null;
+  if (new Set(finds).size !== finds.length) return null;
+  const lines = finds.map((f, i) => ({ find: f, replace: puts[i]! })).filter((l) => l.find !== l.replace);
+  return lines.length > 0 ? lines : null;
+}
+
+/** Whether the edit can be written into the document: it pairs up, and each paragraph's words are there exactly once. */
+export function editFits(doc: DocJSON, find: string, replace: string): boolean {
+  const lines = editLines(find, replace);
+  return lines !== null && lines.every((l) => timesInDocument(doc, l.find) === 1);
+}
+
+/** Marks one paragraph's words in `copy`, in the first place they stand clear of every suggestion. False when there is none. */
+function mark(copy: DocJSON, find: string, replace: string, attrs: Record<string, unknown>): boolean {
   let done = false;
-  let refused = false;
   const walk = (node: DocJSON) => {
-    if (done || refused) return;
+    if (done) return;
     for (const run of runs(node)) {
-      const at = run.text.indexOf(find);
-      if (at < 0) continue;
       const kids = node.content!;
-      const before = kids.slice(0, run.from);
-      const after = kids.slice(run.to);
-      const middle: DocJSON[] = [];
-      let seen = 0;
-      let inserted = false;
-      const end = at + find.length;
-      for (const kid of kids.slice(run.from, run.to) as (DocJSON & { text: string })[]) {
-        const from = seen;
-        const to = seen + kid.text.length;
-        seen = to;
-        const cutFrom = Math.max(from, at);
-        const cutTo = Math.min(to, end);
-        if (cutFrom >= cutTo) {
-          middle.push(kid);
-          continue;
+      const texts = kids.slice(run.from, run.to) as (DocJSON & { text: string })[];
+      for (let at = run.text.indexOf(find); at >= 0 && !done; at = run.text.indexOf(find, at + 1)) {
+        const end = at + find.length;
+        const middle: DocJSON[] = [];
+        let seen = 0;
+        let inserted = false;
+        let touched = false;
+        for (const kid of texts) {
+          const from = seen;
+          const to = seen + kid.text.length;
+          seen = to;
+          const cutFrom = Math.max(from, at);
+          const cutTo = Math.min(to, end);
+          if (cutFrom >= cutTo) {
+            middle.push(kid);
+            continue;
+          }
+          if (suggested(kid)) {
+            touched = true;
+            break;
+          }
+          const marks = kid.marks ?? [];
+          const piece = (text: string, extra?: { type: string; attrs: Record<string, unknown> }): DocJSON => {
+            const all = extra ? [...marks, extra] : marks;
+            return { ...kid, text, ...(all.length > 0 ? { marks: all } : {}) };
+          };
+          if (cutFrom > from) middle.push(piece(kid.text.slice(0, cutFrom - from)));
+          middle.push(piece(kid.text.slice(cutFrom - from, cutTo - from), { type: "deletion", attrs }));
+          if (cutTo === end && replace && !inserted) {
+            middle.push(piece(replace, { type: "insertion", attrs }));
+            inserted = true;
+          }
+          if (cutTo < to) middle.push(piece(kid.text.slice(cutTo - from)));
         }
-        if (suggested(kid)) {
-          refused = true;
-          return;
-        }
-        const marks = kid.marks ?? [];
-        const piece = (text: string, extra?: { type: string; attrs: Record<string, unknown> }): DocJSON => {
-          const all = extra ? [...marks, extra] : marks;
-          return { ...kid, text, ...(all.length > 0 ? { marks: all } : {}) };
-        };
-        if (cutFrom > from) middle.push(piece(kid.text.slice(0, cutFrom - from)));
-        middle.push(piece(kid.text.slice(cutFrom - from, cutTo - from), { type: "deletion", attrs }));
-        if (cutTo === end && replace && !inserted) {
-          middle.push(piece(replace, { type: "insertion", attrs }));
-          inserted = true;
-        }
-        if (cutTo < to) middle.push(piece(kid.text.slice(cutTo - from)));
+        if (touched) continue;
+        node.content = [...kids.slice(0, run.from), ...middle, ...kids.slice(run.to)];
+        done = true;
       }
-      node.content = [...before, ...middle, ...after];
-      done = true;
-      return;
+      if (done) return;
     }
     for (const kid of node.content ?? []) if (!isText(kid)) walk(kid);
   };
   walk(copy);
-  return done && !refused ? copy : null;
+  return done;
+}
+
+/**
+ * The document with `find` replaced by `replace` as one suggestion, or null when it can't be: the words aren't
+ * there exactly once, they are the same, or they touch text that is already a suggestion. An edit of several
+ * paragraphs (a line each, see `editLines`) is one suggestion over all of them, or nothing. The document given is
+ * left as it was.
+ */
+export function suggestReplace(doc: DocJSON, find: string, replace: string, author: SuggestionAuthor): DocJSON | null {
+  const lines = editLines(find, replace);
+  if (!lines || !lines.every((l) => timesInDocument(doc, l.find) === 1)) return null;
+  const copy = structuredClone(doc);
+  const attrs = { id: author.id, by: author.by, name: author.name };
+  return lines.every((l) => mark(copy, l.find, l.replace, attrs)) ? copy : null;
 }

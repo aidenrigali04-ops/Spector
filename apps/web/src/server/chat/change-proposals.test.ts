@@ -270,6 +270,18 @@ describe("a change to a document's words, asked for in chat", () => {
     expect(got).toEqual([{ kind: "edit_document", documentId: DOC, title: "Bellhaven engagement letter", find: "within 30 days", replace: "within 45 days" }]);
   });
 
+  it("proposes one edit over several paragraphs, each paragraph's words held once, and none when a line isn't there or they don't pair up", async () => {
+    const para = (text: string) => ({ type: "paragraph", content: [{ type: "text", text }] });
+    listRecentDocumentsOn.mockResolvedValue({ docs: [{ id: DOC }] });
+    getDocumentOn.mockResolvedValue(doc({ content: { type: "doc", content: [para("The Client pays within 30 days."), para("Costs are billed monthly."), para("The Client may end this on notice.")] } }));
+    const both = { id: DOC, find: "The Client pays\nThe Client may", replace: "The Customer pays\nThe Customer may" };
+    expect(await proposedChanges("call the Client the Customer in the Bellhaven letter", null, replies({ edits: [both] }), everything, NOW)).toEqual([
+      { kind: "edit_document", documentId: DOC, title: "Bellhaven engagement letter", find: both.find, replace: both.replace },
+    ]);
+    for (const bad of [{ ...both, find: "The Client pays\nThe Client must" }, { ...both, replace: "The Customer pays" }, { id: DOC, find: "The Client\nCosts", replace: "The Customer\nFees" }])
+      expect(await proposedChanges("call the Client the Customer in the Bellhaven letter", null, replies({ edits: [bad] }), everything, NOW)).toEqual([]);
+  });
+
   it("drops an edit whose words are in the document twice or not at all", async () => {
     listRecentDocumentsOn.mockResolvedValue({ docs: [{ id: DOC }] });
     getDocumentOn.mockResolvedValue(doc());

@@ -1,4 +1,5 @@
 import { formatHours, type ChangeProposal } from "@spector/core";
+import { editLines } from "@spector/core/docs";
 import { formatDay } from "./billing";
 
 /** The words of a change card (chat actions, slice 2). Browser-safe. */
@@ -113,7 +114,12 @@ export function changeLines(p: ChangeProposal, timeZone?: string): { label: stri
     const was = p.shown ? p.shown.was : p.was;
     return [{ label: "Now", text: was ? quoted(was) : "(empty)" }, { label: "New", text: quoted(p.shown?.value ?? p.value) }];
   }
-  if (p.kind === "edit_document") return [{ label: "Now", text: quoted(p.find) }, { label: "Suggested", text: p.replace ? quoted(p.replace) : "(taken out)" }];
+  if (p.kind === "edit_document") {
+    // An edit of several paragraphs: each paragraph's words on a line of their own, the old over the new.
+    const lines = editLines(p.find, p.replace) ?? [{ find: p.find, replace: p.replace }];
+    const each = (text: (l: { find: string; replace: string }) => string) => lines.map((l) => quoted(text(l), Math.max(80, Math.floor(280 / lines.length)))).join("\n");
+    return [{ label: "Now", text: each((l) => l.find) }, { label: "Suggested", text: p.replace ? each((l) => l.replace || "(taken out)") : "(taken out)" }];
+  }
   if (p.kind === "add_task") return [{ label: "Task", text: quoted(p.title) }, { label: "For", text: p.assignee.name }, { label: "Due", text: `${onDay(p.day)}${p.day && p.time ? `, ${clockTime(p.time)}` : ""}${p.day && p.remind ? ", with a reminder" : ""}` }];
   if (p.kind === "add_event") return [{ label: "Title", text: quoted(p.title) }, { label: "When", text: onDay(p.day, p.time) }];
   if (p.kind === "log_time") return [{ label: "Time", text: p.minutes ? `${formatHours(p.minutes)} h, ${onDay(p.day)}` : onDay(p.day) }, { label: "Work", text: p.title ? quoted(p.title, 600) : "(nothing written)" }];

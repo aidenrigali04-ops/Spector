@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { DocJSON } from "./build";
-import { suggestReplace, timesInDocument } from "./suggest-replace";
+import { editFits, editLines, suggestReplace, timesInDocument } from "./suggest-replace";
 
 const who = { id: "s1abc", by: "u1", name: "Spector for Dana" };
 const mark = (type: string) => ({ type, attrs: who });
@@ -45,5 +45,43 @@ describe("a replacement written as a suggestion", () => {
     expect(timesInDocument(struck, "monthly")).toBe(0);
     expect(suggestReplace(struck, "weekly", "daily", who)).toBeNull();
     expect(suggestReplace(struck, "in advance", "in arrears", who)).not.toBeNull();
+  });
+});
+
+describe("an edit of several paragraphs", () => {
+  const before = doc(p(t("Fees. Payment is due within 30 days.")), p(t("Costs are billed monthly.")), p(t("Interest runs at 1% a month.")));
+
+  it("is one suggestion over each paragraph's own words, a line of find to a line of replace", () => {
+    const after = suggestReplace(before, "within 30 days\nat 1% a month", "within 45 days\nat 2% a month", who);
+    expect(after).toEqual(
+      doc(
+        p(t("Fees. Payment is due "), t("within 30 days", mark("deletion")), t("within 45 days", mark("insertion")), t(".")),
+        p(t("Costs are billed monthly.")),
+        p(t("Interest runs "), t("at 1% a month", mark("deletion")), t("at 2% a month", mark("insertion")), t(".")),
+      ),
+    );
+  });
+
+  it("takes every paragraph's words out with an empty replace, and leaves alone a line that says the same", () => {
+    const out = suggestReplace(before, "Costs are billed monthly.\nInterest runs at 1% a month.", "", who)!;
+    expect(out.content![1]).toEqual(p(t("Costs are billed monthly.", mark("deletion"))));
+    expect(out.content![2]).toEqual(p(t("Interest runs at 1% a month.", mark("deletion"))));
+    expect(editLines("a\nb", "a\nc")).toEqual([{ find: "b", replace: "c" }]);
+    expect(editLines("a\n\nb", "x\n\ny")).toEqual([{ find: "a", replace: "x" }, { find: "b", replace: "y" }]);
+  });
+
+  it("is nothing when the lines don't pair up, a line isn't there once, or nothing changes: no paragraph is added or taken away", () => {
+    expect(editLines("a\nb", "x")).toBeNull();
+    expect(editLines("a", "x\ny")).toBeNull();
+    expect(editLines("a\nb", "a\nb")).toBeNull();
+    expect(editLines("a\na", "x\ny")).toBeNull();
+    expect(editFits(before, "within 30 days\nat 1% a month", "within 45 days\nat 2% a month")).toBe(true);
+    expect(editFits(before, "within 30 days\nnot in it", "within 45 days\nx")).toBe(false);
+    expect(suggestReplace(before, "within 30 days\nnot in it", "within 45 days\nx", who)).toBeNull();
+    // A second line whose words the first line's new words also hold is still marked in its own paragraph.
+    const twice = suggestReplace(doc(p(t("Due in 30 days.")), p(t("Late after 45 days."))), "30 days\n45 days", "45 days\n60 days", who);
+    expect(twice).toEqual(
+      doc(p(t("Due in "), t("30 days", mark("deletion")), t("45 days", mark("insertion")), t(".")), p(t("Late after "), t("45 days", mark("deletion")), t("60 days", mark("insertion")), t("."))),
+    );
   });
 });

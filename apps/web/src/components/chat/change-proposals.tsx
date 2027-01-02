@@ -217,7 +217,7 @@ export function ChangeProposals({
                       {changeLines(p).map((line, n) => (
                         <Fragment key={line.label}>
                           <dt className="text-muted">{line.label}</dt>
-                          <dd className={`break-words ${n ? "whitespace-pre-wrap" : ""} ${struck(n) ? "line-through" : ""}`}>{line.text}</dd>
+                          <dd className={`break-words ${n || line.text.includes("\n") ? "whitespace-pre-wrap" : ""} ${struck(n) ? "line-through" : ""}`}>{line.text}</dd>
                         </Fragment>
                       ))}
                     </dl>

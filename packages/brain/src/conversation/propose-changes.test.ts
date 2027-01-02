@@ -98,6 +98,17 @@ describe("the words of a document a member asked to change", () => {
     expect(await proposeDocumentEdits("make the retainer 7,500", docs, editing(raw))).toEqual([{ id: "d1", find: "$5,000", replace: "$7,500" }]);
   });
 
+  it("keeps one edit of several paragraphs, a line of find to a line of replace, and drops one whose lines don't pair up or aren't there", async () => {
+    const both = { id: "d1", find: "The retainer is $5,000\nbilled monthly", replace: "The retainer is $7,500\nbilled quarterly" };
+    expect(await proposeDocumentEdits("retainer 7,500 and bill quarterly", docs, editing([both]))).toEqual([both]);
+    const out = { id: "d1", find: "due on signing.\nFees are billed monthly.", replace: "" };
+    expect(await proposeDocumentEdits("take both out", docs, editing([out]))).toEqual([out]);
+    const uneven = { id: "d1", find: "The retainer is $5,000\nbilled monthly", replace: "The retainer is $7,500" };
+    const absent = { id: "d1", find: "The retainer is $5,000\nbilled yearly", replace: "The retainer is $7,500\nbilled quarterly" };
+    const added = { id: "d1", find: "billed monthly", replace: "billed monthly.\nA new paragraph" };
+    expect(await proposeDocumentEdits("change them", docs, editing([uneven, absent, added]))).toEqual([]);
+  });
+
   it("keeps an edit whose id is none given, when one document alone holds its words", async () => {
     const two = [...docs, { id: "d2", title: "NDA", text: "Each party keeps the other's information confidential for $5,000 in damages or more." }];
     // Seen live, 2026-12-30: the right words came back under the id "e1".
@@ -141,6 +152,11 @@ describe("the changes to a draft agreement a member asked for", () => {
       { ...blank, id: "a1", action: "replace_text", find: "by email", replace: "by post" },
       { ...blank, id: "a1", action: "replace_text", find: "in writing", replace: "in writing" },
     ]))).toEqual([]);
+  });
+
+  it("keeps a variable once when it comes back twice", async () => {
+    const twice = [{ ...blank, id: "a1", action: "set_variable", key: "Fee.Retainer", value: "$7,500" }, { ...blank, id: "a1", action: "set_variable", key: "Fee.Retainer", value: "$7,500" }];
+    expect(await proposeAgreementChanges("make the retainer 7,500", drafts, changing(twice))).toEqual([{ id: "a1", action: "set_variable", key: "Fee.Retainer", value: "$7,500" }]);
   });
 
   it("changes the variable when the words to replace are inside what one variable fills in", async () => {

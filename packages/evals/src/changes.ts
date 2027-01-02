@@ -6,6 +6,7 @@ import {
   proposeMessageDrafts,
   type StructuredModel,
 } from "@spector/brain";
+import { editLines } from "@spector/core/docs";
 import { z } from "zod";
 import { loadJsonl } from "./datasets";
 import { LabelBasis } from "./schema";
@@ -129,8 +130,10 @@ export function scoreChangeCase(c: ChangeCase, got: unknown[]): ChangeOutcome {
       const e = c.expect as { id: string; resultIncludes: string[]; resultExcludes: string[] };
       const doc = c.documents.find((d) => d.id === e.id)!;
       const find = str(g.find);
-      if (doc.text.split(find).length !== 2) return out(false, "the words to find are not in the document exactly once");
-      const result = doc.text.replace(find, () => str(g.replace));
+      // An edit of several paragraphs is a line of find to a line of replace, each found once (core's `editLines`).
+      const lines = editLines(find, str(g.replace));
+      if (!lines || lines.some((l) => doc.text.split(l.find).length !== 2)) return out(false, "the words to find are not in the document exactly once");
+      const result = lines.reduce((text, l) => text.replace(l.find, () => l.replace), doc.text);
       const missing = e.resultIncludes.filter((p) => !has(result, p));
       const left = e.resultExcludes.filter((p) => has(result, p));
       if (missing.length || left.length) return out(false, [missing.length ? `missing: ${missing.join(" | ")}` : "", left.length ? `still there: ${left.join(" | ")}` : ""].filter(Boolean).join("; "));
