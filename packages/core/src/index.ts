@@ -31,3 +31,4 @@ export * from "./table-fill";
 export * from "./billing";
 export * from "./theory";
 export * from "./workflows";
+export * from "./command-spelling";

@@ -18,6 +18,7 @@ import {
 } from "@spector/brain";
 import {
   checkProperty,
+  spelledOut,
   CLIENT_STATUSES,
   DEFAULT_CLIENT_QUERY,
   DEFAULT_MATTER_QUERY,
@@ -423,7 +424,7 @@ async function proposedFieldChanges(question: string, model: StructuredModel, al
   if (records.length === 0) return [];
   const byId = new Map(records.map((r) => [r.id, r]));
   const changes = await proposeFieldChanges(question, records, model);
-  return changes.flatMap((c): ChangeProposal[] => {
+  const cards = changes.flatMap((c): ChangeProposal[] => {
     const record = byId.get(c.id)!;
     const field = record.fields.find((f) => f.name === c.field)!;
     const card = { kind: "set_field" as const, object: record.kind, recordId: record.id, title: record.name.slice(0, 300), property: field.name, label: field.label };
@@ -439,6 +440,28 @@ async function proposedFieldChanges(question: string, model: StructuredModel, al
     if (!checked.ok || typeof checked.value !== "string" || checked.value === (field.value ?? "")) return [];
     return [{ ...card, was: field.value, value: checked.value }];
   });
+  if (cards.some((c) => c.kind === "set_field" && c.property === "stage")) return cards;
+  return [...cards, ...stageAlong(question, records)];
+}
+
+/** "The next stage", "the stage before": no stage is named, so the finder offers none; the matter's own order says which. */
+const STAGE_ALONG = /\b(?:(next|following|subsequent)|(previous|prior|earlier|preceding))\s+(?:stage|step|phase)\b|\bstage\s+(?:(after|forward|ahead|up)|(before|back|down))\b|\b(?:advance|move)\b.{0,60}\b(?:(forward|along|ahead)|(back))\b\s*(?:a|one)?\s*(?:stage|step)?\s*$/i;
+/**
+ * The matter moved one stage along its own pipeline, when the message names no stage ("move the Hale matter to the
+ * next stage", seen live 2027-01-01: no card). Only when one matter alone was found, and it has a stage that way.
+ */
+function stageAlong(question: string, records: readonly OfferedRecord[]): ChangeProposal[] {
+  const said = STAGE_ALONG.exec(question);
+  if (!said) return [];
+  const matters = records.filter((r) => r.kind === "matter");
+  if (matters.length !== 1) return [];
+  const record = matters[0]!;
+  const field = record.fields.find((f) => f.name === "stage");
+  const at = field?.choices?.findIndex((c) => c.value === field.id) ?? -1;
+  if (!field?.choices || at < 0) return [];
+  const to = field.choices[at + (said[1] || said[3] || said[5] ? 1 : -1)];
+  if (!to) return [];
+  return [{ kind: "set_field", object: "matter", recordId: record.id, title: record.name.slice(0, 300), property: "stage", label: field.label, was: field.id ?? null, value: to.value, shown: { was: field.value?.slice(0, 300) ?? null, value: to.label.slice(0, 300) } }];
 }
 
 /* ───────────────────────── a message for a firm channel (slice 3) ───────────────────────── */
@@ -599,7 +622,8 @@ async function proposedNew(question: string, model: StructuredModel, allowed: Al
  * card should appear if the record was found", seen live the same day). `null` (the search isn't back yet) keeps
  * the careful wording, which promises no card.
  */
-export function changeNote(question: string, offered: boolean | null = null, cards: readonly ChangeProposal[] = [], zone: string | null = null): { name: string; is: string } | null {
+export function changeNote(typed: string, offered: boolean | null = null, cards: readonly ChangeProposal[] = [], zone: string | null = null): { name: string; is: string } | null {
+  const question = spelledOut(typed);
   if (!asksToMove(question) && !asksToCancel(question) && !asksToEditDocument(question) && !asksToEditAgreement(question) && !asksToSetField(question) && !asksToMessage(question) && !asksForNew(question)) return null;
   // What each card reads, in the card's own words, so the answer gives the same day and time as the card.
   const reads = cards.map((p) => [changeTitle(p), ...changeLines(p, zone ?? undefined).map((l) => `${l.label}: ${l.text}`)].join("; ").slice(0, 400));
@@ -611,7 +635,9 @@ export function changeNote(question: string, offered: boolean | null = null, car
  * agreement changed. Each kind is looked for only when the question asks for it, and each failure is logged and
  * proposes nothing: it never costs the answer or the other kinds.
  */
-export async function proposedChanges(question: string, zone: string | null, model: StructuredModel, allowed: Allowed, now: Date = new Date()): Promise<ChangeProposal[]> {
+export async function proposedChanges(typed: string, zone: string | null, model: StructuredModel, allowed: Allowed, now: Date = new Date()): Promise<ChangeProposal[]> {
+  // A command word typed with a slip ("cancle", "calender") is read as the word meant, here and by the finders.
+  const question = spelledOut(typed);
   const quiet = (what: string) => (err: unknown): ChangeProposal[] => {
     console.error(`A chat couldn't propose ${what}`, err instanceof Error ? err.name : "unknown");
     return [];
