@@ -81,7 +81,9 @@ describe("a docket number as the list keys it", () => {
   });
 
   it("leaves out the words of a name that say nothing", () => {
-    expect(docketNameWords("Alder v. Birchwood Supply Co.")).toEqual(["alder", "birchwood", "supply", "co"]);
+    expect(docketNameWords("Alder v. Birchwood Supply Co.")).toEqual(["alder", "birchwood", "supply"]);
+    expect(docketNameWords("3M Co. v. Cedar Holdings, Inc.")).toEqual(["3m", "cedar", "holdings"]);
+    expect(docketNameWords("Alder Co.")).toEqual(["alder", "co"]);
     expect(docketNameWords("In re The A")).toEqual(["in", "re", "the", "a"]);
     expect(docketNameWords(" . ")).toEqual([]);
   });

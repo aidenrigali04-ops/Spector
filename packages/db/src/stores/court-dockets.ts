@@ -69,11 +69,15 @@ export function docketNumberKey(written: string): { key: string; type: string } 
 /** Words that say nothing about which case is meant. */
 const NOISE = new Set(["v", "vs", "the", "of", "in", "re", "et", "al", "and", "a"]);
 
+const FORM = new Set(["inc", "incorporated", "co", "company", "corp", "corporation", "llc", "ltd", "limited", "lp", "llp", "plc", "pc", "na"]);
+
 /** The words of a case's name a search looks for, at most eight. */
 export function docketNameWords(typed: string): string[] {
   const words = typed.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
   const kept = words.filter((w) => !NOISE.has(w));
-  return (kept.length ? kept : words).slice(0, 8);
+  // "3M Co." is "3M Company" on its docket and "Apple Inc." is "Apple, Inc.": the kind of company is left out when names remain.
+  const names = kept.filter((w) => !FORM.has(w) && (w.length > 1 || /\d/.test(w)));
+  return (names.length >= 2 ? names : kept.length ? kept : words).slice(0, 8);
 }
 
 /** A docket number as a person types it, made ready to key: "No." dropped, a four-digit year before the case type cut to two. */
@@ -196,6 +200,9 @@ function shown(r: Row): CourtDocket[] {
   ];
 }
 
+// Kept by the database connection, not the store: the app makes a store for each request.
+const COURTS = new WeakMap<object, { at: number; list: { id: string; name: string; citation: string; jurisdiction: string }[] }>();
+
 export class PostgresCourtDockets {
   readonly #q: Queryable;
 
@@ -242,18 +249,17 @@ export class PostgresCourtDockets {
     return this.#read(DOCKET_NAME_SQL, [words.join(" "), court, year, limit * 3], limit);
   }
 
-  #courts: { at: number; list: { id: string; name: string; citation: string; jurisdiction: string }[] } | null = null;
-
-  /** The courts the list knows (about 400), kept for an hour once read. Null when the list cannot answer. */
+  /** The courts the list knows (about 400), kept for an hour once read, by every store over the same database. Null when the list cannot answer. */
   async courts(): Promise<{ id: string; name: string; citation: string; jurisdiction: string }[] | null> {
-    if (this.#courts && Date.now() - this.#courts.at < 3_600_000) return this.#courts.list;
+    const kept = COURTS.get(this.#q);
+    if (kept && Date.now() - kept.at < 3_600_000) return kept.list;
     try {
       const { rows } = await this.#q.query<{ id: string; name: string | null; citation: string | null; jurisdiction: string | null }>(
         "select id, name, citation, jurisdiction from public.docket_courts order by id",
       );
       if (rows.length === 0) return null;
       const list = rows.map((r) => ({ id: r.id, name: r.name ?? "", citation: r.citation ?? "", jurisdiction: r.jurisdiction ?? "" }));
-      this.#courts = { at: Date.now(), list };
+      COURTS.set(this.#q, { at: Date.now(), list });
       return list;
     } catch {
       return null;

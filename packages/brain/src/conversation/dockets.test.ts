@@ -66,14 +66,54 @@ describe("findDockets", () => {
 
 describe("a case asked for by its name", () => {
   it("reads the case a docket question names, without the question's own words", () => {
-    expect(docketCaseAsked("What is the docket number for Alder Corp. v. Birch LLC in S.D.N.Y.?")).toEqual({ name: "Alder Corp v. Birch LLC" });
-    expect(docketCaseAsked("Is United States v. Cedar Holdings, Inc. still pending?")).toEqual({ name: "United States v. Cedar Holdings, Inc" });
-    expect(docketCaseAsked("Who is the judge in Alder vs. Birch of Ohio, filed in 2023?")).toEqual({ name: "Alder v. Birch of Ohio", year: 2023 });
-    expect(docketCaseAsked("Pull the docket for In re Dogwood Holdings bankruptcy")).toEqual({ name: "In re Dogwood Holdings" });
-    expect(docketCaseAsked("Status of the case Elm & Fir Co. v. Gum?")).toEqual({ name: "Elm & Fir Co v. Gum" });
-  });
-  it("reads none from a question on the law, or one that names no case", () => {
-    for (const t of ["What did Alder v. Birch hold about notice?", "Is summary judgment still pending a ruling?", "What is the status of the law after Alder v. Birch?", "Find the docket for my client", "the docket in alder v. birch"]) expect(docketCaseAsked(t)).toBeNull();
+    const read = (t: string) => docketCaseAsked(t)?.name ?? null;
+    const reads: [string, string][] = [
+      ["What is the docket number for Alder Corp. v. Birch LLC in S.D.N.Y.?", "Alder Corp v. Birch LLC"],
+      ["Is United States v. Cedar Holdings, Inc. still pending?", "United States v. Cedar Holdings Inc"],
+      ["Pull the docket for In re Dogwood Holdings bankruptcy", "In re Dogwood Holdings"],
+      ["Status of the case Elm & Fir Co. v. Gum?", "Elm & Fir Co v. Gum"],
+      // A court, a judge or a second sentence after the name is no part of it.
+      ["who is the judge in Alder v. Birch, S.D.N.Y.?", "Alder v. Birch"],
+      ["Who is the judge in Alder v. Birch, Ninth Circuit?", "Alder v. Birch"],
+      ["Docket for Alder v. Birch SDNY", "Alder v. Birch"],
+      ["Docket for Alder v. Birch, District of New Jersey", "Alder v. Birch"],
+      ["Find the docket for Alder v. Birch. Thanks", "Alder v. Birch"],
+      // The question's own words before the name go, in either case.
+      ["Docket for Alder v. Birch in the Federal Circuit", "Alder v. Birch"],
+      ["Was People v. Birch terminated?", "People v. Birch"],
+      ["Judge in Alder v. Birch?", "Alder v. Birch"],
+      // The government, however it is written.
+      ["Who is the judge in U.S. v. Birch-Cedar?", "United States v. Birch-Cedar"],
+      ["Docket for USA v. Birch", "United States v. Birch"],
+      // Typed without capitals, or all in capitals.
+      ["case number for alder v. birch", "alder v. birch"],
+      ["the docket in alder v. birch", "alder v. birch"],
+      ["docket for in re dogwood holdings", "In re dogwood holdings"],
+      ["DOCKET FOR IN RE DOGWOOD CORP", "In re DOGWOOD CORP"],
+      ["Docket for Alder V. Birch", "Alder v. Birch"],
+      // A name that opens with a digit or a small letter.
+      ["Docket for 3M Co. v. eBirch Inc.", "3M Co v. eBirch Inc"],
+      ["Docket for Bank of Alder, N.A. v. State of Birch ex rel. Cedar", "Bank of Alder, N.A v. State of Birch ex rel. Cedar"],
+    ];
+    for (const [t, name] of reads) expect(read(t), t).toBe(name);
+    expect(docketCaseAsked("Who is the judge in Alder vs. Birch of Ohio, filed in 2023?")).toMatchObject({ name: "Alder v. Birch of Ohio", written: expect.stringContaining("Alder vs. Birch of Ohio"), year: 2023 });
+    // "of 2015" is a statute's year, not the case's.
+    expect(docketCaseAsked("Docket for Alder v. Birch on the amendments of 2015")?.year).toBeUndefined();
+    const not = [
+      "What did Alder v. Birch hold about notice?",
+      "Is summary judgment still pending a ruling?",
+      "What is the status of the law after Alder v. Birch?",
+      "Find the docket for my client",
+      // Words about a docket in another sentence than the decision's name.
+      "Under Alder v. Birch, is a complaint dismissed for want of notice? The motion is still pending.",
+      "Is Alder v. Birch still good law? The status of the case matters to us.",
+      "My client was assigned to a new division. Does Alder v. Birch protect her speech?",
+    ];
+    for (const t of not) expect(docketCaseAsked(t), t).toBeNull();
+    // A very long paste is read in a moment.
+    const began = Date.now();
+    expect(docketCaseAsked(`docket ${"Alder ".repeat(40_000)}`)).toBeNull();
+    expect(Date.now() - began).toBeLessThan(500);
   });
   it("knows a court said in words as well as cited", () => {
     const sd = { name: "District Court, S.D. New York", citation: "S.D.N.Y." };

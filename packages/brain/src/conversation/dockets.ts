@@ -13,6 +13,8 @@ import { soon } from "./research";
 /** The most cases an answer is shown. */
 export const DOCKETS_MAX = 5;
 const READ_MS = 2_500;
+/** The longest a lookup by name takes, its court list and every search together. */
+const NAME_MS = 4_500;
 /** How many of a number's cases are read before the court the message names is picked out. */
 const POOL = 25;
 
@@ -39,7 +41,8 @@ const DIRECTIONS: Readonly<Record<string, string>> = { N: "Northern", S: "Southe
  * of New York", "District of Idaho", "Ninth Circuit", "Federal Circuit").
  */
 export function saysCourt(message: string, court: Pick<DocketCourt, "name" | "citation">): boolean {
-  if (namesCourt(message, court.citation)) return true;
+  // "S.D.N.Y." names that district's bankruptcy court too: the caller keeps the one the message means.
+  if (namesCourt(message, court.citation) || namesCourt(message, court.citation.replace(/^Bankr\.\s*/i, ""))) return true;
   const district = /^(?:District Court|United States Bankruptcy Court), (?:([NSEWMC])\.D\. (.+)|D\. (.+)|District of (.+))$/.exec(court.name);
   if (district) {
     const state = escaped(district[2] ?? district[3] ?? district[4]!).replace(/ /g, "\\s+");
@@ -73,18 +76,26 @@ async function findByName(question: string, sources: SourceDeps, signal?: AbortS
   const list = sources.courtDockets;
   const asked = docketCaseAsked(question);
   if (!list || !asked) return null;
-  const courts = list.courts ? await soon(list.courts().catch(() => null), signal, READ_MS) : null;
+  // The whole lookup has one wait: an answer does not start later than this for a name.
+  const until = Date.now() + NAME_MS;
+  const left = () => Math.max(1, Math.min(READ_MS, until - Date.now()));
+  const courts = list.courts ? await soon(list.courts().catch(() => null), signal, left()) : null;
+  // A court inside a party's name ("District of Columbia v. …") is not the court the case is in.
+  const around = question.replace(/\s+/g, " ").replace(asked.written, " ");
   // A bankruptcy court is meant only when the message says bankruptcy: "S.D.N.Y." alone is the district court.
   const bankruptcy = /\bbankr/i.test(question);
-  const said = (courts ?? []).filter((c) => saysCourt(question, c) && (c.jurisdiction === "FB") === bankruptcy);
+  const said = (courts ?? []).filter((c) => saysCourt(around, c) && (c.jurisdiction === "FB") === bankruptcy);
   const court = said.length === 1 ? said[0]!.id : undefined;
-  const ask = (q: { court?: string; year?: number }) => soon(list.search({ name: asked.name, limit: POOL, ...q }).catch(() => null), signal, READ_MS);
+  const ask = (q: { court?: string; year?: number }) => soon(list.search({ name: asked.name, limit: POOL, ...q }).catch(() => null), signal, left());
   // The court and the year narrow the search; when they find nothing the name alone is tried, and the answer says which court each case is in.
   const tries = [{ ...(court ? { court } : {}), ...(asked.year ? { year: asked.year } : {}) }, ...(court && asked.year ? [{ court }] : []), ...(court || asked.year ? [{}] : [])];
   let got: Awaited<ReturnType<typeof ask>> = null;
   for (const q of tries) {
-    got = await ask(q);
-    if (got === null || got.dockets.length > 0) break;
+    const read = await ask(q);
+    // A narrower search that ran out of time leaves what an earlier one answered.
+    if (read === null) break;
+    got = read;
+    if (got.dockets.length > 0) break;
   }
   if (!got) return null;
   // The list holds a court's own dockets and ones made from an opinion, which have no filing day and repeat a
