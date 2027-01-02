@@ -5,10 +5,11 @@
 
 /** A section named by a citation: "42 U.S.C. § 1983(b)(1)". */
 export interface LawCitation {
-  corpus: "usc";
+  /** The United States Code, or the Code of Federal Regulations. */
+  corpus: "usc" | "cfr";
   /** "42". */
   title: string;
-  /** "1983", "2000e-2", "1396a". */
+  /** "1983", "2000e-2", "1396a"; for a regulation, its part and section: "1604.11". */
   section: string;
   /** The levels below the section, outermost first: ["b", "1"]. */
   subsections: string[];
@@ -88,12 +89,40 @@ export function uscCitations(text: string): LawCitation[] {
   return out;
 }
 
-/** A citation as lawyers write it: "42 U.S.C. § 1983(b)(1)". */
-export function lawCitationText(cite: Pick<LawCitation, "title" | "section"> & { subsections?: readonly string[] }): string {
-  return `${cite.title} U.S.C. § ${cite.section}${(cite.subsections ?? []).map((s) => `(${s})`).join("")}`;
+const CFR = /\b(\d{1,2})\s+C\.?\s?F\.?\s?R\.?\s*(?:§{1,2}|[Ss]ec(?:tion|s)?\.?)?\s*(\d+[a-z]?\.\d+[a-zA-Z0-9]*(?:[-–]\d+[a-zA-Z]*)*)((?:\([a-zA-Z0-9]{1,5}\))*)/g;
+
+/**
+ * The Code of Federal Regulations sections a text cites, in order: "29 C.F.R. § 1604.11(a)", "29 CFR 825.220".
+ * A citation to a whole part ("40 C.F.R. pt. 60") names no section and is not read.
+ */
+export function cfrCitations(text: string): LawCitation[] {
+  const out: LawCitation[] = [];
+  for (const m of text.matchAll(CFR)) {
+    const title = String(Number(m[1]));
+    if (title === "0" || Number(title) > 50) continue;
+    out.push({
+      corpus: "cfr",
+      title,
+      section: m[2]!.replace(/–/g, "-").replace(/\.$/, "").toLowerCase(),
+      subsections: [...(m[3] ?? "").matchAll(/\(([a-zA-Z0-9]{1,5})\)/g)].map((s) => s[1]!),
+    });
+  }
+  return out;
+}
+
+/** The statute and regulation sections a text cites, in the order they appear. */
+export function lawCitations(text: string): LawCitation[] {
+  const at = (c: LawCitation) => text.search(new RegExp(`\\b${c.title}\\s+${c.corpus === "usc" ? "U" : "C"}`));
+  return [...uscCitations(text), ...cfrCitations(text)].sort((a, b) => at(a) - at(b));
+}
+
+/** A citation as lawyers write it: "42 U.S.C. § 1983(b)(1)", "29 C.F.R. § 1604.11(a)". */
+export function lawCitationText(cite: Pick<LawCitation, "title" | "section"> & { corpus?: LawCitation["corpus"]; subsections?: readonly string[] }): string {
+  return `${cite.title} ${cite.corpus === "cfr" ? "C.F.R." : "U.S.C."} § ${cite.section}${(cite.subsections ?? []).map((s) => `(${s})`).join("")}`;
 }
 
 /** Where the publisher shows the section, for a reader to open. */
-export function lawSectionUrl(cite: Pick<LawCitation, "title" | "section">): string {
+export function lawSectionUrl(cite: Pick<LawCitation, "title" | "section"> & { corpus?: LawCitation["corpus"] }): string {
+  if (cite.corpus === "cfr") return `https://www.ecfr.gov/current/title-${encodeURIComponent(cite.title)}/section-${encodeURIComponent(cite.section)}`;
   return `https://uscode.house.gov/view.xhtml?req=granuleid:USC-prelim-title${encodeURIComponent(cite.title)}-section${encodeURIComponent(cite.section)}&num=0&edition=prelim`;
 }

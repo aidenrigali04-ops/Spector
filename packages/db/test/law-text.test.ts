@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { PostgresLawText, serverQueryable } from "../src";
-import { lawBodyText, releaseInWords, uscReleaseUrl, uscSections } from "../scripts/law-text-lib";
+import { ecfrDate, ecfrSections, lawBodyText, releaseInWords, uscReleaseUrl, uscSections } from "../scripts/law-text-lib";
 import { asAnon, asUser, createTestDb, createUser, type TestPg, testSpectorDb } from "./harness";
 
 /** The text of the law (migration 20270101000100): public law, the server's alone. */
@@ -93,6 +93,66 @@ describe("a title's XML as rows", () => {
     expect(releaseInWords("119-162not155")).toBe("Public Law 119-162, except Public Law 119-155");
     expect(releaseInWords("119-73")).toBe("Public Law 119-73");
     expect(() => uscReleaseUrl("../etc")).toThrow();
+  });
+});
+
+// A title of the eCFR as GovInfo's XML writes one: constructed, in the file's own shapes.
+const ECFR = `<?xml version="1.0" encoding="UTF-8" ?>
+<DLPSTEXTCLASS><TEXT><BODY><ECFRBRWS>
+<AMDDATE>Dec. 9, 2026
+</AMDDATE>
+<DIV1 N="1" NODE="29:1" TYPE="TITLE">
+<HEAD>Title 29—Labor--Volume 1</HEAD>
+<DIV5 N="1604" NODE="29:4.1.4.1.5" TYPE="PART">
+<HEAD>PART 1604—GUIDELINES ON DISCRIMINATION BECAUSE OF SEX
+</HEAD>
+<AUTH><HED>Authority:</HED><PSPACE>42 U.S.C. 2000e-12.</PSPACE></AUTH>
+<DIV8 N="§ 1604.11" NODE="29:4.1.4.1.5.0.21.11" TYPE="SECTION">
+<HEAD>§ 1604.11   Sexual harassment.</HEAD>
+<P>(a) Harassment on the basis of sex is a violation of section 703 of title VII. 
+<SU>1</SU>
+<FTREF/> Unwelcome sexual advances constitute sexual harassment.
+</P>
+<FTNT>
+<P>
+<SU>1</SU> The principles involved here continue to apply to race.</P></FTNT>
+<P>(b) The Commission will look at the record as a whole &amp; at the totality of the circumstances.
+</P>
+<CITA TYPE="N">[45 FR 74677, Nov. 10, 1980, as amended at 64 FR 58334, Oct. 29, 1999] 
+</CITA>
+</DIV8>
+<DIV8 N="§ 1604.12" NODE="29:4.1.4.1.5.0.21.12" TYPE="SECTION">
+<HEAD>§ 1604.12   [Reserved]</HEAD>
+</DIV8>
+<DIV8 N="§§ 1604.13-1604.20" NODE="29:4.1.4.1.5.0.21.13" TYPE="SECTION">
+<HEAD>§§ 1604.13-1604.20   [Reserved]</HEAD>
+</DIV8>
+</DIV5>
+</DIV1>
+<AMDDATE>Dec. 29, 2026
+</AMDDATE>
+</ECFRBRWS></BODY></TEXT></DLPSTEXTCLASS>`;
+
+describe("a title of the eCFR as rows", () => {
+  const { through, rows } = ecfrSections(ECFR);
+
+  it("gives each section with its part and the title's name, and the latest date the file is amended through", () => {
+    expect(through).toBe("2026-12-29");
+    expect(rows.map((r) => [r.title, r.section, r.status])).toEqual([["29", "1604.11", ""], ["29", "1604.12", "reserved"]]);
+    expect(rows[0]).toMatchObject({ heading: "Sexual harassment.", chapter: "PART 1604—GUIDELINES ON DISCRIMINATION BECAUSE OF SEX", titleName: "Labor", credit: "[45 FR 74677, Nov. 10, 1980, as amended at 64 FR 58334, Oct. 29, 1999]" });
+  });
+
+  it("keeps the rule's words a paragraph to a line, without the footnote, its mark or the source note", () => {
+    expect(rows[0]!.body).toBe(
+      ["(a) Harassment on the basis of sex is a violation of section 703 of title VII. Unwelcome sexual advances constitute sexual harassment.", "(b) The Commission will look at the record as a whole & at the totality of the circumstances."].join("\n"),
+    );
+    expect(rows[1]!.body).toBe("");
+  });
+
+  it("reads a date as the eCFR writes one", () => {
+    expect(ecfrDate("Sept. 27, 2019")).toBe("2019-09-27");
+    expect(ecfrDate("May 5, 2026")).toBe("2026-05-05");
+    expect(ecfrDate("soon")).toBe("");
   });
 });
 

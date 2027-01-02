@@ -25,16 +25,13 @@ import { pipeline } from "node:stream/promises";
 import { fileURLToPath } from "node:url";
 import { databaseTarget, sameDatabase } from "../src/connection-url";
 import { hostedSql } from "../src/hosted";
-import { type LawSectionRow, RELEASE_NAME, releaseInWords, uscReleaseUrl, uscSections } from "./law-text-lib";
+import { lawInsertSql, type LawSectionRow, RELEASE_NAME, releaseInWords, uscReleaseUrl, uscSections } from "./law-text-lib";
 
 const MIGRATION = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "supabase", "migrations", "20270101000100_law_text.sql");
 /** One load at a time on a database. */
 const LOAD_LOCK = 20270101100;
 const BATCH = 200;
-const INSERT_SQL = `
-insert into public.law_sections (corpus, title, section, n, heading, body, credit, status, chapter, title_name)
-select 'usc', t.title, t.section, t.n, t.heading, t.body, t.credit, t.status, t.chapter, t."titleName"
-from jsonb_to_recordset($1::jsonb) as t(title text, section text, n smallint, heading text, body text, credit text, status text, chapter text, "titleName" text)`;
+const INSERT_SQL = lawInsertSql("usc");
 
 const env = process.env;
 const [command, ...args] = process.argv.slice(2);

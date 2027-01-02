@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { lawCitationText, lawSectionUrl, uscCitations } from "./law-text";
+import { cfrCitations, lawCitations, lawCitationText, lawSectionUrl, uscCitations } from "./law-text";
 
 describe("United States Code citations in a text", () => {
   it("reads the title, the section and the levels below it", () => {
@@ -32,6 +32,20 @@ describe("United States Code citations in a text", () => {
     expect(uscCitations("Harlow v. Fitzgerald, 457 U.S. 800 (1982)")).toEqual([]);
     expect(uscCitations("99 U.S.C. § 1")).toEqual([]);
     expect(uscCitations("29 C.F.R. § 1604.11")).toEqual([]);
+  });
+
+  it("reads Code of Federal Regulations sections, and not a whole part", () => {
+    const sections = (t: string) => cfrCitations(t).map((c) => lawCitationText(c));
+    expect(sections("See 29 C.F.R. § 1604.11(a) and 29 CFR 825.220(c).")).toEqual(["29 C.F.R. § 1604.11(a)", "29 C.F.R. § 825.220(c)"]);
+    expect(sections("17 C.F.R. § 240.10b-5")).toEqual(["17 C.F.R. § 240.10b-5"]);
+    expect(sections("29 C.F.R. § 541.100 (2024)")).toEqual(["29 C.F.R. § 541.100"]);
+    expect(sections("40 C.F.R. pt. 60")).toEqual([]);
+    expect(sections("42 U.S.C. § 1983")).toEqual([]);
+  });
+
+  it("reads both kinds from one text, in the order written", () => {
+    expect(lawCitations("Under 29 C.F.R. § 1604.11 and 42 U.S.C. § 2000e-2(a).").map((c) => lawCitationText(c))).toEqual(["29 C.F.R. § 1604.11", "42 U.S.C. § 2000e-2(a)"]);
+    expect(lawSectionUrl({ corpus: "cfr", title: "29", section: "1604.11" })).toBe("https://www.ecfr.gov/current/title-29/section-1604.11");
   });
 
   it("gives the publisher's page for a section", () => {

@@ -165,3 +165,86 @@ export function releaseInWords(release: string): string {
   const [through, ...except] = release.slice(4).split("not");
   return `Public Law ${congress}-${through}${except.length > 0 ? `, except ${except.map((e) => `Public Law ${congress}-${e}`).join(" and ")}` : ""}`;
 }
+
+// ---------------------------------------------------------------------------------------------
+// The Code of Federal Regulations (the eCFR's bulk XML, one file a title, from GovInfo)
+
+const ECFR_BLOCK = /<(?:P|FP|HD[1-9]|TR|EXTRACT|NOTE|EXAMPLE|DIV|TCAP|BCAP)\b[^>]*>/g;
+const ECFR_MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+
+/** "Dec. 9, 2026" as "2026-12-09"; "" when it is no date. */
+export function ecfrDate(text: string): string {
+  const m = /([A-Za-z]{3})[a-z]*\.?\s+(\d{1,2}),\s*(\d{4})/.exec(text);
+  const month = m ? ECFR_MONTHS.indexOf(m[1]!.toLowerCase()) : -1;
+  return m && month >= 0 ? `${m[3]}-${String(month + 1).padStart(2, "0")}-${m[2]!.padStart(2, "0")}` : "";
+}
+
+/** A regulation's words as plain text, a paragraph to a line; footnotes, authority and source notes left out. */
+export function ecfrBodyText(xml: string): string {
+  return decode(
+    xml
+      // The file wraps its lines anywhere, mid-sentence too: only a tag starts a new line.
+      .replace(/\s+/g, " ")
+      .replace(/<(FTNT|CITA|SECAUTH|EFFDNOT|EDNOTE|APPRO|XREF)\b[\s\S]*?<\/\1>/g, "")
+      .replace(/<SU>[^<]*<\/SU>\s*<FTREF\s*\/>/g, "")
+      .replace(ECFR_BLOCK, "\n")
+      .replace(/<\/(?:TD|TH)>/g, " ")
+      .replace(/<[^>]*>/g, ""),
+  )
+    .split("\n")
+    .map((l) => l.replace(/\s+/g, " ").trim())
+    .filter((l) => l !== "")
+    .join("\n");
+}
+
+/**
+ * The sections of one title's eCFR file, in its order, and the latest date the file says it was amended through.
+ * A run of reserved sections printed as one ("§§ 4.7-4.9 [Reserved]") is left out: it names no one section.
+ */
+export function ecfrSections(xml: string): { through: string; rows: LawSectionRow[] } {
+  const through = [...xml.matchAll(/<AMDDATE>([^<]*)/g)].map((m) => ecfrDate(m[1]!)).sort().at(-1) ?? "";
+  const titleName = inline(/<DIV1\b[^>]*>\s*<HEAD>([\s\S]*?)<\/HEAD>/.exec(xml)?.[1] ?? "").replace(/^Title \d+\s*[—-]+\s*/, "").replace(/\s*-+\s*Volume \d+$/i, "");
+  const rows: LawSectionRow[] = [];
+  const seen = new Map<string, number>();
+  const tag = /<DIV([58])\b([^>]*)>\s*<HEAD>([\s\S]*?)<\/HEAD>/g;
+  let part = "";
+  let m: RegExpExecArray | null;
+  while ((m = tag.exec(xml)) !== null) {
+    if (m[1] === "5") {
+      part = inline(m[3]!);
+      continue;
+    }
+    const node = /\bNODE="(\d+):/.exec(m[2]!);
+    const named = /\bN="§ ([^"\s]+)"/.exec(m[2]!);
+    if (!node || !named) continue;
+    const end = xml.indexOf("</DIV8>", tag.lastIndex);
+    const inner = xml.slice(tag.lastIndex, end < 0 ? xml.length : end);
+    const section = decode(named[1]!).toLowerCase();
+    const heading = inline(m[3]!).replace(/^§+\s*\S+\s*/, "");
+    const reserved = /^\[Reserved\]|\[Reserved\]\.?$/i.test(heading);
+    const key = `${node[1]}/${section}`;
+    const n = seen.get(key) ?? 0;
+    seen.set(key, n + 1);
+    rows.push({
+      title: node[1]!,
+      section,
+      n,
+      heading,
+      body: reserved ? "" : ecfrBodyText(inner),
+      credit: inline(/<CITA\b[^>]*>([\s\S]*?)<\/CITA>/.exec(inner)?.[1] ?? ""),
+      status: reserved ? "reserved" : "",
+      chapter: part,
+      titleName,
+    });
+  }
+  return { through, rows };
+}
+
+/** Where GovInfo keeps a title of the eCFR. */
+export const ecfrTitleUrl = (title: number): string => `https://www.govinfo.gov/bulkdata/ECFR/title-${title}/ECFR-title${title}.xml`;
+
+/** The rows of one body of law, from a JSON list: shared by each loader. */
+export const lawInsertSql = (corpus: "usc" | "cfr"): string => `
+insert into public.law_sections (corpus, title, section, n, heading, body, credit, status, chapter, title_name)
+select '${corpus}', t.title, t.section, t.n, t.heading, t.body, t.credit, t.status, t.chapter, t."titleName"
+from jsonb_to_recordset($1::jsonb) as t(title text, section text, n smallint, heading text, body text, credit text, status text, chapter text, "titleName" text)`;
