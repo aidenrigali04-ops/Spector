@@ -6,7 +6,7 @@ import type { StructuredModel } from "../providers/types";
 import { APP_HELP } from "./app-help";
 import type { ConversationContext } from "./contracts";
 import { chatComposer } from "./general";
-import { ANSWER_PLAYBOOK, answerUserTurn, preferencesLayer, todayIn } from "./prompt";
+import { ANSWER_PLAYBOOK, answerUserTurn, preferencesLayer, todayIn, type Fix } from "./prompt";
 
 export { ANSWER_PLAYBOOK, ANSWER_PROMPT_VERSION } from "./prompt";
 
@@ -52,6 +52,8 @@ export async function composeAnswer(
   mode: RunMode,
   model: StructuredModel,
   live: { onText: (delta: string) => void; onRestart: () => void } | null = null,
+  /** The draft and what its checks found wrong, for the one rewrite. */
+  fix?: { fix: Fix; signal: AbortSignal },
 ): Promise<Answer> {
   const profile = BRAIN_PROFILES[profileForMode(mode)];
   const { data } = await model.generate({
@@ -59,7 +61,8 @@ export async function composeAnswer(
     ...(live ? { stream: true, onText: live.onText, onRestart: live.onRestart } : {}),
     binding: chatComposer(profile.composer),
     system: answerSystemLayers(ctx, mode),
-    user: answerUserTurn(text, ctx, todayIn(ctx.timezone)),
+    user: answerUserTurn(text, ctx, todayIn(ctx.timezone), fix?.fix),
+    ...(fix ? { signal: fix.signal } : {}),
     schema: AnswerAsWritten,
     maxTokens: profile.composerMaxTokens,
     context: { purpose: "compose" },

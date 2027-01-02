@@ -27,7 +27,7 @@ import type { CiteCheckDeps } from "../citecheck/pipeline";
 import { holdIdentityLeaks, scrubIdentityLeaks } from "../identity";
 import { profileForMode } from "../profiles";
 import { BrainError, publicErrorMessage, type StructuredModel, type TextModel } from "../providers/types";
-import { checkAnswer, checkGeneralText, findTextCitations, type CheckEvent } from "./check-answer";
+import { answerAsBrief, checkAnswer, checkGeneralText, findTextCitations, type CheckEvent } from "./check-answer";
 import { composeAnswer } from "./compose";
 import { fieldReader } from "./draft";
 import type { ConversationContext } from "./contracts";
@@ -563,6 +563,54 @@ function composeLive(text: string, ctx: ConversationContext, mode: RunMode, mode
   }, signal);
 }
 
+/** How many of an answer's points rest on the member's own papers: a rewrite may not lose one. */
+const ownPoints = (a: Answer): number => a.why.filter((w) => w.source.kind === "document" || w.source.kind === "record" || w.source.kind === "fact").length;
+
+/** An answer in the fixed order with its checks started, each event kept. */
+function checksOf(answer: Answer, ctx: ConversationContext, check: CiteCheckDeps, signal: AbortSignal, deadline: AbortSignal): { spool: Spool<CheckEvent, void>; done: Promise<CheckEvent[]> } {
+  const all: CheckEvent[] = [];
+  const s = spool<CheckEvent, void>((push) => checkAnswer(answer, ctx, check, (e) => { all.push(e); push(e); }, signal, deadline), signal);
+  return { spool: s, done: s.settled.then(() => all) };
+}
+
+/**
+ * An answer in the fixed order that rests on cases read for it, met by its own checks before it is given, as a general
+ * legal answer is (`generalTurn`): written again once when they find something wrong, and replaced only by a better
+ * one (`isBetter`) that keeps every point resting on the member's papers. Any other answer is given at once.
+ */
+async function challenged(
+  first: Answer,
+  finish: (written: Answer) => Answer,
+  text: string,
+  ctx: ConversationContext,
+  mode: RunMode,
+  model: ConversationModel,
+  check: CiteCheckDeps,
+  signal: AbortSignal,
+  deadline: AbortSignal,
+  started: number,
+): Promise<{ answer: Answer; running: ReturnType<typeof checksOf> }> {
+  const kept = { answer: first, running: checksOf(first, ctx, check, signal, deadline) };
+  const found = ctx.found;
+  if (found?.status !== "found" || !found.read) return kept;
+  const checks = await within(kept.running.done, REVIEW_WAIT_MS);
+  if (signal.aborted || !checks) return kept;
+  const draft = { text: answerAsBrief(first).text, quotes: [], checks };
+  const problems = problemsIn(draft.text, [], checks, found);
+  if (problems.length === 0 || Date.now() - started >= REPAIR_LATEST_MS) return kept;
+  const limit = AbortSignal.any([signal, AbortSignal.timeout(REPAIR_TIMEOUT_MS)]);
+  const redo = await composeAnswer(text, ctx, mode, model, null, { fix: { draft: draft.text, problems: problems.map((p) => p.say) }, signal: limit }).catch(() => null);
+  if (signal.aborted || !redo) return kept;
+  const second = finish(redo);
+  if (ownPoints(second) < ownPoints(first)) return kept;
+  const dropped = new AbortController();
+  const running = checksOf(second, ctx, check, AbortSignal.any([signal, dropped.signal]), deadline);
+  const after = await within(running.done, REVIEW_WAIT_MS);
+  if (after && isBetter({ text: answerAsBrief(second).text, quotes: [], checks: after }, draft, found)) return { answer: second, running };
+  dropped.abort();
+  return kept;
+}
+
 /** `model` with `signal` added to every request, free text included (joined with a request's own signal, if it has one). */
 function withSignal(model: ConversationModel, signal: AbortSignal): ConversationModel {
   const join = (own?: AbortSignal) => (own ? AbortSignal.any([signal, own]) : signal);
@@ -785,20 +833,24 @@ export async function* converse(input: TurnInput, deps: ConverseDeps): AsyncGene
 
     const composed = yield* composeLive(text, ctx, mode, model, signal);
     if (signal.aborted || composed === undefined) return;
-    const grounded = enforceGrounding(composed, ctx, { intent: route.intent });
-    // Quotes dropped only because the document's text isn't held (a reload) are named plainly, first.
-    const held: Answer =
-      grounded.unchecked > 0
-        ? { ...grounded.answer, missing: [{ flag: DOCUMENT_QUOTES_UNCHECKED_COPY, severity: "high", source: { kind: "none" } }, ...grounded.answer.missing] }
-        : grounded.answer;
-    const answer = scrubAnswer(normalizeAnswer(held), profileForMode(mode));
+    const finish = (written: Answer): Answer => {
+      const grounded = enforceGrounding(written, ctx, { intent: route.intent });
+      // Quotes dropped only because the document's text isn't held (a reload) are named plainly, first.
+      const held: Answer =
+        grounded.unchecked > 0
+          ? { ...grounded.answer, missing: [{ flag: DOCUMENT_QUOTES_UNCHECKED_COPY, severity: "high", source: { kind: "none" } }, ...grounded.answer.missing] }
+          : grounded.answer;
+      return scrubAnswer(normalizeAnswer(held), profileForMode(mode));
+    };
+    const { answer, running } = await challenged(finish(composed), finish, text, ctx, mode, model, deps.check, signal, deadline, started);
+    if (signal.aborted) return;
     // The fact finder needs only the question and the documents: it runs alongside the checks, and its proposals
     // are shown after `final` as before. A failure is dropped, never an error.
     const facts = ctx.matterId && ctx.documents.length > 0 ? newFacts(text, ctx, model).catch((): FactProposal[] => []) : null;
     yield { type: "answer", messageId, answer };
     const suggesting = startSuggesting(text, answer, route.intent, ctx, model, signal, suggestTimeout);
     const checks: CheckEvent[] = [];
-    yield* keeping(streamChecks(answer, ctx, deps.check, signal, deadline), checks);
+    yield* keeping(running.spool.drain(), checks);
     if (signal.aborted) return;
     yield { type: "final", messageId };
     // The next prompts and the fact proposals, each as soon as it is ready: neither waits on the other.
