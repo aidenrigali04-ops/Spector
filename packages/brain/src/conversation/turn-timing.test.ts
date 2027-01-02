@@ -15,6 +15,8 @@ const ROUTE_MS = 180;
 const FIRST_TEXT_MS = 220;
 const GENERAL_MS = 500;
 const COMPOSE_MS = 1000;
+/** The small call that writes a legal question's case searches. */
+const SEARCH_MS = 150;
 
 const wait = (ms: number, signal?: AbortSignal) =>
   new Promise<void>((resolve, reject) => {
@@ -42,6 +44,10 @@ function timedModel(intent: "general" | "case_law_question" | "out_of_scope") {
         calls.route += 1;
         await wait(ROUTE_MS, req.signal);
         return { data: req.schema.parse({ intent, missing: null }), usage, servedByFallback: false };
+      }
+      if (req.context?.purpose === "research_search") {
+        await wait(SEARCH_MS, req.signal);
+        return { data: req.schema.parse({ queries: [], state: "" }), usage, servedByFallback: false };
       }
       calls.compose += 1;
       const json = JSON.stringify(ANSWER);
@@ -112,7 +118,8 @@ describe("a simple question's timing (stand-in model, 1/10 scale)", () => {
   it("shows a composed answer's bottom line as it is written, long before the answer is complete", async () => {
     const composed = await timed("case_law_question");
     console.log(`TIMING compose first=${composed.first}ms total=${composed.total}ms`);
-    expect(composed.first).toBe(ROUTE_MS + FIRST_TEXT_MS);
+    // A legal question's case searches are written before its answer (2027-01-01): authority first, then the words.
+    expect(composed.first).toBe(ROUTE_MS + SEARCH_MS + FIRST_TEXT_MS);
     expect(composed.events.some((e) => e.type === "answer_draft")).toBe(true);
   });
 });

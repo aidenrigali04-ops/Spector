@@ -23,8 +23,11 @@ export const RouteDecision = z.object({
   /** Required of the model (null when nothing is referred to); a recorded decision without it reads as null. */
   recall: RouteRecall.nullable().default(null),
 });
-/** `recall` is left out when there is none (`guardRoute`). */
-export type RouteDecision = z.input<typeof RouteDecision>;
+/**
+ * `recall` is left out when there is none (`guardRoute`). `law`: code's own mark on a question the router read as
+ * one about the law that is answered on the general path, having nothing to read: its case search still runs first.
+ */
+export type RouteDecision = z.input<typeof RouteDecision> & { law?: true };
 
 const ROUTE_MAX_TOKENS = 4_000;
 
@@ -115,5 +118,6 @@ export function guardRoute(decision: RouteDecision, text: string, ctx: Conversat
     if (named || pasted || asksForWork(text) || intent === "general") missing = null;
   }
   if (intent === "document_question" && nothingToRead) missing = "document";
-  return recall ? { intent, missing, recall } : { intent, missing };
+  const law = decision.intent === "case_law_question" && intent === "general" && !writing ? { law: true as const } : {};
+  return recall ? { intent, missing, recall, ...law } : { intent, missing, ...law };
 }

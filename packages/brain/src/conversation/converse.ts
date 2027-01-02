@@ -34,7 +34,9 @@ import type { ConversationContext } from "./contracts";
 import { generalRequest, holdQuotes, quoteSources } from "./general";
 import { enforceGrounding } from "./grounding";
 import { proposeFacts } from "./propose-facts";
-import { findCases, markUnfound } from "./research";
+import { readAuthorities } from "./authorities";
+import { problemsIn, totalOf } from "./repair";
+import { findCases, markUnfound, researchNotes } from "./research";
 import { routeMessage } from "./route";
 import { refersBack } from "./route-guards";
 import { checkSuggestions, guardSuggestions, suggestNext, type SuggestSituation } from "./suggest";
@@ -338,6 +340,65 @@ function startGeneral(
   }, signal);
 }
 
+/** How long a legal answer waits for its own checks before it is given: longer, and it is given with them running. */
+export const REVIEW_WAIT_MS = 45_000;
+/** A turn older than this is not written again: what is left of its time goes to the checks. */
+export const REPAIR_LATEST_MS = 120_000;
+/** How long the rewrite may take. */
+export const REPAIR_TIMEOUT_MS = 60_000;
+
+/** A written answer ready to check: its quotations held, unfound cases marked, its citations read. */
+interface Finished {
+  held: { text: string; quotes: GeneralAnswer["quotes"] };
+  citations: Awaited<ReturnType<typeof findTextCitations>>;
+}
+
+/** Holds a written answer to what it may quote and cite, in code. Null once the turn is stopped. */
+async function finishText(written: string, text: string, ctx: ConversationContext, self: SpectorModelId, check: CiteCheckDeps, signal: AbortSignal): Promise<Finished | null> {
+  const held = holdQuotes(dropEchoedLabel(scrubIdentityLeaks(written.trim(), self)), quoteSources(text, ctx));
+  let citations = await findTextCitations(held.text, check.verify, signal);
+  if (signal.aborted) return null;
+  // A Research answer's cases the search did not return are marked, in code, whatever the answer says of them;
+  // the marks move the text, so its citations are read again.
+  // Nothing is marked when the search could not run: no search missed anything.
+  if (ctx.found && ctx.found.status !== "unavailable" && citations) {
+    const marked = markUnfound(held.text, citations, ctx.found, SEARCH_MISSED_MARK);
+    if (marked.marked > 0) {
+      held.text = marked.text;
+      citations = await findTextCitations(held.text, check.verify, signal);
+      if (signal.aborted) return null;
+    }
+  }
+  return { held, citations };
+}
+
+/** An answer's citation checks, started now: read as they come (`spool`), or all together once they end (`done`). */
+function runChecks(f: Finished, check: CiteCheckDeps, signal: AbortSignal, deadline: AbortSignal): { spool: Spool<CheckEvent, void>; done: Promise<CheckEvent[]> } {
+  const all: CheckEvent[] = [];
+  const s = spool<CheckEvent, void>(
+    (push) =>
+      checkGeneralText(
+        f.held.text,
+        f.citations,
+        check,
+        (e) => {
+          all.push(e);
+          push(e);
+        },
+        signal,
+        deadline,
+      ),
+    signal,
+  );
+  return { spool: s, done: s.settled.then(() => all) };
+}
+
+/** What the work gives, or null once it has taken longer than `ms`. */
+function within<T>(work: Promise<T>, ms: number): Promise<T | null> {
+  let timer: ReturnType<typeof setTimeout>;
+  return Promise.race([work, new Promise<null>((resolve) => (timer = setTimeout(() => resolve(null), ms)))]).finally(() => clearTimeout(timer));
+}
+
 /**
  * A general answer (`startGeneral`, already started): its streamed text, then, once complete, its quotations held
  * to the member's own words, and to the documents a text was written from (`holdQuotes`), its citations found, the
@@ -351,11 +412,12 @@ async function* generalTurn(
   messageId: string,
   writing: Spool<TextDelta, string>,
   check: CiteCheckDeps,
-  model: StructuredModel,
+  model: ConversationModel,
   signal: AbortSignal,
   deadline: AbortSignal,
   suggestTimeoutMs: number,
   again: (() => Spool<TextDelta, string>) | null = null,
+  started: number = Date.now(),
 ): AsyncGenerator<ChatEvent> {
   const self = profileForMode(mode);
   let written: string | undefined;
@@ -367,26 +429,42 @@ async function* generalTurn(
     written = yield* again().drain();
   }
   if (signal.aborted || written === undefined) return;
-  const held = holdQuotes(dropEchoedLabel(scrubIdentityLeaks(written.trim(), self)), quoteSources(text, ctx));
-  let found = await findTextCitations(held.text, check.verify, signal);
-  if (signal.aborted) return;
-  // A Research answer's cases the search did not return are marked, in code, whatever the answer says of them;
-  // the marks move the text, so its citations are read again.
-  // Nothing is marked when the search could not run: no search missed anything.
-  if (ctx.found && ctx.found.status !== "unavailable" && found) {
-    const marked = markUnfound(held.text, found, ctx.found, SEARCH_MISSED_MARK);
-    if (marked.marked > 0) {
-      held.text = marked.text;
-      found = await findTextCitations(held.text, check.verify, signal);
+  const from = writingOf(text, ctx)?.from;
+  const finish = (raw: string) => finishText(raw, text, ctx, self, check, signal);
+  let done = await finish(written);
+  if (!done) return;
+  // A legal answer's checks run before it is given as final: what they find wrong is put right once, and the answer is
+  // replaced only by one with less wrong. An answer whose checks are slow is given as it is, its checks still running.
+  let running = runChecks(done, check, signal, deadline);
+  const found = ctx.found;
+  if (found?.status === "found" && found.read && !from) {
+    const first = await within(running.done, REVIEW_WAIT_MS);
+    if (signal.aborted) return;
+    const problems = first ? problemsIn(done.held.text, done.held.quotes, first, found) : [];
+    if (problems.length > 0 && Date.now() - started < REPAIR_LATEST_MS && model.generateText) {
+      const fix = { draft: done.held.text, problems: problems.map((p) => p.say) };
+      const redo = await model.generateText({ ...generalRequest(text, ctx, mode, undefined, fix), context: { purpose: "chat_general" }, signal: AbortSignal.any([signal, AbortSignal.timeout(REPAIR_TIMEOUT_MS)]) }).catch(() => null);
       if (signal.aborted) return;
+      const second = redo?.text.trim() ? await finish(redo.text) : null;
+      if (signal.aborted) return;
+      if (second) {
+        const rerun = runChecks(second, check, signal, deadline);
+        const after = await within(rerun.done, REVIEW_WAIT_MS);
+        if (signal.aborted) return;
+        if (after && totalOf(problemsIn(second.held.text, second.held.quotes, after, found)) < totalOf(problems)) {
+          done = second;
+          running = rerun;
+          yield { type: "text_delta", text: second.held.text, reset: true };
+        }
+      }
     }
   }
-  const from = writingOf(text, ctx)?.from;
+  const { held, citations } = done;
   const answer: GeneralAnswer = {
     kind: "general",
     text: held.text,
     general: true,
-    citations: (found ?? []).map((c) => c.fullText || c.rawText),
+    citations: (citations ?? []).map((c) => c.fullText || c.rawText),
     quotes: held.quotes,
     ...(from ? { writtenFrom: from } : {}),
     ...(ctx.found && ctx.found.status !== "unavailable" ? { searched: { queries: ctx.found.queries, found: ctx.found.cases.length } } : {}),
@@ -394,10 +472,7 @@ async function* generalTurn(
   yield { type: "answer", messageId, answer };
   const suggesting = startSuggesting(text, answer, from?.length ? "written" : "general", ctx, model, signal, suggestTimeoutMs);
   const checks: CheckEvent[] = [];
-  yield* keeping(
-    pushed<CheckEvent, void>((emit) => checkGeneralText(held.text, found, check, emit, signal, deadline), signal),
-    checks,
-  );
+  yield* keeping(running.spool.drain(), checks);
   if (signal.aborted) return;
   yield { type: "final", messageId };
   const offered = await offerSuggestions(text, checks, suggesting);
@@ -550,6 +625,7 @@ async function newFacts(
  */
 export async function* converse(input: TurnInput, deps: ConverseDeps): AsyncGenerator<ChatEvent> {
   const { text, slash, mode, messageId } = input;
+  const started = Date.now();
   let ctx = withFocus(input.ctx, input.focus);
   const picked = (input.recallPick ?? []).slice(0, RECALL_PICK_MAX);
   const stop = new AbortController();
@@ -626,7 +702,8 @@ export async function* converse(input: TurnInput, deps: ConverseDeps): AsyncGene
     }
     // Earlier work to read (chat recall): the early answer, written without it, is never used.
     const recalling = deps.recall !== undefined && (route.recall != null || picked.length > 0);
-    const keepEarly = route.intent === "general" && !route.missing && !recalling;
+    // A question about the law waits for its case search, so an answer started without it is never used.
+    const keepEarly = route.intent === "general" && !route.missing && !recalling && !route.law;
     if (keepEarly) early?.keep();
     else early?.discard();
     const earlyWriting = keepEarly ? early?.writing : undefined;
@@ -684,17 +761,25 @@ export async function* converse(input: TurnInput, deps: ConverseDeps): AsyncGene
       }
     }
 
-    // Research: the case search runs before the answer is written, so the answer cites what was found. A text
-    // written from documents (a letter, a memo) is not a research answer and runs none.
-    if (ctx.focus?.kind === "research" && (route.intent === "general" || route.intent === "case_law_question") && writingOf(text, ctx) === null) {
-      const found = await findCases(text, ctx, model, deps.check.sources, signal);
+    // A question about the law, asked plainly or as Research: authority is found, read on the issue, weighed and
+    // checked for a later overruling before a word is written, so the answer stands on it. A text written from
+    // documents (a letter, a memo) is not a legal answer and runs none.
+    const research = ctx.focus?.kind === "research";
+    const law = route.law === true || route.intent === "case_law_question";
+    if ((law || (research && route.intent === "general")) && writingOf(text, ctx) === null) {
+      const notes = researchNotes();
+      const found = await findCases(text, ctx, model, deps.check.sources, signal, { notes, light: !research });
       if (signal.aborted) return;
-      if (found) ctx = { ...ctx, found };
+      if (found) {
+        const read = await readAuthorities(found, notes, model, deps.check.sources, signal);
+        if (signal.aborted) return;
+        ctx = { ...ctx, found: read };
+      }
     }
 
     if (route.intent === "general") {
       const again = () => startGeneral(text, ctx, mode, model, signal, { again: true });
-      yield* generalTurn(text, ctx, mode, messageId, earlyWriting ?? startGeneral(text, ctx, mode, model, signal), deps.check, model, signal, deadline, suggestTimeout, earlyWriting ? again : null);
+      yield* generalTurn(text, ctx, mode, messageId, earlyWriting ?? startGeneral(text, ctx, mode, model, signal), deps.check, model, signal, deadline, suggestTimeout, earlyWriting ? again : null, started);
       return;
     }
 

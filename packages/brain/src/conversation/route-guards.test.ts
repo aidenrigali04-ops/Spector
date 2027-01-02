@@ -23,13 +23,13 @@ describe("the owner's sample prompts (2026-12-08), as the router routed them in 
   it("a stated jurisdiction is never asked for: \"New York\" in the indemnification review", async () => {
     expect(namesJurisdiction(P.indemnity)).toBe(true);
     const { model } = recordingModel(() => ASKED_FOR_JURISDICTION);
-    expect(await routeMessage(P.indemnity, context(), model)).toEqual(GENERAL);
+    expect(await routeMessage(P.indemnity, context(), model)).toEqual({ ...GENERAL, law: true });
   });
 
   it("strategy on facts in the message is answered, not blocked on a jurisdiction (owner: answer with a label)", async () => {
     expect(namesJurisdiction(P.opposingCounsel)).toBe(false);
     const { model } = recordingModel(() => ASKED_FOR_JURISDICTION);
-    expect(await routeMessage(P.opposingCounsel, context(), model)).toEqual(GENERAL);
+    expect(await routeMessage(P.opposingCounsel, context(), model)).toEqual({ ...GENERAL, law: true });
   });
 
   it("the drafting prompts that worked still route general, with nothing missing", () => {
@@ -180,8 +180,8 @@ describe("a case-law question with nothing to read (owner, 2026-12-09)", () => {
       "Is a non-compete agreement enforceable against an employee in California?",
       "What notice is needed to end a month-to-month residential lease?",
     ]) {
-      expect(guardRoute({ intent: "case_law_question", missing: null }, text, context()), text).toEqual(GENERAL);
-      expect(guardRoute(ASKED_FOR_JURISDICTION, text, context()), text).toEqual(GENERAL);
+      expect(guardRoute({ intent: "case_law_question", missing: null }, text, context()), text).toEqual({ ...GENERAL, law: true });
+      expect(guardRoute(ASKED_FOR_JURISDICTION, text, context()), text).toEqual({ ...GENERAL, law: true });
     }
   });
 });
