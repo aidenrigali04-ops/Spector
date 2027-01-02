@@ -17,4 +17,4 @@ export * from "./quote-pages";
 export * from "./reporters";
 export * from "./result";
 export * from "./treatment-scan";
-export { docketNumbersIn, docketNumberTyped, type CourtDockets, type DocketFound } from "./dockets";
+export { docketCaseAsked, docketNumbersIn, docketNumberTyped, type CourtDockets, type DocketCourt, type DocketFound } from "./dockets";

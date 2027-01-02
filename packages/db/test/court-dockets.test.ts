@@ -81,7 +81,9 @@ describe("a docket number as the list keys it", () => {
   });
 
   it("leaves out the words of a name that say nothing", () => {
-    expect(docketNameWords("Alder v. Birchwood Supply Co.")).toEqual(["alder", "birchwood", "supply", "co"]);
+    expect(docketNameWords("Alder v. Birchwood Supply Co.")).toEqual(["alder", "birchwood", "supply"]);
+    expect(docketNameWords("3M Co. v. Cedar Holdings, Inc.")).toEqual(["3m", "cedar", "holdings"]);
+    expect(docketNameWords("Alder Co.")).toEqual(["alder", "co"]);
     expect(docketNameWords("In re The A")).toEqual(["in", "re", "the", "a"]);
     expect(docketNameWords(" . ")).toEqual([]);
   });
@@ -188,6 +190,11 @@ describe("the case list in the database", () => {
     expect((await dockets.docket(555))?.dockets).toEqual([]);
     // A closing date before the filing date is the source's mistake.
     expect((await dockets.docket(103))?.dockets[0]?.dateTerminated).toBeNull();
+    // The courts the list knows, for a court a message names.
+    const courts = await dockets.courts();
+    expect(courts?.map((c) => c.id)).toContain("xxd");
+    expect(courts?.find((c) => c.id === "xxd")).toMatchObject({ jurisdiction: "FD" });
+    expect(await dockets.courts()).toBe(courts);
   });
 
   it("is the server's alone", async () => {
