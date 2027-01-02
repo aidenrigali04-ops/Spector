@@ -33,6 +33,21 @@ function diffWithoutBreak(diff: string): string {
     .join("\n");
 }
 
+/** A word broken over two lines with a hyphen: a letter, the hyphen, the line end, a small letter. */
+const LINE_HYPHEN = /(\p{L})[-‐‑]\n[ \t]*(?=\p{Ll})/u;
+
+/**
+ * The readings of text that was taken from a printed page with its line ends kept (a slip opinion: Dobbs has
+ * 1,654 words broken over two lines). "men-\ntioned" is "mentioned", and "rational-\nbasis" is "rational-basis";
+ * which a break is cannot be read from the text, so after the text as it stands come one reading that closes
+ * every break and one that keeps every hyphen. A quote is accepted if it matches in any.
+ */
+export function lineReadings(text: string): string[] {
+  if (!LINE_HYPHEN.test(text)) return [text];
+  const all = new RegExp(LINE_HYPHEN.source, "gu");
+  return [text, text.replace(all, "$1"), text.replace(all, "$1-")];
+}
+
 const matched = (m: QuoteMatchResult) => m.status === "exact" || m.status === "exact_with_alterations";
 
 /**
@@ -51,11 +66,13 @@ const ACROSS_FOOTNOTE_REASON = "This quote runs across the text and a footnote i
  * in neither reading gets the first's answer, so its diff is against the passage closest to what was quoted.
  */
 async function matchInViews(quote: string, opinion: OpinionText, verify: VerifyClient): Promise<QuoteMatchResult> {
-  const views = quoteViews(opinion) ?? [null];
+  const views = quoteViews(opinion);
+  // An opinion with no page map is searched as one body, in each reading of its line ends.
+  const readings = views ? views.map((pages) => ({ pages, text: opinion.text })) : lineReadings(opinion.text).map((text) => ({ pages: null, text }));
   let first: QuoteMatchResult | null = null;
   let crossing: QuoteMatchResult | null = null;
-  for (const pages of views) {
-    const answer = await verify.matchQuote(quote, pages, opinion.text);
+  for (const { pages, text } of readings) {
+    const answer = await verify.matchQuote(quote, pages, text);
     if (matched(answer)) {
       if (!crossesBreak(answer)) return answer;
       crossing ??= answer;

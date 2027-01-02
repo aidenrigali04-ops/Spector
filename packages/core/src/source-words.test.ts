@@ -35,3 +35,21 @@ describe("quotedWordCount", () => {
     expect(quotedWordCount(" … ")).toBe(0);
   });
 });
+
+describe("a source that breaks words over two lines (a slip opinion's text, seen live 2027-01-02)", () => {
+  const SOURCE = "the Court has been “reluctant” to recognize rights that are not men-\ntioned in the Constitution. The Act satisfies rational-\nbasis review.";
+
+  it("finds a word the source broke with a hyphen, and shows it whole", () => {
+    expect(sourceWords(SOURCE, "rights that are not mentioned in the Constitution")).toBe("rights that are not mentioned in the Constitution");
+  });
+
+  it("keeps the hyphen of a compound that broke at its own hyphen", () => {
+    expect(sourceWords(SOURCE, "satisfies rational-basis review")).toBe("satisfies rational-basis review");
+  });
+
+  it("still wants whole words, and a hyphen the source does not have is not invented", () => {
+    expect(sourceWords(SOURCE, "tioned in the Constitution")).toBeNull();
+    expect(sourceWords("not mentioned in the text", "not men-tioned in the text")).toBeNull();
+    expect(sourceWords("a well-known rule", "a wellknown rule")).toBeNull();
+  });
+});

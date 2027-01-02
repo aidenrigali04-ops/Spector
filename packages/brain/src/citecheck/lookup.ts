@@ -81,6 +81,22 @@ export function lookupRetry(
   return { retryAt: new Date(Math.min(...times)).toISOString(), citations: times.length };
 }
 
+const nameKey = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+
+const squashed = (cite: string) => cite.toLowerCase().replace(/[^a-z0-9]/g, "");
+
+/** Several records that are one decision: each has the same name, filing date and court, none blank, and each lists the citation asked for. */
+export function sameDecision(clusters: readonly ClCluster[], cited: string): boolean {
+  const first = clusters[0];
+  if (!first || clusters.length < 2) return false;
+  const name = nameKey(first.caseName);
+  const want = squashed(cited);
+  if (!name || !first.dateFiled || !want) return false;
+  return clusters.every(
+    (k) => nameKey(k.caseName) === name && k.dateFiled === first.dateFiled && k.courtId === first.courtId && k.citations.some((x) => squashed(x) === want),
+  );
+}
+
 // ---------------------------------------------------------------------------------------------
 // What each source said about one citation
 
@@ -666,6 +682,15 @@ async function decide(
     resolved.firstPage = cap.container.firstPage;
     resolved.lastPage = cap.container.lastPage;
     return { kind: "found", via: "courtlistener", case: resolved };
+  }
+  // Two records of one decision at one citation (600 U.S. 181, Students for Fair Admissions v. Harvard, is held
+  // twice: the slip opinion and the preliminary print). The same name, filed the same day, in the same court, at
+  // the same citation is one case, and it is found: the record with the lower number, so the answer is the same
+  // every time.
+  if (cl.kind === "ambiguous" && cap.kind !== "ambiguous" && sameDecision(cl.clusters, `${c.volume ?? ""} ${c.reporter ?? ""} ${c.page ?? ""}`)) {
+    const first = [...cl.clusters].sort((a, b) => a.id - b.id)[0]!;
+    const cluster = c.court ? await io.courtOf(first) : first;
+    return { kind: "found", via: "courtlistener", case: fromCluster(cluster, c.reporter) };
   }
   if (cl.kind === "ambiguous" || cap.kind === "ambiguous") {
     return {
