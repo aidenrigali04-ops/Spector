@@ -32,15 +32,16 @@ jobs:
   reload:
     name: Reload the law
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    # A download that stalls is ended here and not left to hold the load's lock.
+    timeout-minutes: 90
     env:
-      SPECTOR_CASE_TEXT_DATABASE_URL: ${{ secrets.SPECTOR_CASE_TEXT_DATABASE_URL }}
-      NY_OPENLEG_API_KEY: ${{ secrets.NY_OPENLEG_API_KEY }}
       LAW_TEXT_LOAD_CONFIRMED: "yes"
       WHICH: ${{ github.event_name == 'workflow_dispatch' && inputs.which || 'weekly' }}
     steps:
       - name: Is the database named?
         id: ready
+        env:
+          SPECTOR_CASE_TEXT_DATABASE_URL: ${{ secrets.SPECTOR_CASE_TEXT_DATABASE_URL }}
         run: |
           if [ -z "$SPECTOR_CASE_TEXT_DATABASE_URL" ]; then
             echo "::notice::SPECTOR_CASE_TEXT_DATABASE_URL is not set as a repository secret: nothing was reloaded."
@@ -57,34 +58,51 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: pnpm
+      # The secrets are given only to the steps that load: installing and the setup actions never see them.
       - run: pnpm install --frozen-lockfile
+        id: install
         if: steps.ready.outputs.go == 'yes'
       # One at a time: the loaders share a lock. A step that fails does not stop the ones after it.
       - name: United States Code and federal court rules
         id: usc
-        if: ${{ !cancelled() && steps.ready.outputs.go == 'yes' && (env.WHICH == 'weekly' || env.WHICH == 'usc') }}
+        if: ${{ !cancelled() && steps.install.outcome == 'success' && (env.WHICH == 'weekly' || env.WHICH == 'usc') }}
+        env:
+          SPECTOR_CASE_TEXT_DATABASE_URL: ${{ secrets.SPECTOR_CASE_TEXT_DATABASE_URL }}
         run: pnpm --filter @spector/db us-code load --latest
       - name: Code of Federal Regulations
         id: cfr
-        if: ${{ !cancelled() && steps.ready.outputs.go == 'yes' && (env.WHICH == 'weekly' || env.WHICH == 'cfr') }}
+        if: ${{ !cancelled() && steps.install.outcome == 'success' && (env.WHICH == 'weekly' || env.WHICH == 'cfr') }}
+        env:
+          SPECTOR_CASE_TEXT_DATABASE_URL: ${{ secrets.SPECTOR_CASE_TEXT_DATABASE_URL }}
         run: pnpm --filter @spector/db ecfr load
       - name: California
         id: ca
-        if: ${{ !cancelled() && steps.ready.outputs.go == 'yes' && (env.WHICH == 'weekly' || env.WHICH == 'ca') }}
+        if: ${{ !cancelled() && steps.install.outcome == 'success' && (env.WHICH == 'weekly' || env.WHICH == 'ca') }}
+        env:
+          SPECTOR_CASE_TEXT_DATABASE_URL: ${{ secrets.SPECTOR_CASE_TEXT_DATABASE_URL }}
         run: pnpm --filter @spector/db state-codes load ca
       - name: Texas
         id: tx
-        if: ${{ !cancelled() && steps.ready.outputs.go == 'yes' && (env.WHICH == 'weekly' || env.WHICH == 'tx') }}
+        if: ${{ !cancelled() && steps.install.outcome == 'success' && (env.WHICH == 'weekly' || env.WHICH == 'tx') }}
+        env:
+          SPECTOR_CASE_TEXT_DATABASE_URL: ${{ secrets.SPECTOR_CASE_TEXT_DATABASE_URL }}
         run: pnpm --filter @spector/db state-codes load tx
       - name: New York
         id: ny
-        if: ${{ !cancelled() && steps.ready.outputs.go == 'yes' && (env.WHICH == 'weekly' || env.WHICH == 'ny') }}
+        if: ${{ !cancelled() && steps.install.outcome == 'success' && (env.WHICH == 'weekly' || env.WHICH == 'ny') }}
+        env:
+          SPECTOR_CASE_TEXT_DATABASE_URL: ${{ secrets.SPECTOR_CASE_TEXT_DATABASE_URL }}
+          NY_OPENLEG_API_KEY: ${{ secrets.NY_OPENLEG_API_KEY }}
         run: pnpm --filter @spector/db state-codes load ny
       # Florida publishes no bulk file and its pages are read by permission: only by hand, after a session's laws are in.
       - name: Florida
         id: fl
-        if: ${{ !cancelled() && steps.ready.outputs.go == 'yes' && env.WHICH == 'fl' }}
+        if: ${{ !cancelled() && steps.install.outcome == 'success' && env.WHICH == 'fl' }}
+        env:
+          SPECTOR_CASE_TEXT_DATABASE_URL: ${{ secrets.SPECTOR_CASE_TEXT_DATABASE_URL }}
         run: pnpm --filter @spector/db state-codes load fl
       - name: What is loaded now
-        if: ${{ !cancelled() && steps.ready.outputs.go == 'yes' }}
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        env:
+          SPECTOR_CASE_TEXT_DATABASE_URL: ${{ secrets.SPECTOR_CASE_TEXT_DATABASE_URL }}
         run: pnpm --filter @spector/db state-codes status

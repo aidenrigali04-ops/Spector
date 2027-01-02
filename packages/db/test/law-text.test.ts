@@ -97,6 +97,10 @@ describe("a title's XML as rows", () => {
     expect(uscCurrentRelease("<div>The United States Code Online is current through Public Law 119-162 (December 17, 2026), except for Public Law 119-155. </div>")).toEqual({ release: "119-162not155", through: "2026-12-17" });
     expect(uscCurrentRelease("current through Public Law 119-73&nbsp;(January 5, 2027).")).toEqual({ release: "119-73", through: "2027-01-05" });
     expect(uscCurrentRelease("current through Public Law 119-170 (March 3, 2027), except for Public Laws 119-155 and 119-166.")).toEqual({ release: "119-170not155not166", through: "2027-03-03" });
+    expect(uscCurrentRelease("Current through Public Law 119-170 (March 3, 2027), except for Public Law 119-155 and Public Law 119-166. More.")).toEqual({ release: "119-170not155not166", through: "2027-03-03" });
+    // Exceptions worded another way are not read as none.
+    expect(uscCurrentRelease("current through Public Law 119-170 (March 3, 2027), except 119-155.")).toBeNull();
+    expect(uscCurrentRelease("current through Public Law 119-170 (March 3, 2027), other than Public Law 119-155.")).toBeNull();
     expect(uscCurrentRelease("The site is being rebuilt.")).toBeNull();
     expect(uscCurrentRelease("current through Public Law 119-170 (Smarch 3, 2027)")).toBeNull();
     expect(uscCurrentRelease("current through Public Law 120-2 (March 3, 2027), except for Public Law 119-155.")).toBeNull();

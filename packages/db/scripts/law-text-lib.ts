@@ -166,7 +166,8 @@ const USC_MONTHS = ["january", "february", "march", "april", "may", "june", "jul
  */
 export function uscCurrentRelease(page: string): { release: string; through: string } | null {
   const text = decode(page.replace(/<[^>]*>/g, " ")).replace(/\s+/g, " ");
-  const m = /current through Public Law (\d{3})-(\d{1,3}) \(([A-Z][a-z]+) (\d{1,2}), (\d{4})\)((?:,? (?:except(?: for)?|and) Public Laws? \d{3}-\d{1,3}(?:(?:,| and|, and) \d{3}-\d{1,3})*)?)/.exec(text);
+  // The line must end where the pattern does: a list of exceptions worded another way is not read as none.
+  const m = /[Cc]urrent through Public Law (\d{3})-(\d{1,3}) \(([A-Z][a-z]+) (\d{1,2}), (\d{4})\)((?:,? except(?: for)? Public Laws? \d{3}-\d{1,3}(?:(?:,| and|, and) (?:Public Laws? )?\d{3}-\d{1,3})*)?)\s*(?:\.|$)/.exec(text);
   if (!m) return null;
   const month = USC_MONTHS.indexOf(m[3]!.toLowerCase());
   const congress = m[1]!;

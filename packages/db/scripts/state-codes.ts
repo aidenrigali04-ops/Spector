@@ -132,7 +132,9 @@ async function main(): Promise<void> {
         await sql.unsafe("analyze public.law_sections");
         console.log(`California: ${rows.length} sections of ${codes.size} codes (${empty} without words), current through ${through}.`);
       } finally {
-        await sql.end({ timeout: 5 });
+        // A pooled connection goes back to its pool alive: the lock is let go by name, not left to the connection's end.
+      await sql.unsafe("select pg_advisory_unlock_all()").catch(() => undefined);
+      await sql.end({ timeout: 5 });
       }
     } finally {
       rmSync(dir, { recursive: true, force: true });
@@ -201,7 +203,9 @@ async function main(): Promise<void> {
         await sql.unsafe("analyze public.law_sections");
         console.log(`Texas: ${rows.length} sections of ${TX_CODE_KEYS.length} codes (${rows.filter((r) => r.body === "").length} without words), files as of ${through}.`);
       } finally {
-        await sql.end({ timeout: 5 });
+        // A pooled connection goes back to its pool alive: the lock is let go by name, not left to the connection's end.
+      await sql.unsafe("select pg_advisory_unlock_all()").catch(() => undefined);
+      await sql.end({ timeout: 5 });
       }
     } finally {
       rmSync(dir, { recursive: true, force: true });
@@ -257,6 +261,8 @@ async function main(): Promise<void> {
       await sql.unsafe("analyze public.law_sections");
       console.log(`New York: ${rows.length} sections of ${laws.length} laws (${rows.filter((r) => r.body === "").length} without words), current through ${through}.`);
     } finally {
+      // A pooled connection goes back to its pool alive: the lock is let go by name, not left to the connection's end.
+      await sql.unsafe("select pg_advisory_unlock_all()").catch(() => undefined);
       await sql.end({ timeout: 5 });
     }
     return;

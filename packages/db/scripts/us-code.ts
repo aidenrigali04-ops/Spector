@@ -181,6 +181,8 @@ async function main(): Promise<void> {
       await sql.unsafe("analyze public.law_sections");
       console.log(`Loaded ${total} sections: ${releaseInWords(release)}, current through ${through}.`);
     } finally {
+      // A pooled connection goes back to its pool alive: the lock is let go by name, not left to the connection's end.
+      await sql.unsafe("select pg_advisory_unlock_all()").catch(() => undefined);
       await sql.end({ timeout: 5 });
       if (!given) rmSync(dir, { recursive: true, force: true });
     }

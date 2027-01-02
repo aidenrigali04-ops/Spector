@@ -221,3 +221,5 @@ The load downloads about 1 GB and takes about ten minutes. It replaces the regul
 - The Code is reloaded only when the Law Revision Counsel's site names a newer release point (`us-code load --latest` reads uscode.house.gov/currency.html: "current through Public Law 119-162 (December 17, 2026), except for Public Law 119-155"). When the site words that line another way the step fails and nothing changes: load by hand with `--release` and `--through`.
 - Florida is never reloaded on the schedule: its pages are read by permission, a chapter at a time. Pick "fl" by hand after a session's laws are folded in.
 - A run ends by printing what is loaded (`state-codes status`).
+- The regulations and the three states are replaced whole each week even when nothing changed (a few GB of write-ahead log a week). A download that stalls is ended by the run's 90-minute limit. A connection that fails prints the database's host, never its password.
+- The workflow has not yet run: its first run through the session pooler is the test of the lock and the long transaction there. Watch it.
