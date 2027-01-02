@@ -657,6 +657,14 @@ describe("reading opinions from the unmetered source first", () => {
     expect(pagesOfPassage("Words that are printed on no page of this opinion at all, anywhere.", pages)).toBeNull();
     expect(pagesOfPassage("The tenant must cure within the period", null)).toBeNull();
   });
+
+  it("never gives the page where a dissent quotes the court, when the court's own words run across a page break", () => {
+    const words = "Proof of a single incident of unconstitutional activity is not sufficient to impose liability on a city.";
+    const court = [{ page: 823, text: "That would go around the rule. Proof of a single incident of uncon\n1 See the brief." }, { page: 824, text: "stitutional activity is not sufficient to impose liability on a city. Affirmed." }];
+    const dissent = { page: 841, text: `The plurality concludes: “${words}” I cannot agree.` };
+    expect(pagesOfPassage(words, court)).toBe("823-824");
+    expect(pagesOfPassage(words, [...court, dissent])).toBeNull();
+  });
 });
 
 describe("finding cases in our own copy of the opinions", () => {

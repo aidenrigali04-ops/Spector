@@ -52,6 +52,14 @@ describe("readAuthorities", () => {
     expect(by.get("Case2 v. Other")).not.toHaveProperty("bearing");
   });
 
+  it("says when no majority joined all of a Supreme Court opinion", async () => {
+    const { model } = reader(() => ({ bearing: "states_rule", holding: "No duty.", quote: RULE }));
+    const r = await readAuthorities(found(one(1, { court: "scotus" }), one(2, { court: "scotus" })), notesFor({ 1: `Justice Roe announced the judgment of the Court, and an opinion with respect to Part III. ${RULE}`, 2: `Justice Roe delivered the opinion of the Court. ${RULE}` }), model, offline);
+    const weight = (n: number) => r.cases.find((c) => c.name === `Case${n} v. Other`)!.weight;
+    expect(weight(1)).toContain("plurality");
+    expect(weight(2)).not.toContain("plurality");
+  });
+
   it("never takes a holding from a part labelled as not the opinion of the court", async () => {
     const { model } = reader(() => ({ bearing: "states_rule", holding: "No duty.", quote: RULE }));
     const r = await readAuthorities(found(one(1)), notesFor({ 1: `The judgment is reversed. [Dissenting opinion, not the opinion of the court] ${RULE}` }), model, offline);
