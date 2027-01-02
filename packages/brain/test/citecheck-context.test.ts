@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { caseNameBefore, citationContext, claimAfterLeadIn } from "../src/citecheck/context";
+import { caseNameBefore, citationContext, claimAfterLeadIn, explainedClaim } from "../src/citecheck/context";
 
 /** Span of the first occurrence of `cite` in `doc`, as the extractor's `full_span` would report it. */
 function span(doc: string, cite: string) {
@@ -341,5 +341,34 @@ describe("a quotation borrowed past another citation", () => {
     const borrowed = citationContext(doc, span(doc, second));
     expect(borrowed.proposition).toContain("A complaint must state");
     expect(borrowed.quotedText).toBeNull();
+  });
+});
+
+describe("a citation's own explanation of its case (seen live, 2027-01-02: Roe judged against Twombly's sentence)", () => {
+  it("is the claim, with any quotation in it", () => {
+    expect(explainedClaim("recognizing a constitutional right to abortion", 4)).toEqual({ proposition: "recognizing a constitutional right to abortion", quotedText: null });
+    expect(explainedClaim('holding that notice is enough when it "tells the seller what is wrong"', 4)?.quotedText).toBe("tells the seller what is wrong");
+  });
+
+  it("is not a note of where words came from, how the court sat, who wrote, or a word or two", () => {
+    for (const body of [undefined, "", "en banc", "per curiam", "quoting Smith v. Jones on the same point of law", "citing the cases that follow this rule", "internal quotation marks and citations omitted", "emphasis added by the court below", "Scalia, J., dissenting from the judgment", "Roberts, C.J., concurring in the judgment only", "cleaned up", "same"])
+      expect(explainedClaim(body, 4), String(body)).toBeNull();
+  });
+
+  it("is told when the claim before was borrowed past another citation, and not otherwise", () => {
+    const first = "Bell Atl. Corp. v. Twombly, 550 U.S. 544, 570 (2007)";
+    const second = "Roe v. Wade, 410 U.S. 113 (1973)";
+    const written = `A complaint must state a claim that is plausible. ${first}. See also ${second}.`;
+    const doc = written.replace(first, " ".repeat(first.length));
+    const told: { pastCitation?: boolean } = {};
+    citationContext(doc, span(doc, second), told);
+    expect(told.pastCitation).toBe(true);
+    const own: { pastCitation?: boolean } = {};
+    citationContext(written, span(written, first), own);
+    expect(own.pastCitation).toBe(false);
+    const alone = `Abortion was held a constitutional right. See also ${second}.`;
+    const single: { pastCitation?: boolean } = {};
+    citationContext(alone, span(alone, second), single);
+    expect(single.pastCitation).toBe(false);
   });
 });

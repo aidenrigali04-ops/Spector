@@ -1,7 +1,7 @@
 import type { AuthorityKind } from "@spector/core";
 import { ruleCitationsFound } from "@spector/sources";
 import { bluebookCourtKey, courtIdFor } from "./checks/court";
-import { CONTEXT_WINDOW, caseNameBefore, citationContext, claimAfterCitation, claimAfterLeadIn, isLeadInRun } from "./context";
+import { CONTEXT_WINDOW, caseNameBefore, citationContext, claimAfterCitation, claimAfterLeadIn, explainedClaim, isLeadInRun } from "./context";
 import type { FoundCitation, FoundCitationRaw, Span, VerifyClient } from "./types";
 
 /** A proposition shorter than this is a fragment, not a claim a reviewer could check support for. */
@@ -286,9 +286,14 @@ export async function findCitations(text: string, verify: VerifyClient): Promise
     // A claim written after its citation (`Case, 1 U.S. 1 (1900): the point.`) is that citation's claim.
     const nextStart = Math.min(text.length, ...others.filter((s) => s.start >= raw.fullSpan.end).map((s) => s.start));
     const after = text.slice(raw.fullSpan.end, Math.min(nextStart, raw.fullSpan.end + CONTEXT_WINDOW));
-    const before = claimAfterCitation(after) ?? citationContext(doc, { start: raw.fullSpan.start - offset, end: raw.fullSpan.end - offset });
-    // `In Brown, 347 U.S. 483, 495 (1954), the Court held ...`: the claim follows the citation.
-    const context = claimAfterLeadIn(before.proposition, after, MIN_PROPOSITION_WORDS) ?? before;
+    const told: { pastCitation?: boolean } = {};
+    const before = claimAfterCitation(after) ?? citationContext(doc, { start: raw.fullSpan.start - offset, end: raw.fullSpan.end - offset }, told);
+    const context =
+      // `In Brown, 347 U.S. 483, 495 (1954), the Court held ...`: the claim follows the citation.
+      claimAfterLeadIn(before.proposition, after, MIN_PROPOSITION_WORDS) ??
+      // `... Twombly. See also Roe v. Wade, 410 U.S. 113 (1973) (recognizing ...)`: its own explanation, not Twombly's sentence.
+      (told.pastCitation ? explainedClaim(raw.parenthetical, MIN_PROPOSITION_WORDS) : null) ??
+      before;
     const words = context.proposition?.split(/\s+/).filter(Boolean).length ?? 0;
     const hasClaim = context.proposition !== null && words >= MIN_PROPOSITION_WORDS;
 

@@ -227,6 +227,8 @@ function lastQuote(proposition: string): string | null {
 export function citationContext(
   doc: string,
   fullSpan: Span,
+  /** Set to whether the claim was taken from a sentence that another citation stands in or after. */
+  told?: { pastCitation?: boolean },
 ): { proposition: string | null; quotedText: string | null } {
   const end = Math.max(0, Math.min(fullSpan.start, doc.length));
   const before = doc.slice(Math.max(0, end - WINDOW), end);
@@ -251,8 +253,25 @@ export function citationContext(
       break;
     }
   }
+  if (told) told.pastCitation = pastCitation;
   if (!proposition) return { proposition: null, quotedText: null };
   return { proposition, quotedText: pastCitation ? null : lastQuote(proposition) };
+}
+
+/** A parenthetical that says where words came from or how the court sat, not what the case holds. */
+const NOT_AN_EXPLANATION =
+  /^(?:quoting|citing|quoted in|cited in|internal|emphasis|alterations?|citations?|footnotes?|brackets|cleaned up|en banc|per curiam|plurality|majority|mem\.|table|unpublished|same|collecting cases|[\w.'’ -]{1,40},\s*(?:C\.)?J\.,)/i;
+
+/**
+ * A citation's own explanation of what its case holds: `See also Roe v. Wade, 410 U.S. 113 (1973) (recognizing a
+ * constitutional right to abortion)`. It is the claim for a citation that otherwise borrows the claim of the
+ * citation before it (`A complaint must state ... Twombly. See also Roe (...)`): that sentence was written for
+ * the other case, and Roe was marked as not supporting it (production, 2027-01-02).
+ */
+export function explainedClaim(parenthetical: string | undefined, minWords: number): { proposition: string; quotedText: string | null } | null {
+  const body = parenthetical?.replace(/\s+/g, " ").trim() ?? "";
+  if (!body || NOT_AN_EXPLANATION.test(body) || body.split(" ").length < minWords) return null;
+  return { proposition: body, quotedText: lastQuote(body) };
 }
 
 /** What follows a citation's comma without being its claim: history, a second authority, an aside. */
