@@ -25,6 +25,7 @@ import { localDataDir } from "./local-db";
 import {
   appCaseIndex,
   appCaseText,
+  appLawText,
   chooseAppSpendStore,
   productionLiveRefusal,
   pruneSharedSourceCache,
@@ -266,11 +267,13 @@ export function liveSourceDeps(env: Env = process.env): SourceDeps {
   const token = env.COURTLISTENER_API_TOKEN?.trim();
   const caseIndex = appCaseIndex(env);
   const caseText = appCaseText(env);
+  const lawText = appLawText(env);
   return {
     fetch,
     cache: liveSourceCache(env),
     ...(caseIndex ? { caseIndex } : {}),
     ...(caseText ? { caseText } : {}),
+    ...(lawText ? { lawText } : {}),
     rememberRateLimits: true,
     treatmentHourlyRequests: treatmentHourlyRequests(env),
     treatmentMinuteRequests: treatmentMinuteRequests(env),

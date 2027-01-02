@@ -1,6 +1,7 @@
 import type { SourceCache } from "./cache";
 import type { CaseIndex } from "./case-index";
 import type { CaseText } from "./case-text";
+import type { LawText } from "./law-text";
 import { fail, ok, type SourceResult } from "./result";
 
 export interface SourceDeps {
@@ -17,6 +18,8 @@ export interface SourceDeps {
    * CourtListener's live API only for a search it finds nothing for or a case it does not hold.
    */
   caseText?: CaseText;
+  /** The text of the law in our database (the United States Code). When set and loaded, the cite check reads a cited section from it. */
+  lawText?: LawText;
   /**
    * Remember a CourtListener 429 in `cache` and answer later requests `rate_limited` until its retry time,
    * without asking. Off by default: a caller that waits out 429s itself (the eval recorder) must see each one.

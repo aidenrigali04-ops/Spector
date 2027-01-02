@@ -63,7 +63,7 @@ describe("a title's XML as rows", () => {
 
   it("writes one provision to a line with its number, and drops a footnote's mark", () => {
     expect(rows[1]!.body).toBe(
-      ["(a) Employer practices It shall be an unlawful employment practice for an employer—", "(1) to fail or refuse to hire any individual because of race; or", "(2) to limit, segregate, or classify his employees."].join("\n"),
+      ["(a) Employer practices", "It shall be an unlawful employment practice for an employer—", "(1) to fail or refuse to hire any individual because of race; or", "(2) to limit, segregate, or classify his employees."].join("\n"),
     );
   });
 

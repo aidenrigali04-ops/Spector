@@ -55,6 +55,8 @@ export function lawBodyText(xml: string): string {
       .replace(/<(?:ref|footnote)\b[^>]*class="footnoteRef"[^>]*>[\s\S]*?<\/ref>/g, "")
       .replace(/<footnote\b[\s\S]*?<\/footnote>/g, "")
       .replace(BLOCK, "\n")
+      // A provision's heading keeps its own line ("(a) Employer practices"), as the Code prints it.
+      .replace(/<\/heading>/g, "\n")
       .replace(/<\/(?:td|th)>/g, " ")
       .replace(/<[^>]*>/g, ""),
   )

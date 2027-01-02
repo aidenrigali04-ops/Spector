@@ -20,6 +20,7 @@ import { existenceCheck } from "./checks/existence";
 import { metadataCheck } from "./checks/metadata";
 import { pageBounds, pinCiteCheck, pinCiteUnavailable } from "./checks/pin-cite";
 import { quoteCheck, type OpinionUnavailable } from "./checks/quote";
+import { statuteChecks } from "./checks/statute";
 import { supportCheck } from "./checks/support";
 import { TREATMENT_RATE_LIMITED_COPY, treatmentCheck, treatmentIsFree } from "./checks/treatment";
 import { findCitations } from "./find";
@@ -511,8 +512,12 @@ export async function stageFind(
   for (const c of found) {
     if (checked.has(c.id)) continue;
     const reason = c.authorityKind === "case" ? overCapCopy(deps.maxCitations) : STATUTE_COPY;
-    const results = CHECK_KINDS.map((kind) => check(kind, "out_of_coverage", reason));
-    for (const r of results) await emitter.emit(checkEvent(c.id, r));
+    // A section of the United States Code is read from our own copy of it, when that is loaded.
+    const statute = c.authorityKind === "statute" && deps.sources.lawText ? await statuteChecks(c, deps.sources.lawText) : null;
+    const results = statute
+      ? statute.map((s) => ({ ...check(s.kind, s.outcome, s.reason), performedBy: "code" as const, ...(s.evidenceText ? { evidenceText: s.evidenceText } : {}) }))
+      : CHECK_KINDS.map((kind) => check(kind, "out_of_coverage", reason));
+    for (const r of results) await emitter.emit(checkEvent(c.id, r, statute ? c.quotedText : null));
     await emitter.emit(badgeEvent(c.id, results));
   }
   return found;
