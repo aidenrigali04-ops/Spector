@@ -126,7 +126,7 @@ export async function findStatutes(question: string, notes: ResearchNotes, sourc
         c = { ...c, section: first, levels: [] };
       }
       // The text in force: the first the Code prints that has words; a later one is not yet in effect.
-      const s: LawSection | undefined = got?.sections.find((x) => x.body !== "") ?? got?.sections[0];
+      const s: LawSection | undefined = got?.sections.find((x) => x.body !== "" && x.status !== "not_yet") ?? got?.sections.find((x) => x.body !== "") ?? got?.sections[0];
       if (!got || !s) return null;
       return {
         citation: lawCitationText({ corpus: c.corpus, title: c.title, section: c.section }),

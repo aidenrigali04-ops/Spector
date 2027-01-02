@@ -50,6 +50,10 @@ describe("findStatutes", () => {
     expect(noted.gone).toBeUndefined();
     expect(noted.caution).toContain("note");
   });
+  it("shows the text in force when a text not yet in effect is printed first", async () => {
+    const two: LawText = { ...law, section: async (c) => ({ release, sections: ["not_yet", ""].map((status) => ({ corpus: c.corpus, title: c.title, section: c.section, heading: "H", credit: "", chapter: "", titleName: "", body: status ? "Future words." : "Words now.", status })) }) };
+    expect((await findStatutes("Tex. Penal Code § 19.02", notes(), deps(two)))[0]).toMatchObject({ text: "Words now.", pending: true });
+  });
   it("never takes a made-up hyphenated section for its base", async () => expect(await findStatutes("q", notes("42 U.S.C. § 1983-9"), deps(law))).toEqual([]));
   it("says a repealed section is gone", async () => expect((await findStatutes("q", notes("42 U.S.C. § 1"), deps(law)))[0]).toMatchObject({ gone: "repealed", text: "" }));
   it("is empty without the Code, when it fails, and reads no more than the limit", async () => {
