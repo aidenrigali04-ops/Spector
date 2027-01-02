@@ -152,6 +152,8 @@ describe("a change to confirm under a chat answer", () => {
     await press("Undo");
     expect(undoEventChange).toHaveBeenLastCalledWith({ restore: cancel.eventId });
     expect(says("Back on the calendar.")).toBe(true);
+    // Back on the calendar, nothing about it is struck through.
+    expect(document.querySelector(".line-through")).toBeNull();
     expect(moveEvent).not.toHaveBeenCalled();
   });
 

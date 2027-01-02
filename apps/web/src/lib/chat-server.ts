@@ -704,7 +704,7 @@ export async function* runTurn(opts: {
    * What the answer is told about those changes (`changeNote`), given whether a card was found, or `null` when
    * the search took too long to wait for. Null when the question asks for no change.
    */
-  changeNote?: (offered: boolean | null) => { name: string; is: string } | null;
+  changeNote?: (offered: boolean | null, cards?: readonly ChangeProposal[]) => { name: string; is: string } | null;
   check: CiteCheckDeps;
   signal?: AbortSignal;
   /** Called once when the turn ends, with whether it finished (`scheduleSummary`'s callback). */
@@ -777,7 +777,8 @@ export async function* runTurn(opts: {
     // A change asked for: the answer waits a short while for the card search, so it can say a card is there, or
     // that nothing was found, in place of hedging. Past the wait it is told neither, and the card still comes.
     const hedged = opts.changeNote?.(null) ?? null;
-    const note = hedged && changing ? (opts.changeNote?.(await settledWithin(changing.then((p) => p.length > 0), CHANGE_NOTE_WAIT_MS)) ?? hedged) : hedged;
+    const found = hedged && changing ? await settledWithin(changing, CHANGE_NOTE_WAIT_MS) : null;
+    const note = hedged && changing ? (opts.changeNote?.(found ? found.length > 0 : null, found ?? []) ?? hedged) : hedged;
     const withScope = note ? { ...scoped, ctx: { ...scoped.ctx, named: [...(scoped.ctx.named ?? []), note] } } : scoped;
     const recordScope = withScope.scope;
     const events = converse(

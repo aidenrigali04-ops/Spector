@@ -221,6 +221,8 @@ describe("an event cancelled from chat", () => {
       expect(asksToCancel(q), q).toBe(false);
     // A cancellation is a change, with its note, and is not something new to make.
     expect(changeNote("cancel a meeting for me")?.is).toContain("cancel a calendar event");
+    // Typed with a slip, it is the same request (seen live, 2027-01-01: "cancle" was refused).
+    for (const q of ["can you cancle my standup meeting next thursday fro me", "cancell my meeitng tommorow", "delte the metting on my calender"]) expect(changeNote(q)?.is, q).toContain("cancel a calendar event");
     expect(asksForNew("take the Tim call off my calendar")).toBe(false);
     expect(findingWords("Cancel my meeting with Tim")).toEqual(["tim"]);
   });
@@ -355,6 +357,14 @@ describe("what the answer is told about a change asked for", () => {
     expect(changeNote(q, false)?.is).toContain("NO card is shown");
     expect(changeNote(q, null)?.is).toContain("when the item was found");
     expect(changeNote("what is on my calendar", true)).toBeNull();
+    // The answer is told what the card reads, so it gives the card's day and not one of its own (seen live,
+    // 2027-01-01: "today, January 1" over a card for Thursday, Jan 7).
+    const card = { kind: "cancel_event" as const, eventId: "5eed0000-0000-4000-8000-0000e0000015", title: "Test weekly standup", when: { startsAt: "2027-01-07T16:00:00.000Z", endsAt: "2027-01-07T17:00:00.000Z" } };
+    const told = changeNote("cancel the test weekly meeting today", true, [card], "America/Los_Angeles")!.is;
+    expect(told).toContain("The card reads: [Cancel Test weekly standup; When: ");
+    expect(told).toMatch(/Jan 7, 2027, 8:00 AM/);
+    expect(told).toContain("give no other day, date or time");
+    expect(changeNote("cancel the test weekly meeting today", false, [], "America/Los_Angeles")!.is).not.toContain("The card reads");
     // Every field a card can change is named, or the answer says Spector can't change it (seen live: industry).
     for (const field of ["email", "phone", "address", "website", "industry", "status", "jurisdiction", "fee terms"]) expect(changeNote(q, false)?.is).toContain(field);
   });
@@ -426,6 +436,13 @@ describe("a change to a client's or a matter's field, asked for in chat", () => 
     ]);
     // Closing has its own page: Closed is never offered, so a card can't ask for it.
     expect(await proposedChanges("move the Pier lease matter to Closed", null, replies({ changes: [{ id: MATTER, field: "stage", value: "Closed" }] }), everything, NOW)).toEqual([]);
+    // No stage named: the finder offers none, and the matter's own order says which (seen live, 2027-01-01: no card).
+    const along = { ...card, property: "stage", label: "Stage", was: CONFLICTS, value: ENGAGEMENT, shown: { was: "Conflicts", value: "Engagement" } };
+    for (const q of ["move the Pier lease matter to the next stage", "advance the Pier lease matter to the following stage", "Move the Pier lease matter forward"])
+      expect(await proposedChanges(q, null, replies({ changes: [] }), everything, NOW), q).toEqual([along]);
+    // It is at its first stage, so there is none before it; and a typed slip is read as the word meant.
+    expect(await proposedChanges("move the Pier lease matter to the previous stage", null, replies({ changes: [] }), everything, NOW)).toEqual([]);
+    expect(await proposedChanges("move the Pier lease mattr to the next stage", null, replies({ changes: [] }), everything, NOW)).toEqual([along]);
   });
 
   it("calls no model when no client or matter is found", async () => {

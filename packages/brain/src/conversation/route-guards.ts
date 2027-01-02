@@ -1,3 +1,4 @@
+import { spelledOut } from "@spector/core";
 /**
  * What code reads in a message before the router's decision is kept (`routeMessage`): whether the message carries
  * the material to work on itself, whether it names a jurisdiction, and whether it asks for work (drafting,
@@ -237,6 +238,8 @@ const HARM_WORD = new RegExp(
 );
 /** A question about how something is done is not a request to do it: the router's reading of it stands. */
 const HOW_TO = /^\s*(?:how|what|which|why|where|who)\b/i;
-export function asksOfficeTask(text: string): boolean {
+export function asksOfficeTask(typed: string): boolean {
+  // Read through a slip of the fingers: "cancle my meeting" is the same request (seen live, 2027-01-01).
+  const text = spelledOut(typed);
   return OFFICE_TASK.test(text) && OFFICE_THING.test(text) && !HARM_WORD.test(text) && !HOW_TO.test(text);
 }
