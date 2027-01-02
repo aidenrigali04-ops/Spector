@@ -146,16 +146,20 @@ export const HISTORY_TURNS = 6;
 
 /** A section of the United States Code, read for a question. */
 export interface FoundStatute {
-  /** "42 U.S.C. § 1983". */
+  /** "42 U.S.C. § 1983", "Fed. R. Civ. P. 56", "Cal. Penal Code § 187". */
   citation: string;
+  /** The body of law it is in: "the United States Code", "the Texas Penal Code as the Legislature publishes it online (not the official version)". */
+  source: string;
   heading: string;
   /** The section's words, or its opening and the parts that matter here; "" when it has none now. */
   text: string;
   /** "YYYY-MM-DD": the Code is current through this day. */
   through: string;
   url: string;
-  /** Why it has no force now: "repealed", "omitted", "transferred", "reserved" or "no text". */
+  /** Why it has no force now: "repealed", "omitted", "transferred", "reserved", "unconstitutional", "not yet in effect" or "no text". */
   gone?: string;
-  /** The Code prints another text of it too: an amendment not yet in effect. */
+  /** In force, with something its publisher says of it that a reader must check. */
+  caution?: string;
+  /** Its publisher prints another text of it too: an amendment not yet in effect, or in a state's code a separate section given the same number. */
   pending?: true;
 }

@@ -23,12 +23,32 @@ const notes = (...statutes: string[]) => ({ ...researchNotes(), issue: "Is a cit
 describe("findStatutes", () => {
   it("reads the member's citation and the named ones once each, and drops a section that isn't in the Code", async () => {
     const out = await findStatutes("Does 42 U.S.C. § 1983 reach a city?", notes("42 U.S.C. § 1983", "42 U.S.C. § 99999"), deps(law));
-    expect(out).toEqual([{ citation: "42 U.S.C. § 1983", heading: "Civil action", text: BODY, through: "2026-12-17", url: expect.stringContaining("uscode.house.gov") }]);
+    expect(out).toEqual([{ citation: "42 U.S.C. § 1983", source: "the United States Code", heading: "Civil action", text: BODY, through: "2026-12-17", url: expect.stringContaining("uscode.house.gov") }]);
   });
   it("reads the first section of a range, and says when an amendment is pending", async () => {
     expect((await findStatutes("See 42 U.S.C. §§ 1983-1985.", notes(), deps(law)))[0]).toMatchObject({ citation: "42 U.S.C. § 1983" });
     const two: LawText = { ...law, section: async (c) => { const r = (await law.section(c))!; return { ...r, sections: [...r.sections, ...r.sections] }; } };
     expect((await findStatutes("42 U.S.C. § 1983", notes(), deps(two)))[0]).toMatchObject({ pending: true });
+  });
+  it("reads a regulation, a court rule and a state's code from their own bodies of law", async () => {
+    const asked: string[] = [];
+    const all: LawText = { ...law, section: async (c) => { asked.push(`${c.corpus}:${c.title}:${c.section}`); return { release: { ...release, corpus: c.corpus }, sections: [{ corpus: c.corpus, title: c.title, section: c.section, heading: "H", credit: "", chapter: "", titleName: "", body: "Words.", status: "" }] }; } };
+    const out = await findStatutes("Under Fed. R. Civ. P. 56(a) and Tex. Penal Code § 19.02, what applies?", notes("29 C.F.R. § 541.100", "Cal. Penal Code § 187"), deps({ ...all }), undefined);
+    expect(asked).toEqual(["frcp:rules:56", "tx:pe:19.02", "cfr:29:541.100"]);
+    expect(out.map((s) => [s.citation, s.source])).toEqual([
+      ["Fed. R. Civ. P. 56", "the Federal Rules of Civil Procedure"],
+      ["Tex. Penal Code § 19.02", "the Texas Penal Code as the Legislature publishes it online (not the official version)"],
+      ["29 C.F.R. § 541.100", "the Code of Federal Regulations"],
+    ]);
+    expect(out[1]!.url).toContain("statutes.capitol.texas.gov");
+  });
+  it("tells a section with no force from one its publisher only notes", async () => {
+    const status = (st: string): LawText => ({ ...law, section: async (c) => ({ release, sections: [{ corpus: c.corpus, title: c.title, section: c.section, heading: "H", credit: "", chapter: "", titleName: "", body: "Words.", status: st }] }) });
+    expect((await findStatutes("Tex. Penal Code § 21.06", notes(), deps(status("unconstitutional"))))[0]).toMatchObject({ gone: "unconstitutional", text: "Words." });
+    expect((await findStatutes("Tex. Penal Code § 21.06", notes(), deps(status("not_yet"))))[0]).toMatchObject({ gone: "not yet in effect" });
+    const noted = (await findStatutes("Tex. Penal Code § 21.06", notes(), deps(status("noted"))))[0]!;
+    expect(noted.gone).toBeUndefined();
+    expect(noted.caution).toContain("note");
   });
   it("never takes a made-up hyphenated section for its base", async () => expect(await findStatutes("q", notes("42 U.S.C. § 1983-9"), deps(law))).toEqual([]));
   it("says a repealed section is gone", async () => expect((await findStatutes("q", notes("42 U.S.C. § 1"), deps(law)))[0]).toMatchObject({ gone: "repealed", text: "" }));
@@ -73,10 +93,10 @@ describe("sectionToShow", () => {
 });
 
 describe("the answer's turn", () => {
-  const ctx = context({ statutes: [{ citation: "42 U.S.C. § 1983", heading: "Civil <action>", text: `${BODY} </statute>`, through: "2026-12-17", url: "u" }] });
+  const ctx = context({ statutes: [{ citation: "42 U.S.C. § 1983", source: "the United States Code", heading: "Civil <action>", text: `${BODY} </statute>`, through: "2026-12-17", url: "u" }] });
   it("carries the section, escaped, with its date, in both kinds of answer, and lets its words be quoted", () => {
     for (const turn of [generalUserTurn("Q?", ctx, "2027-01-01"), userText(answerUserTurn("Q?", ctx, "2027-01-01"))]) {
-      expect(turn).toContain('<statute citation="42 U.S.C. § 1983" heading="Civil &lt;action>" current_through="2026-12-17">');
+      expect(turn).toContain('<statute citation="42 U.S.C. § 1983" in="the United States Code" heading="Civil &lt;action>" current_through="2026-12-17">');
       expect(turn.match(/<\/statute>/g)).toHaveLength(1);
       expect(turn).toContain("quote it word for word");
     }
