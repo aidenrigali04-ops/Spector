@@ -194,25 +194,35 @@ export function passagesOf(opinion: string, queries: string[], { count = RESEARC
 
 const oneSpace = (s: string) => s.replace(/\s+/g, " ");
 const PROBE_CHARS = 48;
+/** The fewest characters on each side of a page break that place words run across it. */
+const BREAK_CHARS = 6;
 
 /**
  * The printed page or pages a passage is on ("512", "512-513"): where its opening words are found on exactly one
- * page, and its closing words on that page or the next. Null when the opening can't be placed (the text has no
- * pages, or the words run across a page break) or the closing words are anywhere else: a page is never guessed.
+ * page, or run from the foot of one onto the next, and its closing words on that page or the next. Null when the
+ * opening is printed in two places (a dissent often quotes the very words of the court), or can't be placed, or the
+ * closing words are anywhere else: a page is never guessed.
  */
 export function pagesOfPassage(passage: string, pages: readonly OpinionPage[] | null): string | null {
   if (!pages || pages.length === 0) return null;
   const core = passage.replace(OPINION_LABEL_START, "").replace(/^… /, "").replace(/ …$/, "");
   const texts = pages.map((p) => oneSpace(p.text));
-  const pageOf = (probe: string): number | null => {
+  // Words broken by the end of a page: their beginning on it (its footnotes may follow), the rest opening the next.
+  const runsOver = (words: string, i: number): boolean => {
+    const next = texts[i + 1]?.trimStart();
+    if (!next) return false;
+    for (let k = BREAK_CHARS; k <= words.length - BREAK_CHARS; k++) if (next.startsWith(words.slice(k).trimStart()) && texts[i]!.includes(words.slice(0, k).trimEnd())) return true;
+    return false;
+  };
+  const pageOf = (probe: string, end: "first" | "last"): number | null => {
     const words = probe.trim();
     if (words.length < PROBE_CHARS / 2) return null;
-    const on = pages.filter((_, i) => texts[i]!.includes(words));
-    return on.length === 1 ? on[0]!.page : null;
+    const on = pages.flatMap((p, i) => (texts[i]!.includes(words) ? [p.page] : runsOver(words, i) ? [end === "first" ? p.page : pages[i + 1]!.page] : []));
+    return on.length === 1 ? on[0]! : null;
   };
-  const first = pageOf(core.slice(0, PROBE_CHARS));
+  const first = pageOf(core.slice(0, PROBE_CHARS), "first");
   if (first === null) return null;
-  const last = pageOf(core.slice(-PROBE_CHARS));
+  const last = pageOf(core.slice(-PROBE_CHARS), "last");
   if (last === null || last === first) return String(first);
   // A passage is a few hundred words: it ends on its own page or the next. Anything else is body text running
   // into the footnotes printed after it (which sit on the pages that cite them), and has no one place.
