@@ -30,6 +30,7 @@ describe("findStatutes", () => {
     const two: LawText = { ...law, section: async (c) => { const r = (await law.section(c))!; return { ...r, sections: [...r.sections, ...r.sections] }; } };
     expect((await findStatutes("42 U.S.C. § 1983", notes(), deps(two)))[0]).toMatchObject({ pending: true });
   });
+  it("never takes a made-up hyphenated section for its base", async () => expect(await findStatutes("q", notes("42 U.S.C. § 1983-9"), deps(law))).toEqual([]));
   it("says a repealed section is gone", async () => expect((await findStatutes("q", notes("42 U.S.C. § 1"), deps(law)))[0]).toMatchObject({ gone: "repealed", text: "" }));
   it("is empty without the Code, when it fails, and reads no more than the limit", async () => {
     expect(await findStatutes("42 U.S.C. § 1983", notes(), deps())).toEqual([]);
@@ -46,8 +47,21 @@ describe("sectionToShow", () => {
   it("is not misled by a cross-reference, and shows the level above when a deeper one isn't there", () => {
     const gun = `(a)(1) Except as provided in subsection (b), (c), or (d), no one may do this.\n${"Plain words go on here. ".repeat(150)}\n(b) Limits.\n(c)(1)(A) Carrying adds five years.\n(B) Brandishing adds seven.\n(d) Forfeiture.\n(9) Not in c.`;
     expect(sectionToShow(gun, [["c"]], []).split("\n")[1]).toMatch(/^\(c\)\(1\)\(A\) Carrying/);
-    expect(sectionToShow(gun, [["c", "1", "B"]], []).split("\n")[1]).toMatch(/^\(B\) Brandishing/);
+    expect(sectionToShow(gun, [["c", "1", "B"]], []).split("\n")[1]).toBe("(c) (1) … (B) Brandishing adds seven. (d) Forfeiture. (9) Not in c.");
     expect(sectionToShow(gun, [["c", "9"]], []).split("\n")[1]).toMatch(/^\(c\)\(1\)/);
+  });
+  it("tells the subsection (i) from a clause (i), and finds a level past one", () => {
+    const fill = "Plain words go on here. ".repeat(150);
+    const visa = `(a) Classes.\n(1) Health.\n(A) In general.\n(i) disease;\n(ii) disorder; or\n(iii) abuse.\n(B) Waiver.\n${fill}\n(h) Hardship.\n(1)(A) It is shown that—\n(i) fifteen years passed;\n(ii) it is safe; or\n(B) a parent; and\n(2) the Attorney General consents.\n(i) Fraud may be waived.\n(j) Limits.`;
+    const line = (...levels: string[]) => sectionToShow(visa, [levels], []).split("\n")[1];
+    expect(line("i")).toMatch(/^\(i\) Fraud may be waived/);
+    expect(line("h", "2")).toMatch(/^\(h\) Hardship\. … \(2\) the Attorney General consents/);
+    expect(line("a", "1", "A", "ii")).toContain("(ii) disorder");
+  });
+  it("keeps the words that govern a deep citation", () => {
+    const habeas = `(a) Courts.\n${"Plain words go on here. ".repeat(150)}\n(d) The writ shall not be granted unless the adjudication—\n(1) was contrary to clearly established law; or\n(2) rested on an unreasonable finding.`;
+    expect(sectionToShow(habeas, [["d", "1"]], []).split("\n")[1]).toMatch(/^\(d\) The writ shall not be granted unless the adjudication— \(1\) was contrary/);
+    expect(sectionToShow(habeas, [["d", "2"]], []).split("\n")[1]).toMatch(/adjudication— … \(2\) rested/);
   });
   it("shows each subsection cited, not only the first", () => {
     const shown = sectionToShow(`${long}\n(c) Waiver is allowed.`, [["c"], ["b"]], []);

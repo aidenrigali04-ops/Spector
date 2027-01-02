@@ -46,6 +46,8 @@ export function problemsIn(text: string, quotes: readonly QuotedPassage[], check
     if (failed(v, "proposition_support")) add(`s:${key(e.text)}`, `"${e.text}" was read and does not support what the answer cites it for${v.proposition ? ` ("${v.proposition}")` : ""}. Say what it does hold, or take it off that point.`, 8);
     if (failed(v, "quote_fidelity")) add(`q:${key(e.text)}`, `The words quoted from "${e.text}" are not in the opinion. Quote it exactly as given in <found_cases>, or say it without quotation marks.`, 6);
   }
+  // A quote from the member's records that doesn't carry its point.
+  for (const e of checks) if (e.type === "source" && !e.citation && e.support?.outcome === "fail") add(`r:${e.item}:${e.index}`, `The record quoted for ${e.item === "why" ? "reason" : "missing item"} ${e.index + 1} does not support what it is given for. Say what the record does show, or quote the words that carry the point.`, 8);
   for (const q of quotes) if (!q.found) add(`u:${key(q.text)}`, `The quotation "${q.text}" was not found in anything read for this answer. Say it without quotation marks, or quote a passage exactly.`, 4);
   for (const c of found.cases) {
     if (!c.overruled || !cites(text, c)) continue;

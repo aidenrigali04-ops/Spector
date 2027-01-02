@@ -23,6 +23,11 @@ describe("problemsIn", () => {
     expect(p).toHaveLength(3);
     expect(totalOf(p)).toBeGreaterThan(totalOf(p.slice(0, 1)));
   });
+  it("finds a record that doesn't support its point", () => {
+    const e = (outcome: "fail" | "pass"): CheckEvent => ({ type: "source", item: "why", index: 1, citation: null, quote: null, support: { kind: "proposition_support", outcome, performedBy: "auditor_model", reason: "r" } });
+    expect(problemsIn("text", [], [e("fail")], found())[0]!.say).toContain("reason 2");
+    expect(problemsIn("text", [], [e("pass")], found())).toHaveLength(0);
+  });
   it("finds an overruled case relied on without saying so, and lets one said to be overruled stand", () => {
     const f = found({ name: "Plessy v. Ferguson", citation: "163 U.S. 537", overruled: true, standing: "overruled by Brown" });
     expect(problemsIn("The rule is in Plessy v. Ferguson, 163 U.S. 537 (1896).", [], [], f)).toHaveLength(1);
@@ -121,7 +126,7 @@ describe("converse: a legal answer over a document", () => {
   const own = { point: "The deed keeps control with the grantor.", source: { kind: "document" as const, quote: LEASE } };
   const law = (citation: string) => ({ point: "A grantor who keeps control is taxed.", source: { kind: "case" as const, citation, quote: null } });
   const written = (...why: object[]) => ({ bottomLine: "The grantor is taxed.", why, missing: [], nextStep: "Read the deed.", notInRecord: false });
-  async function run(rewrite: object) {
+  async function run(rewrite: object, draft: object = written(own, law(FAKE))) {
     const check = fixtureCheckDeps();
     const usage = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0 };
     const turns: string[] = [];
@@ -132,7 +137,7 @@ describe("converse: a legal answer over a document", () => {
         if (purpose === "compose") turns.push(user);
         const data = purpose === "route" ? { intent: "case_law_question", missing: null, recall: null }
           : purpose === "suggest_next" ? { suggestions: [] }
-          : purpose === "compose" ? (user.includes("<draft_answer>") ? rewrite : written(own, law(FAKE)))
+          : purpose === "compose" ? (user.includes("<draft_answer>") ? rewrite : draft)
           : user.includes("<opinion>") ? { bearing: "states_rule", holding: "", quote: "" }
           : purpose === "research_search" ? { queries: ["grantor trust income"], state: "", issue: "Is the grantor taxed?" }
           : null;
@@ -160,5 +165,12 @@ describe("converse: a legal answer over a document", () => {
     const r = await run(written(law(CLIFFORD)));
     expect(r.turns).toHaveLength(2);
     expect(r.answers[0]!.why).toHaveLength(2);
+  });
+  it("keeps the draft when the rewrite loses a missing item, or trades one place in the document for another", async () => {
+    const flag = { flag: "No successor trustee is named.", severity: "high", source: own.source };
+    expect((await run(written(own, law(CLIFFORD)), { ...written(own, law(FAKE)), missing: [flag] })).answers[0]!.missing).toHaveLength(1);
+    const other = { ...own, source: { kind: "document" as const, quote: "power to manage the trust property" } };
+    const elsewhere = { ...own, source: { kind: "document" as const, quote: "The grantor keeps the" } };
+    expect((await run(written(elsewhere, law(CLIFFORD)), written(other, law(FAKE)))).answers[0]!.why[0]!.source).toMatchObject({ quote: "power to manage the trust property" });
   });
 });

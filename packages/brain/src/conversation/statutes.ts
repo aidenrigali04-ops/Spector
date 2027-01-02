@@ -17,45 +17,70 @@ const OPENING_CHARS = 700;
 const STRETCH = { count: 2, chars: 800 };
 /** The words shown from the subsection a citation names. */
 const SUBSECTION_CHARS = 1_200;
+/** The words shown of each level above it. */
+const LEAD_CHARS = 500;
 const READ_MS = 3_000;
 
 const oneLine = (s: string) => s.replace(/\s+/g, " ").trim();
 /** A stretch of the body, one line, cut at a whole word and marked only where words follow it. */
 const stretch = (body: string, at: number, chars: number) => (at + chars >= body.length ? oneLine(body.slice(at)) : oneLine(body.slice(at, at + chars)).replace(/\s\S*$/, " …"));
 
+/** One provision of a section: the levels it stands under, its own last, and where its label and its words begin. */
+interface Provision { path: string[]; at: number }
+const ROMAN = ["i", "ii", "iii", "iv", "v", "vi", "vii", "viii", "ix", "x", "xi", "xii", "xiii", "xiv", "xv", "xvi", "xvii", "xviii", "xix", "xx"];
+const nextRoman = (was: string | undefined) => ROMAN[was ? ROMAN.indexOf(was.toLowerCase()) + 1 : 0];
+
 /**
- * Where the cited subsection's own line begins; -1 when the section has no such level. The Code is held a provision to
- * a line, so the first level is one that opens a line: "(c)" inside another subsection's words is a cross-reference.
+ * The provisions of a section in order, by the Code's own scheme: (a), (1), (A), (i), (I), (aa). The Code is held a
+ * provision to a line, so a label counts only where it opens a line: "(c)" inside another's words is a cross-reference.
  */
-function subsectionAt(body: string, levels: readonly string[]): number {
-  if (levels.length === 0) return -1;
-  const lineOpening = (label: string, from: number, to: number) => {
-    for (let at = body.indexOf(`(${label})`, from); at !== -1 && at < to; at = body.indexOf(`(${label})`, at + 1)) {
-      // A line may open with several levels at once: "(c)(1)(A) Except to the extent…".
-      if (/^\s*(?:\([a-zA-Z0-9]{1,5}\)\s*)*$/.test(body.slice(body.lastIndexOf("\n", at - 1) + 1, at))) return at;
+function provisions(body: string): Provision[] {
+  const labels = [...body.matchAll(/^[^\S\n]*(?:\([a-zA-Z0-9]{1,5}\)[^\S\n]*)+/gm)].flatMap((m) => [...m[0].matchAll(/\(([a-zA-Z0-9]{1,5})\)/g)].map((l) => ({ label: l[1]!, at: m.index + l.index })));
+  const held: (string | undefined)[] = [];
+  return labels.map(({ label, at }, n) => {
+    let level: number;
+    if (/^\d/.test(label)) level = 1;
+    else if (/^[A-Z]/.test(label)) level = held[3] && label.toLowerCase() === nextRoman(held[4]) ? 4 : 2;
+    else if (/^([a-z])\1$/.test(label) && label !== "ii" && held[4]) level = 5;
+    else {
+      // "(i)" is a clause under (A), and also the subsection after (h): a clause when it goes on from one, or when "(ii)" follows before "(j)".
+      const clause = label === nextRoman(held[3]) && (held[3] !== undefined || held[2] !== undefined || held[1] !== undefined || label !== "i");
+      const subsection = held[0] !== undefined && label.length === 1 && label.charCodeAt(0) === held[0].charCodeAt(0) + 1;
+      const after = labels.slice(n + 1).find((l) => l.label === "ii" || l.label === String.fromCharCode(label.charCodeAt(0) + 1));
+      level = clause && (!subsection || (label === "i" ? after?.label === "ii" : true)) ? 3 : 0;
     }
-    return -1;
-  };
-  const first = lineOpening(levels[0]!, 0, body.length);
-  if (first === -1) return -1;
-  // A deeper level is looked for before the next subsection, and the level above stands when it isn't found.
-  const following = String.fromCharCode(levels[0]!.charCodeAt(0) + 1);
-  const next = /^[a-z]$/.test(levels[0]!) ? lineOpening(following, first + 1, body.length) : -1;
-  let at = first;
-  for (const l of levels.slice(1)) {
-    const deeper = lineOpening(l, at + 1, next === -1 ? body.length : next);
-    if (deeper === -1) break;
-    at = deeper;
+    held.length = level + 1;
+    held[level] = label;
+    return { path: held.filter((l): l is string => l !== undefined), at };
+  });
+}
+
+/**
+ * The words of the cited subsection, with the opening words of each level above it: "(d) … shall not be granted …
+ * unless" governs "(1)". The level above stands when the deeper one isn't there; null when the section has neither.
+ */
+function subsectionText(body: string, all: readonly Provision[], levels: readonly string[]): { at: number; text: string } | null {
+  for (let n = levels.length; n > 0; n--) {
+    const i = all.findIndex((p) => p.path.length === n && p.path.every((l, k) => l === levels[k]));
+    if (i === -1) continue;
+    const { at, path } = all[i]!;
+    const chain = path.slice(0, -1).map((_, k) => all.findLastIndex((p, q) => q < i && p.path.length === k + 1 && p.path.every((l, x) => l === path[x]))).filter((j) => j !== -1);
+    const above = chain.map((j, k) => {
+      const own = body.slice(all[j]!.at, all[j + 1]!.at);
+      return `${stretch(own, 0, LEAD_CHARS)}${j + 1 === (chain[k + 1] ?? i) ? "" : " …"} `;
+    });
+    return { at, text: `${above.join("")}${stretch(body, at, SUBSECTION_CHARS)}`.replace(/…\s+…/g, "…") };
   }
-  return at;
+  return null;
 }
 
 /** What of a section the answer is shown: `cited`, the levels of each citation to it. */
 export function sectionToShow(body: string, citedLevels: readonly (readonly string[])[], terms: string[]): string {
   const whole = oneLine(body);
   if (whole.length <= WHOLE_CHARS) return whole;
-  const starts = [...new Set(citedLevels.filter((l) => l.length > 0).map((l) => subsectionAt(body, l)))].filter((at) => at !== -1).sort((a, b) => a - b);
-  const cited = starts.map((at) => stretch(body, at, SUBSECTION_CHARS));
+  const all = provisions(body);
+  const found = new Map(citedLevels.flatMap((l) => subsectionText(body, all, l) ?? []).map((f) => [f.at, f.text]));
+  const cited = [...found].sort(([a], [b]) => a - b).map(([, text]) => text);
   const near = cited.length > 0 ? [] : passagesOf(whole.slice(OPENING_CHARS), terms, STRETCH);
   return [stretch(whole, 0, OPENING_CHARS), ...cited, ...near].join("\n");
 }
@@ -77,10 +102,11 @@ export async function findStatutes(question: string, notes: ResearchNotes, sourc
       const ask = (section: string) => soon(law.section({ ...c, section }).catch(() => null), signal, READ_MS);
       let got = await ask(c.section);
       // "§§ 1331-1332" reads as one number: when the Code has none by it, the first of the range is the section cited.
+      // Only for "§§": a made-up number with a hyphen of its own must not pass as its base.
       const first = c.section.split("-")[0]!;
-      if (got?.sections.length === 0 && first !== c.section) {
+      if (c.range && got?.sections.length === 0 && first !== c.section) {
         got = await ask(first);
-        c = { ...c, section: first };
+        c = { ...c, section: first, levels: [] };
       }
       // The text in force: the first the Code prints that has words; a later one is not yet in effect.
       const s: LawSection | undefined = got?.sections.find((x) => x.body !== "") ?? got?.sections[0];
