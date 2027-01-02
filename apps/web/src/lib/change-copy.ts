@@ -115,6 +115,8 @@ export function changeLines(p: ChangeProposal, timeZone?: string): { label: stri
     return [{ label: "Now", text: was ? quoted(was) : "(empty)" }, { label: "New", text: quoted(p.shown?.value ?? p.value) }];
   }
   if (p.kind === "edit_document") {
+    // One word or term changed in each place it stands: the places are counted, not listed.
+    if (p.everywhere) return [{ label: "Now", text: `${quoted(p.find, 200)}${p.places ? `, in ${p.places} places` : ", everywhere"}` }, { label: "Suggested", text: p.replace ? quoted(p.replace, 200) : "(taken out)" }];
     // An edit of several paragraphs: each paragraph's words on a line of their own, the old over the new.
     const lines = editLines(p.find, p.replace) ?? [{ find: p.find, replace: p.replace }];
     const each = (text: (l: { find: string; replace: string }) => string) => lines.map((l) => quoted(text(l), Math.max(80, Math.floor(280 / lines.length)))).join("\n");

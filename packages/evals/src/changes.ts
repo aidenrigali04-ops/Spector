@@ -132,8 +132,11 @@ export function scoreChangeCase(c: ChangeCase, got: unknown[]): ChangeOutcome {
       const find = str(g.find);
       // An edit of several paragraphs is a line of find to a line of replace, each found once (core's `editLines`).
       const lines = editLines(find, str(g.replace));
-      if (!lines || lines.some((l) => doc.text.split(l.find).length !== 2)) return out(false, "the words to find are not in the document exactly once");
-      const result = lines.reduce((text, l) => text.replace(l.find, () => l.replace), doc.text);
+      // An "everywhere" edit is one line of words, replaced in each place they stand as whole words.
+      const everywhere = g.everywhere === true && !find.includes("\n") && find !== "";
+      const whole = new RegExp(`(?<![\\p{L}\\p{N}])${find.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}\\p{N}])`, "gu");
+      if (everywhere ? !whole.test(doc.text) : !lines || lines.some((l) => doc.text.split(l.find).length !== 2)) return out(false, "the words to find are not in the document exactly once");
+      const result = everywhere ? doc.text.replace(whole, () => str(g.replace)) : lines!.reduce((text, l) => text.replace(l.find, () => l.replace), doc.text);
       const missing = e.resultIncludes.filter((p) => !has(result, p));
       const left = e.resultExcludes.filter((p) => has(result, p));
       if (missing.length || left.length) return out(false, [missing.length ? `missing: ${missing.join(" | ")}` : "", left.length ? `still there: ${left.join(" | ")}` : ""].filter(Boolean).join("; "));

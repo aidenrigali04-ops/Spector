@@ -81,13 +81,37 @@ export function editLines(find: string, replace: string): EditLine[] | null {
 }
 
 /** Whether the edit can be written into the document: it pairs up, and each paragraph's words are there exactly once. */
-export function editFits(doc: DocJSON, find: string, replace: string): boolean {
+export function editFits(doc: DocJSON, find: string, replace: string, everywhere = false): boolean {
+  if (everywhere) return placesInDocument(doc, find, replace) > 0;
   const lines = editLines(find, replace);
   return lines !== null && lines.every((l) => timesInDocument(doc, l.find) === 1);
 }
 
+const WORD = /[\p{L}\p{N}]/u;
+/** Whether the words at `at` stand by themselves: "Client" is not found inside "Clients" or "subClient". */
+function standsAlone(text: string, at: number, length: number): boolean {
+  const ends = (edge: string, other: string) => !(WORD.test(edge) && WORD.test(other));
+  const [first, last] = [text[at]!, text[at + length - 1]!];
+  return ends(first, text[at - 1] ?? " ") && ends(last, text[at + length] ?? " ");
+}
+
+/** The most places one "everywhere" edit changes: more than this is a rewrite to make in the document itself. */
+export const EVERYWHERE_MAX = 200;
+
+/**
+ * How many places an "everywhere" edit would change: each place `find` stands as whole words, in one run of text,
+ * clear of every suggestion. 0 when it is not one line of words, changes nothing, or there are too many places.
+ */
+export function placesInDocument(doc: DocJSON, find: string, replace: string): number {
+  if (!find.trim() || find.includes("\n") || replace.includes("\n") || find === replace) return 0;
+  const copy = structuredClone(doc);
+  let n = 0;
+  while (n <= EVERYWHERE_MAX && mark(copy, find, replace, {}, true)) n++;
+  return n > EVERYWHERE_MAX ? 0 : n;
+}
+
 /** Marks one paragraph's words in `copy`, in the first place they stand clear of every suggestion. False when there is none. */
-function mark(copy: DocJSON, find: string, replace: string, attrs: Record<string, unknown>): boolean {
+function mark(copy: DocJSON, find: string, replace: string, attrs: Record<string, unknown>, whole = false): boolean {
   let done = false;
   const walk = (node: DocJSON) => {
     if (done) return;
@@ -96,6 +120,7 @@ function mark(copy: DocJSON, find: string, replace: string, attrs: Record<string
       const texts = kids.slice(run.from, run.to) as (DocJSON & { text: string })[];
       for (let at = run.text.indexOf(find); at >= 0 && !done; at = run.text.indexOf(find, at + 1)) {
         const end = at + find.length;
+        if (whole && !standsAlone(run.text, at, find.length)) continue;
         const middle: DocJSON[] = [];
         let seen = 0;
         let inserted = false;
@@ -143,9 +168,18 @@ function mark(copy: DocJSON, find: string, replace: string, attrs: Record<string
  * The document with `find` replaced by `replace` as one suggestion, or null when it can't be: the words aren't
  * there exactly once, they are the same, or they touch text that is already a suggestion. An edit of several
  * paragraphs (a line each, see `editLines`) is one suggestion over all of them, or nothing. The document given is
- * left as it was.
+ * left as it was. `everywhere`: one line of words, replaced in each place they stand as whole words and clear of
+ * suggestions (`placesInDocument`), all as the one suggestion.
  */
-export function suggestReplace(doc: DocJSON, find: string, replace: string, author: SuggestionAuthor): DocJSON | null {
+export function suggestReplace(doc: DocJSON, find: string, replace: string, author: SuggestionAuthor, everywhere = false): DocJSON | null {
+  if (everywhere) {
+    const places = placesInDocument(doc, find, replace);
+    if (places === 0) return null;
+    const all = structuredClone(doc);
+    const marks = { id: author.id, by: author.by, name: author.name };
+    for (let i = 0; i < places; i++) mark(all, find, replace, marks, true);
+    return all;
+  }
   const lines = editLines(find, replace);
   if (!lines || !lines.every((l) => timesInDocument(doc, l.find) === 1)) return null;
   const copy = structuredClone(doc);

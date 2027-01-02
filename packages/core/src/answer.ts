@@ -198,6 +198,7 @@ export type FactProposal = z.infer<typeof FactProposal>;
  * - `move_event`: an event to another time, both as ISO instants.
  * - `cancel_event`: an event taken off the calendar, into its trash, where it waits 30 days.
  * - `edit_document`: words in a document replaced by others, written into it as a suggestion to accept or reject.
+ *   `everywhere`: in each place they stand (`places` of them when the card was made), as the one suggestion.
  * - `change_agreement`: a draft agreement renamed, given a passage, or a variable filled.
  * - `add_task`, `add_event`, `log_time`, `start_agreement`: something new on a client or a matter.
  */
@@ -215,7 +216,7 @@ export const AgreementChange = z.discriminatedUnion("action", [
   z.object({ action: z.literal("add_text"), markup: z.string().trim().min(1).max(8000), after: z.string().trim().min(1).max(200).nullable() }),
   z.object({ action: z.literal("set_variable"), key: z.string().min(1).max(120), value: z.string().max(2000), was: z.string().max(2000).nullable() }),
   // Words of the text replaced, or taken out when `replace` is empty.
-  z.object({ action: z.literal("replace_text"), find: z.string().min(1).max(2000), replace: z.string().max(4000) }),
+  z.object({ action: z.literal("replace_text"), find: z.string().min(1).max(2000), replace: z.string().max(4000), everywhere: z.boolean().optional(), places: z.number().int().min(1).max(200).optional() }),
 ]);
 export type AgreementChange = z.infer<typeof AgreementChange>;
 export const ChangeProposal = z.discriminatedUnion("kind", [
@@ -223,7 +224,7 @@ export const ChangeProposal = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("move_event"), eventId: z.string().uuid(), title: z.string().max(300), from: When, to: When, at: z.string().max(24).optional(), repeats: z.string().max(200).optional() }),
   // `when`: the time it is on the calendar now. `at` and `repeats` as for a move: only that one time is cancelled.
   z.object({ kind: z.literal("cancel_event"), eventId: z.string().uuid(), title: z.string().max(300), when: When, at: z.string().max(24).optional(), repeats: z.string().max(200).optional() }),
-  z.object({ kind: z.literal("edit_document"), documentId: z.string().uuid(), title: z.string().max(300), find: z.string().min(1).max(2000), replace: z.string().max(4000) }),
+  z.object({ kind: z.literal("edit_document"), documentId: z.string().uuid(), title: z.string().max(300), find: z.string().min(1).max(2000), replace: z.string().max(4000), everywhere: z.boolean().optional(), places: z.number().int().min(1).max(200).optional() }),
   z.object({ kind: z.literal("change_agreement"), agreementId: z.string().uuid(), title: z.string().max(300), change: AgreementChange }),
   // A message written for a firm channel, saved as the member's unsent draft there: never posted.
   z.object({

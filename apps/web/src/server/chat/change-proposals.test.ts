@@ -270,6 +270,17 @@ describe("a change to a document's words, asked for in chat", () => {
     expect(got).toEqual([{ kind: "edit_document", documentId: DOC, title: "Bellhaven engagement letter", find: "within 30 days", replace: "within 45 days" }]);
   });
 
+  it("proposes a word changed everywhere as one edit with its places counted, and as an ordinary edit when it stands once", async () => {
+    const para = (text: string) => ({ type: "paragraph", content: [{ type: "text", text }] });
+    listRecentDocumentsOn.mockResolvedValue({ docs: [{ id: DOC }] });
+    getDocumentOn.mockResolvedValue(doc({ content: { type: "doc", content: [para("The Client pays the Client's costs within 30 days."), para("The Client may end this on notice. Clients are not named.")] } }));
+    const ask = (edit: object) => proposedChanges("call the Client the Customer everywhere in the Bellhaven letter", null, replies({ edits: [{ id: DOC, everywhere: true, ...edit }] }), everything, NOW);
+    const card = { kind: "edit_document", documentId: DOC, title: "Bellhaven engagement letter" };
+    expect(await ask({ find: "Client", replace: "Customer" })).toEqual([{ ...card, find: "Client", replace: "Customer", everywhere: true, places: 3 }]);
+    expect(await ask({ find: "within 30 days", replace: "within 45 days" })).toEqual([{ ...card, find: "within 30 days", replace: "within 45 days" }]);
+    expect(await ask({ find: "Client", replace: "Client" })).toEqual([]);
+  });
+
   it("proposes one edit over several paragraphs, each paragraph's words held once, and none when a line isn't there or they don't pair up", async () => {
     const para = (text: string) => ({ type: "paragraph", content: [{ type: "text", text }] });
     listRecentDocumentsOn.mockResolvedValue({ docs: [{ id: DOC }] });
@@ -375,9 +386,9 @@ describe("what the answer is told about a change asked for", () => {
   it("is told a card is there, or that nothing was found, once the search is back; neither before", () => {
     const q = "rename the Ridgeway NDA";
     expect(changeNote(q, true)?.is).toContain("a card IS shown");
-    expect(changeNote(q, true)?.is).not.toContain("when the item was found");
+    expect(changeNote(q, true)?.is).not.toContain("if Spector finds it");
     expect(changeNote(q, false)?.is).toContain("NO card is shown");
-    expect(changeNote(q, null)?.is).toContain("when the item was found");
+    expect(changeNote(q, null)?.is).toContain("if Spector finds it");
     expect(changeNote("what is on my calendar", true)).toBeNull();
     // Every field a card can change is named, or the answer says Spector can't change it (seen live: industry).
     for (const field of ["email", "phone", "address", "website", "industry", "status", "jurisdiction", "fee terms"]) expect(changeNote(q, false)?.is).toContain(field);

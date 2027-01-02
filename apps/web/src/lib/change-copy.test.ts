@@ -11,4 +11,9 @@ describe("what a document edit's card shows", () => {
     const many = { ...one, find: "The Client pays\nCosts stay\nThe Client may", replace: "The Customer pays\nCosts stay\n" };
     expect(changeLines(many)).toEqual([{ label: "Now", text: "The Client pays\nThe Client may" }, { label: "Suggested", text: "The Customer pays\n(taken out)" }]);
   });
+
+  it("counts the places of a word changed everywhere, in place of listing them", () => {
+    const all = { kind: "edit_document" as const, documentId: DOC, title: "NDA", find: "Discloser", replace: "Disclosing Party", everywhere: true, places: 9 };
+    expect(changeLines(all)).toEqual([{ label: "Now", text: "Discloser, in 9 places" }, { label: "Suggested", text: "Disclosing Party" }]);
+  });
 });

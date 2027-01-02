@@ -109,6 +109,14 @@ describe("the words of a document a member asked to change", () => {
     expect(await proposeDocumentEdits("change them", docs, editing([uneven, absent, added]))).toEqual([]);
   });
 
+  it("keeps an everywhere edit as one line of words, and drops the flag from an edit of several paragraphs", async () => {
+    const all = { id: "d1", find: "retainer", replace: "deposit", everywhere: true };
+    expect(await proposeDocumentEdits("call the retainer the deposit everywhere", docs, editing([all]))).toEqual([all]);
+    const lines = { id: "d1", find: "The retainer is $5,000\nbilled monthly", replace: "The retainer is $7,500\nbilled quarterly" };
+    expect(await proposeDocumentEdits("change them", docs, editing([{ ...lines, everywhere: true }]))).toEqual([lines]);
+    expect(await proposeDocumentEdits("change it", docs, editing([{ ...all, everywhere: false }]))).toEqual([{ id: "d1", find: "retainer", replace: "deposit" }]);
+  });
+
   it("keeps an edit whose id is none given, when one document alone holds its words", async () => {
     const two = [...docs, { id: "d2", title: "NDA", text: "Each party keeps the other's information confidential for $5,000 in damages or more." }];
     // Seen live, 2026-12-30: the right words came back under the id "e1".
