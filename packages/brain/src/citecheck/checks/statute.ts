@@ -108,25 +108,68 @@ function linesOpening(body: string, s: string, from: number): { at: number; end:
 }
 
 /** A numbered text's levels from a place, before another: each way a level may be printed is tried, the earliest first. */
-function numberedStart(body: string, levels: readonly string[], from: number, until: number, inlineToo: boolean): number {
+function numberedStart(body: string, levels: readonly string[], from: number, until: number): number {
   const [s, ...rest] = levels;
   if (s === undefined) return -1;
   const opening = linesOpening(body, s, from).filter((l) => l.at < until);
   // A label that opens no line may follow another on its line: "(a) (i) The defendant…".
-  const inline = inlineToo ? body.indexOf(`(${s})`, from) : -1;
+  const inline = body.indexOf(`(${s})`, from);
   const tries = [...opening, ...(inline >= 0 && inline < until && !opening.some((l) => l.form === "paren") ? [{ at: inline, end: inline + s.length + 2, form: "paren" as const }] : [])];
   const next = nextLevel(s);
   for (const found of tries) {
     if (rest.length === 0) return found.at;
     // The level ends at the next line of its own kind: "5." after "4.", not a "(5)" nested under it.
     const beside = next ? linesOpening(body, next, found.end).find((l) => l.form === found.form) : undefined;
-    const at = numberedStart(body, rest, found.end, beside && beside.at < until ? beside.at : until, inlineToo);
+    const at = numberedStart(body, rest, found.end, beside && beside.at < until ? beside.at : until);
     if (at >= 0) return at;
   }
   return -1;
 }
 
-/** How a text prints its levels: true as New York does; "lines" when every level opens a line of its own, as Florida's do, so a label inside a line is only a cross-reference. */
+// How Florida prints each depth, outermost first: "(1)", "(a)", "1.", "a.", "(I)". A label's form is its depth's,
+// however the citation writes it: "(3)(a)(1)" and "(3)(a)1." are the same place.
+const TIERS: readonly { kind: RegExp; open: (s: string) => string }[] = [
+  { kind: /^\(\d+\)/, open: (s) => `(${s})` },
+  { kind: /^\([a-z]+\)/, open: (s) => `(${s})` },
+  { kind: /^\d+\./, open: (s) => `${s}.` },
+  { kind: /^[a-z]+\./, open: (s) => `${s}.` },
+  { kind: /^\([A-Z]+\)/, open: (s) => `(${s})` },
+];
+
+/**
+ * Where the last of the levels stands in a text whose every level opens a line of its own, in a set form for its
+ * depth. A level is the line that opens with its label in its depth's form, after its parent's line and before
+ * the next line that opens a level of the parent's depth or above. -1 when it is not there, or the citation
+ * goes deeper than the forms do.
+ */
+function tieredStart(body: string, levels: readonly string[]): number {
+  if (levels.length === 0 || levels.length > TIERS.length) return -1;
+  const lines: { at: number; text: string }[] = [];
+  for (let at = 0; at <= body.length; ) {
+    const end = body.indexOf("\n", at);
+    lines.push({ at, text: body.slice(at, end < 0 ? body.length : end) });
+    if (end < 0) break;
+    at = end + 1;
+  }
+  let first = 0;
+  let last = lines.length;
+  let found = -1;
+  for (const [depth, s] of levels.entries()) {
+    const label = TIERS[depth]!.open(s);
+    let i = first;
+    while (i < last && !(lines[i]!.text === label || lines[i]!.text.startsWith(`${label} `))) i++;
+    if (i >= last) return -1;
+    found = lines[i]!.at;
+    first = i + 1;
+    // The level runs to the next line that opens one of its own depth or a shallower one.
+    let end = first;
+    while (end < last && !TIERS.slice(0, depth + 1).some((t) => t.kind.test(lines[end]!.text))) end++;
+    last = end;
+  }
+  return found;
+}
+
+/** How a text prints its levels: true as New York does; "lines" when every level opens a line of its own in a set form for its depth, as Florida's do, so a label inside a line is only a cross-reference. */
 export type Numbered = boolean | "lines";
 
 /**
@@ -136,7 +179,12 @@ export type Numbered = boolean | "lines";
  * so that a cross-reference earlier in the text is not taken for it, and ends at the next line of its own kind.
  */
 export function subsectionStart(body: string, subsections: readonly string[], numbered: Numbered = false): number {
-  if (numbered) return numberedStart(body, subsections, 0, body.length, numbered !== "lines");
+  if (numbered === "lines") {
+    const at = tieredStart(body, subsections);
+    // An interstate compact printed inside a section numbers each article afresh: its levels are read the looser way.
+    return at >= 0 || !/^ARTICLE [IVXL]+\b/m.test(body) ? at : numberedStart(body, subsections, 0, body.length);
+  }
+  if (numbered) return numberedStart(body, subsections, 0, body.length);
   let from = 0;
   let until = body.length;
   let at = -1;

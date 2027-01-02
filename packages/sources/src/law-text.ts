@@ -528,7 +528,7 @@ function nyCitationsFound(text: string): RuleCitationFound[] {
 }
 
 // Florida's statutes by name: "Fla. Stat.", "Fla. Stat. Ann.", "Florida Statutes", "F.S." (not the end of longer initials).
-const FL_NAME = String.raw`(?:Fla\.?\s*Stat\.?(?:\s*Ann\.?)?|Florida\s+Statutes?(?:\s+Annotated)?|(?<![A-Za-z]\.)F\.\s?S\.(?:\s?A\.)?)`;
+const FL_NAME = String.raw`(?:F(?:la|LA)\.?\s*S(?:tat|TAT)\.?(?:\s*A(?:nn|NN)\.?)?|F(?:lorida|LORIDA)\s+S(?:tatutes?|TATUTES?)(?:\s+Annotated)?|(?<![A-Za-z]\.)F\.\s?S\.(?:\s?A\.)?)`;
 // "768.28", "95.11", "1001.42": a chapter, a point and the section's own digits. Never a part of a longer number.
 const FL_NUMBER = String.raw`(\d{1,4}\.\d{1,7})(?![0-9A-Za-z]|\.\d)`;
 const FL_MARK = String.raw`(§{1,2}|(?<![A-Za-z])(?:[Ss]ections?|[Ss]ecs?\.|ss?\.))`;
@@ -537,11 +537,14 @@ const FL_LEVELS = String.raw`((?:\((?:\d{1,3}|[a-z]{1,3}|[A-Z]{1,4})\))*(?:(?<=\
 // "Fla. Stat. § 768.28(5)", "Fla. Stat. Ann. § 95.11(3)(a) (West 2026)", "Florida Statutes section 768.79", "F.S. 768.28".
 const FL_FIRST = new RegExp(String.raw`\b${FL_NAME}\s*(?:\(\d{4}\)\s*)?,?\s*${FL_MARK}?\s*${FL_NUMBER}${FL_LEVELS}`, "g");
 // "§ 768.28(5), Fla. Stat. (2026)", "section 768.28, Florida Statutes", "s. 95.11(3)(a), F.S.", and a list of them
-// ("ss. 768.16-768.26, Fla. Stat."), of which the first is the one read.
+// ("ss. 768.16-768.26, Fla. Stat.", "§ 768.28(6)(a), (7), Fla. Stat."), of which the first is the one read.
 const FL_LAST = new RegExp(
-  String.raw`${FL_MARK}\s*${FL_NUMBER}${FL_LEVELS}((?:\s*(?:,|-|\u2013|\u2014|and|&|or|through|to)\s*(?:§\s*)?\d{1,4}\.\d{1,7}(?:\(\w{1,4}\))*){0,8})\s*,?\s*(?:of\s+the\s+)?${FL_NAME}`,
+  String.raw`${FL_MARK}\s*${FL_NUMBER}${FL_LEVELS}((?:\s*(?:,|-|\u2013|\u2014|and|&|or|through|to)\s*(?:(?:§\s*)?\d{1,4}\.\d{1,7}(?:\(\w{1,4}\))*|(?:\(\w{1,4}\))+)){0,8})\s*,?\s*(?:of\s+the\s+)?${FL_NAME}`,
   "g",
 );
+
+// What stands before a section mark when the number after it is another body's: "29 C.F.R.", "Cal. Civ. Code".
+const FL_NOT_BEFORE = /(?:C\.\s?F\.\s?R\.|U\.\s?S\.\s?C\.(?:\s?A\.)?|Code|Stat\.|Laws?|Ann\.|R\.|P\.),?\s*$/;
 
 function flCitationsFound(text: string): RuleCitationFound[] {
   const out: RuleCitationFound[] = [];
@@ -549,12 +552,19 @@ function flCitationsFound(text: string): RuleCitationFound[] {
     for (const m of text.matchAll(pattern)) {
       if (out.some((o) => o.start < m.index + m[0].length && m.index < o.end)) continue;
       const mark = m[1] ?? "";
-      const levels = [...(m[3] ?? "").matchAll(/\(([^)]+)\)|(\d{1,2})\.|([a-z])\./g)].map((l) => l[1] ?? l[2] ?? l[3]!);
       const end = m.index + m[0].length;
+      let [start, section, written] = [m.index, m[2]!, m[3] ?? ""];
+      // "29 C.F.R. § 1604.11 and § 760.10, Fla. Stat.": the first number is another body's, and the last before the name is Florida's.
+      if (pattern === FL_LAST && FL_NOT_BEFORE.test(text.slice(Math.max(0, m.index - 30), m.index))) {
+        const last = [...(m[4] ?? "").matchAll(/(\d{1,4}\.\d{1,7})((?:\(\w{1,4}\))*)/g)].pop();
+        if (!last) continue;
+        [start, section, written] = [end - m[0].length + m[0].lastIndexOf(last[0]), last[1]!, last[2] ?? ""];
+      }
+      const levels = [...written.matchAll(/\(([^)]+)\)|(\d{1,2})\.|([a-z])\./g)].map((l) => l[1] ?? l[2] ?? l[3]!);
       out.push({
-        start: m.index,
+        start,
         end,
-        cite: { corpus: "fl", title: "fs", section: m[2]!, subsections: levels, ...(/^(?:§§|sections|secs\.|ss\.)$/i.test(mark) || (m[4] ?? "") !== "" ? { range: true } : {}) },
+        cite: { corpus: "fl", title: "fs", section, subsections: levels, ...(/^(?:§§|sections|secs\.|ss\.)$/i.test(mark) || (m[4] ?? "") !== "" ? { range: true } : {}) },
       });
     }
   }

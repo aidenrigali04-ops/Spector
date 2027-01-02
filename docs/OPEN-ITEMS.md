@@ -1838,6 +1838,8 @@ Built: `case_index_*` tables, the loader (`pnpm --filter @spector/db case-index`
 - A raised note mark inside a sentence is left out, so the result does not show which words a note is on.
 - A table inside a section loses its columns: a row becomes a line with its cells a space apart.
 - The pin-cite result writes a subparagraph "(4)(a)(1)" where Florida writes "(4)(a)1.".
+- An interstate compact printed inside a section numbers each article afresh, so its levels do not follow Florida's order: in 19 sections (491.017, 490.0075, 486.112, 468.1335 and others) a cited level may be reported missing or found in another article (578 of 236,034 real level paths, checked 2027-01-02).
+- A citation deeper than five levels is reported as a missing level. Several numbered notes on one section are joined without their numbers.
 - Nothing reloads Florida on a schedule; the permission is as the owner reported it, and nothing in the repo records its terms.
 
 ### From the federal dockets (2027-01-01)

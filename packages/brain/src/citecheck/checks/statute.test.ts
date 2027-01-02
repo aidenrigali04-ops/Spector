@@ -174,6 +174,16 @@ describe("a United States Code citation", () => {
     // A level named only in a cross-reference, or under another level, is not there.
     expect((await by("Fla. Stat. § 95.11(5)", [limits]))!.pin_cite!.outcome).toBe("fail");
     expect((await by("Fla. Stat. § 95.11(3)(a)", [limits]))!.pin_cite!.outcome).toBe("fail");
+    // A level's form is its depth's: "3." under (2)(a) is not subsection (3), "b." is not paragraph (b), and a made-up "(2)(c)" is not the "c." line.
+    const dui = "(1) A person is guilty.\n(2)\n(a)\n1. For a first conviction.\n2. For a second.\n3. For a third.\na. By a fine.\nb. By a term.\nc. By both.\n(b) Any person.\n(3) Any person who causes damage:\n(a) Commits a misdemeanor.\n(4) The court shall place the offender on probation.";
+    const drive = section({ corpus: "fl", title: "fs", section: "316.193", heading: "Driving under the influence; penalties", body: dui });
+    expect(subsectionStart(dui, ["3"], "lines")).toBe(dui.indexOf("(3) Any person who"));
+    expect(subsectionStart(dui, ["2", "a", "3", "b"], "lines")).toBe(dui.indexOf("b. By a term"));
+    expect(subsectionStart(dui, ["2", "b"], "lines")).toBe(dui.indexOf("(b) Any person."));
+    expect((await by("Fla. Stat. § 316.193(2)(c)", [drive]))!.pin_cite!.outcome).toBe("fail");
+    expect((await by("Fla. Stat. § 316.193(1)(a)", [drive]))!.pin_cite!.outcome).toBe("fail");
+    expect((await by("Fla. Stat. § 316.193(2)(a)4.", [drive]))!.pin_cite!.outcome).toBe("fail");
+    expect((await by("Fla. Stat. § 316.193(3)(a)", [drive]))!.pin_cite!.outcome).toBe("pass");
     expect((await by("Fla. Stat. § 95.99", []))!.existence!.reason).toBe("No section 95.99 in the Florida Statutes as the Legislature publishes them online, read Dec 17, 2026");
     const ended = section({ corpus: "fl", title: "fs", section: "290.001", heading: "Popular name", body: "It may be cited as the Act.", status: "repealed", credit: "Repealed December 31, 2015, by s. 11, ch. 2005-287. || s. 1, ch. 82-119." });
     expect((await by("section 290.001, Florida Statutes", [ended]))!.treatment).toMatchObject({ outcome: "warn" });

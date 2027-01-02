@@ -483,8 +483,9 @@ describe("the Florida Statutes, from the Legislature's pages", () => {
       `<div class="Subsection">${num("(1)")}${text("DEFINITIONS.<span class=\"EmDash\">&#x2014;</span>As used here, a law enforcement <sup><a href=\"#1\">1</a></sup>officer acts.")}</div>` +
         `<div class="Subsection">${num("(2)")}<div class="Paragraph">${num("(a)1.")}${text("The first of <span class=\"Fraction\"><span class=\"Numerator\">1</span><span class=\"Denominator\">2</span></span> parts, signed <span class=\"HorizontalRule TypeFixed\">&#xA0;</span>.")}</div>` +
         `<div class="SubParagraph">${num("2.")}${text("The second.")}<div class="SubSubParagraph">${num("a.")}${text("Its part.")}</div></div>` +
+        `<div class="SubParagraph">${num("3.a.")}${text("Two at once.")}</div><div class="Paragraph"><span class="Number">(b)<sup><a href=\"#1\">1</a></sup>1.&#x2003;</span>${text("Marked between.")}</div>` +
         `<p xml:space="preserve" class="Reversion Justify">This subsection &amp; no other.</p></div>` +
-        `<table><tbody><tr><td>Rate</td><td>5%</td></tr><tr><td>Cap</td><td>$10</td></tr></tbody></table>`,
+        `<table><tbody><tr><td>Rate</td><td>5%</td><td>(2)(b) &amp;<br />(4)(c)</td></tr><tr><td>Cap</td><td>$10</td></tr></tbody></table>`,
       "s. 1, ch. 73-313; s. 2, ch. 2024-9.",
       `<div class="Note"><sup><a name="1">1</a></sup>${sp("NoteTitle", "Note.")}${sp("EmDash", "&#x2014;")}${text("The word “officer” was inserted by the editors.")}</div><div class="Note">${sp("NoteTitle", "Note.")}${sp("EmDash", "&#x2014;")}${text("Former s. 54.28.")}</div>`,
     ) +
@@ -503,8 +504,12 @@ describe("the Florida Statutes, from the Legislature's pages", () => {
       "1. The first of 1/2 parts, signed ____.",
       "2. The second.",
       "a. Its part.",
+      "3.",
+      "a. Two at once.",
+      "(b)",
+      "1. Marked between.",
       "This subsection & no other.",
-      "Rate 5%",
+      "Rate 5% (2)(b) & (4)(c)",
       "Cap $10",
     ]);
     expect(rows[0]!.credit).toBe("The word “officer” was inserted by the editors. || s. 1, ch. 73-313; s. 2, ch. 2024-9. Note.—Former s. 54.28.");
@@ -521,5 +526,8 @@ describe("the Florida Statutes, from the Legislature's pages", () => {
     expect(flNoteStatus("Repealed October 1, 2031, by s. 3, ch. 83-220.", "2027-01-02")).toBe("noted");
     expect(flNoteStatus("Repealed by s. 1, ch. 95-217.", "2027-01-02")).toBe("noted");
     expect(flNoteStatus("Repealed December 31, 2015, by s. 11, ch. 2005-287.", "2027-01-02")).toBe("repealed");
+    expect(flNoteStatus("Expired October 1, 1995, pursuant to s. 2, ch. 90-268.", "2027-01-02")).toBe("expired");
+    expect(flNoteStatus("Repealed effective October 1, 2031, by s. 3, ch. 2021-9.", "2027-01-02")).toBe("noted");
+    expect(flNoteStatus("Repealed effective October 1, 2031, by s. 3, ch. 2021-9.", "2031-10-01")).toBe("repealed");
   });
 });

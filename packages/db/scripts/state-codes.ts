@@ -280,10 +280,16 @@ async function main(): Promise<void> {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(through) || through > today) throw new Error("With --dir, --through YYYY-MM-DD says the day the pages were read.");
     const page = async (address: string, file: string, what: string): Promise<string> => {
       if (dir) return readFileSync(join(dir, file), "utf8");
-      const res = await fetch(address, { headers: { "user-agent": "statutes-loader" } }).catch(() => null);
-      if (!res?.ok) throw new Error(`${what} could not be read (HTTP ${res?.status ?? "none"}), so nothing was changed.`);
-      await new Promise((done) => setTimeout(done, 1_000));
-      return res.text();
+      // Three tries, each given ninety seconds, a pause between them: one slow page of about 690 does not end the run.
+      let status = "none";
+      for (let attempt = 0; attempt < 3; attempt++) {
+        const res = await fetch(address, { headers: { "user-agent": "statutes-loader" }, signal: AbortSignal.timeout(90_000) }).catch(() => null);
+        const text = res?.ok ? await res.text().catch(() => null) : null;
+        await new Promise((done) => setTimeout(done, text === null ? 5_000 : 1_000));
+        if (text !== null) return text;
+        status = String(res?.status ?? "none");
+      }
+      throw new Error(`${what} could not be read (HTTP ${status}), so nothing was changed.`);
     };
     const titles = flTitles(await page(FL_TOC_URL, "toc.html", "The table of contents"));
     if (titles.length < FL_TITLES_FLOOR) throw new Error(`The table of contents names ${titles.length} titles, so nothing was changed.`);
@@ -298,6 +304,8 @@ async function main(): Promise<void> {
       editions.add(flEdition(html));
       const found = flSections(html, today);
       // A few chapters are printed with no sections (all repealed or moved): a page without the chapter itself is not whole.
+      // A page cut short would lose its last sections without a word: a whole page ends as a page does.
+      if (!/<\/html>\s*$/i.test(html)) throw new Error(`Chapter ${Number(chapter)} came back cut short, so nothing was changed.`);
       if (found.length === 0 && !html.includes('class="ChapterNumber"')) throw new Error(`Chapter ${Number(chapter)} came back without its text, so nothing was changed.`);
       for (const row of found) {
         if (seen.has(row.section)) throw new Error(`Section ${row.section} is printed in two chapters, so nothing was changed.`);

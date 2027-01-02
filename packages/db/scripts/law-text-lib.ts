@@ -761,11 +761,11 @@ const FL_ZONES = ["SectionNumber", "CatchlineText", "SectionBody", "HistoryText"
 const FL_TOKEN = /<(\/?)([a-zA-Z][a-zA-Z0-9]*)\b([^>]*)>|([^<]+)/g;
 const flTidy = (text: string): string => text.replace(/[\s\u00a0\u2003]+/g, " ").replace(/ ([,.;:)])/g, "$1").trim();
 
-/** What a numbered note says of a section: one repealed on a day now past is gone; the others carry the note. */
+/** What a numbered note says of a section: one repealed or expired on a day now past is gone; the others carry the note. */
 export function flNoteStatus(note: string, today: string): string {
-  const repealed = /^Repealed ([A-Z][a-z]+ \d{1,2}, \d{4})/.exec(note);
-  const day = repealed ? nyDay(repealed[1]!) : null;
-  return day && day <= today ? "repealed" : "noted";
+  const ended = /^(Repealed|Expired)(?: effective)? ([A-Z][a-z]+ \d{1,2}, \d{4})/.exec(note);
+  const day = ended ? nyDay(ended[2]!) : null;
+  return day && day <= today ? (ended![1] === "Expired" ? "expired" : "repealed") : "noted";
 }
 
 /**
@@ -824,12 +824,12 @@ export function flSections(html: string, today: string): (LawSectionRow & { corp
         if (top.cls.includes("HorizontalRule")) add("____");
         else if (top.cls === "Denominator") add(`/${text}`);
         else if (top.cls === "Number") {
-          // Two levels that open together are printed as one label, "(a)1.": each takes a line of its own.
-          const labels = flTidy(text).match(/\([^)]+\)|[^()\s]+/g) ?? [];
-          labels.forEach((label, i) => {
-            if (i > 0) line();
-            add(i === labels.length - 1 ? `${label} ` : label);
-          });
+          // Levels that open together are printed as one label, "(a)1." or "1.a.", at times with a note's mark
+          // between them: each takes a line of its own.
+          for (const label of flTidy(text).match(/\([^)]+\)|[^().\s]+\.?/g) ?? []) {
+            line();
+            add(`${label} `);
+          }
         } else add(text);
       }
       continue;
@@ -880,7 +880,10 @@ export function flSections(html: string, today: string): (LawSectionRow & { corp
     if (skipAt < 0 && cur) {
       const inBody = stack.some((s, i) => i >= cur!.at && s.cls === "SectionBody");
       const inNote = stack.some((s, i) => i >= cur!.at && s.cls === "Note");
-      if (inBody && (tag === "div" || tag === "p" || tag === "tr" || tag === "br" || tag === "table" || (tag === "span" && cls === "Number"))) line();
+      // A break inside a table's cell is a space: the row stays one line, so no cell's words open a line of their own.
+      const inCell = tag === "br" && stack.some((s, i) => i >= cur!.at && s.tag === "td");
+      if (inBody && inCell) add(" ");
+      else if (inBody && (tag === "div" || tag === "p" || tag === "tr" || tag === "br" || tag === "table" || (tag === "span" && cls === "Number"))) line();
       else if (inBody && tag === "td") add(" ");
       else if (inNote && (tag === "div" || tag === "p" || tag === "tr" || tag === "br" || tag === "td")) cur.notes[cur.notes.length - 1]!.text += " ";
       if (tag === "div" && cls === "Note") cur.notes.push({ mark: "", text: "" });

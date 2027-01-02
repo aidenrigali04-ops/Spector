@@ -157,6 +157,9 @@ describe("United States Code citations in a text", () => {
     expect(found("Fla. Stat. § 768.28(9)(a)")[0]!.cite).toEqual({ corpus: "fl", title: "fs", section: "768.28", subsections: ["9", "a"] });
     expect(lawSectionUrl({ corpus: "fl", title: "fs", section: "768.28" })).toBe("https://www.leg.state.fl.us/statutes/index.cfm?App_mode=Display_Statute&URL=0700-0799/0768/Sections/0768.28.html");
     expect(lawSectionUrl({ corpus: "fl", title: "fs", section: "1001.42" })).toContain("URL=1000-1099/1001/Sections/1001.42.html");
+    // Capitals, a list of levels before the name, and another body's section before Florida's.
+    expect(fl("FLA. STAT. § 768.28(5) (2026); FLORIDA STATUTES § 90.803; § 768.28(6)(a), (7), Fla. Stat.; section 768.79(6) and (7), Florida Statutes")).toEqual(["Fla. Stat. § 768.28(5)", "Fla. Stat. § 90.803", "Fla. Stat. § 768.28(6)(a)", "Fla. Stat. § 768.79(6)"]);
+    expect(lawCitations("29 C.F.R. § 1604.11 and § 760.10(1)(a), Fla. Stat.; Cal. Civ. Code § 1714.1 and § 768.81, Fla. Stat.").map((c) => lawCitationText(c))).toEqual(["29 C.F.R. § 1604.11", "Fla. Stat. § 760.10(1)(a)", "Cal. Civ. Code § 1714.1", "Fla. Stat. § 768.81"]);
     // A chapter, a year, another body's initials and a bare section are no citation to a section.
     expect(fl("Chapter 768, Florida Statutes. Fla. Stat. ch. 95. The 2026 Florida Statutes 2026. U.F.S. 1.2 applies. Section 768.28 bars it. Fla. R. Civ. P. 1.510. Fla. Stat. § 768.281234567x")).toEqual([]);
   });
