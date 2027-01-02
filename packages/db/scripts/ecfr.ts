@@ -106,7 +106,7 @@ async function main(): Promise<void> {
         if (!only && total < FLOOR) throw new Error(`Only ${total} sections were read: a whole load has over 200,000, so nothing was changed.`);
         if (!/^\d{4}-\d{2}-\d{2}$/.test(through)) throw new Error("No title said when it was amended through, so nothing was changed.");
         await tx.unsafe(
-          "insert into public.law_text_releases (corpus, release, through, sections) values ('cfr', $1, $1::date, $2) on conflict (corpus) do update set release = excluded.release, through = excluded.through, sections = excluded.sections, loaded_at = now()",
+          "insert into public.law_text_releases (corpus, release, through, sections) values ('cfr', $1::text, $1::date, $2::int) on conflict (corpus) do update set release = excluded.release, through = excluded.through, sections = excluded.sections, loaded_at = now()",
           [through, total],
         );
       });

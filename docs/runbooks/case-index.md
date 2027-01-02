@@ -142,3 +142,14 @@ LAW_TEXT_LOAD_CONFIRMED=yes pnpm --filter @spector/db us-code load --release 119
 `--release` is the release point's name and `--through` the date of its last public law; both are on the download page at uscode.house.gov. The load downloads about 110 MB and takes about ten minutes. It refuses the firm database, and it changes nothing when fewer than 40,000 sections were read.
 
 A new release point appears whenever Congress passes laws the Counsel has classified. Until the loader is rerun, every result says which date the Code is current through.
+
+## The Code of Federal Regulations
+
+The regulations sit in the same table as the Code (`corpus = 'cfr'`), from the eCFR's bulk XML at GovInfo, one file a title. The tables are the Code's, so `us-code schema` comes first.
+
+```
+pnpm --filter @spector/db ecfr status
+LAW_TEXT_LOAD_CONFIRMED=yes pnpm --filter @spector/db ecfr load
+```
+
+The load downloads about 1 GB and takes about ten minutes. It replaces the regulations in one transaction and changes nothing when fewer than 150,000 sections were read. `--titles 29,40` loads only those titles, for a trial, and removes the others. The date shown to readers is the latest date any title says it was amended through; GovInfo updates titles as rules take effect, so rerun the load to stay current.
