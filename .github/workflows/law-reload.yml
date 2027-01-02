@@ -1,0 +1,90 @@
+name: Law reload
+
+# Keeps the statutes, regulations and court rules in the case-law database current (docs/PLAN.md §6, and
+# docs/runbooks/case-index.md, "Keeping the law current"). Each loader replaces its body of law in one
+# transaction and changes nothing when what it read is short, so a failed run leaves the last good text.
+#
+# Needs two repository secrets, which only the owner sets:
+#   SPECTOR_CASE_TEXT_DATABASE_URL  the case-law database's session pooler address (GitHub's machines have no IPv6)
+#   NY_OPENLEG_API_KEY              the New York Senate's Open Legislation key
+# Without the first, the run says so and does nothing.
+
+on:
+  schedule:
+    # Mondays 09:00 UTC: after California rebuilds its file on Sunday.
+    - cron: "0 9 * * 1"
+  workflow_dispatch:
+    inputs:
+      which:
+        description: "What to reload"
+        type: choice
+        default: weekly
+        options: [weekly, usc, cfr, ca, tx, ny, fl]
+
+concurrency:
+  group: law-reload
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  reload:
+    name: Reload the law
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      SPECTOR_CASE_TEXT_DATABASE_URL: ${{ secrets.SPECTOR_CASE_TEXT_DATABASE_URL }}
+      NY_OPENLEG_API_KEY: ${{ secrets.NY_OPENLEG_API_KEY }}
+      LAW_TEXT_LOAD_CONFIRMED: "yes"
+      WHICH: ${{ github.event_name == 'workflow_dispatch' && inputs.which || 'weekly' }}
+    steps:
+      - name: Is the database named?
+        id: ready
+        run: |
+          if [ -z "$SPECTOR_CASE_TEXT_DATABASE_URL" ]; then
+            echo "::notice::SPECTOR_CASE_TEXT_DATABASE_URL is not set as a repository secret: nothing was reloaded."
+            echo "go=no" >> "$GITHUB_OUTPUT"
+          else
+            echo "go=yes" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@v4
+        if: steps.ready.outputs.go == 'yes'
+      - uses: pnpm/action-setup@v4
+        if: steps.ready.outputs.go == 'yes'
+      - uses: actions/setup-node@v4
+        if: steps.ready.outputs.go == 'yes'
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+        if: steps.ready.outputs.go == 'yes'
+      # One at a time: the loaders share a lock. A step that fails does not stop the ones after it.
+      - name: United States Code and federal court rules
+        id: usc
+        if: ${{ !cancelled() && steps.ready.outputs.go == 'yes' && (env.WHICH == 'weekly' || env.WHICH == 'usc') }}
+        run: pnpm --filter @spector/db us-code load --latest
+      - name: Code of Federal Regulations
+        id: cfr
+        if: ${{ !cancelled() && steps.ready.outputs.go == 'yes' && (env.WHICH == 'weekly' || env.WHICH == 'cfr') }}
+        run: pnpm --filter @spector/db ecfr load
+      - name: California
+        id: ca
+        if: ${{ !cancelled() && steps.ready.outputs.go == 'yes' && (env.WHICH == 'weekly' || env.WHICH == 'ca') }}
+        run: pnpm --filter @spector/db state-codes load ca
+      - name: Texas
+        id: tx
+        if: ${{ !cancelled() && steps.ready.outputs.go == 'yes' && (env.WHICH == 'weekly' || env.WHICH == 'tx') }}
+        run: pnpm --filter @spector/db state-codes load tx
+      - name: New York
+        id: ny
+        if: ${{ !cancelled() && steps.ready.outputs.go == 'yes' && (env.WHICH == 'weekly' || env.WHICH == 'ny') }}
+        run: pnpm --filter @spector/db state-codes load ny
+      # Florida publishes no bulk file and its pages are read by permission: only by hand, after a session's laws are in.
+      - name: Florida
+        id: fl
+        if: ${{ !cancelled() && steps.ready.outputs.go == 'yes' && env.WHICH == 'fl' }}
+        run: pnpm --filter @spector/db state-codes load fl
+      - name: What is loaded now
+        if: ${{ !cancelled() && steps.ready.outputs.go == 'yes' }}
+        run: pnpm --filter @spector/db state-codes status

@@ -563,6 +563,7 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - A trademark search on the name.
 - Lawyer interviews.
 - Whether to pause the idle hosted Supabase project (about $10 a month).
+- Two repository secrets for the weekly law reload (`.github/workflows/law-reload.yml`; GitHub, Settings, Secrets and variables, Actions): `SPECTOR_CASE_TEXT_DATABASE_URL` with the case-law database's session pooler address, and `NY_OPENLEG_API_KEY`. Until then the weekly run does nothing and the law is reloaded by hand (runbook, "Keeping the law current").
 
 ### From the Slice 4 review (views, segments, bulk work, export; 2026-12-08)
 
