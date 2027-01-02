@@ -50,6 +50,32 @@ const RESULT_WORD: Record<CheckOutcome, string> = {
 /** An ellipsis (… or three dots, spaced or not) or a bracket: the marks of a deliberate alteration. */
 const ALTERED = /…|\.\s?\.\s?\.|\[|\]/;
 
+/** Where a case was found, as an assistant is told: Spector's own name for the case law it reads, never a supplier's. */
+export const SPECTOR_SOURCE = "Spector's case law";
+
+const SUPPLIER = "(?:the )?(?:CourtListener|Caselaw Access Project|Free Law Project)";
+const WORDING: [RegExp, string][] = [
+  // A supplier's site is not somewhere the assistant can send the lawyer: the advice is to read the opinions.
+  [new RegExp(`Read (it|them) in ${SUPPLIER}`, "g"), "Read $1 before relying on this case"],
+  [new RegExp(`allowance of ${SUPPLIER} requests`, "g"), "allowance of case-law lookups"],
+  [new RegExp(`${SUPPLIER}'s`, "g"), "Spector's"],
+  [new RegExp(SUPPLIER, "g"), SPECTOR_SOURCE],
+];
+
+/**
+ * A check's reason in Spector's own words. The checks name the supplier each answer came from (the site's report
+ * shows it); through the connector the lawyer deals with Spector, so the supplier's name is replaced. Only
+ * Spector's own sentences pass through here, never the opinion's text or the draft's.
+ */
+export function spectorWording(text: string): string {
+  return WORDING.reduce((out, [from, to]) => out.replace(from, to), text);
+}
+
+function reasonOf(c: CitationView) {
+  const reason = decidingReason(c);
+  return typeof reason === "string" ? spectorWording(reason) : reason;
+}
+
 function findingOf(c: CitationView): ConnectorFinding {
   const checks: ConnectorFinding["checks"] = [];
   for (const kind of CHECK_KINDS) {
@@ -58,7 +84,7 @@ function findingOf(c: CitationView): ConnectorFinding {
     checks.push({
       check: CHECK_LABELS[kind],
       result: RESULT_WORD[check.outcome],
-      reason: check.reason,
+      reason: spectorWording(check.reason),
       ...(check.evidenceText ? { evidence: check.evidenceText } : {}),
     });
   }
@@ -73,8 +99,8 @@ function findingOf(c: CitationView): ConnectorFinding {
   return {
     citation: c.rawText,
     status: citationStatusWord(c) ?? "Not finished",
-    reason: decidingReason(c),
-    ...(c.sourceLabel ? { source: c.sourceLabel } : {}),
+    reason: reasonOf(c),
+    ...(c.sourceLabel ? { source: spectorWording(c.sourceLabel) } : {}),
     checks,
     ...(fix ? { fix } : {}),
   };
@@ -93,7 +119,7 @@ export function connectorFindings(view: RunView, checkedAt: string): ConnectorFi
   const state = checkState(view);
   return {
     state,
-    summary: summaryOf(view, state, checkedAt),
+    summary: spectorWording(summaryOf(view, state, checkedAt)),
     findings: displayCitations(view).map(findingOf),
     notice: NOT_A_CITATOR,
     instruction: CONNECTOR_INSTRUCTION,

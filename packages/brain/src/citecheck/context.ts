@@ -233,6 +233,7 @@ export function citationContext(
   const sentences = splitSentences(before);
 
   let proposition = stripSignals(sentences[sentences.length - 1] ?? "");
+  let pastCitation = false;
   if (!proposition) {
     // The citation is a sentence of its own: use the nearest earlier sentence that is a claim.
     let skipped = 0;
@@ -244,11 +245,35 @@ export function citationContext(
         continue;
       }
       proposition = candidate;
+      // Another citation stands in or after that sentence (blanked out by the caller, or skipped above):
+      // the sentence's quotation is from that citation's source, not this one's.
+      pastCitation = skipped > 0 || / {6,}/.test(sentences.slice(i).join(""));
       break;
     }
   }
   if (!proposition) return { proposition: null, quotedText: null };
-  return { proposition, quotedText: lastQuote(proposition) };
+  return { proposition, quotedText: pastCitation ? null : lastQuote(proposition) };
+}
+
+/** What follows a citation's comma without being its claim: history, a second authority, an aside. */
+const NOT_A_CLAIM =
+  /^(?:but|see|cf\.?|accord|contra|compare|which|who|though|although|however|and|or|as|e\.g\.|aff'd|rev'd|cert\.|overruled|abrogated|superseded|vacated|quoting|citing|at\s+\d|\d)/i;
+
+/**
+ * A sentence that names its case first states the claim after the citation: `In Brown v. Board of Education,
+ * 347 U.S. 483, 495 (1954), the Court held that "..."`. `citationContext` reads only what comes before, and gets
+ * `In`, so the claim and its quotation went unchecked. `before` is what it found; `after` is the text that follows
+ * the citation, cut before the next one. Used only where the text before gives no claim of its own, or ends by
+ * leading into the citation (`As the Court explained in`).
+ */
+export function claimAfterLeadIn(before: string | null, after: string, minWords: number): { proposition: string; quotedText: string | null } | null {
+  const words = before?.split(/\s+/).filter(Boolean).length ?? 0;
+  if (before && words >= minWords && !/\b(?:in|under)$/i.test(before)) return null;
+  const opener = /^,[ \t]+/.exec(after);
+  if (!opener) return null;
+  const first = (splitSentences(after.slice(opener[0].length))[0] ?? "").trim();
+  if (NOT_A_CLAIM.test(first) || first.split(/\s+/).length < minWords) return null;
+  return { proposition: first, quotedText: lastQuote(first) };
 }
 
 /**

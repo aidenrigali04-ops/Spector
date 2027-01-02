@@ -115,7 +115,11 @@ export async function matterContext(
     }
     if (found[0]!.declined) return { kind: "message", text: DECLINED_MATTER_COPY };
     const context = await source.read(found[0]!.id, about);
-    return context ? { kind: "context", context } : { kind: "message", text: MATTER_UNAVAILABLE_COPY };
+    if (!context) return { kind: "message", text: MATTER_UNAVAILABLE_COPY };
+    // A free link opened its sample matter for a name that is not the sample's: say so, first, so the sample's
+    // made-up facts are never taken for the matter that was asked for.
+    const other = link.kind === "demo" && name !== "" && matchMatters(all, name).length === 0;
+    return { kind: "context", context: other ? { ...context, gaps: [otherMatterGap(name), ...context.gaps] } : context };
   } catch {
     // Never the error's own text: it could carry a client's name or a document's words.
     return { kind: "message", text: MATTER_UNAVAILABLE_COPY };
@@ -129,6 +133,9 @@ export function clip(text: string, max = TEXT_MAX): string {
   const cut = flat.slice(0, max);
   return `${cut.slice(0, Math.max(cut.lastIndexOf(" "), max - 40))} […]`;
 }
+
+export const otherMatterGap = (asked: string) =>
+  `"${asked}": not opened. A free link opens only Spector's sample matter, which is what is shown here. Sign in at Spector to open your own matters.`;
 
 const choiceLine = (m: MatterChoice) => `- ${m.name}${m.number ? ` (${m.number})` : ""}, ${m.clientName}`;
 

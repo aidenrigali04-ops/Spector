@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { caseNameBefore, citationContext } from "../src/citecheck/context";
+import { caseNameBefore, citationContext, claimAfterLeadIn } from "../src/citecheck/context";
 
 /** Span of the first occurrence of `cite` in `doc`, as the extractor's `full_span` would report it. */
 function span(doc: string, cite: string) {
@@ -296,5 +296,50 @@ describe("caseNameBefore: openers with a lowercase word inside (R41a)", () => {
     expect(nameOf("The rule is clear. Rejecting Roe v. Wade, 410 U.S. 113 (1973).")).toBe("Roe v. Wade");
     expect(nameOf("The rule is clear. Reading Co. v. Wade, 410 U.S. 113 (1973).")).toBe("Reading Co. v. Wade");
     expect(nameOf("The rule is clear. First National Bank v. Wade, 410 U.S. 113 (1973).")).toBe("First National Bank v. Wade");
+  });
+});
+
+describe("a claim written after its citation's lead-in (seen live, 2027-01-01: a misquote of Brown went unchecked)", () => {
+  const AFTER = `, the Court held that "separate educational facilities are inherently unfair." The period was tolled.`;
+
+  it("reads the claim and its quotation from what follows `In Brown, ..., `", () => {
+    expect(claimAfterLeadIn("In", AFTER, 4)).toEqual({
+      proposition: `the Court held that "separate educational facilities are inherently unfair."`,
+      quotedText: "separate educational facilities are inherently unfair.",
+    });
+    expect(claimAfterLeadIn(null, AFTER, 4)?.quotedText).toBe("separate educational facilities are inherently unfair.");
+    // A longer run-up that ends by leading into the citation is not the claim either.
+    expect(claimAfterLeadIn("As the Supreme Court explained in", AFTER, 4)?.proposition).toContain("the Court held");
+  });
+
+  it("leaves a claim stated before the citation alone", () => {
+    expect(claimAfterLeadIn("Segregation in public schools is inherently unequal.", AFTER, 4)).toBeNull();
+  });
+
+  it("does not take history, a second authority, a pin or a few words for a claim", () => {
+    for (const after of [
+      ", aff'd on other grounds by the court of appeals last year.",
+      ", and the cases that follow it in this circuit.",
+      ", cert. denied without any recorded dissent at all.",
+      ", 495, where the Court says so in plain terms.",
+      ", which held.",
+      " the Court held that schools must integrate now.",
+      ". The Court held that schools must integrate now.",
+    ])
+      expect(claimAfterLeadIn("In", after, 4), after).toBeNull();
+  });
+});
+
+describe("a quotation borrowed past another citation", () => {
+  it("stays with the citation it is written beside", () => {
+    const first = "Bell Atl. Corp. v. Twombly, 550 U.S. 544, 570 (2007)";
+    const second = "Roe v. Wade, 410 U.S. 113 (1973)";
+    const written = `A complaint must state "a claim to relief that is plausible on its face." ${first}. See also ${second}.`;
+    expect(citationContext(written, span(written, first)).quotedText).toBe("a claim to relief that is plausible on its face.");
+    // As `findCitations` hands it over: every other citation blanked out.
+    const doc = written.replace(first, " ".repeat(first.length));
+    const borrowed = citationContext(doc, span(doc, second));
+    expect(borrowed.proposition).toContain("A complaint must state");
+    expect(borrowed.quotedText).toBeNull();
   });
 });
