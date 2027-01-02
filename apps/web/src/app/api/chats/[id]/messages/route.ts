@@ -145,7 +145,7 @@ export async function POST(request: Request, ctx: RouteContext<"/api/chats/[id]/
     // None is looked for in the records of a client who declined AI use.
     changes: (logged) => proposedChanges(turn.text, readable.timezone, logged, (found, of) => withoutClientsWhoDeclinedAi(db, member.firmId, found, of)),
     // The answer is told whether a card offers the change, or it says Spector can't make one, or hedges.
-    changeNote: (offered) => changeNote(turn.text, offered),
+    changeNote: (offered, cards) => changeNote(turn.text, offered, cards, readable.timezone),
     check,
     signal: request.signal,
     onDone,

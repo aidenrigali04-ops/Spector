@@ -497,7 +497,7 @@ export async function proposeMessageDrafts(question: string, channels: readonly 
 }
 
 /** The version of the words `changeNoteFor` gives the answer. Change it with the words, and run `evals:change-notes`. */
-export const CHANGE_NOTE_VERSION = "2026-12-31.5";
+export const CHANGE_NOTE_VERSION = "2027-01-01.1";
 
 /** The name the note goes by in the `named` block. `guardRoute` reads it: such a message is never out of scope. */
 export const CHANGE_NOTE_NAME = "Changes in Spector";
@@ -506,8 +506,9 @@ export const CHANGE_NOTE_NAME = "Changes in Spector";
  * What an answer is told when the member asked for a change (the `named` block): what Spector can change, that
  * nothing has changed yet, and whether a card to confirm it is under this answer (`true`), is not (`false`), or
  * isn't known yet (`null`). The web layer decides when a message asks for a change (`changeNote`).
+ * `cards` is what each card under the answer reads, so the answer names the same item, day and time as the card.
  */
-export function changeNoteFor(offered: boolean | null): { name: string; is: string } {
+export function changeNoteFor(offered: boolean | null, cards: readonly string[] = []): { name: string; is: string } {
   const can =
     "Spector can move a calendar event, cancel a calendar event (it leaves the calendar and can be brought back from the calendar's trash for 30 days), suggest an edit to a firm document (as a tracked suggestion), change a draft agreement, change a client's name, email, phone, address, website, industry, practice area, source, status or responsible lawyer, or a matter's name, number, jurisdiction, fee terms, lead lawyer or stage, and write a message to the firm's own channel for a client or matter, to a named firm channel, or as a direct message to a colleague the message names (saved as the member's unsent draft; none of these is ever read by a client), and make a task, put an event on the calendar, log time worked or start a new draft agreement (from the firm's template that fits, or blank), for a client or matter the message names. It never does so by itself: the member confirms each change on a card under the answer. Do not say Spector cannot make such a change, and do not tell the member to make it by hand. Nothing has been changed, moved, saved or drafted yet, so never say that it has: say what would change, in the future or conditional (\"the card would move\", \"a draft would be saved once you confirm\").";
   const card =
@@ -516,5 +517,9 @@ export function changeNoteFor(offered: boolean | null): { name: string; is: stri
       : offered === false
         ? "This note applies only if the message asks Spector to make one of these changes; if it only asks a question, or asks for something else to be created (a document, the text of a draft), ignore this note and answer the message as usual. For this message NO card is shown: Spector did not find the one event, document, draft agreement, record or channel the member means, or the message did not state the new value (for something new: the one client or matter it is for, an event's day, or how long the work took). Say so plainly, and ask the member to name it more exactly or state the new value. Do not say a card appears, and do not say a change listed above is one Spector cannot make."
         : "Say in a sentence what the change would be, and that a card to confirm it appears below when the item was found.";
-  return { name: CHANGE_NOTE_NAME, is: `${can} ${card}` };
+  const reads =
+    offered === true && cards.length > 0
+      ? ` The card${cards.length > 1 ? "s read" : " reads"}: ${cards.map((c) => `[${c}]`).join(" ")}. Name the item, day, date and time only as the card gives them; give no other day, date or time for the change, and do not call a day "today" or "tomorrow" unless the message did and the card's date agrees.`
+      : "";
+  return { name: CHANGE_NOTE_NAME, is: `${can} ${card}${reads}` };
 }

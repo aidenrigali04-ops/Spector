@@ -355,6 +355,14 @@ describe("what the answer is told about a change asked for", () => {
     expect(changeNote(q, false)?.is).toContain("NO card is shown");
     expect(changeNote(q, null)?.is).toContain("when the item was found");
     expect(changeNote("what is on my calendar", true)).toBeNull();
+    // The answer is told what the card reads, so it gives the card's day and not one of its own (seen live,
+    // 2027-01-01: "today, January 1" over a card for Thursday, Jan 7).
+    const card = { kind: "cancel_event" as const, eventId: "5eed0000-0000-4000-8000-0000e0000015", title: "Test weekly standup", when: { startsAt: "2027-01-07T16:00:00.000Z", endsAt: "2027-01-07T17:00:00.000Z" } };
+    const told = changeNote("cancel the test weekly meeting today", true, [card], "America/Los_Angeles")!.is;
+    expect(told).toContain("The card reads: [Cancel Test weekly standup; When: ");
+    expect(told).toMatch(/Jan 7, 2027, 8:00 AM/);
+    expect(told).toContain("give no other day, date or time");
+    expect(changeNote("cancel the test weekly meeting today", false, [], "America/Los_Angeles")!.is).not.toContain("The card reads");
     // Every field a card can change is named, or the answer says Spector can't change it (seen live: industry).
     for (const field of ["email", "phone", "address", "website", "industry", "status", "jurisdiction", "fee terms"]) expect(changeNote(q, false)?.is).toContain(field);
   });

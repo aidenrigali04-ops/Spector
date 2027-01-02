@@ -42,7 +42,7 @@ import { getDocumentOn, listRecentDocumentsOn, type EditorDoc } from "@/server/d
 import { CAN_POST, NAME } from "@/server/messages/names";
 import { firmMembers } from "@/server/crm/members";
 import { alreadyOn, cardsFor, templatesFor, type HandOnContext } from "@/server/docs/hand-on";
-import { changeWaits } from "@/lib/change-copy";
+import { changeLines, changeTitle, changeWaits } from "@/lib/change-copy";
 import { asViewer, rows } from "@/server/sql";
 
 /*
@@ -599,9 +599,11 @@ async function proposedNew(question: string, model: StructuredModel, allowed: Al
  * card should appear if the record was found", seen live the same day). `null` (the search isn't back yet) keeps
  * the careful wording, which promises no card.
  */
-export function changeNote(question: string, offered: boolean | null = null): { name: string; is: string } | null {
+export function changeNote(question: string, offered: boolean | null = null, cards: readonly ChangeProposal[] = [], zone: string | null = null): { name: string; is: string } | null {
   if (!asksToMove(question) && !asksToCancel(question) && !asksToEditDocument(question) && !asksToEditAgreement(question) && !asksToSetField(question) && !asksToMessage(question) && !asksForNew(question)) return null;
-  return changeNoteFor(offered);
+  // What each card reads, in the card's own words, so the answer gives the same day and time as the card.
+  const reads = cards.map((p) => [changeTitle(p), ...changeLines(p, zone ?? undefined).map((l) => `${l.label}: ${l.text}`)].join("; ").slice(0, 400));
+  return changeNoteFor(offered, reads);
 }
 
 /**

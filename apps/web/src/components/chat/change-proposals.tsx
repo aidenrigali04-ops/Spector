@@ -201,7 +201,7 @@ export function ChangeProposals({
               const settled = s.state === "done" || s.state === "undone";
               const waits = changeWaits(p);
               /** What a line says no longer holds: what a change took the place of, or what was taken back. */
-              const struck = (n: number) => (s.state === "undone" ? n > 0 || isNew(p) : s.state === "done" && n === 0 && (p.kind === "move_event" || p.kind === "cancel_event" || p.kind === "set_field"));
+              const struck = (n: number) => (s.state === "undone" ? p.kind !== "cancel_event" && (n > 0 || isNew(p)) : s.state === "done" && n === 0 && (p.kind === "move_event" || p.kind === "cancel_event" || p.kind === "set_field"));
               return (
                 <li
                   key={i}
